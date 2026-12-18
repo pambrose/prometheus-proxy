@@ -4,12 +4,16 @@ package io.prometheus.common
 
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.prometheus.agent.EnvironmentSetting
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 
 class EnvVarsTest : StringSpec() {
@@ -65,9 +69,20 @@ class EnvVarsTest : StringSpec() {
       }.message shouldContain "HANDSHAKE_TIMEOUT_SECS"
     }
 
-    // The same whether or not the developer's shell sets PROXY_CONFIG
+    // The same whether or not the environment sets PROXY_CONFIG, as it can where an IDE, not Gradle, runs the spec
     "getEnv without a lookup should read the process's environment" {
       EnvVars.PROXY_CONFIG.getEnv("default-value") shouldBe (System.getenv("PROXY_CONFIG") ?: "default-value")
+    }
+
+    // The build reads the names from the enums' sources (configureTestEnvironment in build.gradle.kts), so this fails
+    // on an entry written in a form it doesn't match, whose variable a developer's .env or shell would give the specs.
+    "the build should leave every variable the options and fromEnvironment read out of the specs' environment" {
+      val read = EnvVars.entries.map { it.name } + EnvironmentSetting.entries.map { it.variable }
+
+      withClue("The variables the build removed, which only a run through Gradle has") {
+        System.getProperty("removedEnvVars").orEmpty().split(",") shouldContainExactlyInAnyOrder read
+      }
+      read.filter { System.getenv(it) != null }.shouldBeEmpty()
     }
 
     // ==================== The Variables ====================

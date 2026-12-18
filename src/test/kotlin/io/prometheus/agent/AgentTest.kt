@@ -38,7 +38,6 @@ import io.ktor.server.cio.CIO as ServerCIO
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.common.captureLogs
 import io.prometheus.common.registeredCounts
-import io.prometheus.common.unlessEnvironmentOverrides
 import io.prometheus.common.LOOPBACK_HOST
 import io.ktor.server.routing.routing
 import io.ktor.server.routing.get
@@ -719,10 +718,7 @@ class AgentTest : StringSpec() {
       agent.agentName shouldBe "custom-agent"
     }
 
-    // AGENT_NAME would name it
-    "agentName should fallback to Unnamed-hostname when name is blank".config(
-      enabledOrReasonIf = unlessEnvironmentOverrides,
-    ) {
+    "agentName should fallback to Unnamed-hostname when name is blank" {
       val agent = createTestAgent()
 
       agent.agentName shouldContain "Unnamed-"

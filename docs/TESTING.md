@@ -59,6 +59,15 @@ included, and of the docs site's snippet files beside the test sources. An edit 
 not the harness specs. A spec that reads a file outside those needs it added there; `ReleaseCheckTest` fails on a file
 `make release-check` reads that isn't.
 
+### Test Environment
+
+Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, and
+the ones `fromEnvironment()` reads (`EnvironmentSetting`). The options read them ahead of a config, so one set by a
+developer's shell or `.env` failed the specs that check what a config gives. The build takes the names from the two
+enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
+checks it removed them all. Any other variable a `.env` sets still reaches the tests, and the `JavaExec` tasks get every
+one. A test that needs one of these variables gives the options a lookup, or runs a JVM of its own.
+
 ### Make Targets
 
 ```bash
@@ -1553,8 +1562,9 @@ Three support helpers also live here (not test classes themselves):
   reporter they need exists
 - **EnvVarsTest** — Every variable, by name; each typed `getEnv`, read through a lookup, giving the default for an unset
   variable, a set one's value read as the default's type, and refusing, naming the variable, a value its type can't
-  read; the strict number and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or
-  `DASHBOARD_USERNAME` as unset, so the config's value stays, and keeps every other variable's empty or blank value
+  read; every variable, and `EnvironmentSetting`'s, left out of the specs' environment by the build; the strict number
+  and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the
+  config's value stays, and keeps every other variable's empty or blank value
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,
@@ -1732,10 +1742,8 @@ These support helpers also live here (not test classes themselves):
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the
-  `IllegalArgumentException` that rejected it as its cause; `thrownByStart`, what an embedded agent's start threw,
-  stopping one that started anyway; and `skipWhileEnvironmentOverrides`, which has a spec of how options resolve
-  report each test ignored while the environment sets an `EnvVars` variable, as a developer's `.env` does for every
-  Test task, and `unlessEnvironmentOverrides`, a test's `enabledOrReasonIf` that does the same for one test
+  `IllegalArgumentException` that rejected it as its cause; and `thrownByStart`, what an embedded agent's start threw,
+  stopping one that started anyway
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a

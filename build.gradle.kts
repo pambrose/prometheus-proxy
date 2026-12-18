@@ -262,6 +262,7 @@ configureKotlin()
 configureTesting()
 configureLlmEvalsCheck()
 configureDotEnv()
+configureTestEnvironment()
 configureGrpc()
 configureDashboardIcons()
 configureSettingsSchema()
@@ -463,6 +464,39 @@ fun Project.configureDotEnv() {
 
   tasks.withType<Test>().configureEach { environment(vars) }
   tasks.withType<JavaExec>().configureEach { environment(vars) }
+}
+
+// Leaves the variables an agent or a proxy reads, EnvVars' and those fromEnvironment() reads, EnvironmentSetting's, out
+// of every Test task's environment, the subprojects' too, whether a .env or the shell sets them: the options read them
+// ahead of a config, so a developer's own settings failed the specs that check what a config gives, or had them skipped.
+// It's done as the task starts, not as it's configured, when reading the environment would store all of it in the
+// configuration cache, for every later run. The names come from the enums' sources, so a new one is left out too, and
+// the specs get them as a system property, for EnvVarsTest to check against the enums.
+fun Project.configureTestEnvironment() {
+  fun namesIn(
+    source: String,
+    entry: String,
+  ): Provider<List<String>> =
+    providers
+      .fileContents(layout.projectDirectory.file("src/main/kotlin/io/prometheus/$source"))
+      .asText
+      .map { text -> Regex(entry, RegexOption.MULTILINE).findAll(text).map { it.groupValues[1] }.toList() }
+
+  val names =
+    namesIn("common/EnvVars.kt", "^  ([A-Z][A-Z0-9_]+)(?:\\(.*\\))?,$")
+      .zip(namesIn("agent/EnvironmentSetting.kt", "^  [A-Z]+\\(\"([A-Z_]+)\",")) { own, embedded -> own + embedded }
+
+  allprojects {
+    tasks.withType<Test>().configureEach {
+      doFirst {
+        val removed = names.get().toSet()
+        with(this as Test) {
+          setEnvironment(environment.filterKeys { it !in removed })
+          systemProperty("removedEnvVars", removed.joinToString(","))
+        }
+      }
+    }
+  }
 }
 
 // The files outside the source sets that the specs read, by the tasks whose specs read them (configureTesting); see

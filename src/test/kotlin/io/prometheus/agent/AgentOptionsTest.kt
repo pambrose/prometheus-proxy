@@ -17,7 +17,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
-import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars.PROXY_HOSTNAME
 import io.prometheus.common.TestCerts
@@ -35,8 +34,6 @@ import java.io.File
 @Suppress("LargeClass")
 class AgentOptionsTest : StringSpec() {
   init {
-    skipWhileEnvironmentOverrides()
-
     // An embedded agent shares the host application's logging, so its logLevel sets only the io.prometheus loggers.
     // It set the root logger's level, so agent.logLevel = "warn" also silenced the host's own INFO logs.
     "an embedded agent's logLevel should set the io.prometheus loggers and leave the root logger alone" {
