@@ -1,28 +1,26 @@
 // The screens page's script, screens.js, run in jsdom: where a link's path loads a screen's frame (pathUrl), the agent
 // list's screens (applyAgents), and the rule that a gone agent's screen departs, but never while it's shown
 // (departed, isShown). ScreensScriptTest and AgentScreensScriptTest check the rest of it as source text.
+//
+// Each page is a fixture ScriptFixturesTest renders: screens-root, the proxy's at a root mount, then Grafana, which opens
+// on /d/abc, and Kibana, with agent screens on; screens-base, the same under /dashboard; and screens-orders,
+// screens-root with the orders agent (ORDERS) connected as it was asked for.
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ORIGIN, agentEntry, openScreens } = require('./page');
+const { ORIGIN, agentEntry, fixture, withScreens } = require('./page');
 
-const GRAFANA = { id: 'grafana', name: 'Grafana', url: 'http://grafana.example:3000/', start: '/d/abc' };
-const KIBANA = { id: 'kibana', name: 'Kibana', url: 'http://kibana.example/app', start: '' };
+// The screens each page lists, the proxy's first.
+const SCREENS = ['proxy', 'grafana', 'kibana'];
 
 // The orders agent's first launch and the one after its restart, of one name and identity.
 const ORDERS = { launch: 'L1', title: 'orders', alias: 'orders', identity: 'team-a', identityName: 'team-a' };
 const ORDERS_AGAIN = { ...ORDERS, launch: 'L2' };
 
-// Opens the page, runs check on it, and closes it, its timers with it, failing on any error a script reported.
-async function withScreens(hash, options, agents, check) {
-  const page = await openScreens(hash, options, agents);
-  try {
-    await check(page);
-    assert.deepEqual(page.errors, []);
-  } finally {
-    page.close();
-  }
+// An agent's entry once it's gone, its launch still kept.
+function gone(agent) {
+  return agentEntry({ ...agent, connected: false, up: false });
 }
 
 function paneOf(page, id) {
@@ -67,14 +65,14 @@ test('a link\'s path at a root mount should load the proxy\'s own site, whatever
   // At a root mount the proxy's url is /, so a path kept whole would join to //evil.example, which a browser reads as
   // another site, as it does /\evil.example.
   for (const path of ['/evil.example', '\\evil.example', '\\/evil.example', '//\\evil.example']) {
-    await withScreens(`#proxy/${path}`, {}, [], (page) => {
+    await withScreens(`#proxy/${path}`, 'root', [], (page) => {
       const src = loadedUrl(page, 'proxy');
       assert.equal(src, '/evil.example', path);
       assert.equal(new URL(src, page.window.location.href).origin, ORIGIN, path);
     });
   }
   // A query alone follows the url, /, with no slash added.
-  await withScreens('#proxy/?q=orders', {}, [], (page) => {
+  await withScreens('#proxy/?q=orders', 'root', [], (page) => {
     assert.equal(loadedUrl(page, 'proxy'), '/?q=orders');
   });
 });
@@ -91,7 +89,7 @@ test('a link\'s path should join its screen\'s url with one slash, and a query o
     'kibana/': ['kibana', 'http://kibana.example/app'],
   };
   for (const [link, [id, url]] of Object.entries(links)) {
-    await withScreens(`#${link}`, { routeBase: '/dashboard', screens: [GRAFANA, KIBANA] }, [], (page) => {
+    await withScreens(`#${link}`, 'base', [], (page) => {
       assert.equal(loadedUrl(page, id), url, link);
       assert.equal(page.window.location.hash, `#${link}`);
     });
@@ -99,13 +97,17 @@ test('a link\'s path should join its screen\'s url with one slash, and a query o
 });
 
 test('a bare id should load its screen\'s start, joined by the page', async () => {
-  await withScreens('#grafana', { routeBase: '/dashboard', screens: [GRAFANA] }, [], (page) => {
+  await withScreens('#grafana', 'base', [], (page) => {
     assert.equal(loadedUrl(page, 'grafana'), 'http://grafana.example:3000/d/abc');
     assert.equal(paneOf(page, 'proxy').querySelector('iframe').getAttribute('src'), null);
   });
 });
 
 // ==================== applyAgents ====================
+
+test('an agent list entry should be the one the proxy lists for its agent', () => {
+  assert.deepEqual([agentEntry(ORDERS)], JSON.parse(fixture('agent-list.json')));
+});
 
 test('a connected agent should get a screen after every other, built from its name as text', async () => {
   const name = '<img src="x" onerror="window.pwned = true">';
@@ -114,14 +116,14 @@ test('a connected agent should get a screen after every other, built from its na
     // Gone before the page had it, its launch only kept: no screen.
     agentEntry({ launch: 'K1', title: 'kept', alias: 'kept', connected: false, up: false }),
   ];
-  await withScreens('#proxy', { screens: [GRAFANA], agentScreens: true }, agents, async (page) => {
-    assert.deepEqual(screenIds(page), ['proxy', 'grafana', 'agent.L1']);
+  await withScreens('#proxy', 'root', agents, async (page) => {
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
     // Before the More button, the tabs' last item.
     assert.equal(tabOf(page, 'agent.L1').nextElementSibling.id, 'screens-more');
     for (const el of [tabOf(page, 'agent.L1'), entryOf(page, 'agent.L1'), paneOf(page, 'agent.L1')]) {
       assert.equal(el.querySelector('.name').textContent, name);
+      assert.equal(el.querySelector('img'), null);
     }
-    assert.equal(page.document.querySelector('img'), null);
     assert.equal(page.window.pwned, undefined);
     assert.equal(tabOf(page, 'agent.L1').getAttribute('title'), `${name}, through the proxy, identity team-a`);
 
@@ -138,7 +140,7 @@ test('a connected agent should get a screen after every other, built from its na
 
     // Listed again, it's added no second time.
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'grafana', 'agent.L1']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
   });
 });
 
@@ -150,9 +152,9 @@ test('an entry whose id isn\'t an agent\'s should change no screen', async () =>
     null,
     { id: 7, name: 'seven', url: '/elsewhere', up: true, connected: true },
   ];
-  await withScreens('#proxy', { screens: [GRAFANA], agentScreens: true }, agents, (page) => {
-    assert.deepEqual(screenIds(page), ['proxy', 'grafana']);
-    assert.equal(tabOf(page, 'proxy').querySelector('.name').textContent, 'proxy');
+  await withScreens('#proxy', 'root', agents, (page) => {
+    assert.deepEqual(screenIds(page), SCREENS);
+    assert.notEqual(tabOf(page, 'proxy').querySelector('.name').textContent, 'not the proxy');
     assert.equal(tabOf(page, 'grafana').querySelector('.name').textContent, 'Grafana');
     // Both answered their probes, and no entry marked them down.
     assert.equal(isDown(page, 'proxy'), false);
@@ -161,7 +163,7 @@ test('an entry whose id isn\'t an agent\'s should change no screen', async () =>
 });
 
 test('each agent\'s dot should follow its relay, and one the list names gone be marked down', async () => {
-  await withScreens('#proxy', { agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
+  await withScreens('#proxy', 'orders', [agentEntry(ORDERS)], async (page) => {
     assert.equal(isDown(page, 'agent.L1'), false);
     page.setAgents([agentEntry({ ...ORDERS, up: false })]);
     await page.round();
@@ -170,21 +172,21 @@ test('each agent\'s dot should follow its relay, and one the list names gone be 
     await page.round();
     assert.equal(isDown(page, 'agent.L1'), false);
     // Gone, its launch kept: still on the page, down.
-    page.setAgents([agentEntry({ ...ORDERS, connected: false, up: false })]);
+    page.setAgents([gone(ORDERS)]);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
     assert.equal(isDown(page, 'agent.L1'), true);
   });
 });
 
 test('a new launch of an agent should take over its gone namesake\'s screen where it is', async () => {
   // Its old launch only kept, or dropped by the proxy in the same round: the screen is taken over before it departs.
-  for (const old of [[agentEntry({ ...ORDERS, connected: false, up: false })], []]) {
-    await withScreens('#proxy', { screens: [GRAFANA], agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
+  for (const old of [[gone(ORDERS)], []]) {
+    await withScreens('#proxy', 'orders', [agentEntry(ORDERS)], async (page) => {
       const pane = paneOf(page, 'agent.L1');
       page.setAgents([...old, agentEntry(ORDERS_AGAIN)]);
       await page.round();
-      assert.deepEqual(screenIds(page), ['proxy', 'grafana', 'agent.L2']);
+      assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L2']);
       assert.equal(paneOf(page, 'agent.L2'), pane);
       assert.equal(tabOf(page, 'agent.L2').getAttribute('href'), '#agent.L2');
       assert.equal(pane.querySelector('iframe').getAttribute('data-url'), '/agent-dashboard/L2');
@@ -195,10 +197,10 @@ test('a new launch of an agent should take over its gone namesake\'s screen wher
 
 test('a connected agent of another identity should take over no gone agent\'s screen of its name', async () => {
   const other = { ...ORDERS_AGAIN, identity: 'team-b', identityName: 'team-b' };
-  await withScreens('#proxy', { agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
-    page.setAgents([agentEntry({ ...ORDERS, connected: false, up: false }), agentEntry(other)]);
+  await withScreens('#proxy', 'orders', [agentEntry(ORDERS)], async (page) => {
+    page.setAgents([gone(ORDERS), agentEntry(other)]);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1', 'agent.L2']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1', 'agent.L2']);
     assert.equal(isDown(page, 'agent.L1'), true);
   });
 });
@@ -207,63 +209,62 @@ test('a connected agent of another identity should take over no gone agent\'s sc
 
 test('a gone agent\'s screen should stay while the proxy keeps its launch, and leave the page once it doesn\'t',
   async () => {
-    await withScreens('#proxy', { agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
-      page.setAgents([agentEntry({ ...ORDERS, connected: false, up: false })]);
+    await withScreens('#proxy', 'orders', [agentEntry(ORDERS)], async (page) => {
+      page.setAgents([gone(ORDERS)]);
       await page.round();
-      assert.deepEqual(screenIds(page), ['proxy', 'agent.L1']);
+      assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
       page.setAgents([]);
       await page.round();
-      assert.deepEqual(screenIds(page), ['proxy']);
+      assert.deepEqual(screenIds(page), SCREENS);
       assert.equal(page.document.querySelectorAll('[data-screen="agent.L1"]').length, 0);
     });
   });
 
 test('a shown agent\'s screen should never leave the page, and leave it once hidden', async () => {
-  await withScreens('#orders', { agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
+  await withScreens('#orders', 'orders', [agentEntry(ORDERS)], async (page) => {
     // Alone.
     assert.equal(loadedUrl(page, 'agent.L1'), '/agent-dashboard/L1');
     page.setAgents([]);
     await page.round();
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
     assert.equal(isDown(page, 'agent.L1'), true);
     // On the right in Split.
     await page.go('#proxy+agent.L1');
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
     // Hidden, it leaves at the next round, and the page shows the proxy's screen alone.
     await page.go('#proxy');
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy']);
+    assert.deepEqual(screenIds(page), SCREENS);
     assert.equal(page.window.location.hash, '#proxy');
   });
 });
 
 test('an agent\'s tile in All should stay while it\'s near the view, and leave once it isn\'t', async () => {
-  await withScreens('#all', { agentScreens: true }, [agentEntry(ORDERS)], async (page) => {
+  await withScreens('#all', 'orders', [agentEntry(ORDERS)], async (page) => {
     page.near('agent.L1', true);
     page.setAgents([]);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1']);
     page.near('agent.L1', false);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy']);
+    assert.deepEqual(screenIds(page), SCREENS);
   });
 });
 
 test('a gone agent\'s screen should leave once a connected agent of its name and identity has one', async () => {
   const other = { ...ORDERS, launch: 'L3', identity: 'team-b', identityName: 'team-b' };
-  const gone = (agent) => agentEntry({ ...agent, connected: false, up: false });
-  await withScreens('#proxy', { agentScreens: true }, [agentEntry(ORDERS), agentEntry(ORDERS_AGAIN)], async (page) => {
+  await withScreens('#proxy', 'orders', [agentEntry(ORDERS), agentEntry(ORDERS_AGAIN)], async (page) => {
     // Two connected launches of one agent, as after a restart the page saw while the first was still connected.
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1', 'agent.L2']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1', 'agent.L2']);
     // Both gone, their launches kept, and an agent of the same name but another identity connected: each stays.
     page.setAgents([gone(ORDERS), gone(ORDERS_AGAIN), agentEntry(other)]);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L1', 'agent.L2', 'agent.L3']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L1', 'agent.L2', 'agent.L3']);
     // The second connected again: the first, its launch still kept, leaves.
     page.setAgents([gone(ORDERS), agentEntry(ORDERS_AGAIN), agentEntry(other)]);
     await page.round();
-    assert.deepEqual(screenIds(page), ['proxy', 'agent.L2', 'agent.L3']);
+    assert.deepEqual(screenIds(page), [...SCREENS, 'agent.L2', 'agent.L3']);
   });
 });

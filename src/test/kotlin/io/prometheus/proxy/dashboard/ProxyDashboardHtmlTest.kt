@@ -31,6 +31,7 @@ import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
+import io.prometheus.proxy.dashboard.DashboardFixtures.pushedIds
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -103,8 +104,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
 
       // Each region is swapped independently by id, which is what lets one frame update the list and
       // the detail pane without re-rendering the page: the status bar, the agent list, and the detail pane, each once.
-      val pushed = Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(html).map { it.groupValues[1] }.toList()
-      pushed shouldContainExactlyInAnyOrder
+      pushedIds(html) shouldContainExactlyInAnyOrder
         [DashboardPage.STATUS_ID, ProxyDashboardHtml.AGENT_LIST_ID, ProxyDashboardHtml.DETAIL_ID]
     }
 

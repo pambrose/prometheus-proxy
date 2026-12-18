@@ -3,16 +3,9 @@
 package io.prometheus.proxy.relay
 
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.common.dashboard.ScrapeNowResult
-import io.prometheus.grpc.dashboardUpdate
-import io.prometheus.grpc.relayScrapeSummary
-import io.prometheus.grpc.scrapeNowReply
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Duration.Companion.seconds
@@ -34,22 +27,9 @@ class AgentRelayRegistryScrapeNowTest : StringSpec() {
       runTest {
         val r = registry().apply { register("1", "L1", "a", "") }
         val requests = r.openRequests("1")!!
-        val g = r.openUpdates("1")
         val timeout = 5.seconds
-        launch {
-          delay(timeout)
-          val reply =
-            scrapeNowReply {
-              requestId = requests.receive().scrapeNow.requestId
-              summary = relayScrapeSummary {
-                path = "/p"
-                statusCode = 200
-              }
-            }
-          r.apply("1", g, dashboardUpdate { scrapeNow = reply }).shouldBeNull()
-        }
-        val result = async { r.scrapeNow("L1", "/p", "c", timeout) }
-        result.await().shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "/p"
+        answerScrapeNow(r, "1", r.openUpdates("1"), requests, after = timeout)
+        r.scrapeNow("L1", "/p", "c", timeout).shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "/p"
         currentTime shouldBe timeout.inWholeMilliseconds
       }
     }

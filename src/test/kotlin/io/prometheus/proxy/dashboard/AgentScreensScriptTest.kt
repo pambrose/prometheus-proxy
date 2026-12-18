@@ -142,7 +142,6 @@ class AgentScreensScriptTest : StringSpec() {
       body("removeScreen").apply {
         this shouldContain "if (sizer) sizer.unobserve(pane.querySelector('.view'));"
         this shouldContain "loader.unobserve(pane);"
-        this shouldContain "pane.remove();"
         this shouldContain "tabs[id].remove();"
         this shouldContain "menuItems[id].parentNode.remove();"
         this shouldContain "ids.splice(ids.indexOf(id), 1);"
@@ -168,7 +167,6 @@ class AgentScreensScriptTest : StringSpec() {
     // pane.
     "an entry or a load queued for a removed screen's pane should be passed over" {
       js.substringAfter("var loader = new IntersectionObserver(").substringBefore("}, {").apply {
-        this shouldContain "if (panes[id] !== entry.target) return;"
         shouldPrecede(
           "var id = entry.target.getAttribute('data-screen');",
           "if (panes[id] !== entry.target) return;",
@@ -176,7 +174,6 @@ class AgentScreensScriptTest : StringSpec() {
         )
       }
       body("tellShown").apply {
-        this shouldContain "if (!panes[id]) return;"
         shouldPrecede("if (!panes[id]) return;", "var frame = frameOf(id);")
       }
     }
@@ -193,7 +190,6 @@ class AgentScreensScriptTest : StringSpec() {
       body("fillPicker").apply {
         this shouldContain "var version = String(screensVersion);"
         this shouldContain "if (picker.getAttribute('data-filled') === version) return;"
-        this shouldContain "picker.textContent = '';"
         this shouldContain "ids.forEach(function (id) { addOption(picker, id, nameOf(id)); });"
         this shouldContain "picker.value = own;"
         this shouldContain "picker.setAttribute('data-filled', version);"
@@ -240,7 +236,6 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "if (second === from) second = to;"
       }
       body("relaunch").apply {
-        this shouldContain "rekey(from, id);"
         this shouldContain "nameScreen(id, String(entry.name));"
         this shouldContain "frame.setAttribute('data-url', url);"
         this shouldContain "frame.setAttribute('data-start', url);"
@@ -316,7 +311,6 @@ class AgentScreensScriptTest : StringSpec() {
       body("addOption").apply {
         this shouldContain "id.indexOf(AGENT_ID_PREFIX) !== 0"
         this shouldContain "picker.querySelector('optgroup')"
-        this shouldContain "element('optgroup')"
         this shouldContain "setAttribute('label', RELAYED_GROUP)"
         this shouldContain "newOption(id, name)"
         shouldPrecede("querySelector('optgroup')", "element('optgroup')")

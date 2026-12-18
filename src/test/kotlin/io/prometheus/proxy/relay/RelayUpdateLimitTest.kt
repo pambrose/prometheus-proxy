@@ -27,13 +27,9 @@ class RelayUpdateLimitTest : StringSpec() {
   private fun ServerServiceDefinition.updatesMethod(): MethodDescriptor<DashboardUpdate, Empty> =
     getMethod(updatesName).methodDescriptor as MethodDescriptor<DashboardUpdate, Empty>
 
-  // An update of [size] bytes on the wire: a tag byte, the agent ID's length, of one to three bytes, and the agent ID.
+  // An update of [size] bytes on the wire: a tag byte, the agent ID's length, and the agent ID.
   private fun updateOfSize(size: Int): DashboardUpdate =
-    (size - 2 downTo 0)
-      .asSequence()
-      .map { length -> dashboardUpdate { agentId = "a".repeat(length) } }
-      .first { it.serializedSize <= size }
-      .also { it.serializedSize shouldBe size }
+    messageOfSize(size) { dashboardUpdate { agentId = "a".repeat(it) } }
 
   private val atLimit = updateOfSize(RelayCodec.MAX_MESSAGE_BYTES)
   private val pastLimit = updateOfSize(RelayCodec.MAX_MESSAGE_BYTES + 1)

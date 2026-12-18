@@ -171,19 +171,17 @@ class RelayCopyTest : StringSpec() {
       fun row(
         path: String,
         bytes: Int,
-      ): DashboardUpdate {
-        fun sized(urlChars: Int) =
-          dashboardUpdate {
-            paths =
-              relayPaths {
-                paths +=
-                  relayPath {
-                    this.path = path
-                    url = "x".repeat(urlChars)
-                  }
-              }
-          }
-        return sized(bytes).let { sized(bytes - (it.serializedSize - bytes)) }.also { it.serializedSize shouldBe bytes }
+      ) = messageOfSize(bytes) { urlChars ->
+        dashboardUpdate {
+          paths =
+            relayPaths {
+              paths +=
+                relayPath {
+                  this.path = path
+                  url = "x".repeat(urlChars)
+                }
+            }
+        }
       }
       copy.apply(row("past", RelayCodec.MAX_MESSAGE_BYTES + 1)).shouldBeFalse()
       copy.apply(row("at", RelayCodec.MAX_MESSAGE_BYTES)).shouldBeTrue()

@@ -33,13 +33,10 @@ import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.scriptTags
-import io.prometheus.common.dashboard.scriptText
 import io.prometheus.grpc.DashboardRequest
-import io.prometheus.grpc.ScrapeNowRequest
-import io.prometheus.grpc.dashboardUpdate
-import io.prometheus.grpc.relayScrapeSummary
-import io.prometheus.grpc.scrapeNowReply
+import io.prometheus.proxy.dashboard.DashboardFixtures.pushedIds
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.answerScrapeNow
 import io.prometheus.proxy.relay.OpenPages
 import io.prometheus.proxy.relay.RelayCopy
 import io.prometheus.proxy.relay.RelayFootprint
@@ -50,9 +47,7 @@ import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -118,44 +113,9 @@ class RelayPagesTest : StringSpec() {
   private fun statusBar(seq: Int) =
     """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="$seq""""
 
-  // The ids of the regions a frame replaces out of band.
-  private fun pushedIds(frame: String): List<String> =
-    Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
-
   // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
   private fun subjectOf(page: String): String =
     scriptTags(page).last().second.shouldNotBeNull().getValue("subject").jsonPrimitive.content
-
-  // Agent [agentId] answering the next Scrape now [requests] brings, on its update stream [generation]: a scrape of the
-  // path that went as [outcome] says, or, with a [refusal], refused for it. The request it answered.
-  private fun CoroutineScope.answerScrapeNow(
-    registry: AgentRelayRegistry,
-    agentId: String,
-    generation: Long,
-    requests: ReceiveChannel<DashboardRequest>,
-    outcome: String = "success",
-    refusal: String? = null,
-  ): Deferred<ScrapeNowRequest> =
-    async {
-      val request = requests.receive().scrapeNow
-      val reply =
-        scrapeNowReply {
-          requestId = request.requestId
-          if (refusal == null) {
-            summary =
-              relayScrapeSummary {
-                path = request.path
-                statusCode = 200
-                this.outcome = outcome
-              }
-          } else {
-            refusedStatus = 404
-            refusedReason = refusal
-          }
-        }
-      registry.apply(agentId, generation, dashboardUpdate { scrapeNow = reply }).shouldBeNull()
-      request
-    }
 
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {
@@ -564,7 +524,6 @@ class RelayPagesTest : StringSpec() {
     // which would have every viewer's page drop each frame as stale.
     "a hostile agent name should be escaped in the page and its frames, and forge no frame's number" {
       val name = """x" data-view="0" <b>"""
-      val frameNumber = Regex(FRAME_NUMBER.find(scriptText("dashboard.js")).shouldNotBeNull().groupValues[1])
 
       fun String.shouldHoldNameEscaped() {
         this shouldNotContain "<b>"
@@ -576,7 +535,10 @@ class RelayPagesTest : StringSpec() {
         page().shouldHoldNameEscaped()
         pages.frame(RelayView(LAUNCH, AgentPageView(seq = seq)), null, BASE).text.apply {
           shouldHoldNameEscaped()
-          frameNumber.find(this).shouldNotBeNull().groupValues[1] shouldBe "$seq"
+          // The number dashboard.js reads is the first tag's, which the name, escaped, can't add to
+          // (dashboard.test.js).
+          Regex("""${DashboardPage.VIEW_ATTR}="([^"]*)"""").findAll(substringBefore('>')).map { it.groupValues[1] }
+            .toList() shouldBe ["$seq"]
         }
       }
 
@@ -632,8 +594,5 @@ class RelayPagesTest : StringSpec() {
     const val RELAY_BASE = "$BASE/${RelayPages.RELAY_SEGMENT}/$LAUNCH"
     const val MAX_FIELD = 1_000
     const val MAX_PATHS = 100
-
-    // dashboard.js's match of a frame's number, the regex literal it execs on each frame.
-    val FRAME_NUMBER = Regex("""/(\^<span[^\n]*?)/\.exec""")
   }
 }

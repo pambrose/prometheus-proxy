@@ -137,7 +137,6 @@ class DashboardScriptTest : StringSpec() {
       body("scrapeNow").apply {
         this shouldContain "scrapeSeq += 1;\n    var mine = scrapeSeq;"
         // On the response, before a 401's reload, and again once its body is in, or it fails.
-        this shouldContain "if (mine !== scrapeSeq) return null;"
         shouldPrecede("if (mine !== scrapeSeq) return null;", "window.dashboardBar.sessionEnded(")
         this shouldContain
           "if (answer && mine === scrapeSeq) showScrapeAnswer(panel, path, answer.response, answer.body);"
@@ -199,7 +198,6 @@ class DashboardScriptTest : StringSpec() {
     // again when the timer ran out: two announces, and the count said twice.
     "a Problems only change should apply the filter once, in place of a search still waiting" {
       js.substringAfter("addEventListener('change', function (evt) {").substringBefore("});").apply {
-        this shouldContain "clearTimeout(filterTimer);"
         shouldPrecede("clearTimeout(filterTimer);", "applyFilter();")
       }
     }
@@ -605,7 +603,6 @@ class DashboardScriptTest : StringSpec() {
       val makeFragment = htmx.substringAfter("#makeFragment(text) {").substringBefore("\n        }\n")
       val cutHead = """response = response.replace(/<head(\s[^>]*)?>[\s\S]*?<\/head>/i"""
       makeFragment shouldContain cutHead
-      makeFragment shouldContain "this.#processScripts(fragment);"
       makeFragment.shouldPrecede(cutHead, "this.#processScripts(fragment);")
       // A history restore swaps the refetched page with this, into <body>.
       htmx.substringAfter("async #restoreHistory(").substringBefore("#resolveHistoryAction(") shouldContain

@@ -20,15 +20,23 @@ import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import com.google.protobuf.Empty
+import com.google.protobuf.MessageLite
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.ScrapeNowRequest
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayPaths
+import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.relayStart
+import io.prometheus.grpc.scrapeNowReply
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -40,6 +48,7 @@ import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.shouldBe
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
@@ -235,6 +244,54 @@ internal fun AgentRelayRegistry.feed(
   generation: Long,
   updates: List<DashboardUpdate>,
 ) = updates.forEach { apply(agentId, generation, it).shouldBeNull() }
+
+/**
+ * The message [build] makes with a string of the length that brings it to [size] bytes on the wire. Each character
+ * past that length is a byte, as long as the lengths' varints keep their width, as they do from 16,384 to 2,097,151.
+ */
+internal fun <T : MessageLite> messageOfSize(
+  size: Int,
+  build: (Int) -> T,
+): T {
+  val overhead = build(size).serializedSize - size
+  return build(size - overhead).also { it.serializedSize shouldBe size }
+}
+
+/**
+ * Agent [agentId] answering the next Scrape now [requests] brings, [after] it comes, on its update stream
+ * [generation]: a scrape of the path that went as [outcome] says, or, with a [refusal], refused for it. The request it
+ * answered.
+ */
+internal fun CoroutineScope.answerScrapeNow(
+  registry: AgentRelayRegistry,
+  agentId: String,
+  generation: Long,
+  requests: ReceiveChannel<DashboardRequest>,
+  outcome: String = "success",
+  refusal: String? = null,
+  after: Duration = Duration.ZERO,
+): Deferred<ScrapeNowRequest> =
+  async {
+    delay(after)
+    val request = requests.receive().scrapeNow
+    val reply =
+      scrapeNowReply {
+        requestId = request.requestId
+        if (refusal == null) {
+          summary =
+            relayScrapeSummary {
+              path = request.path
+              statusCode = 200
+              this.outcome = outcome
+            }
+        } else {
+          refusedStatus = 404
+          refusedReason = refusal
+        }
+      }
+    registry.apply(agentId, generation, dashboardUpdate { scrapeNow = reply }).shouldBeNull()
+    request
+  }
 
 /** The streams an agent opened to relay its dashboard: the requests the registry sends, and its updates' generation. */
 internal class AgentStreams(

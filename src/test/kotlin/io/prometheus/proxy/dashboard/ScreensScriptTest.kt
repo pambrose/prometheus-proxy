@@ -437,9 +437,11 @@ class ScreensScriptTest : StringSpec() {
     // While the menu is open, a screen going down or up changes More's label, "More 9" to "More 10" or "· 2 down"
     // appearing, which moves its right edge, and the menu, placed only as it opened, was left where the edge had been.
     "an open menu should follow More's right edge as its label changes" {
-      body("updateMore") shouldContain "if (menuOpen()) placeMenuSoon();"
-      body("updateMore").shouldPrecede("labelMore(", "placeMenuSoon();")
-      body("updateMore").shouldPrecede("more.hidden =", "placeMenuSoon();")
+      body("updateMore").apply {
+        this shouldContain "if (menuOpen()) placeMenuSoon();"
+        shouldPrecede("labelMore(", "placeMenuSoon();")
+        shouldPrecede("more.hidden =", "placeMenuSoon();")
+      }
       // Once a frame, so a burst of changes lays the page out once, and only if the menu is still open by then.
       body("placeMenuSoon").apply {
         this shouldContain "if (placing) return;"
@@ -526,15 +528,12 @@ class ScreensScriptTest : StringSpec() {
     // its right pane then set to prometheus, became #nope+grafana again once nope connected.
     "a link to an agent the page lacks should be followed whole once listed, unless the reader moved on" {
       body("parseLink").apply {
-        this shouldContain "wanted = null;"
         this shouldContain "if (agentList && parts.some(function (pane) { return pane.missing; })) wanted = text;"
         shouldPrecede("wanted = null;", "wanted = text;")
       }
       body("paneOf") shouldNotContain "wanted"
       for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
       js.substringAfter("stage.addEventListener('change', function (evt) {").substringBefore("\n  });").apply {
-        this shouldContain "if (!panes[picked]) return;"
-        this shouldContain "wanted = null;"
         shouldPrecede("if (!panes[picked]) return;", "wanted = null;", "if (own === first) {")
       }
       body("screensChanged").apply {
@@ -564,8 +563,6 @@ class ScreensScriptTest : StringSpec() {
       }
       // A link whose render fails still leaves the page checking its screens and asking for the agent list.
       body("becomeThePage").apply {
-        this shouldContain "startProbing();"
-        this shouldContain "follow(parseLink(link || PROXY_ID));"
         shouldPrecede("startProbing();", "follow(parseLink(link || PROXY_ID));")
       }
     }

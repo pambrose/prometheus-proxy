@@ -5,37 +5,28 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage, settle } = require('./page');
-
-// The values the proxy's dashboard hands its script (DashboardScript.config).
-const CONFIG = {
-  subject: 'proxy',
-  layouts: { paths: 'path', activity: 'activity', settings: 'settings' },
-  defaultLayout: 'agent',
-  selectionSegment: 'agents',
-};
+const { CONFIGS, openPage, settle, withPage } = require('./page');
 
 // A pushed frame, its status region first, stamped with view, as ProxyDashboardHtml renders one; rest after it.
 function frame(view, rest = '') {
   return `<span class="bar-right" id="status-bar" hx-swap-oob="true" data-view="${view}"></span>${rest}`;
 }
 
-// The proxy's dashboard at /dashboard/agents/a1?q=orders, its socket at /dashboard/events, connected, with what it
-// sent.
-async function connectedPage() {
+// Runs check on the proxy's dashboard at /dashboard/agents/a1?q=orders, its socket at /dashboard/events, connected,
+// with what it sent.
+async function withConnectedPage(check) {
   const page = openPage({
     pathAndHash: '/dashboard/agents/a1?q=orders',
-    body: '<div id="conn-announce" role="status" aria-live="polite"></div>',
-    bodyAttrs: ' hx-ws:connect="/dashboard/events"',
+    body: '<body hx-ws:connect="/dashboard/events"><div id="conn-announce" role="status" aria-live="polite"></div></body>',
     script: 'dashboard.js',
-    config: CONFIG,
+    config: CONFIGS.proxyDashboard,
   });
   const sent = [];
   const socket = { readyState: page.window.WebSocket.OPEN, send: (message) => sent.push(JSON.parse(message)) };
   page.document.body.dispatchEvent(
     new page.window.CustomEvent('htmx:ws:after:connection', { detail: { connection: { socket } } }));
   await settle();
-  return { page, sent };
+  await withPage(page, () => check(page, sent));
 }
 
 // Whether the page drops data, a message its socket brought.
@@ -49,21 +40,16 @@ function drops(page, data) {
 }
 
 test('a page should number each message it sends, with its selection, view, and filter', async () => {
-  const { page, sent } = await connectedPage();
-  try {
-    assert.deepEqual(sent, [{ select: 'a1', layout: 'agent', seq: 1, search: '?q=orders' }]);
+  await withConnectedPage((page, sent) => {
+    assert.deepEqual(sent, [{ select: 'a1', layout: 'AGENT', seq: 1, search: '?q=orders' }]);
     page.window.history.pushState(null, '', '/dashboard/paths');
     page.window.dispatchEvent(new page.window.PopStateEvent('popstate'));
-    assert.deepEqual(sent[1], { select: null, layout: 'path', seq: 2, search: '' });
-    assert.deepEqual(page.errors, []);
-  } finally {
-    page.close();
-  }
+    assert.deepEqual(sent[1], { select: null, layout: 'PATH', seq: 2, search: '' });
+  });
 });
 
 test('a frame stamped below the page\'s count should be dropped, by the stamp on its first tag alone', async () => {
-  const { page } = await connectedPage();
-  try {
+  await withConnectedPage((page) => {
     // The page has sent message 1.
     assert.equal(drops(page, frame(0)), true);
     assert.equal(drops(page, frame(1)), false);
@@ -79,8 +65,5 @@ test('a frame stamped below the page\'s count should be dropped, by the stamp on
     page.window.dispatchEvent(new page.window.PopStateEvent('popstate'));
     assert.equal(drops(page, frame(1)), true);
     assert.equal(drops(page, frame(2)), false);
-    assert.deepEqual(page.errors, []);
-  } finally {
-    page.close();
-  }
+  });
 });

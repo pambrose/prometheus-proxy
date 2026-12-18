@@ -1091,6 +1091,10 @@ Five support helpers also live here (not test classes themselves):
   the relay glyph (`relayGlyph`), the words, its identity in its titles (`relayedTitle`) and on its pane, its namesake
   on its pane, and its own
   option in its picker's group, made only where the picker has none (`addOption`), and put after every other screen
+- **ScriptFixturesTest** (`dashboard/`) — the fixtures the dashboard script tests run the scripts on
+  (`src/test/js/fixtures`), each what the proxy renders: the screens page's body at a root mount and under
+  `/dashboard`, and with an agent connected; the agent list's JSON; and the `data-config` of `screens.js` and of the
+  proxy's `dashboard.js`; `UPDATE_JS_FIXTURES=true` has it write them
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -1273,14 +1277,16 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardFixtures** (`dashboard/`) — builders for the dashboard view models (`pathView`, `departedPathView`,
   `departure`, `agentView`, `scrapeRecord`, `activityEntry`, `snapshot`) with every field defaulted, `labelsOf` (a
   path's labels as the proxy keeps them once it registers), `scrapeResponse` (an agent's successful answer),
-  `iconLinks` (a Prometheus and a Grafana link shown as icons), and `renderFullPage` for the page a GET serves, shared
+  `iconLinks` (a Prometheus and a Grafana link shown as icons), `pushedIds` (the regions a frame replaces out of band),
+  and `renderFullPage` for the page a GET serves, shared
   by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
   test names only the field it is about
 - **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
   `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
   `relayCopyBytes()` (what a copy with no budget holds of a state),
   `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
-  `fullStateUpdates()` (a full state's start, paths, and end), `OpenPages` (the pages open in a registry, whose
+  `fullStateUpdates()` (a full state's start, paths, and end), `messageOfSize()` (a message of a size on the wire),
+  `answerScrapeNow()` (an agent answering the next Scrape now), `OpenPages` (the pages open in a registry, whose
   `connect` registers a watched agent, opens its streams, and feeds it a state, `AgentStreams`), the registry's `feed`,
   `withoutRetryMarks()`, `UpdateClock`, a clock that reads the next update's send time (plus a set skew), and
   `TestClock`, a wall clock a spec moves, with the monotonic clock beside it (`ticks`), which `advance` moves with it
@@ -2344,22 +2350,25 @@ each `*.test.js`. CI's `build` job runs it after `make js-check`, as `make ci-bu
 locally and fails in CI. Gradle runs none of it, and none of it counts toward Kover's coverage.
 
 Support: **page.js** — a page in jsdom that loads `bar.js`, then a page's script, from
-`src/main/resources/io/prometheus/dashboard`, each with its `data-config`, once the body is parsed, as the page's
-deferred tags do; the screens page's markup as `ScreensHtml` renders it, whose ids `DashboardScriptContractTest` holds
-to Kotlin's; a `fetch` that answers the agent list with what a test sets and each probe as answered, a `matchMedia`, and
-an `IntersectionObserver` a test fires (`near`), which jsdom lacks; and the errors jsdom reports, an uncaught one in a
-script's handler among them, which each test expects empty. jsdom has no `BroadcastChannel`, so a page opened with a
-link is the page at once.
+`src/main/resources/io/prometheus/dashboard`, each with the `data-config` the proxy gives it, once the body is parsed,
+as the page's deferred tags do (`openPage`; `withPage` closes it, and `withScreens` opens the screens page); a `fetch`
+that answers the agent list, at the stage's `data-agent-list`, with what a test sets and each probe as answered, a
+`matchMedia`, and an `IntersectionObserver` a test fires (`near`), which jsdom lacks; and the errors jsdom reports, an
+uncaught one in a script's handler among them, which each test expects empty. jsdom has no `BroadcastChannel`, so a
+page opened with a link is the page at once. **fixtures/** — the pages' bodies, the agent list, and the scripts'
+configs, as the proxy renders them, which `ScriptFixturesTest` holds them to, so a change to what a script reads fails
+there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest' --rerun` writes them again).
 
 - **screens.test.js** — `screens.js`: a link's path at a root mount, whatever slashes or backslashes it starts with,
   loading the proxy's own site, never another (`pathUrl`), and a path joined to its screen's url with one slash, a query
-  or fragment alone with none, an empty one the url itself, and a bare id loading its screen's start; the agent list
-  (`applyAgents`) adding a connected agent's screen once, after every other, built from its name as text, and none for
-  a launch only kept, applying no entry whose id isn't an agent's, setting each dot by its relay and marking down an
-  agent it names gone, and a new launch taking over its gone namesake's screen where it is, its old launch kept or
-  dropped in the same round, never one of another identity; and a gone agent's screen departing (`departed`) once the
-  proxy no longer keeps its launch, or a connected agent of its name and identity has a screen, never while it's shown
-  (`isShown`): alone, Split's right one, or a tile near All's view, leaving at a later round once hidden.
+  or fragment alone with none, an empty one the url itself, and a bare id loading its screen's start; an agent list
+  entry as the proxy lists one; the agent list (`applyAgents`) adding a connected agent's screen once, after every
+  other, built from its name as text, and none for a launch only kept, applying no entry whose id isn't an agent's,
+  setting each dot by its relay and marking down an agent it names gone, and a new launch taking over its gone
+  namesake's screen where it is, its old launch kept or dropped in the same round, never one of another identity; and a
+  gone agent's screen departing (`departed`) once the proxy no longer keeps its launch, or a connected agent of its name
+  and identity has a screen, never while it's shown (`isShown`): alone, Split's right one, or a tile near All's view,
+  leaving at a later round once hidden.
 - **dashboard.test.js** — `dashboard.js`: each message the page sends numbered, with its selection, view, and filter,
   and a frame stamped below the count dropped, by the stamp on its first tag alone, which neither a later tag's nor an
   escaped one in the status region's own attributes can stand in for.
