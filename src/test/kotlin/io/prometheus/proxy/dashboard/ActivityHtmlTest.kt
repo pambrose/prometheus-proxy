@@ -15,6 +15,7 @@ import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.dashboard.DashboardFixtures.activityEntry
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The Activity view, [ActivityHtml]: the feed's table, its tags and bursts, its Identity column, its search and empty
@@ -68,7 +69,7 @@ class ActivityHtmlTest : StringSpec() {
       headers(html) shouldBe ["Time", "Event", "Agent", "Path", "Detail"]
       html shouldContain "<time datetime="
       firstRow(html).drop(1) shouldBe ["connected", "agent-east", DashboardPage.DASH, "From 10.0.1.14:5555"]
-      (html.indexOf("From 10.0.1.14:5555") < html.indexOf("/orders_metrics")) shouldBe true
+      html.shouldPrecede("From 10.0.1.14:5555", "/orders_metrics")
     }
 
     // A take-over is news but no fault: a redeploy takes over every path its old agent held.
@@ -179,7 +180,7 @@ class ActivityHtmlTest : StringSpec() {
       page shouldContain """<form action="/dashboard/activity" method="get" class="filters" role="search">"""
       page shouldContain """aria-label="Filter activity""""
       page shouldContain """value="east""""
-      (page.indexOf("<form action") < page.indexOf("""id="${ProxyDashboardHtml.ACTIVITY_ID}"""")) shouldBe true
+      page.shouldPrecede("<form action", """id="${ProxyDashboardHtml.ACTIVITY_ID}"""")
     }
 
     // ==================== Column guide ====================
@@ -207,10 +208,12 @@ class ActivityHtmlTest : StringSpec() {
 
     "the column guide should follow the search, ahead of the pushed table, and no push carry it" {
       val page = activityPage()
-      val guide = page.indexOf("""<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""")
 
-      (page.indexOf("</form>") in 0..<guide) shouldBe true
-      (guide < page.indexOf("""id="${ProxyDashboardHtml.ACTIVITY_ID}"""")) shouldBe true
+      page.shouldPrecede(
+        "</form>",
+        """<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""",
+        """id="${ProxyDashboardHtml.ACTIVITY_ID}"""",
+      )
       activityPush(authEnabled = true).apply {
         this shouldNotContain DashboardPage.COLUMN_GUIDE_ID
         this shouldNotContain "<dt>"

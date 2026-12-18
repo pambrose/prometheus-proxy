@@ -4,7 +4,6 @@ package io.prometheus.agent.dashboard
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -42,6 +41,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TestTimeSource
+import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * [AgentDashboardHtml]: the agent dashboard's markup, from snapshots built with [AgentDashboardFixtures]. Every value
@@ -380,7 +380,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain "&lt;script&gt;x&lt;/script&gt;"
         this shouldNotContain "<script>x</script>"
         ["Time", "Event", "Path", "Detail"].forEach { this shouldContain "<dt>$it</dt>" }
-        this.indexOf("connect failed") shouldBeLessThan this.indexOf(">registered<")
+        shouldPrecede("connect failed", ">registered<")
       }
     }
 
@@ -416,10 +416,12 @@ class AgentDashboardHtmlTest : StringSpec() {
     // dashboard-constraints.md: under the search, where no push reaches it, so it stays open as #activity is replaced.
     "the Activity view's column guide should follow the search, ahead of the pushed table, and no push carry it" {
       val page = activityPage()
-      val guide = page.indexOf("""<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""")
 
-      (page.indexOf("</form>") in 0..<guide) shouldBe true
-      (guide < page.indexOf("""id="${AgentDashboardHtml.ACTIVITY_ID}"""")) shouldBe true
+      page.shouldPrecede(
+        "</form>",
+        """<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""",
+        """id="${AgentDashboardHtml.ACTIVITY_ID}"""",
+      )
       AgentLayout.entries.forEach { layout ->
         AgentDashboardHtml.pushFragment(snapshot(activity = activity), AgentView(layout), "/dashboard").apply {
           this shouldNotContain DashboardPage.COLUMN_GUIDE_ID
@@ -519,7 +521,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         val tail = substringAfter("""<div class="bar-tail">""", missingDelimiterValue = "")
         tail shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}""""
         tail shouldContain """<div class="bar-end">"""
-        indexOf("""<nav class="nav"""") shouldBeLessThan indexOf("""<div class="bar-tail">""")
+        shouldPrecede("""<nav class="nav"""", """<div class="bar-tail">""")
       }
     }
 

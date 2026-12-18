@@ -80,7 +80,7 @@ class AgentMetricsTest : StringSpec() {
       every { agent.isConnectedToProxy } returns true
       every { agent.grpcService.proxyWantsRelay } returns true
       every { agent.relay } returns mockk<AgentRelay>(relaxed = true)
-      every { agent.options.metricsSources } returns [SOURCE_CONFIG]
+      agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
     }
 
   // A sampled gauge's values, by launch_id.
@@ -641,7 +641,7 @@ class AgentMetricsTest : StringSpec() {
       val withSources =
         mockAgentForMetrics().also { agent ->
           every { agent.launchId } returns "sources-launch-id"
-          every { agent.options.metricsSources } returns [SOURCE_CONFIG]
+          agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
           // Through a local, as above
           val service = agent.agentHttpService
           every { service.stuckSourceCount } returns 2
@@ -649,7 +649,7 @@ class AgentMetricsTest : StringSpec() {
       val idle =
         mockAgentForMetrics().also { agent ->
           every { agent.launchId } returns "idle-launch-id"
-          every { agent.options.metricsSources } returns [SOURCE_CONFIG]
+          agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
         }
       opened(AgentMetrics(withSources))
       opened(AgentMetrics(idle))

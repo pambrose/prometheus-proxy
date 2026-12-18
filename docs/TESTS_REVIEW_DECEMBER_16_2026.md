@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 69 fixed, 3 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 70 fixed, 2 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -11,7 +11,8 @@ defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #
 with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
 #37, and #68 in #794, step 8, #68 with #784, and the agent half of #38; #5, #6, #16, #29, #31, #32, #33, and #66 in
 #795, step 7; #55, #56, and #57 in #796, step 11, and part of #72; #19, #22, #39, #40, #41, #42, #43, #44, and #69 in
-#797, step 9; and #3, #14, #15, #51, #52, #53, and #54 in #798, step 10, and part of #71.
+#797, step 9; #3, #14, #15, #51, #52, #53, and #54 in #798, step 10, and part of #71; and #70 in #799, with what #5 and
+#40 left.
 
 **Date:** 2026-12-16
 
@@ -99,7 +100,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ✅ |
 | 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ✅ |
 | 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ✅ |
-| 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ⬜ |
+| 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ✅ |
 | 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ⬜ |
 | 72 | `misc/` checks and the subprojects: smaller gaps and fragile parsers | Mixed | Docs checks | low | ⬜ |
 
@@ -401,7 +402,9 @@ returns 3`), and assert the target saw more than one request, so the test shows 
 
 **Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest`'s mock agent builder takes the scrape timeout, so
 the retry-bound test keeps its retries and asserts the target saw more than one request, and the timed-out and
-trust-store tests no longer chain their stubs; `docs/TESTING.md`'s MockK section explains the trap.
+trust-store tests no longer chain their stubs; `docs/TESTING.md`'s MockK section explains the trap. #799 stubs the
+other specs' settings on the options mock itself too. One chain had dropped a setting: `ProxyServiceImplTest`'s
+`proxyWithRelay` lost `transportFilterDisabled`, so the five relay tests named for a disabled filter ran with it on.
 
 ### 6. ✅ The same-origin redirect check is tested on the port alone, never the host or scheme
 
@@ -1032,8 +1035,8 @@ which is less than anything. The test is named "…measure the tabs only on a ch
 **Fix:** a `shouldPrecede` helper that fails on -1, used for every `indexOf` ordering check in the script specs.
 
 **Resolution:** Fixed in #797 (2026-12-18). `ScriptTestSupport.shouldPrecede` fails on a missing snippet, and every
-`indexOf` ordering check in the three script specs uses it. The HTML specs (`ScreensHtmlTest`, `AgentDashboardHtmlTest`,
-and others) still order with `indexOf`.
+`indexOf` ordering check in the three script specs uses it. #799 moves the seven HTML specs (`ScreensHtmlTest`,
+`AgentDashboardHtmlTest`, and others), `LoginHtmlTest`, and `CiHygieneTest`'s release steps to it as well.
 
 ### 41. ✅ A changed row at a relay copy's path cap is untested
 
@@ -1706,7 +1709,7 @@ the redaction before the cut (`RelayCutTest`), the proxy's log line (`RelayPages
 (`AgentRelayRegistryTotalTest`), two pages going to one and the 503s' reasons (`AgentRelayRegistryTest`), exact loose
 assertions, and the race in virtual time (`AgentRelayRegistryScrapeNowTest`).
 
-### 70. ⬜ `common` and `common/dashboard`: smaller gaps and weak tests
+### 70. ✅ `common` and `common/dashboard`: smaller gaps and weak tests
 
 - **Missing config:** `BaseOptionsTest.kt:503` rebuilds the message's template itself. The missing-config message and
   exit (`BaseOptions.kt:920-927`, never run) aren't tested. Run `runCliMain("io.prometheus.Agent")` with no `--config`,
@@ -1735,6 +1738,14 @@ assertions, and the race in virtual time (`AgentRelayRegistryScrapeNowTest`).
 at, and after its limit; each export flag is turned on alone; each log level name's level is asserted; the version test
 passes `-v`; `SettingsSchema` skipping its walk with WARN off is tested; and `ConstantsTest` is deleted. The missing
 config, the `URI.toURL()` tests, and the `EnvVarsTest` items are open.
+
+**Resolution:** Fixed in #789 and #799 (2026-12-18). #799 covers the rest. A standalone agent given no config, in a
+forked JVM whose environment leaves out every `EnvVars` variable, names `--config` and `$AGENT_CONFIG` and exits 1, in
+place of the test that rebuilt the message's template. The two `URI.toURL()` tests are deleted, since a config URL goes
+through `ConfigUrlHandler.urlOf`, which `ConfigUrlTest` covers. `EnvVarsTest` reads each typed `getEnv` through a
+lookup, for an unset variable, a set one, and one its type can't read, in place of the tests that passed whatever the
+environment held; its name and count tautologies are deleted, and the full list of names is the one check of the set.
+`getEnv(Boolean)` gained the lookup overload the other typed reads have.
 
 ### 71. ⬜ Harness and containers: smaller gaps and cleanup on failure
 

@@ -76,7 +76,7 @@ internal fun mockAgentForMetrics(): Agent {
   // An agent that offers its dashboard to no proxy, and serves no path in-process, unless a spec stubs it.
   every { mockAgent.showsOnProxy } returns false
   every { mockAgent.grpcService.proxyWantsRelay } returns false
-  every { mockAgent.options.metricsSources } returns []
+  mockAgent.options.let { every { it.metricsSources } returns [] }
 
   return mockAgent
 }

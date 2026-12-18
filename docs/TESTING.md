@@ -1396,9 +1396,11 @@ Three support helpers also live here (not test classes themselves):
   `labelsProblem` names a label service discovery can't serve, with the name escaped
 - **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; the Int, Long, and String
   options' resolution, given an environment, taking the flag, then the environment, then the config, and parsing the
-  environment only without a flag; in a forked JVM, a standalone agent or proxy whose config URL carries credentials
-  exits 1 on a setting it rejects, with one log line and no credentials or uncaught stack trace; a standalone process's
-  `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at INFO, and its `warn` sets both
+  environment only without a flag; in a forked JVM whose environment leaves out every `EnvVars` variable, a standalone
+  agent given no config naming `--config` and `$AGENT_CONFIG` and exiting 1, and a standalone agent or proxy whose
+  config URL carries credentials exiting 1 on a setting it rejects, with one log line and no credentials or uncaught
+  stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at
+  INFO, and its `warn` sets both
 - **ChannelsTest** — `receiveCatchingWithin`, every wait that ends in a keepalive: an element that comes as the wait
   times out returned and the channel left empty (`lateArrival`), where a receive inside `withTimeoutOrNull` loses it;
   null once the timeout passes with nothing, the channel left to the next wait; an element already queued returned at
@@ -1549,9 +1551,10 @@ Three support helpers also live here (not test classes themselves):
 - **DeferredInterceptorsTest** — the client and server interceptors that build their delegate on the first call, once,
   and again on a later call if building it failed, which lets the Zipkin tracing interceptors be installed before the
   reporter they need exists
-- **EnvVarsTest** — Environment variable mappings and fallback defaults; the strict number and boolean parsers; and
-  `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the config's value stays, and
-  keeps every other variable's empty or blank value
+- **EnvVarsTest** — Every variable, by name; each typed `getEnv`, read through a lookup, giving the default for an unset
+  variable, a set one's value read as the default's type, and refusing, naming the variable, a value its type can't
+  read; the strict number and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or
+  `DASHBOARD_USERNAME` as unset, so the config's value stays, and keeps every other variable's empty or blank value
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,

@@ -245,7 +245,10 @@ class ProxyServiceImplTest : StringSpec() {
     transportFilterDisabled: Boolean = false,
   ): Triple<Proxy, AgentContext, AgentRelayRegistry> {
     val proxy = createMockProxy(transportFilterDisabled = transportFilterDisabled)
-    every { proxy.options.dashboardAgentScreens } returns on
+    // Through a local: a chained every { proxy.options.x } swaps in a new relaxed options mock, which dropped
+    // transportFilterDisabled (docs/TESTING.md).
+    val options = proxy.options
+    every { options.dashboardAgentScreens } returns on
     val registry = AgentRelayRegistry(relayLimits(0), 0, Clock.System)
     every { proxy.relayRegistry } returns registry
     val agentContext = AgentContext("remote-addr")

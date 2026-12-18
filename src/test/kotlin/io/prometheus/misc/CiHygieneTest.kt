@@ -25,6 +25,7 @@ import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.util.concurrent.TimeUnit
+import io.prometheus.common.dashboard.shouldPrecede
 
 // What CI runs should change only with a diff in the repo, and a hung job should give its check back (October #38).
 class CiHygieneTest : StringSpec() {
@@ -379,9 +380,7 @@ class CiHygieneTest : StringSpec() {
       recipe(makefile, "release-check") shouldContain "git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD"
 
       val release = recipe(makefile, "release")
-      val steps = ["$(MAKE) github-release", "$(MAKE) release-promote", "$(MAKE) --no-print-directory gh-docs"]
-      steps.filterNot { it in release }.shouldBeEmpty()
-      steps.map { release.indexOf(it) }.zipWithNext().filterNot { (before, after) -> before < after }.shouldBeEmpty()
+      release.shouldPrecede("$(MAKE) github-release", "$(MAKE) release-promote", "$(MAKE) --no-print-directory gh-docs")
 
       val promote = recipe(makefile, "release-promote")
       promote shouldContain "git push --quiet origin \"HEAD:refs/heads/$(RELEASED_BRANCH)\""

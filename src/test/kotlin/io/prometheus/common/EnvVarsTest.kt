@@ -7,249 +7,73 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotBeEmpty
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 
 class EnvVarsTest : StringSpec() {
   init {
-    // ==================== Default Value Fallback Tests ====================
+    // ==================== getEnv ====================
+    // A test can't set a variable in-process, so these read through the typed reads' lookup overloads, which the
+    // public reads call with System::getenv and the options' resolution with a test's lookup.
 
-    "getEnv should return default string when env var not set" {
-      // Use an env var that is very unlikely to be set
-      val defaultVal = "default-value"
-      val result = EnvVars.PROXY_CONFIG.getEnv(defaultVal)
+    "getEnv should give the default for an unset variable, whatever its type" {
+      val unset = emptyMap<String, String>()::get
 
-      // If PROXY_CONFIG env var is not set, should return default
-      // If it is set, result will be non-empty
-      if (System.getenv("PROXY_CONFIG") == null) {
-        result shouldBe defaultVal
-      } else {
-        result.shouldNotBeEmpty()
+      assertSoftly {
+        EnvVars.PROXY_CONFIG.getEnv("default-value", unset) shouldBe "default-value"
+        EnvVars.SD_ENABLED.getEnv(false, unset).shouldBeFalse()
+        EnvVars.DEBUG_ENABLED.getEnv(true, unset).shouldBeTrue()
+        EnvVars.PROXY_PORT.getEnv(PROXY_HTTP_PORT, unset) shouldBe PROXY_HTTP_PORT
+        EnvVars.HANDSHAKE_TIMEOUT_SECS.getEnv(120L, unset) shouldBe 120L
       }
     }
 
-    "getEnv should return default boolean when env var not set" {
-      val defaultVal = false
-      val result = EnvVars.SD_ENABLED.getEnv(defaultVal)
+    "getEnv should give a set variable's value, read as its default's type" {
+      val env =
+        mapOf(
+          EnvVars.OVERRIDE_AUTHORITY.name to "proxy.example",
+          EnvVars.REFLECTION_DISABLED.name to "TRUE",
+          EnvVars.MIN_GZIP_SIZE_BYTES.name to "512",
+          EnvVars.PERMIT_KEEPALIVE_TIME_SECS.name to "${Long.MAX_VALUE}",
+        )::get
 
-      // If SD_ENABLED env var is not set, should return default false
-      if (System.getenv("SD_ENABLED") == null) {
-        result.shouldBeFalse()
+      assertSoftly {
+        EnvVars.OVERRIDE_AUTHORITY.getEnv("test", env) shouldBe "proxy.example"
+        EnvVars.REFLECTION_DISABLED.getEnv(false, env).shouldBeTrue()
+        EnvVars.MIN_GZIP_SIZE_BYTES.getEnv(42, env) shouldBe 512
+        EnvVars.PERMIT_KEEPALIVE_TIME_SECS.getEnv(100L, env) shouldBe Long.MAX_VALUE
+        // Another variable's value isn't this one's
+        EnvVars.PROXY_PORT.getEnv(PROXY_HTTP_PORT, env) shouldBe PROXY_HTTP_PORT
       }
     }
 
-    "getEnv should return default true boolean when specified" {
-      val defaultVal = true
-      val result = EnvVars.DEBUG_ENABLED.getEnv(defaultVal)
+    // Each typed read parses with the strict parsers below, so a value they refuse fails the read, naming the variable
+    "getEnv should refuse a value its default's type can't read, naming the variable" {
+      val env =
+        mapOf(
+          EnvVars.SD_ENABLED.name to "yes",
+          EnvVars.PROXY_PORT.name to "80a",
+          EnvVars.HANDSHAKE_TIMEOUT_SECS.name to "1.5",
+        )::get
 
-      // If DEBUG_ENABLED env var is not set, should return default true
-      if (System.getenv("DEBUG_ENABLED") == null) {
-        result.shouldBeTrue()
-      }
+      shouldThrow<IllegalArgumentException> { EnvVars.SD_ENABLED.getEnv(false, env) }.message shouldContain "SD_ENABLED"
+      shouldThrow<IllegalArgumentException> { EnvVars.PROXY_PORT.getEnv(0, env) }.message shouldContain "PROXY_PORT"
+      shouldThrow<IllegalArgumentException> {
+        EnvVars.HANDSHAKE_TIMEOUT_SECS.getEnv(0L, env)
+      }.message shouldContain "HANDSHAKE_TIMEOUT_SECS"
     }
 
-    "getEnv should return default int when env var not set" {
-      val defaultVal = PROXY_HTTP_PORT
-      val result = EnvVars.PROXY_PORT.getEnv(defaultVal)
-
-      // If PROXY_PORT env var is not set, should return default
-      if (System.getenv("PROXY_PORT") == null) {
-        result shouldBe defaultVal
-      }
+    // The same whether or not the developer's shell sets PROXY_CONFIG
+    "getEnv without a lookup should read the process's environment" {
+      EnvVars.PROXY_CONFIG.getEnv("default-value") shouldBe (System.getenv("PROXY_CONFIG") ?: "default-value")
     }
 
-    "getEnv should return default long when env var not set" {
-      val defaultVal = 120L
-      val result = EnvVars.HANDSHAKE_TIMEOUT_SECS.getEnv(defaultVal)
+    // ==================== The Variables ====================
 
-      // If HANDSHAKE_TIMEOUT_SECS env var is not set, should return default
-      if (System.getenv("HANDSHAKE_TIMEOUT_SECS") == null) {
-        result shouldBe defaultVal
-      }
-    }
-
-    // ==================== Enum Name Tests ====================
-
-    "EnvVars enum should have correct names for proxy variables" {
-      EnvVars.PROXY_CONFIG.name shouldBe "PROXY_CONFIG"
-      EnvVars.PROXY_PORT.name shouldBe "PROXY_PORT"
-      EnvVars.AGENT_PORT.name shouldBe "AGENT_PORT"
-      EnvVars.SD_ENABLED.name shouldBe "SD_ENABLED"
-      EnvVars.SD_PATH.name shouldBe "SD_PATH"
-      EnvVars.SD_TARGET_PREFIX.name shouldBe "SD_TARGET_PREFIX"
-    }
-
-    "EnvVars enum should have correct names for agent variables" {
-      EnvVars.AGENT_CONFIG.name shouldBe "AGENT_CONFIG"
-      EnvVars.PROXY_HOSTNAME.name shouldBe "PROXY_HOSTNAME"
-      EnvVars.AGENT_NAME.name shouldBe "AGENT_NAME"
-      EnvVars.CONSOLIDATED.name shouldBe "CONSOLIDATED"
-      EnvVars.SCRAPE_TIMEOUT_SECS.name shouldBe "SCRAPE_TIMEOUT_SECS"
-    }
-
-    "EnvVars enum should have correct names for common variables" {
-      EnvVars.DEBUG_ENABLED.name shouldBe "DEBUG_ENABLED"
-      EnvVars.METRICS_ENABLED.name shouldBe "METRICS_ENABLED"
-      EnvVars.METRICS_PORT.name shouldBe "METRICS_PORT"
-      EnvVars.ADMIN_ENABLED.name shouldBe "ADMIN_ENABLED"
-      EnvVars.ADMIN_PORT.name shouldBe "ADMIN_PORT"
-      EnvVars.METRICS_HOST.name shouldBe "METRICS_HOST"
-      EnvVars.ADMIN_HOST.name shouldBe "ADMIN_HOST"
-    }
-
-    "EnvVars enum should have correct names for TLS variables" {
-      EnvVars.CERT_CHAIN_FILE_PATH.name shouldBe "CERT_CHAIN_FILE_PATH"
-      EnvVars.PRIVATE_KEY_FILE_PATH.name shouldBe "PRIVATE_KEY_FILE_PATH"
-      EnvVars.TRUST_CERT_COLLECTION_FILE_PATH.name shouldBe "TRUST_CERT_COLLECTION_FILE_PATH"
-      EnvVars.CERT_CHAIN_PEM.name shouldBe "CERT_CHAIN_PEM"
-      EnvVars.PRIVATE_KEY_PEM.name shouldBe "PRIVATE_KEY_PEM"
-      EnvVars.TRUST_CERT_COLLECTION_PEM.name shouldBe "TRUST_CERT_COLLECTION_PEM"
-    }
-
-    "EnvVars enum should have correct names for gRPC keepalive variables" {
-      EnvVars.KEEPALIVE_TIME_SECS.name shouldBe "KEEPALIVE_TIME_SECS"
-      EnvVars.KEEPALIVE_TIMEOUT_SECS.name shouldBe "KEEPALIVE_TIMEOUT_SECS"
-      EnvVars.KEEPALIVE_WITHOUT_CALLS.name shouldBe "KEEPALIVE_WITHOUT_CALLS"
-      EnvVars.UNARY_DEADLINE_SECS.name shouldBe "UNARY_DEADLINE_SECS"
-    }
-
-    "EnvVars enum should have correct names for HTTP client cache variables" {
-      EnvVars.MAX_CLIENT_CACHE_SIZE.name shouldBe "MAX_CLIENT_CACHE_SIZE"
-      EnvVars.MAX_CLIENT_CACHE_AGE_MINS.name shouldBe "MAX_CLIENT_CACHE_AGE_MINS"
-      EnvVars.MAX_CLIENT_CACHE_IDLE_MINS.name shouldBe "MAX_CLIENT_CACHE_IDLE_MINS"
-      EnvVars.CLIENT_CACHE_CLEANUP_INTERVAL_MINS.name shouldBe "CLIENT_CACHE_CLEANUP_INTERVAL_MINS"
-    }
-
-    // ==================== Type Conversion Tests ====================
-
-    "getEnv with different default types should work correctly" {
-      // Test that different overloads work without confusion
-      val stringDefault = "test"
-      val boolDefault = true
-      val intDefault = 42
-      val longDefault = 100L
-
-      // These should all use defaults since env vars are unlikely to be set
-      val stringResult = EnvVars.OVERRIDE_AUTHORITY.getEnv(stringDefault)
-      val boolResult = EnvVars.REFLECTION_DISABLED.getEnv(boolDefault)
-      val intResult = EnvVars.MIN_GZIP_SIZE_BYTES.getEnv(intDefault)
-      val longResult = EnvVars.PERMIT_KEEPALIVE_TIME_SECS.getEnv(longDefault)
-
-      // Verify defaults are returned when env vars are not set
-      if (System.getenv("OVERRIDE_AUTHORITY") == null) {
-        stringResult shouldBe stringDefault
-      }
-      if (System.getenv("REFLECTION_DISABLED") == null) {
-        boolResult shouldBe boolDefault
-      }
-      if (System.getenv("MIN_GZIP_SIZE_BYTES") == null) {
-        intResult shouldBe intDefault
-      }
-      if (System.getenv("PERMIT_KEEPALIVE_TIME_SECS") == null) {
-        longResult shouldBe longDefault
-      }
-    }
-
-    // ==================== Enum Completeness Tests ====================
-
-    "EnvVars enum should contain all expected proxy variables" {
-      val proxyVars = [
-        EnvVars.PROXY_CONFIG,
-        EnvVars.PROXY_PORT,
-        EnvVars.AGENT_PORT,
-        EnvVars.SD_ENABLED,
-        EnvVars.SD_PATH,
-        EnvVars.SD_TARGET_PREFIX,
-        EnvVars.REFLECTION_DISABLED,
-        EnvVars.HANDSHAKE_TIMEOUT_SECS,
-        EnvVars.PERMIT_KEEPALIVE_WITHOUT_CALLS,
-        EnvVars.PERMIT_KEEPALIVE_TIME_SECS,
-        EnvVars.MAX_CONNECTION_IDLE_SECS,
-        EnvVars.MAX_CONNECTION_AGE_SECS,
-        EnvVars.MAX_CONNECTION_AGE_GRACE_SECS,
-        EnvVars.PROXY_LOG_LEVEL,
-      ]
-
-      proxyVars.forEach { envVar ->
-        // Verify each enum constant exists and has a name
-        envVar.name.shouldNotBeEmpty()
-      }
-    }
-
-    "EnvVars enum should have exactly 60 entries" {
-      EnvVars.entries.size shouldBe 60
-    }
-
-    // A subset; the test below checks the whole set.
-    "EnvVars entries should contain the listed constants" {
-      val allNames = EnvVars.entries.map { it.name }
-
-      allNames shouldContainAll [
-        "PROXY_CONFIG",
-        "PROXY_PORT",
-        "AGENT_PORT",
-        "SD_ENABLED",
-        "SD_PATH",
-        "SD_TARGET_PREFIX",
-        "DASHBOARD_ENABLED",
-        "DASHBOARD_PORT",
-        "DASHBOARD_PATH",
-        "DASHBOARD_HOST",
-        "DASHBOARD_USERNAME",
-        "DASHBOARD_PASSWORD",
-        "REFLECTION_DISABLED",
-        "HANDSHAKE_TIMEOUT_SECS",
-        "PERMIT_KEEPALIVE_WITHOUT_CALLS",
-        "PERMIT_KEEPALIVE_TIME_SECS",
-        "MAX_CONNECTION_IDLE_SECS",
-        "MAX_CONNECTION_AGE_SECS",
-        "MAX_CONNECTION_AGE_GRACE_SECS",
-        "PROXY_LOG_LEVEL",
-        "AGENT_CONFIG",
-        "PROXY_HOSTNAME",
-        "AGENT_NAME",
-        "CONSOLIDATED",
-        "SCRAPE_TIMEOUT_SECS",
-        "SCRAPE_MAX_RETRIES",
-        "CHUNK_CONTENT_SIZE_KBS",
-        "MIN_GZIP_SIZE_BYTES",
-        "TRUST_ALL_X509_CERTIFICATES",
-        "HTTPS_TRUST_STORE_PATH",
-        "HTTPS_TRUST_STORE_PASSWORD",
-        "MAX_CONCURRENT_CLIENTS",
-        "CLIENT_TIMEOUT_SECS",
-        "MAX_CLIENT_CACHE_SIZE",
-        "MAX_CLIENT_CACHE_AGE_MINS",
-        "MAX_CLIENT_CACHE_IDLE_MINS",
-        "CLIENT_CACHE_CLEANUP_INTERVAL_MINS",
-        "KEEPALIVE_WITHOUT_CALLS",
-        "AGENT_LOG_LEVEL",
-        "AGENT_TOKEN",
-        "DEBUG_ENABLED",
-        "METRICS_ENABLED",
-        "METRICS_PORT",
-        "METRICS_HOST",
-        "ADMIN_ENABLED",
-        "ADMIN_PORT",
-        "ADMIN_HOST",
-        "TRANSPORT_FILTER_DISABLED",
-        "CERT_CHAIN_FILE_PATH",
-        "PRIVATE_KEY_FILE_PATH",
-        "TRUST_CERT_COLLECTION_FILE_PATH",
-        "OVERRIDE_AUTHORITY",
-        "KEEPALIVE_TIME_SECS",
-        "KEEPALIVE_TIMEOUT_SECS",
-        "UNARY_DEADLINE_SECS",
-      ]
-    }
-
-    "entry count should match completeness list size to prevent drift" {
-      // Guard against M11-style bugs: if someone adds an enum entry but forgets to
-      // update the count test or the completeness list, this test will catch it.
+    // Every variable, by name, so adding, removing, or renaming one changes this list as well
+    "EnvVars should hold exactly the listed variables" {
       val allExpected = [
         "PROXY_CONFIG",
         "PROXY_PORT",
@@ -353,9 +177,7 @@ class EnvVarsTest : StringSpec() {
     }
 
     // ==================== parseIntStrict validation ====================
-    // getEnv(Int)'s default branch (unset env var) is covered above by "getEnv should return default
-    // int when env var not set". Its parse-and-throw branch is reached only when a real env var holds
-    // a non-numeric value — not settable in-process — so the extracted helper is tested directly here.
+    // The parser getEnv(Int) reads with, at its boundaries and on each value it refuses.
 
     "parseIntStrict should parse valid integers including boundaries and signs" {
       EnvVars.parseIntStrict("TEST", "0") shouldBe 0
@@ -465,35 +287,6 @@ class EnvVarsTest : StringSpec() {
     "parseBooleanStrict should throw for empty string" {
       shouldThrow<IllegalArgumentException> {
         EnvVars.parseBooleanStrict("TEST", "")
-      }
-    }
-
-    // ==================== Agent Variables ====================
-
-    "EnvVars enum should contain all expected agent variables" {
-      @Suppress("DEPRECATION") // CLIENT_TIMEOUT_SECS, deprecated but still read
-      val agentVars = [
-        EnvVars.AGENT_CONFIG,
-        EnvVars.PROXY_HOSTNAME,
-        EnvVars.AGENT_NAME,
-        EnvVars.CONSOLIDATED,
-        EnvVars.SCRAPE_TIMEOUT_SECS,
-        EnvVars.SCRAPE_MAX_RETRIES,
-        EnvVars.CHUNK_CONTENT_SIZE_KBS,
-        EnvVars.MIN_GZIP_SIZE_BYTES,
-        EnvVars.TRUST_ALL_X509_CERTIFICATES,
-        EnvVars.HTTPS_TRUST_STORE_PATH,
-        EnvVars.HTTPS_TRUST_STORE_PASSWORD,
-        EnvVars.MAX_CONCURRENT_CLIENTS,
-        EnvVars.CLIENT_TIMEOUT_SECS,
-        EnvVars.UNARY_DEADLINE_SECS,
-        EnvVars.METRICS_PROXY_PATH,
-        EnvVars.AGENT_LOG_LEVEL,
-        EnvVars.TLS_ENABLED,
-      ]
-
-      agentVars.forEach { envVar ->
-        envVar.name.shouldNotBeEmpty()
       }
     }
   }

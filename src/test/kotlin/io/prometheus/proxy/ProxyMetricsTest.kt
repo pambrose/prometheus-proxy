@@ -614,12 +614,12 @@ class ProxyMetricsTest : StringSpec() {
       val first = mockProxyForMetrics()
       every { first.launchId } returns "first-launch"
       every { first.maxPathsPerAgent } returns 100
-      every { first.options.transportFilterDisabled } returns true
+      first.options.let { every { it.transportFilterDisabled } returns true }
       every { first.maxAgentsPerIdentity } returns 3
       val second = mockProxyForMetrics()
       every { second.launchId } returns "second-launch"
       every { second.maxPathsPerAgent } returns 0
-      every { second.options.transportFilterDisabled } returns true
+      second.options.let { every { it.transportFilterDisabled } returns true }
       every { second.maxAgentsPerIdentity } returns 9
       opened(ProxyMetrics(first))
       opened(ProxyMetrics(second))

@@ -477,7 +477,7 @@ class AgentPathManagerTest : StringSpec() {
     // applied rather than blocked forever behind the failed unregister.
     "reconcile should apply a changed URL of a consolidated path when the proxy rejects the unregister" {
       val agent = createMockAgent()
-      every { agent.options.consolidated } returns true
+      agent.options.let { every { it.consolidated } returns true }
       val grpc = agent.grpcService
       val manager = AgentPathManager(agent)
       manager.reconcileDiscoveredPaths([DiscoveredPath("a", "a_metrics", "http://a/v1", "{}")])

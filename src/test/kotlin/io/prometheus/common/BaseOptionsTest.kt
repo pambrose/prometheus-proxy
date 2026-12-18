@@ -18,7 +18,6 @@ import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.BaseOptions.Companion.resolveBoolean
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
@@ -302,26 +301,6 @@ class BaseOptionsTest : StringSpec() {
       options.configVals.proxy.admin.port shouldBe 8888
     }
 
-    // ==================== Bug #18: URI.toURL() replaces deprecated URL() constructor ====================
-
-    "URI toURL should produce valid URL for http config" {
-      val uri = URI("http://example.com/config.conf")
-      val url = uri.toURL()
-
-      url.protocol shouldBe "http"
-      url.host shouldBe "example.com"
-      url.path shouldBe "/config.conf"
-    }
-
-    "URI toURL should produce valid URL for https config" {
-      val uri = URI("https://example.com/path/config.json")
-      val url = uri.toURL()
-
-      url.protocol shouldBe "https"
-      url.host shouldBe "example.com"
-      url.path shouldBe "/path/config.json"
-    }
-
     // ==================== Bug #19: Version flag handled after parsing ====================
 
     // -v once called exitProcess(0) from inside JCommander's validator, mid-parse. It's now acted on after the whole
@@ -503,16 +482,17 @@ class BaseOptionsTest : StringSpec() {
       runCliMain("io.prometheus.Proxy", "--version").exitCode shouldBe 0
     }
 
-    // ==================== readConfig Error Message ====================
+    // ==================== Missing Config ====================
 
-    // readConfig's missing-config message uses Kotlin's multi-dollar syntax ($$"...$$$envConfig") to put a
-    // literal "$" before the env var name (e.g., "$AGENT_CONFIG"). This test builds the same template itself and
-    // checks what it produces; it doesn't call readConfig.
-    "the multi-dollar template readConfig uses should put a literal dollar sign before the env var name" {
-      val envConfig = "AGENT_CONFIG"
-      val message = $$"A configuration file or url must be specified with --config or $$$envConfig"
+    // A standalone agent needs a config: given neither --config nor AGENT_CONFIG, which runCliMain leaves out of the
+    // fork's environment, it names both, the variable after a literal "$" (readConfig's multi-dollar template), and
+    // exits 1.
+    "standalone Agent CLI exits 1 naming --config and AGENT_CONFIG when given no config" {
+      val result = runCliMain("io.prometheus.Agent")
 
-      message shouldBe $$"A configuration file or url must be specified with --config or $AGENT_CONFIG"
+      result.exitCode shouldBe 1
+      result.output shouldContain $$"A configuration file or url must be specified with --config or $AGENT_CONFIG"
+      result.output shouldNotContain "Exception in thread"
     }
 
     // ==================== ConfigVals Tests ====================
@@ -794,7 +774,8 @@ class BaseOptionsTest : StringSpec() {
   // Runs a main class in a forked JVM on the test runtime classpath and captures its exit code. The only
   // way to assert an exitProcess() path: calling it in-process would terminate the test worker. The output
   // goes to a file rather than a pipe, so a process that never exits, such as one left running by a
-  // non-daemon thread after main() throws, fails the test at the timeout instead of blocking the read.
+  // non-daemon thread after main() throws, fails the test at the timeout instead of blocking the read. The fork's
+  // environment leaves out every variable EnvVars reads, so a developer's own settings can't change what it does.
   private fun runCliMain(
     mainClass: String,
     vararg args: String,
@@ -808,6 +789,7 @@ class BaseOptionsTest : StringSpec() {
         ProcessBuilder([javaBin, "-cp", System.getProperty("java.class.path"), mainClass] + args)
           .redirectErrorStream(true)
           .redirectOutput(outputFile)
+          .apply { EnvVars.entries.forEach { environment().remove(it.name) } }
           .start()
       val exited = process.waitFor(CLI_TIMEOUT_SECS, TimeUnit.SECONDS)
       if (!exited)

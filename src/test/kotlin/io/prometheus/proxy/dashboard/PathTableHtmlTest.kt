@@ -17,6 +17,7 @@ import io.prometheus.proxy.dashboard.DashboardFixtures.iconLinks
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.scrapeRecord
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The Paths view's table and search, [PathTableHtml]: the History column, the Identity column, the Links column, the
@@ -425,7 +426,7 @@ class PathTableHtmlTest : StringSpec() {
       page shouldContain """value="east""""
       page shouldContain """id="${DashboardPage.FILTER_PROBLEMS_ID}" value="1" checked="checked""""
       // A push replaces #path-table, so the input someone is typing in must not be inside it.
-      (page.indexOf("""<form action""") < page.indexOf("""id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")) shouldBe true
+      page.shouldPrecede("""<form action""", """id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")
     }
 
     "a search query should be escaped where the page echoes it" {
@@ -495,11 +496,13 @@ class PathTableHtmlTest : StringSpec() {
     // A push replaces #path-table, header and all, every refresh; the guide below the search outlives every one.
     "the column guide should follow the search, ahead of the scrape result and the pushed table, and no push carry it" {
       val page = pathsPage(snapshot(scrapeNowEnabled = true))
-      val guide = page.indexOf("""<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""")
 
-      (page.indexOf("</form>") in 0..<guide) shouldBe true
-      (guide < page.indexOf("""id="${DashboardPage.SCRAPE_RESULT_ID}"""")) shouldBe true
-      (guide < page.indexOf("""id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")) shouldBe true
+      page.shouldPrecede(
+        "</form>",
+        """<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}"""",
+        """id="${DashboardPage.SCRAPE_RESULT_ID}"""",
+        """id="${ProxyDashboardHtml.PATH_TABLE_ID}"""",
+      )
       pathPush(scrapeNowEnabled = true, authEnabled = true, links = demoLinks).apply {
         this shouldNotContain DashboardPage.COLUMN_GUIDE_ID
         this shouldNotContain "<dt>"
@@ -562,10 +565,7 @@ class PathTableHtmlTest : StringSpec() {
       page shouldContain
         """<div class="scrape-result" id="${DashboardPage.SCRAPE_RESULT_ID}" """ +
         """${DashboardPage.SCRAPE_URL_ATTR}="/dashboard/scrape" hidden="hidden"></div>"""
-      (
-        page.indexOf("""id="${DashboardPage.SCRAPE_RESULT_ID}"""") <
-        page.indexOf("""id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")
-      ) shouldBe true
+      page.shouldPrecede("""id="${DashboardPage.SCRAPE_RESULT_ID}"""", """id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")
       renderFullPage(snapshot(), DashboardLayout.PATH) shouldNotContain
         """id="${DashboardPage.SCRAPE_RESULT_ID}""""
     }

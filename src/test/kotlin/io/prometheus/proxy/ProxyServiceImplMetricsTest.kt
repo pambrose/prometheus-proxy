@@ -61,7 +61,9 @@ class ProxyServiceImplMetricsTest : StringSpec() {
     // This fixture, its proxy's agent screens on, with a relay registry of its own.
     fun withRelay(): Fixture =
       apply {
-        every { proxy.options.dashboardAgentScreens } returns true
+        // Through a local, keeping the fixture's options and their transportFilterDisabled (docs/TESTING.md).
+        val options = proxy.options
+        every { options.dashboardAgentScreens } returns true
         every { proxy.relayRegistry } returns AgentRelayRegistry(relayLimits(0), 0)
       }
 
