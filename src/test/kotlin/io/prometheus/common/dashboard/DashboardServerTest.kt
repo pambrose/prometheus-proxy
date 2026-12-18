@@ -116,6 +116,17 @@ class DashboardServerTest : StringSpec() {
       }
     }
 
+    // A browser resolves the dots of a path's part before its fragment alone, so /dashboard/..#x lands on /, outside
+    // the base: a next is judged by that part, as by the part before its query, and kept whole.
+    "safeNext should judge a path by the part before its fragment" {
+      ["/dashboard/..#x", "/dashboard/%2e%2e#x", "/dashboard/..#x?y", "/dashboard/login#x"].forEach {
+        safeNext(it, "/dashboard") shouldBe "/dashboard"
+      }
+      ["/..#x", "/a/..#x"].forEach { safeNext(it, "") shouldBe "/" }
+      ["/dashboard/paths#top", "/dashboard/paths?q=a#top"].forEach { safeNext(it, "/dashboard") shouldBe it }
+      safeNext("/outside#x", "/dashboard", ["/outside"]) shouldBe "/outside#x"
+    }
+
     // The proxy's /screens is outside its dashboard's base, and a login from it must return there, with its query; no
     // other path outside the base, nor one that only starts like the page.
     "safeNext should keep a page the site lists outside its base, and only that page" {

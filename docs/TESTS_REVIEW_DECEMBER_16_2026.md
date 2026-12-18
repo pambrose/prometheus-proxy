@@ -1163,7 +1163,9 @@ base the `"/dashboard/../other"` test case means to keep. Found by reading; not 
 
 **Resolution:** Fixed in #789 (2026-12-18). `isDashboardPage` reads a segment as `.` or `..` once `%2e` is decoded, in
 either case, so such a `next` goes to the dashboard, as one written with dots does. `DashboardServerTest` tests
-`%2e%2e`, `.%2E`, and `%2e`, and keeps `%2e%2e%2e`, `a%2eb`, and `v1.2`.
+`%2e%2e`, `.%2E`, and `%2e`, and keeps `%2e%2e%2e`, `a%2eb`, and `v1.2`. The same review of #789 found a `..` before a
+fragment, as in `/dashboard/..#x`, let through too, since only the query was cut off before the check; `safeNext` now
+cuts the fragment as well, and a test covers it.
 
 ### 61. ✅ 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist
 

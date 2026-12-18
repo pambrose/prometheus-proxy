@@ -1327,9 +1327,9 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardServerTest** (`dashboard/`) — the request rules every dashboard shares (`DashboardServer`): where a login
   may send the browser (`safeNext`: a page under the base, never off-site, a protocol-relative or backslashed path, a
   tab, a newline, or a space, which a browser strips or trims, a path past the 2,048 characters the login page
-  carries, a `.` or `..` segment, written out or with `%2e` in either case, or the login page itself, at a root mount
-  too), the session cookie named for the role and the port, so a proxy's and an agent's on one host differ, the
-  WebSocket Origin check (own host, over http or https,
+  carries, a `.` or `..` segment, written out or with `%2e` in either case, before a query or a fragment, or the login
+  page itself, at a root mount too), the session cookie named for the role and the port, so a proxy's and an agent's
+  on one host differ, the WebSocket Origin check (own host, over http or https,
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
   another scheme, or with a path, a query, a fragment, or user info), and the `allowedHosts` Host check against
   DNS rebinding, an `allowedOrigins` host with an underscore allowed as its Origin is, and an entry that isn't an
