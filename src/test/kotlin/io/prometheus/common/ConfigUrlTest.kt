@@ -4,8 +4,10 @@ package io.prometheus.common
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
+import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -27,6 +29,7 @@ import io.ktor.server.routing.Routing
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.prometheus.common.Utils.causeChain
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
@@ -412,6 +415,34 @@ class ConfigUrlTest : StringSpec() {
           }
         }
       }
+    }
+
+    // A standalone process fails in its entry point, which doesn't know the config's name and can only redact, so its
+    // options show a failure's messages first, as an embedded agent's do: its last line before it exited named the
+    // URL with the password past a '/' unmasked
+    "a standalone process's config URL whose config fails validation should fail without the password" {
+      serving({ get("{...}") { call.respondText("agent { scrapeTimeoutSecs = soon }") } }) { port ->
+        val url = "http://$LOOPBACK_HOST:$port/$SECRET@config.example/agent.conf?token=$TOKEN"
+        val failure = shouldThrow<ConfigException> { agentOptions(["-c", url], exitOnMissingConfig = true) }
+        val messages = failure.causeChain().map { it.message.orEmpty() }
+
+        assertSoftly {
+          failure.message.orEmpty() shouldContain
+            "http://***@config.example/agent.conf?token=***: 1: scrapeTimeoutSecs"
+          messages.forEach { message ->
+            message shouldNotContain SECRET
+            message shouldNotContain TOKEN
+          }
+        }
+      }
+    }
+
+    // One with nothing to show otherwise, as a config file's, is thrown as Typesafe threw it
+    "a standalone process's config file that fails validation should fail with Typesafe's own exception" {
+      val file = File.createTempFile("agent", ".conf").apply { deleteOnExit() }
+      file.writeText("agent { scrapeTimeoutSecs = soon }")
+
+      shouldThrow<ConfigException.WrongType> { agentOptions(["-c", file.path], exitOnMissingConfig = true) }
     }
 
     // Masked from "://" to the last '@', wherever a parse would end the user info, so a URL with an '@' in its path or
