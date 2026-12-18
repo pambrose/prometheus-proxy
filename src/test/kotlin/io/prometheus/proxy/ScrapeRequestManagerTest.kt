@@ -19,6 +19,7 @@ import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ScrapeRequestManager.Admission
 
@@ -33,10 +34,13 @@ class ScrapeRequestManagerTest : StringSpec() {
     return wrapper
   }
 
-  // A real request for a path registered under the auth identity [identity].
-  private fun wrapperOf(identity: String): ScrapeRequestWrapper =
+  // A real request to [agentContext] for a path registered under the auth identity [identity].
+  private fun wrapperOf(
+    identity: String,
+    agentContext: AgentContext = AgentContext("remote"),
+  ): ScrapeRequestWrapper =
     ScrapeRequestWrapper(
-      agentContext = AgentContext("remote"),
+      agentContext = agentContext,
       pathVal = "metrics",
       encodedQueryParamsVal = "",
       authHeaderVal = "",
@@ -390,9 +394,7 @@ class ScrapeRequestManagerTest : StringSpec() {
 
       val logs = captureLogs<ScrapeRequestManager>(Level.DEBUG) { manager.assignScrapeResults(mockResults) { true } }
 
-      val missing = logs.single { it.message.contains("Missing ScrapeRequestWrapper") }
-      missing.level shouldBe Level.DEBUG
-      missing.formattedMessage shouldContain "scrapeId: 777"
+      logs.levelsOf("Missing ScrapeRequestWrapper for scrapeId: 777") shouldBe [Level.DEBUG]
       logs.filter { it.level.isGreaterOrEqual(Level.WARN) } shouldHaveSize 0
     }
 
@@ -559,16 +561,7 @@ class ScrapeRequestManagerTest : StringSpec() {
     "a scrape should give back its slot and result to its identity after its agent's changes" {
       val manager = ScrapeRequestManager(maxInFlightPerIdentity = 1)
       val agent = AgentContext("remote").apply { assignProperties(registerAgentRequest {}, "team_a") }
-      val wrapper =
-        ScrapeRequestWrapper(
-          agentContext = agent,
-          pathVal = "metrics",
-          encodedQueryParamsVal = "",
-          authHeaderVal = "",
-          acceptVal = null,
-          debugEnabledVal = false,
-          identity = "team_a",
-        )
+      val wrapper = wrapperOf("team_a", agent)
       manager.admit(wrapper, maxInFlight = 10) shouldBe Admission.ADMITTED
       manager.chargeChunk(wrapper, 10) shouldBe true
 

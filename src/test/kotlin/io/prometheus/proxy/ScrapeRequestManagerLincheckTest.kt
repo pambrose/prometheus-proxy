@@ -44,18 +44,16 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
       // result the budgets refuse at WARN, once a minute for each identity. With either on, Logback formatting its
       // timestamp walks the JDK's locale tables -- thousands of steps model checking traces and reports as a hang --
       // and the refusal's throttle reads the clock, which differs between the runs model checking replays.
-      withLoggingOff<ScrapeRequestManager> {
-        withLoggingOff<ResultBytes> {
-          ModelCheckingOptions()
-            // Lincheck 3.7 throws an NPE in SnapshotTracker while minimizing a failure found from a Kotest coroutine,
-            // hiding the failure itself; report the unminimized scenario instead.
-            .minimizeFailedScenario(false)
-            .iterations(ITERATIONS)
-            .invocationsPerIteration(INVOCATIONS)
-            .threads(THREADS)
-            .actorsPerThread(ACTORS_PER_THREAD)
-            .check(ScrapeRequestManagerOps::class)
-        }
+      withLoggingOff(ScrapeRequestManager::class.java, ResultBytes::class.java) {
+        ModelCheckingOptions()
+          // Lincheck 3.7 throws an NPE in SnapshotTracker while minimizing a failure found from a Kotest coroutine,
+          // hiding the failure itself; report the unminimized scenario instead.
+          .minimizeFailedScenario(false)
+          .iterations(ITERATIONS)
+          .invocationsPerIteration(INVOCATIONS)
+          .threads(THREADS)
+          .actorsPerThread(ACTORS_PER_THREAD)
+          .check(ScrapeRequestManagerOps::class)
       }
     }
 
@@ -70,14 +68,18 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
   }
 
   companion object {
-    private inline fun <reified T : Any> withLoggingOff(block: () -> Unit) {
-      val logger = LoggerFactory.getLogger(T::class.java) as Logger
-      val level = logger.level
-      logger.level = Level.OFF
+    // Runs [block] with the loggers of [classes] off, and puts their levels back however it ends.
+    private inline fun withLoggingOff(
+      vararg classes: Class<*>,
+      block: () -> Unit,
+    ) {
+      val loggers = classes.map { LoggerFactory.getLogger(it) as Logger }
+      val levels = loggers.map { it.level }
+      loggers.forEach { it.level = Level.OFF }
       try {
         block()
       } finally {
-        logger.level = level
+        loggers.zip(levels).forEach { (logger, level) -> logger.level = level }
       }
     }
 

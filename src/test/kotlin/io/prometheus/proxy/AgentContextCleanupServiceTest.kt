@@ -17,6 +17,7 @@ import io.prometheus.Proxy
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 
@@ -359,18 +360,18 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      val skipped =
+      val logs =
         captureLogs<AgentContextCleanupService>(Level.DEBUG) {
           service.whileRunning {
             awaitSweeps(agentContextManager, 2)
           }
-        }.filter { "Skipping eviction for agentId revived-agent" in it.formattedMessage }
+        }
 
       // The agent was stale at check time but active at eviction time -- should NOT be evicted, and the re-check is
       // what spared it, not a sweep that never found it stale.
       verify(exactly = 0) { mockProxy.removeAgentContext("revived-agent", any()) }
-      skipped.map { it.level } shouldBe [Level.DEBUG]
-      skipped.single().formattedMessage shouldContain "(1s)"
+      logs.levelsOf("Skipping eviction for agentId revived-agent: activity detected since stale check (1s)") shouldBe
+        [Level.DEBUG]
     }
 
     "cleanup should still evict agent that remains stale at re-check" {

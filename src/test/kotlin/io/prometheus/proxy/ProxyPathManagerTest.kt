@@ -109,10 +109,8 @@ class ProxyPathManagerTest : StringSpec() {
   // removeFromPathManager() drop every agent's registrations instead of one agent's.
   private val agentIdCounter = AtomicLong(0L)
 
-  // A live agent of a launch of its own, as a real one is. isValid() answers as isNotValid() does, so a test that makes
-  // the mock gone makes it gone to every check. Left relaxed, isValid() answered false beside isNotValid()'s false, and
-  // every mock shared the launch ID "": live to the checks that ask one and gone to those that ask the other, so no
-  // mock could reach an identity conflict, and every takeover between mocks orphaned a context of its own launch.
+  // A live agent of a launch of its own, as a real one is: isValid() answers as isNotValid() does, so a test that makes
+  // the mock gone makes it gone to every check (finding 13).
   private fun createMockAgentContext(consolidated: Boolean = false): AgentContext {
     val context = mockk<AgentContext>(relaxed = true)
     val agentId = "agent-${agentIdCounter.incrementAndFetch()}"
@@ -139,6 +137,7 @@ class ProxyPathManagerTest : StringSpec() {
     name: String = "agent",
     consolidated: Boolean = false,
     pathNotices: Boolean = false,
+    identity: String = "",
   ): AgentContext =
     AgentContext(remote).apply {
       assignProperties(
@@ -148,6 +147,7 @@ class ProxyPathManagerTest : StringSpec() {
           this.consolidated = consolidated
           this.pathNotices = pathNotices
         },
+        identity,
       )
     }
 
@@ -155,7 +155,8 @@ class ProxyPathManagerTest : StringSpec() {
   private fun noticed(
     launch: String,
     name: String = "agent-$launch",
-  ): AgentContext = launched("remote-$launch", launch, name, pathNotices = true)
+    identity: String = "",
+  ): AgentContext = launched("remote-$launch", launch, name, pathNotices = true, identity = identity)
 
   // The notices [context] has waiting, or none once its wait times out, or once the context is invalidated. Through the
   // wait's own timeout: a wait inside withTimeoutOrNull can lose a wake that comes as it times out (November #46).
@@ -201,14 +202,11 @@ class ProxyPathManagerTest : StringSpec() {
   }
 
   // That the path counts and what the paths hold are what the path map says, for [agents], every agent the map lists
-  // among them, each of the identity [identityOf] gives it: an agent's count the entries listing it, an identity's its
-  // agents' counts, and what an identity holds its agents' registrations and its paths' waiting lists. A count that
-  // drifts low leaves a path on a gone agent, as the disconnect sweep skips an agent its count says serves nothing, and
-  // a charge that drifts fills an identity's budget for as long as the proxy runs (finding 9).
-  private fun ProxyPathManager.checkCounts(
-    agents: Collection<AgentContext>,
-    identityOf: (AgentContext) -> String,
-  ) {
+  // among them, each registering every path as its own identity: an agent's count the entries listing it, an
+  // identity's its agents' counts, and what an identity holds its agents' registrations and its paths' waiting lists. A
+  // count that drifts low leaves a path on a gone agent, as the disconnect sweep skips an agent its count says serves
+  // nothing, and a charge that drifts fills an identity's budget for as long as the proxy runs (finding 9).
+  private fun ProxyPathManager.checkCounts(agents: Collection<AgentContext>) {
     val infos = allPathContextInfos()
     val agentIds = agents.mapTo(HashSet()) { it.agentId }
     infos.values.flatMap { it.agentContexts }.forEach { agentIds shouldContain it.agentId }
@@ -217,8 +215,8 @@ class ProxyPathManagerTest : StringSpec() {
     agents.forEach { agent ->
       val entries = infos.values.filter { it.serves(agent) }
       withClue("agentId ${agent.agentId}") { pathCountFor(agent.agentId) shouldBe entries.size }
-      counts.merge(identityOf(agent), entries.size, Int::plus)
-      bytes.merge(identityOf(agent), entries.sumOf { it.bytesOf(agent.agentId) }, Long::plus)
+      counts.merge(agent.identityName, entries.size, Int::plus)
+      bytes.merge(agent.identityName, entries.sumOf { it.bytesOf(agent.agentId) }, Long::plus)
     }
     infos.forEach { (path, info) ->
       bytes.merge(info.identityName, PathFootprint.waiting(path, info.waiting.size), Long::plus)
@@ -525,9 +523,10 @@ class ProxyPathManagerTest : StringSpec() {
       verify(exactly = 0) { proxy.removeAgentContextIfCurrent(any(), any()) }
     }
 
-    // The spec's mocks are live to every check, as an agent is: with isValid() left to the relaxed false, a mock was
-    // live to the checks that ask isNotValid() and gone to those that ask isValid(), so another identity's mock took
-    // its path, and another launch's mock took it back with a reclaim (finding 13).
+    // The spec's mocks are live to every check, as an agent is. With isValid() left to the relaxed false, and the
+    // launch ID to its "", a mock was live to the checks that ask isNotValid() and gone to those that ask isValid(), so
+    // another identity's mock took its path, another launch's mock took it back with a reclaim, and every takeover
+    // between mocks orphaned a context of its own launch (finding 13).
     "a mock agent should keep its path from another identity's mock and from another launch's reclaim" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val owner = createMockAgentContext()
@@ -3343,7 +3342,6 @@ class ProxyPathManagerTest : StringSpec() {
       // Live as the joiner's registration first reads it, through either method, and gone from then on.
       var reads = 0
       every { owner.isNotValid() } answers { reads++ > 0 }
-      every { owner.isValid() } answers { reads++ == 0 }
 
       manager.addPath("shared", "{}", joiner, asIdentity("team_b")).shouldNotBeNull().cause shouldBe
         PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
@@ -3497,7 +3495,7 @@ class ProxyPathManagerTest : StringSpec() {
         }
         withClue("step $step") {
           checkIndex()
-          manager.checkCounts(everyone) { "" }
+          manager.checkCounts(everyone)
         }
       }
       manager.sweepsClean(everyone)
@@ -3515,9 +3513,14 @@ class ProxyPathManagerTest : StringSpec() {
       val random = Random(seed = 16)
       val exclusivePaths = ["e1", "e2", "e3"]
       val consolidatedPaths = ["c1", "c2"]
+
       // Each agent's latest connection; a reconnect replaces it, and a disconnect is swept now or later.
-      val exclusive = (1..4).map { noticed("e-launch-$it") }.toMutableList()
-      val consolidated = (1..3).map { launched("remote-c$it", "c-launch-$it", consolidated = true) }.toMutableList()
+      // The agents of odd launches are team_a's, and of even ones team_b's, so each path and its waiting list count
+      // against one of two identities, which take over and join each other's paths only once their agents are gone.
+      fun team(launch: Int) = if (launch % 2 == 1) "team_a" else "team_b"
+      val exclusive = (1..4).map { noticed("e-launch-$it", identity = team(it)) }.toMutableList()
+      val consolidated =
+        (1..3).map { launched("remote-c$it", "c-launch-$it", consolidated = true, identity = team(it)) }.toMutableList()
       val everyone = (exclusive + consolidated).toMutableList()
       val unswept = mutableListOf<AgentContext>()
       // Connections their agents have left, which the proxy still holds, and the consolidated paths each agent's newest
@@ -3527,21 +3530,14 @@ class ProxyPathManagerTest : StringSpec() {
 
       fun labels() = """{"team":"${"x".repeat(random.nextInt(0, 40))}"}"""
 
-      // The agents of odd launches are team_a's, and of even ones team_b's, so each path and its waiting list count
-      // against one of two identities, which take over and join each other's paths only once their agents are gone.
-      fun identityOf(agent: AgentContext) = if (agent.launchId.last().digitToInt() % 2 == 1) "team_a" else "team_b"
-
-      fun asIdentityOf(
-        agent: AgentContext,
-        reclaim: Boolean = false,
-      ) = PathMetadata(identityName = identityOf(agent), reclaim = reclaim)
-
-      // A new connection of [old]'s agent, of its launch.
+      // A new connection of [old]'s agent, of its launch and identity.
       fun reconnected(old: AgentContext): AgentContext =
-        if (old.consolidated)
-          launched("remote-${old.launchId}", old.launchId, consolidated = true).also { everyone += it }
-        else
-          noticed(old.launchId).also { everyone += it }
+        (
+          if (old.consolidated)
+            launched("remote-${old.launchId}", old.launchId, consolidated = true, identity = old.identityName)
+          else
+            noticed(old.launchId, identity = old.identityName)
+        ).also { everyone += it }
 
       fun checkCharges() {
         val infos = manager.allPathContextInfos()
@@ -3565,25 +3561,26 @@ class ProxyPathManagerTest : StringSpec() {
           val newest = consolidated.first { it.launchId == launch }
           paths.forEach { manager.getAgentContextInfo(it)?.agentContexts.orEmpty() shouldContain newest }
         }
-        manager.checkCounts(everyone, ::identityOf)
+        manager.checkCounts(everyone)
       }
 
       repeat(600) { step ->
         when (random.nextInt(9)) {
           0, 1 -> {
             val agent = exclusive.random(random)
-            manager.addPath(exclusivePaths.random(random), labels(), agent, asIdentityOf(agent))
+            manager.addPath(exclusivePaths.random(random), labels(), agent, asIdentity(agent.identityName))
           }
 
           2 -> {
             val agent = exclusive.random(random)
-            manager.addPath(exclusivePaths.random(random), labels(), agent, asIdentityOf(agent, reclaim = true))
+            val reclaim = PathMetadata(identityName = agent.identityName, reclaim = true)
+            manager.addPath(exclusivePaths.random(random), labels(), agent, reclaim)
           }
 
           3 -> {
             val agent = consolidated.random(random)
             val path = consolidatedPaths.random(random)
-            if (manager.addPath(path, labels(), agent, asIdentityOf(agent)) == null)
+            if (manager.addPath(path, labels(), agent, asIdentity(agent.identityName)) == null)
               served.getOrPut(agent.launchId) { HashSet() } += path
           }
 
@@ -3617,7 +3614,7 @@ class ProxyPathManagerTest : StringSpec() {
             // A registration the agent sent on a connection before it left it, handled only now.
             left.randomOrNull(random)?.also {
               val paths = if (it.consolidated) consolidatedPaths else exclusivePaths
-              manager.addPath(paths.random(random), labels(), it, asIdentityOf(it))
+              manager.addPath(paths.random(random), labels(), it, asIdentity(it.identityName))
             }
           }
 

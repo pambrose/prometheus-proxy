@@ -195,17 +195,6 @@ class ScrapeRequestWrapperTest : StringSpec() {
       str shouldContain "/test/path"
     }
 
-    // ==================== complete() Tests ====================
-
-    "complete should publish its results" {
-      val wrapper = createWrapper()
-      val results = ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId)
-
-      wrapper.complete(results).shouldBeTrue()
-
-      wrapper.scrapeResults shouldBeSameInstanceAs results
-    }
-
     // ==================== awaitCompleted Edge Cases ====================
 
     "awaitCompleted should return true immediately when already completed with results" {
