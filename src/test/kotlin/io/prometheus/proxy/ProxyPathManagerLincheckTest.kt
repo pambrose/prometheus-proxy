@@ -27,13 +27,17 @@ import kotlin.time.Duration
 // removal, on the real code the TLA+ spec (specs/tla/ProxyRegistry.tla) models. Registration does what
 // ProxyServiceImpl.registerPath does -- look the agent's context up outside the path-map lock, then addPath -- and a
 // reclaim does the same with the reclaim flag, which an agent sends for a path it was told another agent took.
-// Removal does what Proxy.removeAgentContext does: remove and invalidate the context, then sweep its paths. Seven
-// agents share three paths, each agent serving at most two, and the agents of each identity two together. Four are
-// exclusive agents of team-a, which may take over each other's paths: two launches that read path notices, a context
-// of the first's launch (the same agent reconnected while the proxy still holds its old context, which a takeover of
-// its own launch invalidates once it has no paths), and an agent predating path notices, which is never told and never
-// waits. An exclusive agent of team-b may not take team-a's paths, and a consolidated agent of each team may not share
-// a path with an exclusive one.
+// Removal does what Proxy.removeAgentContext does: remove and invalidate the context, then sweep its paths. Nine
+// agents share three paths, each agent serving at most two, the agents of each identity three together, and a
+// consolidated path at most two agents. Four are exclusive agents of team-a, which may take over each other's paths:
+// two launches that read path notices, a context of the first's launch (the same agent reconnected while the proxy
+// still holds its old context, which a takeover of its own launch invalidates once it has no paths), and an agent
+// predating path notices, which is never told and never waits. An exclusive agent of team-b may not take team-a's
+// paths. Three consolidated agents of team-a, each of a launch of its own, join one another's paths, live, up to
+// maxAgentsPerPath, which the third is refused past, and are taken off them as they go, beside one another, or beside
+// a gone one a join drops; a consolidated agent of team-b may not join them while one is live, and no consolidated
+// agent may share a path with an exclusive one. Each agent registers with labels of its own, so a joiner charged for
+// its own labels rather than the path's shows.
 //
 // The operations run twice, in two ops classes. ProxyPathManagerOps makes every path-map change under a lock of its
 // own, so each reclaim checks, as addPath decides it, that it takes no path from a live agent of another launch (the
@@ -44,7 +48,9 @@ import kotlin.time.Duration
 // operation has finished, validate checks the spec's invariants, in both:
 //  - NoStrandedPath: every agent a path lists is still valid (finding 7: none left on a removed agent);
 //  - PathCountsAgree: pathCountFor and identityPathCountFor, which enforce the limits and decide when a displaced agent
-//    is orphaned, match the path map, and never exceed the limits;
+//    is orphaned, match the path map, and never exceed the limits, nor a consolidated path's agents maxAgentsPerPath;
+//  - what each identity's paths hold is what their entries were charged: each agent's registration for the labels its
+//    path keeps, against the agent's identity, and each waiting list against the path's (finding 27);
 //  - an exclusive path has one agent, consolidated and exclusive agents never share a path, and every valid agent on a
 //    path has the path's identity. Only a consolidated join can break that last one: a refused exclusive takeover
 //    leaves no trace in the path map, as an allowed one replaces the path's only agent;
@@ -55,7 +61,9 @@ import kotlin.time.Duration
 //    valid, has an unread notice about the path; and no agent has an unread notice about a path it serves.
 //
 // A waiting agent may be invalid: one orphaned by its own launch's takeover of another path stays on the list until its
-// connection is removed, which is harmless, since queuePathNotice refuses it and the path's next change drops it.
+// connection is removed, which is harmless, since queuePathNotice refuses it and the path's next change drops it. An
+// orphan's removal goes to the shared Proxy's managers, not this spec's, so here it stays in the context manager,
+// invalid, with no path, and its own disconnect removes it.
 //
 // One real Proxy, never started, serves every run: a MockK stand-in retained every call it recorded, thousands of runs'
 // worth, and ran the test JVM out of heap. Stress only, since a Proxy is far more than model checking can replay.
@@ -114,7 +122,7 @@ class ProxyPathManagerRaceOps : PathManagerOps(serialized = false)
 
 // The agents, the paths, and the operations of both ops classes, which Lincheck finds here, as it reads a test class's
 // superclasses. [serialized] says whether every path-map change is made under pathLock.
-@Param(name = "agent", gen = IntGen::class, conf = "0:6")
+@Param(name = "agent", gen = IntGen::class, conf = "0:8")
 @Param(name = "path", gen = IntGen::class, conf = "0:2")
 abstract class PathManagerOps(
   private val serialized: Boolean,
@@ -142,7 +150,13 @@ abstract class PathManagerOps(
       newAgent(TEAM_B, LAUNCH_B),
       newAgent(TEAM_A, LAUNCH_CA, consolidated = true),
       newAgent(TEAM_B, LAUNCH_CB, consolidated = true),
+      newAgent(TEAM_A, LAUNCH_CA2, consolidated = true),
+      newAgent(TEAM_A, LAUNCH_CA3, consolidated = true),
     ].onEach { contextManager.addAgentContext(it) }
+
+  // Labels of [agent]'s own, of a length of its own, which a consolidated joiner is charged for only when it starts
+  // the path.
+  private fun labelsOf(agent: Int) = """{"agent":"${"x".repeat(agent)}"}"""
 
   private fun newAgent(
     identity: String,
@@ -167,7 +181,7 @@ abstract class PathManagerOps(
   ) {
     val context = contextManager.getAgentContext(agents[agent].agentId) ?: return
     pathChange {
-      pathManager.addPath(PATHS[path], "{}", context, PathMetadata(identityName = context.authIdentityName))
+      pathManager.addPath(PATHS[path], labelsOf(agent), context, PathMetadata(identityName = context.authIdentityName))
     }
   }
 
@@ -181,8 +195,9 @@ abstract class PathManagerOps(
   ) {
     val context = contextManager.getAgentContext(agents[agent].agentId) ?: return
     val key = PATHS[path]
+    val metadata = PathMetadata(identityName = context.authIdentityName, reclaim = true)
     if (!serialized) {
-      pathManager.addPath(key, "{}", context, PathMetadata(identityName = context.authIdentityName, reclaim = true))
+      pathManager.addPath(key, labelsOf(agent), context, metadata)
       return
     }
     synchronized(pathLock) {
@@ -193,8 +208,7 @@ abstract class PathManagerOps(
       val otherLaunches =
         pathManager.getAgentContextInfo(key)?.agentContexts.orEmpty().filter { it.launchId != context.launchId }
       val liveBefore = otherLaunches.filter { it.isValid() }
-      val metadata = PathMetadata(identityName = context.authIdentityName, reclaim = true)
-      val rejection = pathManager.addPath(key, "{}", context, metadata)
+      val rejection = pathManager.addPath(key, labelsOf(agent), context, metadata)
       val liveAfter = otherLaunches.filter { it.isValid() }
       val id = context.agentId
       if (rejection == null && !context.consolidated && liveAfter.isNotEmpty())
@@ -244,10 +258,15 @@ abstract class PathManagerOps(
             "'${context.authIdentityName}'"
         }
       }
-      if (!info.isConsolidated)
+      if (info.isConsolidated)
+        check(info.agentContexts.size <= MAX_AGENTS_PER_PATH) {
+          "Consolidated path /$path has ${info.agentContexts.size} agents, over $MAX_AGENTS_PER_PATH"
+        }
+      else
         check(info.agentContexts.size == 1) { "Exclusive path /$path has ${info.agentContexts.size} agents" }
       validateWaiting(path, info, unread)
     }
+    validateBytes(paths)
 
     agents.forEach { agent ->
       val served = paths.filterValues { it.serves(agent) }.keys
@@ -270,6 +289,29 @@ abstract class PathManagerOps(
         "The agents of '$identity' serve $served paths, over $MAX_PATHS_PER_IDENTITY"
       }
     }
+  }
+
+  // What each identity's paths hold, which [paths] must account for: each agent's registration charged for the labels
+  // its path keeps, against the agent's identity, its auth identity here, and each waiting list against the path's.
+  private fun validateBytes(paths: Map<String, AgentContextInfo>) {
+    val expected = HashMap<String, Long>()
+    paths.forEach { (path, info) ->
+      check(info.agentTargets.keys == info.agentContexts.ids().toSet()) {
+        "Path /$path has targets for ${info.agentTargets.keys}, but agents ${info.agentContexts.ids()}"
+      }
+      info.agentContexts.forEach { context ->
+        val target = info.agentTargets.getValue(context.agentId)
+        val charge =
+          PathFootprint.registration(path, info.labels, info.sdLabels, target.targetUrl, target.pathSource, 0)
+        check(target.bytes == charge) {
+          "Agent ${context.agentId}'s registration of /$path holds ${target.bytes} bytes, but its path's labels $charge"
+        }
+        expected.merge(context.authIdentityName, target.bytes, Long::plus)
+      }
+      expected.merge(info.identityName, PathFootprint.waiting(path, info.waiting.size), Long::plus)
+    }
+    val held = pathManager.pathBytes.snapshot()
+    check(held == expected.filterValues { it > 0 }) { "The paths hold $held by identity, but their entries $expected" }
   }
 
   // The agents waiting on [path], whose entry is [info], to be told once no agent serves it. [unread] holds each
@@ -321,10 +363,13 @@ abstract class PathManagerOps(
   companion object {
     private const val MAX_PATHS_PER_AGENT = 2
 
-    // Less than the three paths, which no identity can pass, as no path here holds two agents of one identity. At two,
-    // team-a's agents reach it, so a third path is refused, and a takeover among them passes only as it replaces the
-    // identity's own path.
-    private const val MAX_PATHS_PER_IDENTITY = 2
+    // The three paths: team-a's exclusive agents alone can't pass it, as an exclusive path holds one agent, but with
+    // two of its consolidated agents on a path they reach it, so a further path is refused, and a takeover among them
+    // passes only as it replaces the identity's own path.
+    private const val MAX_PATHS_PER_IDENTITY = 3
+
+    // Two of team-a's three consolidated agents fill a path, so the third is refused as PATH_FULL until one goes.
+    private const val MAX_AGENTS_PER_PATH = 2
     private const val TEAM_A = "team-a"
     private const val TEAM_B = "team-b"
     private const val LAUNCH_A1 = "launch-a1"
@@ -333,6 +378,8 @@ abstract class PathManagerOps(
     private const val LAUNCH_B = "launch-b"
     private const val LAUNCH_CA = "launch-ca"
     private const val LAUNCH_CB = "launch-cb"
+    private const val LAUNCH_CA2 = "launch-ca2"
+    private const val LAUNCH_CA3 = "launch-ca3"
     private val PATHS = ["p0", "p1", "p2"]
 
     private val PROXY by lazy {
@@ -342,6 +389,7 @@ abstract class PathManagerOps(
             listOf(
               "-Dproxy.internal.maxPathsPerAgent=$MAX_PATHS_PER_AGENT",
               "-Dproxy.internal.maxPathsPerIdentity=$MAX_PATHS_PER_IDENTITY",
+              "-Dproxy.internal.maxAgentsPerPath=$MAX_AGENTS_PER_PATH",
             ),
           ),
         inProcessServerName = "proxy-path-manager-lincheck",

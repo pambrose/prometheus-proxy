@@ -11,6 +11,7 @@ import io.prometheus.Proxy
 import io.prometheus.agent.discovery.DiscoveredPath
 import io.prometheus.common.Lincheck
 import io.prometheus.common.TestPorts.PATH_MANAGER_LINCHECK_HTTP_PORT
+import io.prometheus.grpc.pathNotice
 import io.prometheus.harness.support.TestUtils
 import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.TestUtils.withTeardown
@@ -25,12 +26,15 @@ import org.slf4j.LoggerFactory
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
-// Lincheck races AgentPathManager's path changes -- registering a static path, unregistering a path, and reconciling
-// the discovered paths against a desired set -- against each other, over a real gRPC connection to a proxy. All three
-// run under one Mutex, so no interleaving should let the agent's local path map and the proxy's registrations drift
-// apart: once every operation has finished, validate checks that exactly the paths the agent maps locally are the
-// paths the proxy has registered for it. A local entry the proxy doesn't hold is a path that 404s; a registration the
-// agent has forgotten is one it never unregisters -- the stuck-path bugs fixed in 4.1.0.
+// Lincheck races AgentPathManager's path changes -- registering a static path, unregistering a path, reconciling the
+// discovered paths against a desired set, and reclaiming a taken-over path -- against each other and against the
+// proxy's notice that a path is free, which marks it taken over, its reclaim due at once, over a real gRPC connection
+// to a proxy. The changes run under one Mutex, and the notice marks only the entry it finds, so no interleaving should
+// let the agent's local path map and the proxy's registrations drift apart: once every operation has finished,
+// validate checks that exactly the paths the agent maps locally, taken over or not, are the paths the proxy has
+// registered for it. A local entry the proxy doesn't hold is a path that 404s; a registration the agent has forgotten
+// is one it never unregisters -- the stuck-path bugs fixed in 4.1.0. No other agent holds a path here, so the proxy
+// takes every reclaim.
 //
 // clear() is left out: on a reconnect it runs after the proxy has already dropped the old connection's paths, so on a
 // live connection it would leave the proxy holding paths the agent forgot, by design.
@@ -137,6 +141,16 @@ class AgentPathManagerOps {
   fun reconcile(
     @Param(name = "desired") desired: Int,
   ) = runBlocking { pathManager.reconcileDiscoveredPaths(desiredSets[desired]) }
+
+  // The proxy's notice on readPathNoticesFromProxy that no agent serves the path, which it sends as the holder leaves.
+  @Operation
+  fun notice(
+    @Param(name = "path") path: Int,
+  ) = pathManager.notePathNotice(pathNotice { this.path = paths[path] })
+
+  // The connection's reclaim task, taking back each taken-over path that's due.
+  @Operation(blocking = true)
+  fun reclaim() = runBlocking { pathManager.reclaimTakenOverPaths() }
 
   @Validate
   fun validate() {

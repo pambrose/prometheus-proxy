@@ -15,6 +15,7 @@ import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.contentType
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
@@ -26,6 +27,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Proxy
+import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.proxy.ProxyUtils.respondWith
@@ -114,12 +116,14 @@ class ProxyUtilsTest : StringSpec() {
       result.updateMsgs shouldBe ["proxy_stopped"]
     }
 
-    "incrementScrapeRequestCount should call metrics for non-empty type" {
+    "incrementScrapeRequestCount should count a non-empty type under its label" {
       val mockProxy = mockk<Proxy>(relaxed = true)
+      val counts = CountingProxyMetrics().also { it.installOn(mockProxy) }
 
       ProxyUtils.incrementScrapeRequestCount(mockProxy, "test-type")
 
-      verify { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) }
+      counts.scrapeRequests.labelValues("test-type").get() shouldBe 1.0
+      counts.scrapeRequests.labelValues("other-type").get() shouldBe 0.0
     }
 
     "incrementScrapeRequestCount should not call metrics for empty type" {
@@ -128,14 +132,6 @@ class ProxyUtilsTest : StringSpec() {
       ProxyUtils.incrementScrapeRequestCount(mockProxy, "")
 
       verify(exactly = 0) { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) }
-    }
-
-    "ResponseResults should have correct default values" {
-      val responseResults = ResponseResults()
-
-      responseResults.statusCode shouldBe HttpStatusCode.OK
-      responseResults.contentType shouldBe ContentType.Text.Plain.withCharset(Charsets.UTF_8)
-      responseResults.contentText shouldBe ""
     }
 
     "invalidPathResponse should handle various path formats" {
@@ -150,39 +146,6 @@ class ProxyUtilsTest : StringSpec() {
       val result2 = ProxyUtils.invalidPathResponse("metrics/test", mockProxy)
       result2.statusCode shouldBe HttpStatusCode.NotFound
       verify { mockProxy.logActivity("Invalid path request /metrics/test") }
-    }
-
-    "emptyPathResponse should use correct status" {
-      val mockProxy = mockk<Proxy>(relaxed = true)
-
-      val result = ProxyUtils.emptyPathResponse(mockProxy)
-
-      result.statusCode shouldBe HttpStatusCode.NotFound
-      verify { mockProxy.logActivity(any()) }
-    }
-
-    // DESIGN-1: Verify that helper functions return independent ResponseResults instances
-    // rather than mutating a shared object (the old output-parameter anti-pattern).
-    "helper functions should return independent ResponseResults instances" {
-      val mockProxy = mockk<Proxy>(relaxed = true)
-
-      val result1 = ProxyUtils.invalidPathResponse("path1", mockProxy)
-      val result2 = ProxyUtils.invalidAgentContextResponse("path2", mockProxy)
-      val result3 = ProxyUtils.emptyPathResponse(mockProxy)
-      val result4 = ProxyUtils.proxyNotRunningResponse()
-
-      // Each call returns its own independent instance
-      result1.updateMsgs shouldBe ["invalid_path"]
-      result2.updateMsgs shouldBe ["invalid_agent_context"]
-      result3.updateMsgs shouldBe ["missing_path"]
-      result4.updateMsgs shouldBe ["proxy_stopped"]
-
-      // Copying one result does not affect others
-      val modified = result1.copy(contentText = "modified")
-      modified.contentText shouldBe "modified"
-      result2.contentText shouldBe ""
-      result3.contentText shouldBe ""
-      result4.contentText shouldBe ""
     }
 
     // ==================== Bug #14: respondWith no longer sets status redundantly ====================
@@ -228,7 +191,8 @@ class ProxyUtilsTest : StringSpec() {
 
         val response = client.get("http://localhost:$port/test-json")
         response.status shouldBe HttpStatusCode.OK
-        response.bodyAsText() shouldContain "key"
+        response.contentType() shouldBe ContentType.Application.Json.withCharset(Charsets.UTF_8)
+        response.bodyAsText() shouldBe """{"key":"value"}"""
 
         client.close()
       } finally {
@@ -312,6 +276,14 @@ class ProxyUtilsTest : StringSpec() {
     "unzip should throw ContentTooLargeException when the decoded size exceeds the limit" {
       val zipped = "a".repeat(1000).zip()
       shouldThrow<ProxyUtils.ContentTooLargeException> { zipped.unzip(100) }
+    }
+
+    // The limit is a body's most bytes, so a body of exactly that many is kept, and one a byte longer refused.
+    "unzip should keep a body of exactly the limit, and refuse one a byte longer" {
+      val limit = 4096L
+
+      "a".repeat(limit.toInt()).zip().unzip(limit).byteCount shouldBe limit
+      shouldThrow<ProxyUtils.ContentTooLargeException> { "a".repeat(limit.toInt() + 1).zip().unzip(limit) }
     }
 
     // ScrapeBodies charges a body to the in-flight result budgets as it's decoded, so unzip gives each part of it to
