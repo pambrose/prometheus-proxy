@@ -1,0 +1,37 @@
+<body class="screens">
+    <div class="bar"><span class="brand"><img alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNFNjUyMkMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggc3Ryb2tlLXdpZHRoPSI4IiBkPSJNMyA0M0g2MSIvPjxwYXRoIHN0cm9rZS13aWR0aD0iOCIgZD0iTTE4IDdWNTlNNDYgN1Y1OSIvPjxwYXRoIHN0cm9rZS13aWR0aD0iNiIgZD0iTTE4IDlRMzIgNjMgNDYgOSIvPjwvZz48L3N2Zz4=" width="18" height="18"><span class="brand-name">Prometheus Proxy</span></span>
+      <nav class="nav" id="screen-nav" aria-label="Screens"><a href="#proxy" class="screen on" data-screen="proxy" aria-current="page" title="Proxy: proxy-host:8080"><span class="name">Proxy: proxy-host:8080</span> <span class="sr-only state">checking</span></a><a href="#grafana" class="screen" data-screen="grafana" title="Grafana"><span class="name">Grafana</span> <span class="sr-only state">checking</span></a><a href="#kibana" class="screen" data-screen="kibana" title="Kibana"><span class="name">Kibana</span> <span class="sr-only state">checking</span></a><button type="button" class="more" id="screens-more" popovertarget="screens-menu" hidden="hidden">More <span class="count"></span><span class="crit"></span></button></nav>
+      <div class="layouts" role="group" aria-label="Layout"><button type="button" data-layout="one" aria-pressed="true">One</button><button type="button" data-layout="split" aria-pressed="false">Split</button><button type="button" data-layout="all" aria-pressed="false">All</button></div>
+      <div class="bar-end"><button type="button" class="theme" id="theme-button" aria-label="Theme"></button></div>
+    </div>
+    <div class="menu" id="screens-menu" popover="auto" role="dialog" aria-label="All screens"><input type="search" id="screens-search" aria-label="Find a screen" placeholder="Find a screen…" autocomplete="off" autofocus="autofocus">
+      <ul class="entries">
+        <li><a href="#proxy" class="entry on" data-screen="proxy" aria-current="true"><span class="name">Proxy: proxy-host:8080</span> <span class="sr-only state">checking</span></a></li>
+        <li><a href="#grafana" class="entry" data-screen="grafana"><span class="name">Grafana</span> <span class="sr-only state">checking</span></a></li>
+        <li><a href="#kibana" class="entry" data-screen="kibana"><span class="name">Kibana</span> <span class="sr-only state">checking</span></a></li>
+      </ul>
+      <p class="no-match" id="screens-no-match" hidden="hidden">No screen matches the search</p>
+    </div>
+    <div class="sr-only" id="conn-announce" role="status" aria-live="polite"></div>
+    <div class="handoff" id="handoff" role="status" hidden="hidden"><span>This link opened in your other Screens tab.</span><button type="button">Stay here instead</button></div>
+    <main class="stage one" id="stage" data-agent-list="/agent-screens">
+      <section class="pane" data-screen="proxy">
+        <div class="pane-bar"><span class="name">Proxy: proxy-host:8080</span><select aria-label="Screen in this pane"><option value="proxy" selected="selected">Proxy: proxy-host:8080</option></select><a class="open" href="/" target="_blank" rel="noopener">Open in a tab ↗</a></div>
+        <div class="view"><iframe class="frame" title="Proxy: proxy-host:8080" data-url="/" data-start="/" data-probe="/session"></iframe>
+          <div class="down"><strong>Proxy: proxy-host:8080 isn't answering.</strong><span>Its pane reloads once it answers.</span></div>
+        </div>
+      </section>
+      <section class="pane" data-screen="grafana">
+        <div class="pane-bar"><span class="name">Grafana</span><select aria-label="Screen in this pane"><option value="grafana" selected="selected">Grafana</option></select><a class="open" href="http://grafana.example:3000/d/abc" target="_blank" rel="noopener">Open in a tab ↗</a></div>
+        <div class="view"><iframe class="frame" title="Grafana" data-url="http://grafana.example:3000/" data-start="http://grafana.example:3000/d/abc" data-probe="http://grafana.example:3000/"></iframe>
+          <div class="down"><strong>Grafana isn't answering.</strong><span>Its pane reloads once it answers.</span></div>
+        </div>
+      </section>
+      <section class="pane" data-screen="kibana">
+        <div class="pane-bar"><span class="name">Kibana</span><select aria-label="Screen in this pane"><option value="kibana" selected="selected">Kibana</option></select><a class="open" href="http://kibana.example/app" target="_blank" rel="noopener">Open in a tab ↗</a></div>
+        <div class="view"><iframe class="frame" title="Kibana" data-url="http://kibana.example/app" data-start="http://kibana.example/app" data-probe="http://kibana.example/app"></iframe>
+          <div class="down"><strong>Kibana isn't answering.</strong><span>Its pane reloads once it answers.</span></div>
+        </div>
+      </section>
+    </main>
+  </body>

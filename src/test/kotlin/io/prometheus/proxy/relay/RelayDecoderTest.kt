@@ -17,6 +17,13 @@ import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.grpc.relayActivityEntry
+import io.prometheus.grpc.relayConnection
+import io.prometheus.grpc.relayEndpoint
+import io.prometheus.grpc.relayFailure
+import io.prometheus.grpc.relayFilter
+import io.prometheus.grpc.relayHeader
+import io.prometheus.grpc.relayRegistrationFailure
+import io.prometheus.grpc.relaySkipped
 import io.prometheus.grpc.relayPath
 import io.prometheus.grpc.relayScrape
 import io.prometheus.grpc.relayScrapeSummary
@@ -148,6 +155,141 @@ class RelayDecoderTest : StringSpec() {
           url = "http://bob:pw@host/metrics"
         }.shouldNotBeNull()
       path.url shouldNotContain "pw"
+    }
+
+    // Each kind of string to its own setting's limit, below the 4,096 characters of free text: a 5,000-character value
+    // in every field, each kind's limit apart, so a field cut as another kind fails.
+    "each relayed string should be cut to its kind's limit, and free text to 4,096 characters" {
+      val cut = RelayCut(RelayFieldLimits.of(field = 10, path = 20, url = 30, labels = 40))
+      val long = "x".repeat(5_000)
+      val text = RelayLimits.TEXT
+
+      val row =
+        RelayDecoder.pathOf(
+          relayPath {
+            path = "p".repeat(20)
+            url = "http://h/$long"
+            name = long
+            labels = long
+            failure = relayRegistrationFailure { reason = relayFailure { message = long } }
+            filter =
+              relayFilter {
+                allow += long
+                deny += long
+                failedOpen = long
+              }
+            history += relayScrape {
+              outcome = long
+              failure = long
+            }
+          },
+          cut,
+        ).shouldNotBeNull()
+      [row.url, row.name, row.labels].map { it.length } shouldBe [30, 10, 40]
+      row.failure.shouldNotBeNull().reason.message.length shouldBe text
+      row.filter.shouldNotBeNull().apply {
+        [allow.single(), deny.single(), failedOpen.shouldNotBeNull()].map { it.length } shouldBe [text, text, text]
+      }
+      row.history.single().apply { [outcome, failure].map { it.length } shouldBe [10, text] }
+      // A path past its limit is refused, never cut.
+      RelayDecoder.pathOf(relayPath { path = "p".repeat(21) }, cut).shouldBeNull()
+
+      val header =
+        RelayDecoder.headerOf(
+          relayHeader {
+            agentName = long
+            agentId = long
+            launchId = long
+            connection =
+              relayConnection {
+                state = long
+                transport = long
+                endpoints += relayEndpoint {
+                  spec = long
+                  failure = relayFailure { message = long }
+                }
+              }
+            discovery =
+              io.prometheus.grpc.relayDiscovery {
+                file = long
+                failure = relayFailure { message = long }
+                skipped += relaySkipped {
+                  path = long
+                  url = "http://h/$long"
+                }
+                collisions += long
+                duplicates += long
+              }
+          },
+          cut,
+        )
+      val connection = header.connection
+      val endpoint = connection.endpointsList.single()
+      [header.agentName, header.agentId, header.launchId, connection.state, connection.transport, endpoint.spec]
+        .map { it.length } shouldBe List(6) { 10 }
+      endpoint.failure.message.length shouldBe text
+      header.discovery.apply {
+        val skip = skippedList.single()
+        [file, failure.message, skip.path, skip.url, collisionsList.single(), duplicatesList.single()]
+          .map { it.length } shouldBe [text, text, text, 30, text, text]
+      }
+
+      val entry =
+        RelayDecoder.heldActivityOf(
+          [
+            relayActivityEntry {
+              kind = long
+              paths += long
+              detail = long
+              group = long
+            },
+          ],
+          cut,
+        ).single()
+      [entry.kind, entry.pathsList.single(), entry.detail, entry.group].map { it.length } shouldBe [10, 20, text, 10]
+      val shown =
+        RelayDecoder.activityOf(
+          [
+            relayActivityEntry {
+              kind = AgentActivityKind.CONNECTED.name
+              paths += long
+              detail = long
+              group = long
+            },
+          ],
+          cut,
+        ).single()
+      [shown.paths.single(), shown.detail, shown.group].map { it.length } shouldBe [20, text, 10]
+
+      val group =
+        RelayDecoder.settingsOf(
+          [
+            relaySettingsGroup {
+              title = long
+              rows += relaySetting {
+                name = long
+                value = long
+              }
+            },
+          ],
+          cut,
+        ).single()
+      [group.title, group.rows.single().name, group.rows.single().value].map { it.length } shouldBe [10, 10, text]
+
+      val summary =
+        RelayDecoder.summaryOf(
+          relayScrapeSummary {
+            path = long
+            statusCode = 200
+            outcome = long
+            contentType = long
+            failure = long
+            excerpt = long
+          },
+          cut,
+        )
+      [summary.path, summary.outcome, summary.contentType, summary.failure, summary.excerpt].map { it.length } shouldBe
+        [20, 10, 10, text, ScrapeSummary.MAX_EXCERPT_CHARS]
     }
 
     "history, feed, settings, and lists should be capped" {

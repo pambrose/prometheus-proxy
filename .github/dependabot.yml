@@ -1,5 +1,5 @@
-# Keeps the workflow actions, the Gradle version catalog, the docs site's Python lock, and the Docker base images
-# current. Actions are pinned to commit SHAs with the
+# Keeps the workflow actions, the Gradle version catalog, the docs site's Python lock, the dashboards' script tests' npm
+# lock, and the Docker base images current. Actions are pinned to commit SHAs with the
 # version in a trailing comment; Dependabot updates the SHA and the comment together. Updates are grouped per
 # ecosystem so a routine week produces one PR each rather than one per dependency.
 # Each update waits 7 days after its release (zizmor's dependabot-cooldown audit), so a compromised release is usually
@@ -65,6 +65,19 @@ updates:
       default-days: 7
     groups:
       docs-site:
+        patterns: ["*"]
+
+  # The dashboards' script tests' packages (src/test/js/package.json and package-lock.json): jsdom, which make js-tests
+  # runs the scripts in, pinned to an exact version.
+  - package-ecosystem: npm
+    target-branch: develop
+    directory: /src/test/js
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dashboard-script-tests:
         patterns: ["*"]
 
   # The proxy and agent images' digest-pinned bases: distroless, the OS the images run on, which has only a latest

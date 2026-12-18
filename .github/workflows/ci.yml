@@ -53,6 +53,11 @@ jobs:
       - name: Check the dashboard scripts' syntax
         run: make js-check
 
+      # make js-tests runs the dashboard scripts in jsdom with node's test runner, installing src/test/js's locked
+      # packages with npm ci, none of their install scripts run.
+      - name: Run the dashboard scripts' tests
+        run: make js-tests
+
       # One Gradle invocation, so the code compiles once, and lint and detekt run alongside the compile; check is
       # lintKotlin, detekt, and the tests. Not build, whose fat JARs only took CPU from the compile here: container-tests,
       # helm-smoke, and image-scan build and test them. --continue runs every task it can past a failure: a lint failure

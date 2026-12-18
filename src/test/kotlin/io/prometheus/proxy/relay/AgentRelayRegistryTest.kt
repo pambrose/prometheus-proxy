@@ -102,10 +102,12 @@ class AgentRelayRegistryTest : StringSpec() {
       r.tabs().shouldBeEmpty()
     }
 
-    "a launch ID outside the pattern should be refused" {
+    "a launch ID outside the pattern should be refused, and one at its longest taken" {
       registry().register("1", "bad id!", "a", "") shouldBe Refusal.INVALID_LAUNCH
       registry().register("1", "", "a", "") shouldBe Refusal.INVALID_LAUNCH
       registry().register("1", "x".repeat(65), "a", "") shouldBe Refusal.INVALID_LAUNCH
+      val longest = "Az09_-".repeat(11).take(64)
+      registry().apply { register("1", longest, "a", "").shouldBeNull() }.tabs().single().launch shouldBe longest
     }
 
     "a launch held by an agent of another identity should be refused" {
@@ -190,14 +192,19 @@ class AgentRelayRegistryTest : StringSpec() {
       r.isRelayed("L1").shouldBeTrue()
     }
 
-    "a connected agent's copy should be dropped on unwatch" {
+    // Of two pages open on an agent, the one that closes leaves the other watching: an unwatch on any fewer would drop
+    // the copy the open page shows. The last one's close drops it.
+    "a connected agent's copy should be held while a page of it is open, and dropped on unwatch" {
       val r = registry().apply { register("1", "L1", "a", "") }
-      r.openRequests("1")
+      val requests = r.openRequests("1")!!
       val g = r.openUpdates("1")
-      r.viewers(mapOf("L1" to 1))
+      r.viewers(mapOf("L1" to 2))
+      requests.next().hasWatch().shouldBeTrue()
       r.feed("1", g, fullState())
-      r.page("L1")!!.snapshot.shouldNotBeNull()
       r.page("L1")!!.stateAt.shouldNotBeNull()
+      r.viewers(mapOf("L1" to 1))
+      requests.tryReceive().isFailure.shouldBeTrue()
+      r.page("L1")!!.snapshot.shouldNotBeNull()
       r.viewers(mapOf("L1" to 0))
       r.page("L1")!!.snapshot.shouldBeNull()
       // A state still in flight isn't taken up again.
@@ -361,7 +368,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val result = async { r.scrapeNow("L1", "/p", "c") }
       yield()
       r.removed("1")
-      result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+      result.await() shouldBe ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent disconnected")
     }
 
     "scrapeNow should refuse a launch that isn't connected or relayed, and past 32 waiting" {
@@ -427,7 +434,8 @@ class AgentRelayRegistryTest : StringSpec() {
       val result = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
       yield()
       r.requestsEnded("1", requests)
-      result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+      result.await() shouldBe
+        ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent's dashboard relay ended")
     }
 
     "a stale change after a re-watch should be ignored, and a following state shown" {

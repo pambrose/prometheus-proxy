@@ -518,6 +518,8 @@ fun Project.checkedFiles(): FileCollection =
     fileTree("src/main/kotlin"),
     fileTree("src/test/kotlin"),
     fileTree("src/test/java"),
+    // The pages the dashboards' script tests run the scripts on, which ScriptFixturesTest holds to what the proxy renders.
+    fileTree("src/test/js/fixtures"),
     fileTree("ktor-plugin/src"),
     fileTree("spring-boot-starter/src"),
   )

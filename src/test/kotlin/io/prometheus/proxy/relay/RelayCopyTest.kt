@@ -161,14 +161,31 @@ class RelayCopyTest : StringSpec() {
       copy.apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
     }
 
-    "a message past the limit should be refused" {
-      val start = relayStart {
-        header = RelayCodec.header(relaySnapshot())
-        activityChangeCount = 1
+    // The rows of a full state being built, one byte past the limit and then at it: the first is refused, holding
+    // nothing, and the second taken.
+    "a message past the limit should be refused, and one at the limit taken" {
+      val copy = RelayCopy(relayCut(100), 10)
+      copy.apply(dashboardUpdate { start = relayStart { header = RelayCodec.header(relaySnapshot()) } }).shouldBeTrue()
+
+      fun row(
+        path: String,
+        bytes: Int,
+      ) = messageOfSize(bytes) { urlChars ->
+        dashboardUpdate {
+          paths =
+            relayPaths {
+              paths +=
+                relayPath {
+                  this.path = path
+                  url = "x".repeat(urlChars)
+                }
+            }
+        }
       }
-      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { this.start = start }).shouldBeTrue()
-      val huge = dashboardUpdate { agentId = "x".repeat(RelayCodec.MAX_MESSAGE_BYTES + 1) }
-      RelayCopy(relayCut(100), 10).apply(huge).shouldBeFalse()
+      copy.apply(row("past", RelayCodec.MAX_MESSAGE_BYTES + 1)).shouldBeFalse()
+      copy.apply(row("at", RelayCodec.MAX_MESSAGE_BYTES)).shouldBeTrue()
+      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["at"]
     }
 
     "paths past maxPaths should be dropped, and the copy say it shows part of the state" {
@@ -177,6 +194,19 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 2
       copy.truncated.shouldBeTrue()
       copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
+    }
+
+    // A row the copy holds already is counted at the cap: counted as a new path, each change to a row of an agent with
+    // maxPaths paths would drop it.
+    "a changed row of a copy at its path cap should replace the one held" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 2)
+      copy.feed(differ.full(relaySnapshot(views("a", "b"))))
+      copy.feed(differ.changes(relaySnapshot([relayView("a", url = "http://moved/m"), relayView("b")])))
+      copy.snapshot.shouldNotBeNull().paths.associate { it.path to it.url } shouldBe
+        mapOf("a" to "http://moved/m", "b" to relayView("b").url)
+      copy.partial.shouldBeNull()
+      copy.truncated.shouldBeFalse()
     }
 
     "a full state past the copy's budget should keep the rows that fit, go on, and say it shows part of the state" {

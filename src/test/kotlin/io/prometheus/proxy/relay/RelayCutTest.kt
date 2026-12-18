@@ -7,6 +7,7 @@ import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.proxyOptions
 
@@ -98,6 +99,16 @@ class RelayCutTest : StringSpec() {
       }
       relayCut(100).keepsPath("p".repeat(100)).shouldBeTrue()
       relayCut(100).keepsPath("p".repeat(101)).shouldBeFalse()
+    }
+
+    // Cut first, the URL would lose the "@" that marks its credentials before the redaction looked for it.
+    "a URL should be redacted before it's cut, so no cut leaves its credentials showing" {
+      val url = "http://bob:secretpassword@host/m"
+      relayCut(20).url(url).apply {
+        this shouldNotContain "secret"
+        this shouldBe "http://***@host/m"
+      }
+      relayCut(12).url(url) shouldBe "http://***@h"
     }
 
     "an agent's longest string should be kept whole with a setting of 0 or past 4,096" {

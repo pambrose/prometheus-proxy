@@ -21,6 +21,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.common.dashboard.Setting
@@ -319,6 +320,86 @@ class RelayDifferTest : StringSpec() {
       full.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 1
       val changes = differ.changes(big.copy(paths = [view.copy(url = "http://other/metrics")]))
       changes.forAll { it.serializedSize shouldBeLessThanOrEqual RelayCodec.MAX_MESSAGE_BYTES }
+    }
+
+    // A header of 20 endpoints of 4,000 characters each, the current one last, and a discovery of long lists: its
+    // discovery's lists go first, then the endpoints from the end, never the current one, until a start or a change
+    // holds it under a limit of 16 KiB.
+    "a header past the limit should lose its discovery's lists, then its endpoints but the current one" {
+      val limit = 16_384
+      val long = "e".repeat(2_000)
+      val endpoints =
+        List(20) { EndpointView("proxy-$it:$long", current = it == 19, ShownFailure("down $long", relayAt)) }
+      val discovery =
+        DiscoveryView(
+          "d.conf",
+          30,
+          null,
+          30,
+          List(5) { SkippedEntry("s$it-$long", long) },
+          List(10) { "c$it-$long" },
+          List(10) { "d$it-$long" },
+        )
+      val big =
+        snapshot().copy(connection = ConnectionView(ConnectionState.CONNECTED, endpoints), discovery = discovery)
+      val differ = RelayDiffer("a1", maxMessageBytes = limit)
+      val start = differ.full(big).onEach { it.serializedSize shouldBeLessThanOrEqual limit }.first().start.header
+      val change = differ.changes(big.copy(uptime = 91.seconds)).single().change.header
+
+      for (header in [start, change]) {
+        header.discovery.file shouldBe "d.conf"
+        header.discovery.skippedCount shouldBe 0
+        header.discovery.collisionsCount shouldBe 0
+        header.discovery.duplicatesCount shouldBe 0
+        val kept = header.connection.endpointsList
+        // The first endpoints, and the current one.
+        kept.map { it.spec } shouldContainExactly
+          endpoints.take(kept.size - 1).map { it.spec } + endpoints.last().spec
+        kept.last().current.shouldBeTrue()
+        (kept.size in 2..10).shouldBeTrue()
+      }
+    }
+
+    // A discovery whose skipped entries alone hold the excess keeps its other lists whole, and every endpoint.
+    "a header whose skipped entries hold the excess should keep its other lists and its endpoints" {
+      val long = "s".repeat(2_000)
+      val discovery = DiscoveryView("d.conf", 30, null, 30, List(20) { SkippedEntry("s$it", long) }, ["c"], ["d"])
+      val endpoints = List(3) { EndpointView("proxy-$it:50051", current = it == 0) }
+      val big =
+        snapshot().copy(connection = ConnectionView(ConnectionState.CONNECTED, endpoints), discovery = discovery)
+      val header = RelayDiffer("a1", maxMessageBytes = 16_384).full(big).first().start.header
+      header.discovery.skippedList.map { it.path } shouldBe List(header.discovery.skippedCount) { "s$it" }
+      (header.discovery.skippedCount in 1..19).shouldBeTrue()
+      header.discovery.collisionsList shouldContainExactly ["c"]
+      header.discovery.duplicatesList shouldContainExactly ["d"]
+      header.connection.endpointsCount shouldBe 3
+    }
+
+    // A row whose history and filter, all dropped, still leave it past the limit: its URL, labels, and name, each
+    // longer than a message, are cut to 256 characters, so the row goes, rather than a message the proxy refuses.
+    "a row past the limit with no history or patterns left should have its URL, labels, and name cut" {
+      val limit = 4_096
+      val view =
+        relayView("p1", url = "http://h/" + "u".repeat(5_000), history = 3).copy(
+          name = "n".repeat(5_000),
+          labels = "l".repeat(5_000),
+          filter = FilterView(["a"], ["b"], 0L, 0L),
+        )
+      val differ = RelayDiffer("a1", maxMessageBytes = limit)
+      val full = differ.full(snapshot().copy(paths = [view]))
+      val changes = differ.changes(snapshot().copy(paths = [view.copy(name = "m".repeat(5_000))]))
+
+      for (updates in [full, changes]) {
+        updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+        val row = updates.flatMap { if (it.hasPaths()) it.paths.pathsList else it.change.pathsList }.single()
+        row.path shouldBe "p1"
+        row.url shouldBe view.url.take(256)
+        row.labels shouldBe view.labels.take(256)
+        row.name.length shouldBe 256
+        row.historyCount shouldBe 0
+        row.filter.allowCount shouldBe 0
+        row.filter.denyCount shouldBe 0
+      }
     }
 
     "a start whose settings are too many should drop rows from the end" {
