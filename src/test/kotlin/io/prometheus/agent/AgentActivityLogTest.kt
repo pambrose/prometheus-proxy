@@ -41,12 +41,15 @@ class AgentActivityLogTest : StringSpec() {
       now += duration
       ticks += duration
     }
+
+    // A log of [capacity] lines on both clocks.
+    fun log(capacity: Int) = AgentActivityLog(capacity = capacity, clock = this, timeSource = ticks)
   }
 
   init {
     "lines should come newest first, and past the capacity the oldest should go" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 2, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 2)
       ["a", "b", "c"].forEach { path ->
         log.record(PATH_REGISTERED, path = path, detail = "static")
         clock += 1.hours
@@ -58,7 +61,7 @@ class AgentActivityLogTest : StringSpec() {
     // An agent registering its paths as it connects is one line, not hundreds, even with a refusal among them.
     "a burst of like events should be one line, counting them and naming the first few paths" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       (1..5).forEach { i ->
         log.record(PATH_REGISTERED, path = "p$i", detail = "static")
         if (i == 2) log.record(PATH_REFUSED, path = "denied", detail = "not authorized", group = "not authorized")
@@ -79,7 +82,7 @@ class AgentActivityLogTest : StringSpec() {
 
     "like events further apart than the window should be lines of their own" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       log.record(PATH_REGISTERED, path = "a", detail = "discovered")
       clock += 1.hours
       log.record(PATH_REGISTERED, path = "b", detail = "discovered")
@@ -93,7 +96,7 @@ class AgentActivityLogTest : StringSpec() {
     "a burst's window should be measured on the monotonic clock, whichever way the wall clock is set" {
       // Past the window, with the wall clock set back a minute: a line of its own.
       val back = TestClock()
-      AgentActivityLog(capacity = 10, clock = back, timeSource = back.ticks)
+      back.log(capacity = 10)
         .apply {
           record(PATH_REGISTERED, path = "a", detail = "discovered")
           back.ticks += 5.seconds
@@ -105,7 +108,7 @@ class AgentActivityLogTest : StringSpec() {
 
       // Within the window, with the wall clock set forward an hour: one more of the burst.
       val forward = TestClock()
-      AgentActivityLog(capacity = 10, clock = forward, timeSource = forward.ticks)
+      forward.log(capacity = 10)
         .apply {
           record(PATH_REGISTERED, path = "a", detail = "discovered")
           forward.ticks += 1.seconds
@@ -120,7 +123,7 @@ class AgentActivityLogTest : StringSpec() {
     // An agent cycling through its endpoints through a long outage fails over the same way every time: one line.
     "the same event again should fold into the newest line however long since, and not past another" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       repeat(3) {
         log.record(FAILED_OVER, detail = "to proxy-b:50051", group = "proxy-b:50051")
         clock += 1.hours
@@ -136,7 +139,7 @@ class AgentActivityLogTest : StringSpec() {
     // the paths it counts, however often it comes back, as the line's own three are.
     "a burst should count each of its paths once, those past the sample too" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       ["p1", "p2", "p3", "p4", "p5", "p4", "p5", "p1"].forEach { path ->
         log.record(PATH_REFUSED, path = path, detail = "not authorized", group = "NOT_AUTHORIZED")
         clock += 0.5.seconds
@@ -152,7 +155,7 @@ class AgentActivityLogTest : StringSpec() {
     // A path refused again and again is one path, however many times.
     "a repeat should count the event again, and not its path" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       repeat(3) {
         log.record(PATH_REFUSED, path = "denied", detail = "not authorized", group = "not authorized")
         clock += 1.hours
@@ -168,7 +171,7 @@ class AgentActivityLogTest : StringSpec() {
     // connect folding into the old one and leaving "disconnected" the newest line while the agent is connected.
     "a connect or a disconnect should start a new run, which no later event folds back past" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       log.record(CONNECTED, detail = "proxy:50051", group = "proxy:50051")
       log.record(PATH_REGISTERED, path = "a", detail = "static", group = "STATIC")
       clock += 1.seconds
@@ -185,7 +188,7 @@ class AgentActivityLogTest : StringSpec() {
     // and moving the change count then, once, so a page is sent the feed when they appear.
     "an attempt's held lines should reach the feed only when released, in order, moving the change count once" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       val attempt = log.holdAttempt()
       log.record(CONNECTED, detail = "proxy:50051", group = "proxy:50051")
       (1..4).forEach { i -> log.record(PATH_REGISTERED, path = "p$i", detail = "static", group = "STATIC") }
@@ -267,7 +270,7 @@ class AgentActivityLogTest : StringSpec() {
     // A page that shows the feed is sent it again only when this moves (see AgentDashboardService).
     "every line and every fold should move the change count, which the changes flow carries" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 10, clock = clock, timeSource = clock.ticks)
+      val log = clock.log(capacity = 10)
       log.snapshot().changeCount shouldBe 0
       log.record(PATH_REGISTERED, path = "a", detail = "static")
       log.record(PATH_REGISTERED, path = "b", detail = "static")
