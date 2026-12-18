@@ -1,11 +1,12 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 3 fixed, 69 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 4 fixed, 68 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
 **Progress:** fixed #59 and #61 in #765, step 1 of the plan; #11 in #774, step 8 of the December 16 code review
-(`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same defect.
+(`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same defect; #47 in #784, step 18 of the December 16 code
+review.
 
 **Date:** 2026-12-16
 
@@ -70,7 +71,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 44 | "Every live region" is checked for one region | Weak test | Dashboard | medium | ⬜ |
 | 45 | The service discovery endpoint's test asserts only that the body has brackets | Weak test | Proxy HTTP | medium | ⬜ |
 | 46 | Option precedence is tested for CLI flags alone | Gap | Options | medium | ⬜ |
-| 47 | `RecentReqsSynchronizationTest` can't catch the bug it's named for | Weak test | Proxy | medium | ⬜ |
+| 47 | `RecentReqsSynchronizationTest` can't catch the bug it's named for | Weak test | Proxy | medium | ✅ |
 | 48 | The event bus test of a disconnect never removes an agent | Weak test | Proxy | medium | ⬜ |
 | 49 | Size limits aren't tested at their exact boundary for gzip and content-type tokens | Gap | Proxy HTTP | medium | ⬜ |
 | 50 | Service discovery is never tested with a consolidated path | Gap | Proxy HTTP | medium | ⬜ |
@@ -941,7 +942,7 @@ without its parameters and the parsed target and labels. Then drop the `:279-351
 
 Then fold `ProxyDynamicConfigTest` into these.
 
-### 47. ⬜ `RecentReqsSynchronizationTest` can't catch the bug it's named for
+### 47. ✅ `RecentReqsSynchronizationTest` can't catch the bug it's named for
 
 **Where:** `RecentReqsSynchronizationTest.kt`.
 
@@ -952,6 +953,10 @@ the `/debug` servlet.
 
 **Fix:** call `proxy.logActivity` from several coroutines while reading the debug text, and assert no
 `ConcurrentModificationException` and a bounded size. Or delete the spec and its `docs/TESTING.md` entry.
+
+**Resolution:** Fixed in #784 (2026-12-17), step 18 of the December 16 code review, as part of its #74.
+`RecentReqsSynchronizationTest` is deleted. Two `ProxyTest` cases read the real `/debug` servlet: its entries newest
+first with their times, as many as the queue keeps, and `logActivity` and `/debug` each waiting for the queue's lock.
 
 ### 48. ⬜ The event bus test of a disconnect never removes an agent
 
@@ -1085,6 +1090,10 @@ pairs.
 - "readScrapeRequest should return null when no requests queued" tests an invalidated context.
 
 **Fix:** delete both and their `docs/TESTING.md` entries, after moving anything the `proxy/` specs lack.
+
+**Partly fixed:** in #784, step 18 of the December 16 code review: `agent/AgentContextTest.kt` is deleted, its vacuous
+hashCode check with it, after its two cases the proxy's spec lacked moved to `proxy/AgentContextTest`. The
+`agent/AgentContextManagerTest.kt` half stays with step 6.
 
 ---
 
@@ -1246,6 +1255,10 @@ lock, as each update applies (`heldBytes`).
   - `ProxyMetricsLincheckTest` clears the default registry in a lazy and never closes its proxy's metrics, which is
     harmless only because Lincheck runs in a task of its own.
 
+**Partly fixed:** in #784, step 18 of the December 16 code review: `ScrapeDispatchTest.kt:302` is deleted, as `:1579`
+tests the behavior, and `ProxyTest.kt:796`'s empty `logActivity` test is replaced by cases that read the real `/debug`
+servlet.
+
 ### 66. ⬜ Agent scraping and HTTP: smaller gaps and weak tests
 
 - **Retries:** retries on an exception, not a 5xx (`AgentHttpService.kt:591`), are untested. Use a `ServerSocket` that
@@ -1325,6 +1338,11 @@ lock, as each update applies (`heldBytes`).
   a `finally`, where the file's `withService` helper would.
 - **Disconnect log:** the channel that doesn't terminate in time (`AgentGrpcService.kt:364`) is never logged in a test.
 
+**Partly fixed:** in #784, step 18 of the December 16 code review: the "Bug #6" test is deleted, with the channel it
+leaked. `AgentGrpcServiceTest:360-426` and `:2052-2114` are deleted; its closed-context case now has writers that read
+their flows to the end, so it guards the producer's close. `AgentConnectionContextTest:415-444` is deleted, and
+`agent/AgentContextTest:184-220` went with its spec.
+
 ### 68. ⬜ Agent lifecycle and embedding: smaller gaps and filler
 
 - **"Bug #5" set:** `AgentTest.kt:747-834` exercises a local `AtomicInt`, or `+=` and `-=` on the agent's field, and one
@@ -1356,6 +1374,11 @@ lock, as each update applies (`heldBytes`).
   - The chunk size is asserted three times (`AgentOptionsTest.kt:118`, `:124`, `:491`).
   - Defaults are asserted `shouldBeGreaterThan 0` where their documented values could be.
   - `EmbeddedAgentConfigTest.kt:328` and `:352` copy a helper.
+
+**Partly fixed:** in #784, step 18 of the December 16 code review: the "Bug #5" set is deleted, as
+`AgentBacklogDriftTest` and `AgentTest`'s `processScrapeRequests` cases guard the backlog. The raw `Thread` at
+`AgentTest.kt:705` now reads `currentCacheSize()` while the test holds the cache's mutex and asserts the value on the
+test thread.
 
 ### 69. ⬜ Dashboard pages and relay: smaller gaps and loose assertions
 
@@ -1436,6 +1459,10 @@ lock, as each update applies (`heldBytes`).
   - `ContainersNginxTest.kt:64` waits a fixed 25 seconds, where `continually` would fail at the first cut.
   - `BasicHarnessTests.kt:78` scrapes the literal port 33.
   - `unregisterPath` isn't in a `finally` (`BasicHarnessTests.kt:83`, `HarnessTests.kt:215`).
+
+**Partly fixed:** in #784, step 18 of the December 16 code review: the dead `CoroutineExceptionHandler` is gone.
+`TestUtils.stopAll` stops every service whatever another stop does and throws the first failure with the rest
+suppressed, and `TestUtils.withTeardown` keeps a test's own failure over a failed stop (`StopAllTest`).
 
 ### 72. ⬜ `misc/` checks and the subprojects: smaller gaps and fragile parsers
 
