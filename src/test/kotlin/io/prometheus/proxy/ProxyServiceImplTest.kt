@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import brave.Span
 import brave.handler.MutableSpan
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
 import com.google.protobuf.ByteString
 import io.grpc.Context
 import io.grpc.kotlin.GrpcContextElement
@@ -283,6 +284,9 @@ class ProxyServiceImplTest : StringSpec() {
 
   // A real activity feed for this mock proxy, which it returns.
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
+
+  // The levels of these events whose message holds [text], in the order they were logged.
+  private fun List<ILoggingEvent>.levelsOf(text: String) = filter { text in it.formattedMessage }.map { it.level }
 
   // Runs [block] with [identity] on the gRPC Context, as AgentAuthServerInterceptor attaches it. GrpcContextElement
   // carries the Context, which is thread-local, across the block's suspensions, as it does for a server call, so the
@@ -4539,10 +4543,11 @@ class ProxyServiceImplTest : StringSpec() {
         captureLogs<ProxyServiceImpl>(Level.DEBUG) {
           repeat(3) { refusals += refusalOf { filterOff.connectAgent(EMPTY_INSTANCE) } }
           repeat(2) { refusals += refusalOf { filterOn.connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE) } }
-        }.filter { "do not have matching transportFilterDisabled" in it.formattedMessage }
+        }
 
       refusals shouldBe List(5) { Status.Code.FAILED_PRECONDITION }
-      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN, Level.DEBUG]
+      events.levelsOf("do not have matching transportFilterDisabled") shouldBe
+        [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN, Level.DEBUG]
     }
 
     // An agent can call registerAgent again and again on its connection, and each call logged a WARN for a field past
@@ -4569,11 +4574,9 @@ class ProxyServiceImplTest : StringSpec() {
           valid += service.registerAgent(registerAgentRequest { agentId = other.agentId }).valid
         }
 
-      fun levelsOf(prefix: String) = events.filter { it.formattedMessage.startsWith(prefix) }.map { it.level }
-
       valid shouldBe [true, true, true, true]
-      levelsOf("Agent ${agentContext.agentId} registered with") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("Connected to") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG, Level.INFO]
+      events.levelsOf("Agent ${agentContext.agentId} registered with") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("Connected to") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG, Level.INFO]
     }
 
     // On a chunked response stream, a message with no part set, a second header for a transfer under way, and data for
@@ -4626,11 +4629,9 @@ class ProxyServiceImplTest : StringSpec() {
           }
         }
 
-      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
-
-      levelsOf("a second chunked header") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("another stream opened") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("a second chunked header") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("another stream opened") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG]
     }
 
     // A chunk or a summary that failed its checks logged an ERROR with a stack trace, and a result past
@@ -4682,12 +4683,10 @@ class ProxyServiceImplTest : StringSpec() {
           service.writeChunkedResponsesToProxy(flowOf(chunkedHeaderFrom("agent-1", 2031L)))
         }
 
-      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
-
-      levelsOf("Chunk validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("Summary validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("chunked transfers under way") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      levelsOf("Cleaned up orphaned ChunkedContext") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("Chunk validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("Summary validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("chunked transfers under way") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("Cleaned up orphaned ChunkedContext") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
       events.filter { it.level == Level.ERROR }.map { it.formattedMessage }.shouldBeEmpty()
       verify(exactly = 3) { counters.chunkStage.inc() }
       verify(exactly = 3) { counters.summaryStage.inc() }
@@ -4710,7 +4709,7 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       valid shouldBe List(25) { true }
-      events.filter { it.formattedMessage.startsWith("Connected to") }.map { it.level } shouldBe List(25) { Level.INFO }
+      events.levelsOf("Connected to") shouldBe List(25) { Level.INFO }
     }
   }
 }
