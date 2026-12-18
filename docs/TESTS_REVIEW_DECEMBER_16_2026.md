@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 70 fixed, 2 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 71 fixed, 1 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -11,8 +11,8 @@ defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #
 with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
 #37, and #68 in #794, step 8, #68 with #784, and the agent half of #38; #5, #6, #16, #29, #31, #32, #33, and #66 in
 #795, step 7; #55, #56, and #57 in #796, step 11, and part of #72; #19, #22, #39, #40, #41, #42, #43, #44, and #69 in
-#797, step 9; #3, #14, #15, #51, #52, #53, and #54 in #798, step 10, and part of #71; and #70 in #799, with what #5 and
-#40 left.
+#797, step 9; #3, #14, #15, #51, #52, #53, and #54 in #798, step 10, and part of #71; #70 in #799, with what #5 and
+#40 left; and the rest of #71 in #801.
 
 **Date:** 2026-12-16
 
@@ -101,7 +101,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ✅ |
 | 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ✅ |
 | 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ✅ |
-| 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ⬜ |
+| 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ✅ |
 | 72 | `misc/` checks and the subprojects: smaller gaps and fragile parsers | Mixed | Docs checks | low | ⬜ |
 
 ---
@@ -1750,7 +1750,7 @@ lookup, for an unset variable, a set one, and one its type can't read, in place 
 environment held; its name and count tautologies are deleted, and the full list of names is the one check of the set.
 `getEnv(Boolean)` gained the lookup overload the other typed reads have.
 
-### 71. ⬜ Harness and containers: smaller gaps and cleanup on failure
+### 71. ✅ Harness and containers: smaller gaps and cleanup on failure
 
 - **Discovery end to end:** a discovered path's URL edit and removal (`AgentDiscoveryTest.kt:51-66` checks the agent's map
   against an unbound port; `ContainersDiscoveryTest.kt:41` adds only) aren't checked at the proxy. Scrape after each.
@@ -1788,10 +1788,10 @@ environment held; its name and count tautologies are deleted, and the full list 
 `TestUtils.stopAll` stops every service whatever another stop does and throws the first failure with the rest
 suppressed, and `TestUtils.withTeardown` keeps a test's own failure over a failed stop (`StopAllTest`).
 
-**Partly fixed:** in #784 and #798 (2026-12-18). #798 covers every other item: `AgentDiscoveryTest` scrapes through the
-proxy after each change, `TestUtils.withServices` stops each service built in the specs named, the negative checks
+**Resolution:** Fixed in #784, #798, and #801 (2026-12-18). In #798, `AgentDiscoveryTest` scrapes through the proxy
+after each change, `TestUtils.withServices` stops each service built in the specs named, the negative checks
 assert their causes, and new cases cover OpenMetrics, the relay over Netty with the transport filter on and off, and
-eviction. Left: the relay from the packaged JARs.
+eviction. #801 adds `ContainersAgentScreensTest`, the relay from the packaged JARs.
 
 ### 72. ⬜ `misc/` checks and the subprojects: smaller gaps and fragile parsers
 
