@@ -93,7 +93,7 @@ internal class ProxyServiceImpl(
   private val scrapeWarnings = KeyedThrottle.forWarnings<String>()
 
   // The same for the lines a caller could still repeat at will (December 16 review, #9): a connect in the other
-  // transportFilterDisabled mode, by RPC and identity, which the refusal metric counts; a registration with fields past
+  // transportFilterDisabled mode, by identity, which the refusal metric counts; a registration with fields past
   // their limits, by agent; and on a chunked response stream, by the stream's connection, or its identity with the
   // transport filter off, a message with no part set, a second header for a transfer under way, data for a transfer
   // another stream opened, a header past the transfers one stream may have, a chunk or a summary that fails its
@@ -115,8 +115,7 @@ internal class ProxyServiceImpl(
   private val connectedLines = KeyedThrottle<String>(1.minutes, MAX_CONNECTED_AGENTS)
 
   override suspend fun connectAgent(request: Empty): Empty {
-    if (proxy.options.transportFilterDisabled)
-      refuseModeMismatch(agentDisabled = false)
+    requireMatchingMode(agentDisabled = false)
 
     proxy.metrics { connectCount.inc() }
     // The connection's context is already announced: ProxyServerInterceptor announces it on every authenticated call,
@@ -125,8 +124,7 @@ internal class ProxyServiceImpl(
   }
 
   override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo {
-    if (!proxy.options.transportFilterDisabled)
-      refuseModeMismatch(agentDisabled = true)
+    requireMatchingMode(agentDisabled = true)
 
     // With no transport filter there is no connection-assigned agentId to bind later calls to, so bind them
     // to the auth identity this call presented instead (see callerMayActOn). Empty when auth is off.
@@ -148,13 +146,15 @@ internal class ProxyServiceImpl(
     return agentInfo { agentId = agentContext.agentId }
   }
 
-  // Refuses the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the proxy's. Logged at WARN
-  // once a minute for each identity, the repeats at DEBUG: any peer that can reach the port, when auth is off, can call
-  // it in a loop, which logged an ERROR for each (December 16 review, #9). A proxy refuses only the one connect RPC of
-  // the other mode, so the identity alone keys it. The refusal metric counts every one.
-  private fun refuseModeMismatch(agentDisabled: Boolean): Nothing {
+  // Refuses the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the proxy's. Its WARN goes
+  // through modeWarnings: with auth off, any peer that can reach the port can make such a call in a loop, and each
+  // logged an ERROR (December 16 review, #9).
+  private fun requireMatchingMode(agentDisabled: Boolean) {
+    val proxyDisabled = proxy.options.transportFilterDisabled
+    if (agentDisabled == proxyDisabled)
+      return
     val msg =
-      "Agent ($agentDisabled) and Proxy (${!agentDisabled}) do not have matching transportFilterDisabled config values"
+      "Agent ($agentDisabled) and Proxy ($proxyDisabled) do not have matching transportFilterDisabled config values"
     logger.warnThrottled(modeWarnings, callerIdentityName()) { msg }
     countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
     throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))

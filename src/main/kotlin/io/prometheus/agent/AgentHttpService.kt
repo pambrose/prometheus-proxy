@@ -6,7 +6,6 @@
 package io.prometheus.agent
 
 import brave.Span
-import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownTargetUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
@@ -67,7 +66,6 @@ import io.prometheus.common.warnThrottled
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.scrapeRequest
-import io.prometheus.metrics.core.datapoints.Timer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -253,10 +251,6 @@ internal class AgentHttpService(
     return fetchGuarded(ScrapeTarget(url, source), request, filter)
   }
 
-  // Times a scrape for agent_scrape_request_latency_seconds, unless the proxy's dashboard asked for it; startTimer
-  // times nothing with the metrics off.
-  private fun latencyTimer(request: ScrapeRequest): Timer? = if (request.dashboardScrape) null else agent.startTimer()
-
   private suspend fun fetchContentFromUrl(
     req: ScrapeRequest,
     pathContext: AgentPathManager.PathContext,
@@ -271,7 +265,8 @@ internal class AgentHttpService(
       } catch (e: IllegalArgumentException) {
         return failedResults(e, req, sanitizeUrl(target.url))
       }
-    val requestTimer = latencyTimer(req)
+    // Timed for agent_scrape_request_latency_seconds, unless the proxy's dashboard asked for the scrape.
+    val requestTimer = if (req.dashboardScrape) null else agent.startTimer()
     logger.debug { "Fetching $pathContext" + if (url.isNotBlank()) " URL: ${shownTargetUrl(url)}" else "" }
     return try {
       fetchGuarded(target.copy(url = url), req, pathContext.filter, span)
@@ -454,7 +449,7 @@ internal class AgentHttpService(
       if (contentLength != null && contentLength > maxContentLength) {
         val msg = "Content length $contentLength exceeds maximum allowed size $maxContentLength"
         // Only the log line names the target and scrape; msg is also the failure reason returned to the proxy.
-        logger.warn { "$msg for ${shownMessage(safeUrl)} (scrapeId: ${scrapeRequest.scrapeId})" }
+        logger.warn { "$msg for ${shownTargetUrl(url)} (scrapeId: ${scrapeRequest.scrapeId})" }
         // The body is never read, so cancel the call: a streaming request's cleanup otherwise waits for the body to
         // finish arriving, which a target that stalls after its headers drags out to the scrape timeout.
         response.cancel()
@@ -465,7 +460,7 @@ internal class AgentHttpService(
       val contentBytes = readBody(response, contentLength)
       if (contentBytes.size > maxContentLength) {
         val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
-        logger.warn { "$msg for ${shownMessage(safeUrl)} (scrapeId: ${scrapeRequest.scrapeId})" }
+        logger.warn { "$msg for ${shownTargetUrl(url)} (scrapeId: ${scrapeRequest.scrapeId})" }
         return tooLarge(scrapeRequest, safeUrl, msg)
       }
       scrapedResults(ScrapedBody(contentBytes, contentType, statusCode), safeUrl, scrapeRequest, filter)
@@ -707,12 +702,9 @@ internal class AgentHttpService(
       val from = call.request.url
       val to = URLBuilder(from).apply { parameters.clear() }.takeFrom(location).build()
       if (!from.hasSameOrigin(to)) {
-        // Both URLs are escaped and cut: the first is the path's target URL, a discovered path's as its discovery
-        // file's writer wrote it, whose server can answer every scrape with this redirect (December 16 #28).
         logger.warn {
-          "Not following redirect from ${shownTargetUrl(from.toString())} to another origin: ${shownTargetUrl(
-            to.toString(),
-          )}"
+          "Not following redirect from ${shownTargetUrl(from.toString())} to another origin: " +
+            shownTargetUrl(to.toString())
         }
         return call
       }

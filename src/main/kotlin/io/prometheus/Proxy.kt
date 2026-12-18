@@ -628,7 +628,6 @@ class Proxy(
       recordDeparture(agentContext, reason, servedPaths)
       metrics {
         agentDisconnectCount.labelValues(reason.metricLabel).inc()
-        // How long it was connected, by the monotonic clock, so a wall clock set back or forward changes nothing.
         agentConnectionDuration.labelValues(reason.metricLabel).observe(agentContext.connectedFor.toDouble(SECONDS))
       }
     }

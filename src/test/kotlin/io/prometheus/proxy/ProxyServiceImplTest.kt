@@ -4560,24 +4560,19 @@ class ProxyServiceImplTest : StringSpec() {
       val service = ProxyServiceImpl(proxy)
       val valid = mutableListOf<Boolean>()
 
+      // Whether the proxy took [id]'s registration with a name past maxAgentFieldLength.
+      suspend fun registerLongName(id: String): Boolean =
+        service.registerAgent(
+          registerAgentRequest {
+            agentId = id
+            agentName = "n".repeat(100)
+          },
+        ).valid
+
       val events =
         captureLogs<ProxyServiceImpl>(Level.DEBUG) {
-          repeat(3) {
-            valid +=
-              service.registerAgent(
-                registerAgentRequest {
-                  agentId = agentContext.agentId
-                  agentName = "n".repeat(100)
-                },
-              ).valid
-          }
-          valid +=
-            service.registerAgent(
-              registerAgentRequest {
-                agentId = other.agentId
-                agentName = "m".repeat(100)
-              },
-            ).valid
+          repeat(3) { valid += registerLongName(agentContext.agentId) }
+          valid += registerLongName(other.agentId)
         }
 
       valid shouldBe [true, true, true, true]
