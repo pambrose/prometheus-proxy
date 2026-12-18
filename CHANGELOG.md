@@ -331,6 +331,9 @@ All notable changes to this project are documented in this file.
 - The build no longer uses the `com.pambrose` convention plugins (`envvar`, `kotlinter`, and `testing`). It applies
   kotlinter itself, as the Ktor plugin and the Ktor and plain Kotlin demos do, and `build.gradle.kts` sets the test
   tasks' JUnit Platform and logging and reads a developer's `.env` into the `Test` and `JavaExec` tasks, as they did
+- `make js-tests`, which CI's `build` job runs after `make js-check`, runs the dashboards' scripts in jsdom with Node's
+  test runner (`src/test/js`), so a change to what `screens.js` or `dashboard.js` does fails a test, where only a change
+  to their text did; Dependabot keeps its exact-pinned jsdom current
 
 ### Dependencies
 

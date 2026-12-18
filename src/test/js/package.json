@@ -1,0 +1,12 @@
+{
+  "name": "prometheus-proxy-dashboard-scripts-tests",
+  "private": true,
+  "description": "Behavior tests of the dashboards' scripts (src/main/resources/io/prometheus/dashboard), run in jsdom by Node's test runner: make js-tests",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test \"*.test.js\""
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1"
+  }
+}

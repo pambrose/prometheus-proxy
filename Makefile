@@ -1,7 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
-        container-tests scaling-tests all-tests ci ci-build js-check consumer-check spring-boot-demo-check ktor-demo-check \
+        container-tests scaling-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
@@ -461,7 +461,7 @@ screenshots:
 # build, since the fat JARs are container-tests', helm-smoke's, and image-scan's to build and test. --continue still
 # runs the tests past a lint failure, and writes the coverage report when a coverage floor fails, but not when a test
 # fails: the kover tasks depend on the test task, so Gradle skips them.
-ci-build: js-check  ## The CI workflow's build job: the dashboard scripts' syntax, compile, lint, detekt, the tests, and the coverage floors (MINI harness)
+ci-build: js-check js-tests  ## The CI workflow's build job: the dashboard scripts' syntax and tests, compile, lint, detekt, the tests, and the coverage floors (MINI harness)
 	HARNESS_CONFIG=MINI $(GRADLE) --continue clean check koverVerify koverVerifyPerClass koverXmlReport koverLog
 
 # The dashboards' scripts are files (DASHBOARD_SCRIPTS_DIR), which nothing else parses until a browser loads them, and
@@ -478,6 +478,19 @@ js-check:  ## Check the syntax of the dashboards' scripts (src/main/resources/io
 	if [ ! -e "$$1" ]; then echo "js-check: no .js file in $(DASHBOARD_SCRIPTS_DIR)" >&2; exit 1; fi; \
 	for f in "$$@"; do node --check "$$f" || exit 1; done; \
 	echo "js-check: checked $$# script(s)"
+
+# The dashboards' scripts run in jsdom, a browser's document in Node, by Node's own test runner (JS_TESTS_DIR), so a
+# change to what a script does fails before a browser loads it, as a syntax error does in js-check. npm ci installs the
+# lock file's packages afresh, running none of their install scripts. Without node and npm it fails in CI and skips
+# elsewhere, as js-check does.
+JS_TESTS_DIR := src/test/js
+
+js-tests:  ## Run the dashboards' scripts in jsdom with node's test runner (src/test/js; installs its packages with npm)
+	@if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then \
+		if [ -n "$$CI" ]; then echo "js-tests: node and npm are not installed" >&2; exit 1; fi; \
+		echo "js-tests: node or npm is not installed, skipping"; exit 0; \
+	fi; \
+	cd $(JS_TESTS_DIR) && npm ci --ignore-scripts --no-audit --no-fund && npm test
 
 # CI's consumer-check job. A Maven build that embeds the agent resolves the published POM by Maven's rules, which the
 # repo's Gradle builds don't follow, so this publishes the artifact to the local Maven repository, needing no GPG key,

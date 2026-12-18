@@ -118,6 +118,22 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       ["LA", "LB"].filter { r.page(it).shouldNotBeNull().released } shouldBe ["LA"]
     }
 
+    // Idle longest, not registered first: B's agent left before A's, so B's copy goes first, where the order the
+    // registry holds the launches in would have let go of A's.
+    "the copy idle longest should go for room first, whatever order its agent registered in" {
+      clock.at = relayAt
+      val r = registry(copyBytes * 2 + copyBytes / 2)
+      val pages = OpenPages(r)
+      ["A", "B"].forEach { pages.connect("a$it", "L$it") }
+      ["B", "A"].forEach {
+        r.removed("a$it")
+        clock.advance(1.seconds)
+      }
+
+      pages.connect("aC", "LC")
+      ["LA", "LB"].filter { r.page(it).shouldNotBeNull().released } shouldBe ["LB"]
+    }
+
     "disconnected launches' copies should go for room, those nobody watches first, then the watched, oldest first" {
       clock.at = relayAt
       val r = registry(copyBytes * 4 + copyBytes / 2)

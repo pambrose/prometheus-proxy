@@ -15,12 +15,14 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.functionBody
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The screens page's script, `screens.js` ([DashboardAssets], [ScreensScript]), checked as `DashboardScriptTest` checks
  * the dashboards': the links into the page, the rule that a link with a path loads it and a bare id never reloads, the
  * handoff of a link to a page already open, the dots, the one value the page hands it, and the theme button, which it
- * leaves to `bar.js`.
+ * leaves to `bar.js`. Where a link's path loads a frame is `src/test/js/screens.test.js`'s, which runs the script
+ * (`make js-tests`).
  */
 class ScreensScriptTest : StringSpec() {
   private val js = scriptText("screens.js")
@@ -145,27 +147,8 @@ class ScreensScriptTest : StringSpec() {
       }
     }
 
-    // A url at the root, as the proxy's own at a root mount, mustn't double its slash before a path. Where a screen
-    // starts is joined once, by the page (ScreensHtml), and read from its frame.
-    "a path should join its screen's url with one slash, and the start come joined from the page" {
-      body("pathUrl") shouldContain "if (rest === '') return url;"
-      body("pathUrl") shouldContain "return url.replace(/\\/+$/, '') + '/' + rest;"
-      body("startUrl") shouldContain "return frame.getAttribute('data-start');"
-    }
-
-    // A query alone follows the url with no slash: the dashboards don't ignore a trailing slash, so
-    // #agent-east/?q=orders as /dashboard/?q=orders would be a 404; at a root mount, / and the query make /?q=orders.
-    // A fragment alone does too, so a Paths row's link to a tool that routes by its fragment, as Kibana's
-    // /app/discover#/ does, loads that and not /app/discover/#/ (PathLink.screensLinkFor joins a link as this does).
-    "a link's query or fragment alone should follow its screen's url with no slash between" {
-      body("pathUrl") shouldContain "if (rest.charAt(0) === '?' || rest.charAt(0) === '#') return url + rest;"
-    }
-
-    // At a root mount the proxy's url is /, so #proxy//evil.example would join to //evil.example, which a browser
-    // reads as another site, and load it in the proxy's frame; a backslash reads as a slash there too.
-    "a link's path should lose its leading slashes and backslashes, so it can't name another site" {
-      body("pathUrl") shouldContain """var rest = path.replace(/^[\/\\]+/, '');"""
-    }
+    // Where a link's path loads a screen's frame (pathUrl), its start, and a path at a root mount, which can't name
+    // another site, are screens.test.js's, which runs the script (make js-tests).
 
     // ==================== The handoff ====================
 
@@ -455,8 +438,8 @@ class ScreensScriptTest : StringSpec() {
     // appearing, which moves its right edge, and the menu, placed only as it opened, was left where the edge had been.
     "an open menu should follow More's right edge as its label changes" {
       body("updateMore") shouldContain "if (menuOpen()) placeMenuSoon();"
-      body("updateMore").indexOf("labelMore(") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
-      body("updateMore").indexOf("more.hidden =") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
+      body("updateMore").shouldPrecede("labelMore(", "placeMenuSoon();")
+      body("updateMore").shouldPrecede("more.hidden =", "placeMenuSoon();")
       // Once a frame, so a burst of changes lays the page out once, and only if the menu is still open by then.
       body("placeMenuSoon").apply {
         this shouldContain "if (placing) return;"
@@ -545,21 +528,20 @@ class ScreensScriptTest : StringSpec() {
       body("parseLink").apply {
         this shouldContain "wanted = null;"
         this shouldContain "if (agentList && parts.some(function (pane) { return pane.missing; })) wanted = text;"
-        indexOf("wanted = null;") shouldBeLessThan indexOf("wanted = text;")
+        shouldPrecede("wanted = null;", "wanted = text;")
       }
       body("paneOf") shouldNotContain "wanted"
       for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
       js.substringAfter("stage.addEventListener('change', function (evt) {").substringBefore("\n  });").apply {
         this shouldContain "if (!panes[picked]) return;"
         this shouldContain "wanted = null;"
-        indexOf("if (!panes[picked]) return;") shouldBeLessThan indexOf("wanted = null;")
-        indexOf("wanted = null;") shouldBeLessThan indexOf("if (own === first) {")
+        shouldPrecede("if (!panes[picked]) return;", "wanted = null;", "if (own === first) {")
       }
       body("screensChanged").apply {
         this shouldContain "var link = wanted === null ? null : parseLink(wanted);"
         this shouldContain "if (link && wanted === null) follow(link);"
         this shouldContain "else render();"
-        indexOf("measureTabs();") shouldBeLessThan indexOf("parseLink(wanted)")
+        shouldPrecede("measureTabs();", "parseLink(wanted)")
       }
       js shouldNotContain "wanted.id"
     }
@@ -573,20 +555,18 @@ class ScreensScriptTest : StringSpec() {
       val guard = "if (layout === 'split' && !second) layout = 'one';"
       body("follow").apply {
         this shouldContain guard
-        indexOf("if (layout === 'split') second = ") shouldBeLessThan indexOf(guard)
-        indexOf(guard) shouldBeLessThan indexOf("render();")
+        shouldPrecede("if (layout === 'split') second = ", guard, "render();")
       }
       body("setLayout").apply {
         this shouldContain guard
         this shouldContain "if (layout === 'split' && lacksSecond()) second = otherThan(first);"
-        indexOf("second = otherThan(first);") shouldBeLessThan indexOf(guard)
-        indexOf(guard) shouldBeLessThan indexOf("render();")
+        shouldPrecede("second = otherThan(first);", guard, "render();")
       }
       // A link whose render fails still leaves the page checking its screens and asking for the agent list.
       body("becomeThePage").apply {
         this shouldContain "startProbing();"
         this shouldContain "follow(parseLink(link || PROXY_ID));"
-        indexOf("startProbing();") shouldBeLessThan indexOf("follow(parseLink(link || PROXY_ID));")
+        shouldPrecede("startProbing();", "follow(parseLink(link || PROXY_ID));")
       }
     }
 
@@ -647,8 +627,7 @@ class ScreensScriptTest : StringSpec() {
     // reconnects itself, so it isn't reloaded.
     "an agent pane should never get the down cover, nor reload when it comes back" {
       body("mark").apply {
-        indexOf("updateMore();") shouldBeLessThan indexOf("if (isAgent(id)) return;")
-        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("coverPane(id, up, cameBack);")
+        shouldPrecede("updateMore();", "if (isAgent(id)) return;", "coverPane(id, up, cameBack);")
       }
       // The cover and the reload are coverPane's alone, which mark calls only past an agent's return.
       body("coverPane") shouldContain "pane.classList.toggle('is-down', !up);"

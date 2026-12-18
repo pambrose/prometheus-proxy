@@ -4,7 +4,6 @@ package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -28,6 +27,7 @@ import io.prometheus.common.dashboard.functionBody
 import io.prometheus.common.dashboard.htmxText
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
 import kotlinx.serialization.json.JsonObject
@@ -42,7 +42,8 @@ import kotlinx.serialization.json.putJsonObject
  * shown again from the back/forward cache and the extension's behavior it answers, and the stylesheet that switches
  * them), the copy buttons, scrape times in the viewer's zone, the four values the page hands it, its tags in
  * the head, deferred, which htmx's swaps leave out, and htmx's config and assets. The page's tags for it are also
- * `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s.
+ * `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s, and the frames it drops `src/test/js/dashboard.test.js`'s
+ * too, which runs the script (`make js-tests`).
  */
 class DashboardScriptTest : StringSpec() {
   private val js = scriptText("dashboard.js")
@@ -59,11 +60,9 @@ class DashboardScriptTest : StringSpec() {
   init {
     // ==================== Frames, views, and scrape-now ====================
 
-    "the page script should count its messages and drop frames stamped below the count" {
-      js shouldContain "seq: seq"
-      js shouldContain "addEventListener('htmx:ws:before:message:incoming'"
-      js shouldContain "evt.preventDefault()"
-      // Anchored at the start of the frame, on the attribute the server writes.
+    // The page counts its messages and drops a frame stamped below the count (src/test/js/dashboard.test.js, which
+    // runs the script), reading the stamp at the start of the frame, on the attribute the server writes.
+    "the page script should read a frame's stamp from the attribute the server writes" {
       js shouldContain """/^<span[^>]*\s${DashboardPage.VIEW_ATTR}="""
     }
 
@@ -98,7 +97,7 @@ class DashboardScriptTest : StringSpec() {
       val keydown = js.substringAfter("document.body.addEventListener('keydown',").substringBefore("\n  });")
       val leftToIt = "if (scrollsSideways(evt.target)) return;"
       keydown shouldContain leftToIt
-      keydown.indexOf(leftToIt) shouldBeLessThan keydown.indexOf("evt.preventDefault();")
+      keydown.shouldPrecede(leftToIt, "evt.preventDefault();")
       body("scrollsSideways").apply {
         this shouldContain "if (el === document.body || el.scrollWidth <= el.clientWidth) return false;"
         this shouldContain "var overflow = window.getComputedStyle(el).overflowX;"
@@ -139,7 +138,7 @@ class DashboardScriptTest : StringSpec() {
         this shouldContain "scrapeSeq += 1;\n    var mine = scrapeSeq;"
         // On the response, before a 401's reload, and again once its body is in, or it fails.
         this shouldContain "if (mine !== scrapeSeq) return null;"
-        indexOf("if (mine !== scrapeSeq) return null;") shouldBeLessThan indexOf("window.dashboardBar.sessionEnded(")
+        shouldPrecede("if (mine !== scrapeSeq) return null;", "window.dashboardBar.sessionEnded(")
         this shouldContain
           "if (answer && mine === scrapeSeq) showScrapeAnswer(panel, path, answer.response, answer.body);"
         this shouldContain "if (mine === scrapeSeq) refuseScrape(panel, path, 'no answer from the ' + cfg.subject);"
@@ -201,7 +200,7 @@ class DashboardScriptTest : StringSpec() {
     "a Problems only change should apply the filter once, in place of a search still waiting" {
       js.substringAfter("addEventListener('change', function (evt) {").substringBefore("});").apply {
         this shouldContain "clearTimeout(filterTimer);"
-        indexOf("clearTimeout(filterTimer);") shouldBeLessThan indexOf("applyFilter();")
+        shouldPrecede("clearTimeout(filterTimer);", "applyFilter();")
       }
     }
 
@@ -240,8 +239,7 @@ class DashboardScriptTest : StringSpec() {
       val trigger = htmx.substringAfter("async #handleTriggerEvent(ctx) {").substringBefore("await this.#issueRequest")
       val configured = "if (!this.#trigger(elt, \"htmx:config:request\", {ctx: ctx})) return"
       trigger shouldContain configured
-      trigger.indexOf(configured) shouldBeLessThan
-        trigger.indexOf("let url = new URL(ctx.request.action, document.baseURI);")
+      trigger.shouldPrecede(configured, "let url = new URL(ctx.request.action, document.baseURI);")
       htmx.substringAfter("#resolveHistoryAction(ctx) {").substringBefore("#handleHistoryUpdate(") shouldContain
         "let finalUrl = response?.raw?.url || ctx.request.action;"
     }
@@ -253,7 +251,7 @@ class DashboardScriptTest : StringSpec() {
       val page = renderFullPage(snapshot())
       page.substringBefore("</head>") shouldContain DashboardPage.THEME_SCRIPT
       page shouldContain """<button type="button" class="theme" id="${DashboardPage.THEME_BUTTON_ID}""""
-      page.indexOf("/bar.js\"") shouldBeLessThan page.indexOf("/dashboard.js\"")
+      page.shouldPrecede("/bar.js\"", "/dashboard.js\"")
       // The page's own script names neither the button nor the live region, and announces through the bar.
       js shouldNotContain "cycleTheme"
       js shouldNotContain DashboardPage.THEME_BUTTON_ID
@@ -608,7 +606,7 @@ class DashboardScriptTest : StringSpec() {
       val cutHead = """response = response.replace(/<head(\s[^>]*)?>[\s\S]*?<\/head>/i"""
       makeFragment shouldContain cutHead
       makeFragment shouldContain "this.#processScripts(fragment);"
-      makeFragment.indexOf(cutHead) shouldBeLessThan makeFragment.indexOf("this.#processScripts(fragment);")
+      makeFragment.shouldPrecede(cutHead, "this.#processScripts(fragment);")
       // A history restore swaps the refetched page with this, into <body>.
       htmx.substringAfter("async #restoreHistory(").substringBefore("#resolveHistoryAction(") shouldContain
         "swap: 'outerSync',"
@@ -635,9 +633,7 @@ class DashboardScriptTest : StringSpec() {
     // htmx reads its config once, when htmx.min.js loads, so a meta tag after the script is ignored.
     "the htmx config should precede the htmx script" {
       val page = renderFullPage(snapshot())
-      val config = page.indexOf("""name="htmx-config"""")
-      val script = page.indexOf("htmx.min.js")
-      (config in 0..<script) shouldBe true
+      page.shouldPrecede("""name="htmx-config"""", "htmx.min.js")
     }
 
     // The assets are cached for a year, so their URLs must change when htmx does; a fixed URL would leave a

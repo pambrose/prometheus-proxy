@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy.dashboard
 
+import ch.qos.logback.classic.Level
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -10,7 +11,6 @@ import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
@@ -30,9 +30,12 @@ import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.ScrapeNowRequest
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
@@ -47,14 +50,14 @@ import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.jsonPrimitive
@@ -65,11 +68,13 @@ import io.prometheus.agent.dashboard.AgentView as AgentPageView
 // sends, as the agent's stream would.
 class RelayPagesTest : StringSpec() {
   // A registry whose launch L1 is served by agent 1, its relay up and a page open on it, holding the full state of
-  // [snapshot] when given, as the agent's differ sends it, and its requests to the agent.
+  // [snapshot] when given, as the agent's differ sends it, and its requests to the agent. With no [snapshot], the agent
+  // registers as [name].
   private class Relayed(
     snapshot: AgentSnapshot? = relaySnapshot([relayView("orders")]),
     maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
     maxTotalBytes: Long = Long.MAX_VALUE,
+    name: String = relaySnapshot().agentName,
   ) {
     val registry =
       AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes, maxTotalBytes = maxTotalBytes)
@@ -77,12 +82,12 @@ class RelayPagesTest : StringSpec() {
     // The launches a page is open on, L1's first.
     val openPages = OpenPages(registry)
 
-    // Agent 1's streams: with no [snapshot], it registers under the default name and sends nothing.
+    // Agent 1's streams: with no [snapshot], it registers as [name] and sends nothing.
     private val streams =
       openPages.connect(
         AGENT_ID,
         LAUNCH,
-        snapshot ?: relaySnapshot(),
+        snapshot ?: relaySnapshot(agentName = name),
         snapshot?.let { RelayDiffer(AGENT_ID).full(it) }.orEmpty(),
       )
     val requests: ReceiveChannel<DashboardRequest> = streams.requests
@@ -120,6 +125,37 @@ class RelayPagesTest : StringSpec() {
   // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
   private fun subjectOf(page: String): String =
     scriptTags(page).last().second.shouldNotBeNull().getValue("subject").jsonPrimitive.content
+
+  // Agent [agentId] answering the next Scrape now [requests] brings, on its update stream [generation]: a scrape of the
+  // path that went as [outcome] says, or, with a [refusal], refused for it. The request it answered.
+  private fun CoroutineScope.answerScrapeNow(
+    registry: AgentRelayRegistry,
+    agentId: String,
+    generation: Long,
+    requests: ReceiveChannel<DashboardRequest>,
+    outcome: String = "success",
+    refusal: String? = null,
+  ): Deferred<ScrapeNowRequest> =
+    async {
+      val request = requests.receive().scrapeNow
+      val reply =
+        scrapeNowReply {
+          requestId = request.requestId
+          if (refusal == null) {
+            summary =
+              relayScrapeSummary {
+                path = request.path
+                statusCode = 200
+                this.outcome = outcome
+              }
+          } else {
+            refusedStatus = 404
+            refusedReason = refusal
+          }
+        }
+      registry.apply(agentId, generation, dashboardUpdate { scrapeNow = reply }).shouldBeNull()
+      request
+    }
 
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {
@@ -382,31 +418,13 @@ class RelayPagesTest : StringSpec() {
       pages.scrape("L9", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.ServiceUnavailable
 
-      val answering =
-        launch {
-          val request = relayed.requests.receive().scrapeNow
-          request.path shouldBe "orders"
-          request.client shouldBe "10.0.0.1"
-          relayed.registry.apply(
-            AGENT_ID,
-            relayed.generation,
-            dashboardUpdate {
-              scrapeNow =
-                scrapeNowReply {
-                  requestId = request.requestId
-                  summary = relayScrapeSummary {
-                    path = "orders"
-                    statusCode = 200
-                    outcome = "success"
-                  }
-                }
-            },
-          )
-        }
-      val done = async { pages.scrape(LAUNCH, "/orders", "10.0.0.1") }
-      yield()
-      done.await().shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
-      answering.join()
+      val answering = answerScrapeNow(relayed.registry, AGENT_ID, relayed.generation, relayed.requests)
+      pages.scrape(LAUNCH, "/orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe
+        "orders"
+      answering.await().apply {
+        path shouldBe "orders"
+        client shouldBe "10.0.0.1"
+      }
 
       // The path's cooldown, under its launch, the leading slash or none.
       pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
@@ -441,27 +459,8 @@ class RelayPagesTest : StringSpec() {
       }
 
       // Agent 2's still goes through, and is answered.
-      val answering =
-        launch {
-          val request = other.requests.receive().scrapeNow
-          relayed.registry.apply(
-            "2",
-            other.generation,
-            dashboardUpdate {
-              scrapeNow =
-                scrapeNowReply {
-                  requestId = request.requestId
-                  summary = relayScrapeSummary {
-                    path = "orders"
-                    statusCode = 200
-                    outcome = "success"
-                  }
-                }
-            },
-          )
-        }
+      answerScrapeNow(relayed.registry, "2", other.generation, other.requests)
       pages.scrape("L2", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
-      answering.join()
       waiting.forEach { it.cancelAndJoin() }
     }
 
@@ -504,29 +503,86 @@ class RelayPagesTest : StringSpec() {
 
       // The relay comes back, and the retry reaches the agent, which answers it.
       val again = registry.openUpdates(AGENT_ID)
-      val answering =
-        launch {
-          val request = requests.receive().scrapeNow
-          registry.apply(
-            AGENT_ID,
-            again,
-            dashboardUpdate {
-              scrapeNow =
-                scrapeNowReply {
-                  requestId = request.requestId
-                  summary = relayScrapeSummary {
-                    path = "orders"
-                    statusCode = 200
-                    outcome = "success"
-                  }
-                }
-            },
-          )
-        }
+      val answering = answerScrapeNow(registry, AGENT_ID, again, requests)
       val retried = withTimeoutOrNull(2.seconds) { pages.scrape(LAUNCH, "orders", "10.0.0.1") }
       answering.cancelAndJoin()
 
       retried.shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
+    }
+
+    // The cooldown is keyed by launch and path, so one agent's click never holds another's path of the same name; and a
+    // scrape refused as its relay is down spends none of it, so the first once the relay is back goes through.
+    "a relayed Scrape now's cooldown should be its launch's own, and spent by no scrape a relay down refused" {
+      val relayed = Relayed(relaySnapshot([relayView("orders"), relayView("payments")]))
+      val (pages, registry) = relayed.pages to relayed.registry
+      val other = relayed.openPages.connect("2", "L2", relaySnapshot([relayView("orders")], agentName = "agent-2"))
+      other.requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
+
+      answerScrapeNow(registry, AGENT_ID, relayed.generation, relayed.requests)
+      pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>()
+      answerScrapeNow(registry, "2", other.generation, other.requests)
+      pages.scrape("L2", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>()
+
+      registry.requestsEnded(AGENT_ID, relayed.requests)
+      pages.scrape(LAUNCH, "payments", "10.0.0.1") shouldBe
+        ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent's dashboard relay is down")
+
+      val requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
+      requests.receive().hasWatch().shouldBeTrue()
+      answerScrapeNow(registry, AGENT_ID, relayed.generation, requests)
+      pages.scrape(LAUNCH, "payments", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe
+        "payments"
+    }
+
+    // The proxy's own record of a relayed scrape, beside the agent's, which a hostile agent could leave out or forge
+    // (December 4 audit, #23): the agent's outcome and reason escaped, so neither can forge a line of the proxy's log.
+    "each relayed Scrape now should be logged by the proxy, with the agent's words escaped" {
+      val relayed = Relayed(relaySnapshot([relayView("orders"), relayView("payments")]))
+      val pages = relayed.pages
+      val logged =
+        captureLogs<RelayPages> {
+          answerScrapeNow(relayed.registry, AGENT_ID, relayed.generation, relayed.requests, outcome = "ok\nforged")
+          pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>()
+          pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>()
+          answerScrapeNow(relayed.registry, AGENT_ID, relayed.generation, relayed.requests, refusal = "no\rforged")
+          pages.scrape(LAUNCH, "payments", "10.0.0.2").shouldBeInstanceOf<ScrapeNowResult.Refused>()
+        }
+      val scrape = "Relayed dashboard scrape of"
+      logged.map { it.formattedMessage } shouldBe
+        [
+          "$scrape /orders on launch L1 from 10.0.0.1: 200 ok\\nforged in 0 ms",
+          "$scrape /orders on launch L1 from 10.0.0.1: refused, 429 /orders was scraped from the dashboard less than " +
+            "${ScrapeNowLimits.COOLDOWN} ago",
+          "$scrape /payments on launch L1 from 10.0.0.2: refused, 502 no\\rforged",
+        ]
+      logged.map { it.level } shouldBe List(3) { Level.INFO }
+    }
+
+    // An agent names itself, and the name is a relayed page's title, its brand, and each frame's status bar title,
+    // after the frame's number: escaped, so no markup of the agent's runs on the proxy's origin, and dashboard.js,
+    // whose greedy match takes a tag's last data-view, reads each frame's own number, never a "0" the name forges,
+    // which would have every viewer's page drop each frame as stale.
+    "a hostile agent name should be escaped in the page and its frames, and forge no frame's number" {
+      val name = """x" data-view="0" <b>"""
+      val frameNumber = Regex(FRAME_NUMBER.find(scriptText("dashboard.js")).shouldNotBeNull().groupValues[1])
+
+      fun String.shouldHoldNameEscaped() {
+        this shouldNotContain "<b>"
+        this shouldNotContain "x\" data-view"
+        this shouldContain "x&quot; data-view=&quot;0&quot; &lt;b&gt;"
+      }
+
+      fun Relayed.shouldEscapeName(seq: Long) {
+        page().shouldHoldNameEscaped()
+        pages.frame(RelayView(LAUNCH, AgentPageView(seq = seq)), null, BASE).text.apply {
+          shouldHoldNameEscaped()
+          frameNumber.find(this).shouldNotBeNull().groupValues[1] shouldBe "$seq"
+        }
+      }
+
+      // Before the agent's state comes, the waiting page, and after, the agent's.
+      Relayed(snapshot = null, name = name).shouldEscapeName(7)
+      Relayed(relaySnapshot([relayView("orders")], agentName = name)).shouldEscapeName(8)
     }
 
     "an agent's change should push to its own pages alone" {
@@ -563,7 +619,9 @@ class RelayPagesTest : StringSpec() {
       pages.parseView(message, parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldBe
         RelayView(LAUNCH, AgentPageView(AgentLayout.CONNECTION, "orders/v1", 4, RowFilter.of("ord", false)))
       pages.parseView(message, parametersOf()).shouldBeNull()
-      pages.parseView("not json", parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldNotBe null
+      // A message it can't read shows the page's first view, never another launch's.
+      pages.parseView("not json", parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldBe
+        RelayView(LAUNCH, AgentPageView())
     }
   }
 
@@ -574,5 +632,8 @@ class RelayPagesTest : StringSpec() {
     const val RELAY_BASE = "$BASE/${RelayPages.RELAY_SEGMENT}/$LAUNCH"
     const val MAX_FIELD = 1_000
     const val MAX_PATHS = 100
+
+    // dashboard.js's match of a frame's number, the regex literal it execs on each frame.
+    val FRAME_NUMBER = Regex("""/(\^<span[^\n]*?)/\.exec""")
   }
 }

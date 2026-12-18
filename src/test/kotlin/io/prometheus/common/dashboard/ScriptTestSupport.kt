@@ -2,6 +2,7 @@
 
 package io.prometheus.common.dashboard
 
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
@@ -95,6 +96,18 @@ internal suspend fun HttpClient.shouldServePageScripts(
   srcs.zip(files).forEach { (src, file) ->
     shouldServeAsset("$base$src", scriptBytes(file), SCRIPT_TYPE, session ?: {})
     if (session != null) get("$base$src").status shouldBe HttpStatusCode.Unauthorized
+  }
+}
+
+/**
+ * Checks that this text holds each of [snippets], each first found after the one before it. A comparison of `indexOf`s
+ * passed with a snippet missing, as its -1 is less than anything: a test of a call's order passed with the call gone.
+ */
+internal fun String.shouldPrecede(vararg snippets: String) {
+  require(snippets.size >= 2) { "An order takes two snippets or more" }
+  withClue("Snippets the text lacks") { snippets.filter { it !in this } shouldBe [] }
+  withClue("The snippets in the order the text first holds them") {
+    snippets.sortedBy { indexOf(it) } shouldBe snippets.toList()
   }
 }
 

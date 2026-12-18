@@ -75,6 +75,8 @@ make llm-evals        # The skill's coding-agent evals, with and without it (run
 make llm-evals-check  # Compile and check what the newest eval pass wrote (needs mvn and Docker; not run by CI
                       #   or `make all-tests`)
 make js-check         # Check the syntax of the dashboards' scripts with node (CI's build job runs it too)
+make js-tests         # Run the dashboards' scripts in jsdom with node's test runner (src/test/js; CI's build job
+                      #   runs it too; needs npm)
 make tla-checks       # Model-check the TLA+ specs in specs/tla with their quick configs, as CI does
 make tla-checks-full  # The quick TLA+ checks plus the slower reconnect config
 make container-tests  # Full Testcontainers end-to-end suite (needs Docker)
@@ -92,7 +94,7 @@ make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against thi
 make ci               # The CI workflow's jobs, run in turn: TLA+, alerting rules (`make check-rules`), Helm
                       #   charts (`make helm-lint`), the docs site (`make build-site`), the consumer check and
                       #   the demos built against it, and the build job (`make ci-build`: the scripts'
-                      #   syntax check, MINI tests + coverage floors); needs Docker
+                      #   syntax check and tests, MINI tests + coverage floors); needs Docker
 ```
 
 The suite builds its proxy and agent images under stable tags, so runs reuse them and a clean run now
@@ -184,6 +186,8 @@ make scaling-tests SCALE_AGENTS=100 SCALE_ENDPOINTS_PER_AGENT=200 SCALE_SERIES_P
 - **Ktor** (client & server) — HTTP testing utilities
 - **gRPC in-process transport** — integration tests without network I/O
 - **Kover** — code coverage
+- **jsdom** and **Node's test runner** — the dashboards' scripts run in a browser's document under Node
+  (`src/test/js`, `make js-tests`; see Dashboard Script Tests below)
 
 ## Test Structure
 
@@ -582,7 +586,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   activity feed sent as new head lines over a kept tail, its length sent too for a full feed that dropped its oldest
   line, a refolded head line, or whole, and cut to fit a message, and left to the next change, never cut for good, when
   removed paths crowd it out; a retry's countdown not counting as a change, a mass removal sent as a full state, a row,
-  header, and start's settings shrunk to fit; reset needing a new full state
+  header, and start's settings shrunk to fit: a header past the limit losing its discovery's lists, then its endpoints
+  but the current one, or only the skipped entries that hold the excess, and a row with no history or patterns left
+  having its URL, labels, and name cut; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
   state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
   held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
@@ -939,12 +945,12 @@ Five support helpers also live here (not test classes themselves):
   late subscriber, fan-out to multiple subscribers, and AgentContextManager emitting on connect only
 - **ProxyDashboardHtmlTest** (`dashboard/`) — Dashboard renderer: the Log out button only with a login and in no push,
   the Agents view (an agent row's htmx attributes and its one id across the page and the pushes, never a region's; the
-  selected agent marked current; an explicit gone state for a selected agent that disconnected, naming it through
-  `agentLabel` from a scrape or activity line and never by its id, a prompt when none is selected, and a placeholder
-  for one not yet registered; failover markers; an agent's uptime; the eviction countdown only while the stale-agent
-  check runs; an empty proxy said to be empty), the detail's Recent scrapes (the selected
+  selected agent marked current; an explicit gone state, its exact notice, for a selected agent that disconnected,
+  naming it through `agentLabel` from a scrape or activity line and never by its id, a prompt when none is selected,
+  and a placeholder for one not yet registered; failover markers; an agent's uptime; the eviction countdown only while
+  the stale-agent check runs; an empty proxy said to be empty), the detail's Recent scrapes (the selected
   agent's alone from a shared path's history, its latest across its paths, newest first, at most the cap, which the
-  header counts), the pushes (top-level out-of-band regions, only those of the session's layout, the status bar alone
+  header counts), the pushes (top-level out-of-band regions, exactly those of the session's layout, the status bar alone
   for a session with no known layout, and the view stamp on the frame's first tag, which an agent-supplied value can't
   stand in for), tolerant selection, layout, and view count parsing, the status bar's departed count, an agent's
   identity in its row and detail, the data the demos' screenshot scripts read through `bin/screenshots-lib.sh` (an
@@ -961,7 +967,8 @@ Five support helpers also live here (not test classes themselves):
   proxy's values (`proxy`, its layouts by route, Agents by default, `agents`), at the current version, under a base
   path and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
-  the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
+  the htmx it runs on: the frame stamp read from the attribute the server writes (the frames dropped are
+  `dashboard.test.js`'s, which runs it), the arrow keys switching views from anywhere but
   a text field, and left to a focused region that scrolls sideways (`scrollsSideways`, the stylesheet's scroller and
   Scrape now excerpt among them), a row of the list the search filters (the agent's Paths list, not the proxy's agent
   list) selected with the page's filter in place of the one it was drawn with, before htmx builds the URL it fetches and
@@ -1054,7 +1061,8 @@ Five support helpers also live here (not test classes themselves):
   checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
   `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
   `history.replaceState`; a path loading and a bare id never reloading; every `src` set in one place, no frame
-  moved, and nothing taken out of the page but a departed agent's screen, by `removeScreen`; a url joined with one slash, and a path's leading slashes and backslashes dropped; the handoff over a
+  moved, and nothing taken out of the page but a departed agent's screen, by `removeScreen` (where a path loads is
+  `screens.test.js`'s, which runs the script); the handoff over a
   `BroadcastChannel`, closing the new tab or showing its notice; the dots' `no-cors` probe, paused while hidden, in
   words, reloading a screen that answers again, its timeout under its interval, both read off the file's literals;
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
@@ -1071,14 +1079,12 @@ Five support helpers also live here (not test classes themselves):
   probes: the agent list asked for at the stage's `data-agent-list`, through `bar.js`'s `request`, which adds the
   `HX-Request` header, with the session cookie, `no-store`, and a timeout; a 401 reloading the page (`bar.js`'s
   `sessionEnded`) and any other refusal changing nothing;
-  only an entry with an `agent.` id applied, each connected agent added once and a launch listed only as kept added
-  never, each listed agent's dot set by its relay and one the list doesn't name connected marked down, a listed
-  screen's new name taken wherever the page shows it (`nameScreen`), and the tabs measured only when a screen was
-  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its namesake, its
-  alias and identity, whose agent isn't connected, a kept one's included, and never a connected namesake's or one of
-  another identity; a departed screen removed (`departed`, `removeScreen`) once the proxy no longer keeps its launch or
-  a connected agent's screen has its namesake, never while it's shown (`isShown`: alone, Split's right one, or
-  near All's view), out of every place `rekey` moves it, with focus
+  an `agent.` id given only to an agent's screen, a listed screen's new name taken wherever the page shows it
+  (`nameScreen`), and the tabs measured only when a screen was added, taken over, renamed, or removed
+  (`screensChanged`); a new launch taking over the screen of its namesake, its alias and identity, whose agent isn't
+  connected, a kept one's included, and never a connected namesake's or one of another identity; a departed screen
+  (which departs is `screens.test.js`'s, which runs the script) removed (`removeScreen`) out of every place `rekey`
+  moves it, with focus
   moved off it and nothing else taken out; each pane's picker filled with every screen as it's about to open
   (`fillPicker`, on `pointerdown`, `focusin`, and `keydown`), only after the screens changed, and no add, takeover, or
   removal walking the pickers; a new agent's screen built from text, never markup, matching the page's own markup, with
@@ -1119,7 +1125,9 @@ Five support helpers also live here (not test classes themselves):
   button only while both the agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be
   one refused as unknown and an agent that can't be asked refused without spending a cooldown, a path with a slash left
   after its leading one refused as the agent refuses it, never sent, within limits of its own by launch and path, each
-  agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape now as the relay comes
+  agent's scrapes at once counted on their own, so one agent's never refuse another's, and its cooldown its launch's
+  own, spent by no scrape a relay down refused; each Scrape now logged with the agent's words escaped; a hostile agent
+  name escaped in the page and its frames, forging no frame's number; a Scrape now as the relay comes
   up refused, never sent past the limits, and one the registry refused unsent as the relay went down spending no
   cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its own pages alone;
   the open pages of an agent counted as its viewers, and none of the proxy's own; and a socket's agent named by its
@@ -1162,20 +1170,22 @@ Five support helpers also live here (not test classes themselves):
 - **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
   but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
   neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
-  size, an agent's times shifted without wrapping, and a hostile feed entry's 1 MiB paths, group, and detail cut to
-  4,096 characters with the proxy's limits at 0
+  size, an agent's times shifted without wrapping, a hostile feed entry's 1 MiB paths, group, and detail cut to
+  4,096 characters with the proxy's limits at 0, and each string of a path row, header, feed entry, setting, and scrape
+  summary cut to its kind's limit, free text to 4,096 characters
 - **RelayCutTest** (`relay/`) — the limits and cuts of the strings an agent relays (`RelayFieldLimits`, `RelayCut`):
   each kind (field, path, URL, labels) kept to a setting below 4,096 characters, and to 4,096, the agent's own cut, for
   a setting of 0, a negative one, or one past it; each kind reading its own setting, and the proxy's settings at their
   defaults, at 0, and past 4,096; free text kept to 4,096 whatever the settings; a path row kept only within the limit;
-  and an agent's longest string kept whole
+  an agent's longest string kept whole; and a URL redacted before it's cut, so no cut leaves its credentials showing
 - **RelayUpdateLimitTest** (`relay/`) — the limit on a dashboard update's size, checked before it's parsed
   (`RelayUpdateLimit`): an update of `RelayCodec.MAX_MESSAGE_BYTES` parsed as sent and one a byte larger parsed to the
   `OVERSIZED` mark, from a stream that knows its length, as an uncompressed message's does, and from one that doesn't,
   as a compressed one's, and every other method of the service, its handlers, and its schema kept as they were
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
-  replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
-  a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest
+  replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit (one at
+  it taken), or with a feed tail past the agent's feed, paths past `maxPaths` dropped, a changed row of a copy at the
+  cap replacing the one held, strings cut, every row and an agent's longest
   strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
   time included, and drop a longer path's row, and times shifted by the clock skew; a row whose path is past
   `maxPathLength` dropped, and the copy marked truncated, in a full state or a change; the feed the agent's after each
@@ -1199,19 +1209,22 @@ Five support helpers also live here (not test classes themselves):
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
   its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
-  slots; settings' groups and rows; and a header's strings and its lists' elements, a string with a character past
-  Latin-1 at two bytes a character
+  slots; settings' groups and rows; a header's strings and its lists' elements, a string with a character past
+  Latin-1 at two bytes a character; and each class a copy holds with the fields its allowance was measured with, so a
+  field added to one fails until its allowance is measured again
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
-  told apart, each carrying its agent's identity, launch IDs outside the pattern and launches of another identity
+  told apart, each carrying its agent's identity, a launch ID at its longest taken, launch IDs outside the pattern and
+  launches of another identity
   refused, each saying why (a disconnected entry's included), and with agent auth off a launch refused to another
   agent while its agent is connected,
-  `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
+  `watch` and `unwatch` following the open sockets, two pages going to one keeping the agent watched, and again on a
+  reopened stream, and an agent that registers while its
   page is open told to watch, as after a proxy restart, a connected agent's copy dropped on unwatch, disconnected
   launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes` emitted, a superseded
   stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
   churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
-  an agent's refusal as a 502 whatever status it sent, timed out, cancelled, or failed when its agent goes or replies
-  from another agent; and a registry of the proxy's
+  an agent's refusal as a 502 whatever status it sent, timed out, cancelled, or failed, each saying why, when its agent
+  goes, its relay ends, or another agent replies; and a registry of the proxy's
   `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0, which
   cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
   4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
@@ -1230,6 +1243,8 @@ Five support helpers also live here (not test classes themselves):
   goes, or registers again, waiting no more, so a wait left behind takes no launch later; and a Scrape now of a launch
   not connected or not relayed refused without anything sent (`scrapeNowRefusal`), only a refusal unsent told to the
   caller, never a request sent and then failed
+- **AgentRelayRegistryScrapeNowTest** (`relay/`) — a relayed Scrape now's wait as its reply and its timeout meet, in
+  virtual time (`runTest`): a reply that comes at the moment the timeout fires is what the scrape gets, never a timeout
 - **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's budget
   and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with the state
   shown at most the copy's budget, the newest shown in part, as being sent again; an honest agent's state sent again
@@ -1242,7 +1257,8 @@ Five support helpers also live here (not test classes themselves):
   thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
   connected agent's copy past it held in part, the total named as why, its next full state too, and no shown copy let go
   of for it; disconnected launches' copies let go of for room in order, those nobody watches first, then the watched,
-  each the longest idle first, by the monotonic clock though the wall clock was set back, their pages saying so until
+  each the longest idle first, whatever order their agents registered in, by the monotonic clock though the wall clock
+  was set back, their pages saying so until
   the agent returns, and with none left, the growing copy held in part; what a copy held leaving the total on every path
   it goes by (the last page closing, the sweep, the cap of 100, a reconnect with no page open, a full state unfinished
   as its agent goes or registers under a new launch) and counted after an update the copy refuses; a header held past a
@@ -1625,7 +1641,8 @@ These support helpers also live here (not test classes themselves):
   good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one
   that does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts
   are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
-  shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
+  and `shouldPrecede`, snippets in the order a text first holds them, failing on one it lacks; shared by the script
+  specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
   `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
@@ -2315,6 +2332,37 @@ in this document.
   health route says so; the file starts the agent with the environment's proxy and the file's name, and leaves it off
   without one, and builds settings that serve the registry at its path; and the health route says `stopped` for an
   agent that stopped for good, and names what ended a failed one.
+
+### Dashboard Script Tests (`src/test/js/`)
+
+The dashboards' scripts, `bar.js`, `dashboard.js`, and `screens.js`, run in a browser, so the Kotlin specs above that
+check them read their source text, which passes as long as a line is there, whatever the code around it does. `make
+js-tests` runs the scripts themselves, in jsdom, a browser's document in Node, with Node's own test runner (`node
+--test`) and no framework: it installs `src/test/js`'s packages with `npm ci --ignore-scripts`, from its committed
+`package-lock.json` (jsdom, at an exact version, which Dependabot's `npm` entry for the directory updates), then runs
+each `*.test.js`. CI's `build` job runs it after `make js-check`, as `make ci-build` does; without Node and npm it skips
+locally and fails in CI. Gradle runs none of it, and none of it counts toward Kover's coverage.
+
+Support: **page.js** — a page in jsdom that loads `bar.js`, then a page's script, from
+`src/main/resources/io/prometheus/dashboard`, each with its `data-config`, once the body is parsed, as the page's
+deferred tags do; the screens page's markup as `ScreensHtml` renders it, whose ids `DashboardScriptContractTest` holds
+to Kotlin's; a `fetch` that answers the agent list with what a test sets and each probe as answered, a `matchMedia`, and
+an `IntersectionObserver` a test fires (`near`), which jsdom lacks; and the errors jsdom reports, an uncaught one in a
+script's handler among them, which each test expects empty. jsdom has no `BroadcastChannel`, so a page opened with a
+link is the page at once.
+
+- **screens.test.js** — `screens.js`: a link's path at a root mount, whatever slashes or backslashes it starts with,
+  loading the proxy's own site, never another (`pathUrl`), and a path joined to its screen's url with one slash, a query
+  or fragment alone with none, an empty one the url itself, and a bare id loading its screen's start; the agent list
+  (`applyAgents`) adding a connected agent's screen once, after every other, built from its name as text, and none for
+  a launch only kept, applying no entry whose id isn't an agent's, setting each dot by its relay and marking down an
+  agent it names gone, and a new launch taking over its gone namesake's screen where it is, its old launch kept or
+  dropped in the same round, never one of another identity; and a gone agent's screen departing (`departed`) once the
+  proxy no longer keeps its launch, or a connected agent of its name and identity has a screen, never while it's shown
+  (`isShown`): alone, Split's right one, or a tile near All's view, leaving at a later round once hidden.
+- **dashboard.test.js** — `dashboard.js`: each message the page sends numbered, with its selection, view, and filter,
+  and a frame stamped below the count dropped, by the stamp on its first tag alone, which neither a later tag's nor an
+  escaped one in the status region's own attributes can stand in for.
 
 ### LLM Eval Check (`evals/`)
 
