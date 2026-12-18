@@ -17,7 +17,6 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.prometheus.Agent
-import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.thrownByStart
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestCerts.CA_CERT
@@ -91,8 +90,6 @@ class EmbeddedAgentConfigTest : StringSpec() {
   }
 
   init {
-    skipWhileEnvironmentOverrides()
-
     "each builder method's setting reaches the agent's options" {
       val options =
         EmbeddedAgentConfig

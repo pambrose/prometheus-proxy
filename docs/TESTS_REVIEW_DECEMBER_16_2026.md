@@ -1682,7 +1682,8 @@ test thread.
 **Resolution:** Fixed in #784 and #794 (2026-12-18). #794 drives `metrics { }` through `collectsMetrics` with a proxy
 path and no port, bounds `shutdown()`'s wait, checks the stop and that `start()` tells no `onFailure` handler, asserts
 the shared Scrape now and `targetOf`'s fallbacks, moves the relay test to virtual time, skips the option specs while the
-environment sets an `EnvVars` variable, and fixes the misnamed, empty, repeated, and loose assertions.
+environment sets an `EnvVars` variable, and fixes the misnamed, empty, repeated, and loose assertions. #800 replaces the
+skip: the build leaves those variables out of every Test task's environment, so the specs run whatever is set.
 
 ### 69. ✅ Dashboard pages and relay: smaller gaps and loose assertions
 

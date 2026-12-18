@@ -124,14 +124,12 @@ class CliReferenceTest : StringSpec() {
 
     // The row pairs its option with its key: given on the command line, the option sets what -D sets for the key. A
     // flag sets true. Each option is given a value every option of its type takes, or one both reject alike, such as an
-    // invalid log level, which fails before it changes the JVM's logging. A variable set in this environment would
-    // override -D but not the option, so its row is left out.
+    // invalid log level, which fails before it changes the JVM's logging.
     "each option a CLI Reference row gives should set the row's key, as -D does" {
       val paired = cliRows.filter { it.key != null && it.options.isNotEmpty() }
       paired.size shouldBeGreaterThan 50
 
       paired
-        .filterNot { row -> row.variable != null && System.getenv(row.variable) != null }
         .mapNotNull { row ->
           val role = role(row.role)
           val field = role.parameterFor(row.options) ?: return@mapNotNull "$row: no such option"

@@ -602,6 +602,12 @@ Inputs): the test configs and certificates for every `Test` task, and the docs, 
 text, and other files the `misc/` specs and `TestPortsTest` read for `unitTest` (and `test`) alone, so an edit to them
 reruns `unitTest` but not the harness specs. A new spec that reads a file outside those adds it there.
 
+Every `Test` task, the subprojects' too, runs without the variables `EnvVars` and `EnvironmentSetting` name, whether a
+developer's shell or `.env` sets them, so a spec needs no guard against them: `configureTestEnvironment` removes them as
+the task starts, taking the names from the enums' sources, each entry on a line of its own, which `EnvVarsTest` checks.
+Keep it in the task's action: reading a task's environment as it's configured stores all of it in the configuration
+cache.
+
 Container tests in `src/test/kotlin/io/prometheus/containers/` — a full Testcontainers suite that builds the proxy and agent images from `etc/docker/*.Dockerfile`, stands them up alongside an `nginx:1.31-alpine` metrics stub and a `prom/prometheus:v3.14.0` container, and verifies the full Prometheus → proxy → agent → endpoint scrape path. Shared container/network/HTTP/PromQL factories live in `support/ContainerTestSupport.kt`; `ls` that directory
 for the current spec list.
 
