@@ -108,14 +108,47 @@ class ConfigFileKeysTest : StringSpec() {
 
   // Each fenced HOCON block in [text], without the indentation of a block in a tab or an admonition, and with the
   // snippet lines the docs site replaces with a file, or a section of one, replaced as it replaces them.
-  private fun hoconBlocks(text: String): List<String> =
-    HOCON_BLOCK.findAll(text).map { match ->
+  private fun hoconBlocks(text: String): List<String> = fencedBlocks(text, HOCON_BLOCK)
+
+  // Each fenced block [fence] finds in [text], read as hoconBlocks reads a HOCON block.
+  private fun fencedBlocks(
+    text: String,
+    fence: Regex,
+  ): List<String> =
+    fence.findAll(text).map { match ->
       val indent = match.groupValues[1]
       match.groupValues[2].lines().joinToString("\n") { line ->
         val unindented = line.removePrefix(indent)
         SNIPPET_LINE.matchEntire(unindented.trim())?.let { snippet(it.groupValues[1]) } ?: unindented
       }
     }.toList()
+
+  // The YAML files that hold HOCON in a block scalar, the charts' values files and the Kubernetes demo's manifests
+  // among them: not a Helm template, which renders a value into its ConfigMap, nor a build's output.
+  private val yamlFiles by lazy {
+    YAML_DIRS
+      .flatMap { File(it).walkTopDown().toList() }
+      .filter { it.isFile && it.extension in YAML_EXTENSIONS }
+      .filterNot { file -> NOT_YAML_SOURCES.any { it in file.invariantSeparatorsPath } }
+      .sortedBy { it.invariantSeparatorsPath }
+  }
+
+  // The HOCON a YAML text holds in block scalars: a Helm values file's config and discovery.targets, and a ConfigMap's
+  // *.conf keys, each without its indentation. One that holds a Helm template's directive isn't HOCON yet.
+  private fun yamlHocon(yaml: String): List<String> {
+    val lines = yaml.lines()
+    return lines.indices.mapNotNull { index ->
+      HOCON_SCALAR.matchEntire(lines[index])?.let { key ->
+        val indent = key.groupValues[1].length
+        lines
+          .drop(index + 1)
+          .takeWhile { it.isBlank() || it.length - it.trimStart().length > indent }
+          .joinToString("\n")
+          .trimIndent()
+          .takeUnless { TEMPLATE_DIRECTIVE in it }
+      }
+    }
+  }
 
   // A snippet's text as the docs site includes it (zensical.toml's pymdownx.snippets): a file found under one of its
   // base paths, whole or only the lines between its "--8<-- [start:name]" and "--8<-- [end:name]" markers, without any
@@ -289,6 +322,45 @@ class ConfigFileKeysTest : StringSpec() {
         } shouldBe []
     }
 
+    // A Helm values file's config, a ConfigMap's agent.conf, and a discovery targets list are HOCON inside YAML,
+    // which the HOCON blocks above don't reach: the charts' defaults and their CI values, the Kubernetes demo's
+    // manifests, and the docs' YAML blocks, the snippets they include among them (December 16 tests review, #72).
+    "every setting in HOCON that a YAML file or a docs YAML block holds should be declared in config/config.conf" {
+      val docs = markdownDocs + File("README.md") + File("llms.txt") + CHART_READMES.map(::File)
+      val yamls =
+        yamlFiles.map { it.invariantSeparatorsPath to it.readText() } +
+          docs.sortedBy { it.invariantSeparatorsPath }.flatMap { file ->
+            fencedBlocks(file.readText(), YAML_BLOCK).map { file.invariantSeparatorsPath to it }
+          }
+      val blocks = yamls.flatMap { (file, yaml) -> yamlHocon(yaml).map { file to it } }
+      blocks.map { it.first }.toSet() shouldContainAll YAML_HOCON_FILES
+
+      blocks
+        .mapNotNull { (file, block) ->
+          val problems = runCatching { undeclaredInBlock(block) }.getOrElse { ["doesn't parse: ${it.message}"] }
+          if (problems.isEmpty()) null else "$file: $problems in\n$block"
+        } shouldBe []
+    }
+
+    "the YAML reader should find the HOCON of a block scalar, and leave a Helm template's alone" {
+      val manifest =
+        """
+        data:
+          agent.conf: |
+            agent {
+              scrapeTimeoutSecs = 5
+            }
+
+          other: value
+        config: |
+          {{- .Values.config | nindent 4 }}
+        """.trimIndent()
+
+      yamlHocon(manifest) shouldBe ["agent {\n  scrapeTimeoutSecs = 5\n}"]
+      undeclaredInBlock(yamlHocon(manifest.replace("scrapeTimeoutSecs", "scrapeTimeout")).single()) shouldBe
+        ["agent.scrapeTimeout"]
+    }
+
     "the setting() and docs block checks should find a misnamed key, and the snippet a block includes" {
       settingKeys("""setting("http.clientTimeout", 9)\n.setting(key = "scrapeTimeoutSecs", value = 1)""") shouldBe
         ["http.clientTimeout", "scrapeTimeoutSecs"]
@@ -387,6 +459,33 @@ class ConfigFileKeysTest : StringSpec() {
         """^([ \t]*)```[ \t]*hocon\b[^\n]*\n(.*?)^[ \t]*```""",
         [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
       )
+
+    // A fenced YAML block, indented as a HOCON block may be
+    private val YAML_BLOCK =
+      Regex(
+        """^([ \t]*)```[ \t]*ya?ml\b[^\n]*\n(.*?)^[ \t]*```""",
+        [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
+      )
+
+    // A YAML key whose block scalar is HOCON: a values file's config or discovery.targets, or a ConfigMap's *.conf
+    private val HOCON_SCALAR = Regex("""( *)(?:config|targets|[\w.-]+\.conf): *\|[-+]?\s*""")
+    private const val TEMPLATE_DIRECTIVE = "{{"
+    private val YAML_DIRS = ["charts", "demos"]
+    private val YAML_EXTENSIONS = ["yaml", "yml"]
+    private val NOT_YAML_SOURCES = ["/templates/", "/build/", "/target/", "/.gradle/", "/node_modules/"]
+    private val CHART_READMES = ["charts/prometheus-agent/README.md", "charts/prometheus-proxy/README.md"]
+
+    // Files whose YAML holds HOCON, which the reader has to find: a values file, its CI values, a demo's manifest, a
+    // chart's README, and docs pages whose YAML blocks hold some, written out or included from a snippet.
+    private val YAML_HOCON_FILES =
+      [
+        "charts/prometheus-agent/values.yaml",
+        "charts/prometheus-agent/ci/all-features-values.yaml",
+        "demos/kubernetes/k8s/agent-targets.yaml",
+        "charts/prometheus-proxy/README.md",
+        "$SITE_DOCS/kubernetes.md",
+        "$SITE_DOCS/onboarding.md",
+      ]
 
     // A line the docs site replaces with a snippet file, or a section of one:
     // --8<-- "ConfigExamples.txt:proxy-grpc-config"

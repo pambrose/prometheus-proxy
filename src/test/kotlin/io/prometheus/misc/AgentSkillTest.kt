@@ -6,6 +6,7 @@ import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlScalar
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
@@ -40,16 +41,18 @@ class AgentSkillTest : StringSpec() {
 
   private fun JsonObject.string(key: String): String? = get(key)?.jsonPrimitive?.content
 
-  // Each fenced code block in [file], which the skill writes unindented.
+  // Each fenced code block in [file], at any indent, as a list item's is, its lines without the fence's indent: read
+  // only unindented, a block in a list item went unchecked.
   private fun codeBlocks(file: File): List<CodeBlock> {
     val lines = file.readLines()
     val blocks = mutableListOf<CodeBlock>()
     var index = 0
     while (index < lines.size) {
-      if (lines[index].startsWith(FENCE)) {
-        val end = (index + 1 until lines.size).firstOrNull { lines[it] == FENCE } ?: lines.size
-        val source = lines.getOrNull(index - 1)?.let { SNIPPET_COMMENT.matchEntire(it)?.groupValues?.get(1) }
-        val code = lines.subList(index + 1, end).joinToString("\n")
+      val indent = OPENING_FENCE.matchEntire(lines[index])?.groupValues?.get(1)
+      if (indent != null) {
+        val end = (index + 1 until lines.size).firstOrNull { lines[it] == indent + FENCE } ?: lines.size
+        val source = lines.getOrNull(index - 1)?.let { SNIPPET_COMMENT.matchEntire(it.trim())?.groupValues?.get(1) }
+        val code = lines.subList(index + 1, end).joinToString("\n") { it.removePrefix(indent) }
         blocks += CodeBlock("${file.invariantSeparatorsPath}:${index + 1}", source, code)
         index = end
       }
@@ -93,6 +96,29 @@ class AgentSkillTest : StringSpec() {
         .filterNot { block -> snippet(block.source!!)?.trimIndent() == block.code.trimIndent() }
         .map { "${it.location}: not ${it.source} as it is" }
         .shouldBeEmpty()
+    }
+
+    "the code block reader should find a block a list item indents, with the comment above it" {
+      val file = tempfile(suffix = ".md")
+      file.writeText(
+        listOf(
+          "1. Add the agent:",
+          "",
+          "   <!-- snippet: Example.kt:add-agent -->",
+          "   ${FENCE}kotlin",
+          "   val agent = 1",
+          "     .start()",
+          "   $FENCE",
+          "",
+          "$FENCE",
+          "unindented",
+          FENCE,
+        ).joinToString("\n"),
+      )
+
+      val blocks = codeBlocks(file)
+      blocks.map { it.source } shouldBe ["Example.kt:add-agent", null]
+      blocks.map { it.code } shouldBe ["val agent = 1\n  .start()", "unindented"]
     }
 
     "every link the skill makes to the docs site should reach a page it has, and the section it names" {
@@ -157,6 +183,7 @@ class AgentSkillTest : StringSpec() {
     private const val DEPENDENCY_SNIPPETS = "src/test/kotlin/website/EmbeddedAgentExamples.txt"
     private const val KDOCS = "kdocs"
     private const val FENCE = "```"
+    private val OPENING_FENCE = Regex("""( *)```.*""")
     private const val MAX_NAME_LENGTH = 64
     private const val MAX_DESCRIPTION_LENGTH = 1024
     private const val MAX_SKILL_LINES = 500
