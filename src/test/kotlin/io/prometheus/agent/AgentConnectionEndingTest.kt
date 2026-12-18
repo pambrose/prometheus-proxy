@@ -123,17 +123,20 @@ class AgentConnectionEndingTest : StringSpec() {
       started.clear()
     }
 
-    // registerAndServe runs both registrations through runCatchingNonFatal, which rethrows a JVM Error, so it reaches
-    // handleConnectionFailure, which stops the agent, as a connect's does. Through runCatching, an OutOfMemoryError
-    // there logged as a failed connect, and the agent reconnected for good.
-    "a JVM Error from registering the agent or its paths should stop the agent, with no reconnect" {
-      for (step in ["registerAgent", "registerPathOnProxy"]) {
+    // A connect, and registerAndServe's two registrations, run through runCatchingNonFatal, which rethrows a JVM Error,
+    // so it reaches handleConnectionFailure, which stops the agent: there's no reconnect to pace, so the run loop's
+    // pause isn't waited out first, as it was while the service still read as running. Through runCatching, an
+    // OutOfMemoryError from a registration logged as a failed connect, and the agent reconnected for good.
+    "a JVM Error from connecting, or registering the agent or its paths, should stop the agent, with no reconnect" {
+      val failing: Map<String, (ProxyServiceCoroutineStub, Error) -> Unit> =
+        mapOf(
+          "connectAgent" to { stub, e -> coEvery { stub.connectAgent(any(), any()) } throws e },
+          "registerAgent" to { stub, e -> coEvery { stub.registerAgent(any(), any()) } throws e },
+          "registerPathOnProxy" to { stub, e -> coEvery { stub.registerPath(any(), any()) } throws e },
+        )
+      failing.forEach { (step, fail) ->
         val agent = agentOf { staticPath() }
-        val stub = stubFor(agent)
-        if (step == "registerAgent")
-          coEvery { stub.registerAgent(any(), any()) } throws OutOfMemoryError("$step failed")
-        else
-          coEvery { stub.registerPath(any(), any()) } throws OutOfMemoryError("$step failed")
+        val stub = stubFor(agent).also { fail(it, OutOfMemoryError("$step failed")) }
 
         val pause = start(agent, stub)
 

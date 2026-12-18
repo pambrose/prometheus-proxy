@@ -254,9 +254,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   its metrics at a proxy path with no metrics port; `startTimer` timing a scrape only for an agent that collects its
   metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
   trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
-  JVM `Error` failing the connection's
-  scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
-  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
+  JVM `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly; a
+  connection's results it can't send counted as dropped; `stop()` keeping
   an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
@@ -342,10 +341,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
   context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
 - **AgentConnectionEndingTest** — how a started agent's connection ends, through a MockK stub, with the run loop's
-  reconnect pause held: a JVM `Error` from registering the agent or its paths stopping the agent with it as the
-  failure, without a reconnect; a connection task's failure while the agent runs ending the connection, logged under
-  the task's name, and noted as what ended it, which the activity feed's disconnect names after the proxy; and a static
-  path's retry that finds its refusal can't clear, with no discovery, ending a connection that serves nothing
+  reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
+  with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
+  ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
+  names after the proxy; and a static path's retry that finds its refusal can't clear, with no discovery, ending a
+  connection that serves nothing
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -1627,10 +1627,10 @@ These support helpers also live here (not test classes themselves):
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the
-  `IllegalArgumentException` that rejected it as its cause; and `environmentOverride`, the `EnvVars` the environment
-  sets, as a developer's `.env` does for every Test task, with `skipWhileEnvironmentOverrides`, which has a spec of
-  how options resolve report each test ignored while one is set, and `unlessEnvironmentOverrides`, a test's
-  `enabledOrReasonIf` that does the same for one test
+  `IllegalArgumentException` that rejected it as its cause; `thrownByStart`, what an embedded agent's start threw,
+  stopping one that started anyway; and `skipWhileEnvironmentOverrides`, which has a spec of how options resolve
+  report each test ignored while the environment sets an `EnvVars` variable, as a developer's `.env` does for every
+  Test task, and `unlessEnvironmentOverrides`, a test's `enabledOrReasonIf` that does the same for one test
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a

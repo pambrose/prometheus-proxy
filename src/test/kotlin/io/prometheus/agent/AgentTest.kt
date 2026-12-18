@@ -22,7 +22,6 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
-import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldNotBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -571,36 +570,6 @@ class AgentTest : StringSpec() {
       } finally {
         agentLogger.level = originalLevel
       }
-    }
-
-    // A JVM Error stops the agent, so there's no reconnect to pace: the run loop waited out reconnectPauseSecs first,
-    // logging "Waited ... to reconnect", as the service still read as running until the Error left run().
-    "a JVM Error that stops the agent shouldn't wait out the reconnect pause first" {
-      val limiter = mockk<RateLimiter>()
-      every { limiter.acquire() } returns 0.0
-      val stub = mockk<ProxyServiceGrpcKt.ProxyServiceCoroutineStub>()
-      coEvery { stub.connectAgent(any(), any()) } throws OutOfMemoryError("test")
-      lateinit var agent: Agent
-
-      val logs =
-        captureLogs("io.prometheus.Agent") {
-          agent =
-            Agent(
-              options = agentOptions(["--proxy", "localhost:$PROXY_AGENT_PORT"], exitOnMissingConfig = false),
-              inProcessServerName = "agent-error-pause-test-${System.nanoTime()}",
-              testMode = true,
-            ) {
-              reconnectLimiter = limiter
-              grpcService.grpcStub = stub
-              grpcService.unaryDeadlineSecs = 0
-              startAsync()
-            }
-          eventually(5.seconds) { agent.state() shouldBe Service.State.FAILED }
-        }.map { it.formattedMessage }
-
-      agent.failureCause().shouldBeInstanceOf<OutOfMemoryError>()
-      verify(exactly = 0) { limiter.acquire() }
-      logs.filter { it.startsWith("Waited") }.shouldBeEmpty()
     }
 
     // ==================== Finding 2: heartbeat-failure threshold before reconnect ====================

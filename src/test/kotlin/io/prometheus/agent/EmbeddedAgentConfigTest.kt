@@ -18,6 +18,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.prometheus.Agent
 import io.prometheus.common.skipWhileEnvironmentOverrides
+import io.prometheus.common.thrownByStart
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
@@ -46,12 +47,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
 
   // Why the agent refused to start with [config]; an agent that starts anyway is stopped, and fails the test.
   private fun startFailure(config: EmbeddedAgentConfig): String =
-    runCatching { config.start(logBanner = false) }
-      .onSuccess { it.shutdown() }
-      .exceptionOrNull()
-      .shouldBeInstanceOf<ConfigLoadException>()
-      .message
-      .orEmpty()
+    thrownByStart { config.start(logBanner = false) }.shouldBeInstanceOf<ConfigLoadException>().message.orEmpty()
 
   // Clears the default registry, and has SystemMetrics, which registers each JVM metric group once per registry,
   // forget it, as HarnessSetup does, so an agent can register the groups again.
@@ -95,7 +91,6 @@ class EmbeddedAgentConfigTest : StringSpec() {
   }
 
   init {
-    // Each checks how the options resolve, which a variable the environment sets would decide instead
     skipWhileEnvironmentOverrides()
 
     "each builder method's setting reaches the agent's options" {

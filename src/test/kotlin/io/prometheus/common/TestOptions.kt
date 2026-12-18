@@ -9,6 +9,7 @@ import io.kotest.engine.test.TestResult
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlin.io.path.createTempFile
 import io.prometheus.agent.AgentOptions
+import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.proxy.ProxyOptions
 
 // Test-only factories that build ProxyOptions/AgentOptions from a List<String>.
@@ -68,23 +69,32 @@ inline fun shouldBeRejected(block: () -> Any?): ConfigLoadException =
   shouldThrow<ConfigLoadException>(block).also { it.cause.shouldBeInstanceOf<IllegalArgumentException>() }
 
 /**
- * Why a spec that checks how options resolve can't run in this environment: it sets [EnvVars] variables, which the
- * options read ahead of a config file, an in-memory config, and `-D`, as a developer's `.env` sets them for every Test
- * task (`configureDotEnv` in `build.gradle.kts`). Null when it sets none, as in CI.
+ * What [start], an embedded agent's start, threw, or null when the agent started, which it then stops, so a start a
+ * spec expected to fail leaves no agent running for the specs after it.
  */
-internal fun environmentOverride(env: (String) -> String? = System::getenv): String? =
+internal fun thrownByStart(start: () -> EmbeddedAgentInfo): Throwable? =
+  runCatching(start).onSuccess { it.shutdown() }.exceptionOrNull()
+
+// Why a spec that checks how options resolve can't run in this environment: it sets EnvVars variables, which the
+// options read ahead of a config file, an in-memory config, and -D, as a developer's .env sets them for every Test task
+// (configureDotEnv in build.gradle.kts). Null when it sets none, as in CI.
+private fun environmentOverride(): String? =
   EnvVars.entries
-    .filter { it.valueIn(env) != null }
-    .takeIf { it.isNotEmpty() }
+    .filter { it.valueIn(System::getenv) != null }
+    .ifEmpty { null }
     ?.let { set -> "the environment sets ${set.joinToString { it.name }}, which the options read ahead of a config" }
 
-/** A test's `enabledOrReasonIf` that skips it, saying why, while [environmentOverride] gives a reason. */
+/**
+ * A test's `enabledOrReasonIf` that skips it, saying why, while the environment sets an [EnvVars] variable, as a
+ * developer's `.env` does, which the options read ahead of any config.
+ */
 internal val unlessEnvironmentOverrides: EnabledOrReasonIf =
   { environmentOverride()?.let(Enabled::disabled) ?: Enabled.enabled }
 
 /**
- * Has every test of this spec reported as ignored, saying why, while [environmentOverride] gives a reason, so a spec
- * of how options resolve is skipped on a developer's machine rather than failing for the developer's settings.
+ * Has every test of this spec reported as ignored, saying why, while the environment sets an [EnvVars] variable, so a
+ * spec of how options resolve is skipped on a developer's machine rather than failing for the developer's settings.
+ * An extension, as Kotest 6.2.7 never reads a spec's `defaultTestConfig.enabledOrReasonIf`.
  */
 internal fun TestConfiguration.skipWhileEnvironmentOverrides() {
   environmentOverride()?.also { reason -> extension { TestResult.Ignored(reason) } }

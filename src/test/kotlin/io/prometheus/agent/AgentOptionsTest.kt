@@ -33,7 +33,6 @@ import java.io.File
 
 class AgentOptionsTest : StringSpec() {
   init {
-    // Each checks how the options resolve, which a variable the environment sets would decide instead
     skipWhileEnvironmentOverrides()
 
     // An embedded agent shares the host application's logging, so its logLevel sets only the io.prometheus loggers.

@@ -18,6 +18,7 @@ import io.mockk.unmockkObject
 import io.prometheus.Agent
 import io.prometheus.agent.RuntimeLibraries.Library
 import io.prometheus.agent.RuntimeLibraries.isAtLeast
+import io.prometheus.common.thrownByStart
 
 // An embedded agent refuses to start on a library its app's dependency management sets below the version it runs on,
 // as Spring Boot 4.0 and 4.1 set kotlinx-coroutines and the Prometheus client, naming the property that sets it.
@@ -107,17 +108,14 @@ class RuntimeLibrariesTest : StringSpec() {
           onFailure { _, e -> heard += e }
         }
 
-      // What [start] threw, an agent it started anyway stopped
-      fun thrownBy(start: () -> EmbeddedAgentInfo): Throwable? = runCatching { start().shutdown() }.exceptionOrNull()
-
       mockkObject(RuntimeLibraries)
       try {
         every { RuntimeLibraries.installed() } returns tooOld
 
         val refusals =
           [
-            thrownBy { config.start(logBanner = false) },
-            thrownBy { Agent.startAsyncAgent(config.toConfig(), logBanner = false) },
+            thrownByStart { config.start(logBanner = false) },
+            thrownByStart { Agent.startAsyncAgent(config.toConfig(), logBanner = false) },
           ]
         val kept = config.startIfConfigured(logBanner = false) { _, e -> heard += e }
         kept?.shutdown()

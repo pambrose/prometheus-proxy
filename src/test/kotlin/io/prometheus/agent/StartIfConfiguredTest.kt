@@ -20,6 +20,7 @@ import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
 import io.prometheus.common.TestCerts.read
 import io.prometheus.common.captureLogs
+import io.prometheus.common.thrownByStart
 import java.io.IOException
 import java.net.BindException
 import java.net.ServerSocket
@@ -196,20 +197,21 @@ class StartIfConfiguredTest : StringSpec() {
         ]
     }
 
-    // A proxy nothing listens on: the agent starts, and keeps trying to connect until it's stopped. Nothing holds its
-    // stop up, so the handle's shutdown returns with the agent stopped, well within the timeout.
+    // A proxy nothing listens on: the agent starts, and keeps trying to connect until it's stopped. Its stop waits out
+    // at most the reconnect pause, a second here, so the handle's shutdown returns with the agent stopped, well within
+    // the timeout.
     "a started agent's handle stops it within the builder's stop timeout" {
       val agent =
         embeddedAgent {
           proxy = "localhost:1"
           stopTimeout = 5.seconds
+          setting("internal.reconnectPauseSecs", 1)
         }.start(logBanner = false)
-      // Read before the stop, which follows whatever they find
-      val before = runCatching { agent.stopTimeout to agent.isRunning }
+      val before = agent.stopTimeout to agent.isRunning
 
       val took = measureTime { agent.shutdown() }
 
-      before.getOrThrow() shouldBe (5.seconds to true)
+      before shouldBe (5.seconds to true)
       agent.isRunning.shouldBeFalse()
       agent.failure.shouldBeNull()
       took shouldBeLessThan 5.seconds
@@ -225,10 +227,7 @@ class StartIfConfiguredTest : StringSpec() {
           onFailure { reason, _ -> heard += reason }
         }
 
-      runCatching { config.start(logBanner = false) }
-        .onSuccess { it.shutdown() }
-        .exceptionOrNull()
-        .shouldBeInstanceOf<ConfigLoadException>()
+      thrownByStart { config.start(logBanner = false) }.shouldBeInstanceOf<ConfigLoadException>()
       heard.shouldBeEmpty()
     }
 

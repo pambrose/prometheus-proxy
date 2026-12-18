@@ -19,7 +19,6 @@ import io.prometheus.common.shouldBeRejected
  */
 class AgentMetricsProxyPathOptionsTest : StringSpec() {
   init {
-    // Each checks how the options resolve, which a variable the environment sets would decide instead
     skipWhileEnvironmentOverrides()
 
     "metricsProxyPath should default to none, with empty labels" {

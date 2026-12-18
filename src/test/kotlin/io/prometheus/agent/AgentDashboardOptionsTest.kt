@@ -31,7 +31,6 @@ class AgentDashboardOptionsTest : StringSpec() {
   private fun options(args: List<String> = []) = agentOptions(args, exitOnMissingConfig = false)
 
   init {
-    // Each checks how the options resolve, which a variable the environment sets would decide instead
     skipWhileEnvironmentOverrides()
 
     // Off unless asked for, as the proxy's is: an agent embedded in another app must not open a port of its own.
