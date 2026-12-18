@@ -642,25 +642,26 @@ Five support helpers also live here (not test classes themselves):
   names that agent, and counts as a binding mismatch; a transfer ends with its scrape, even one whose scrape ended just
   before it was stored, one stream has at most the agent's backlog cap of transfers under way, a transfer past the
   configured `maxZippedContentSizeMBytes` fails its scrape, a header's strings are cut, and a late result or transfer
-  logs nothing above DEBUG; a response stream logs a failure at ERROR while the proxy runs, but not one its agent
-  cancelled or one while the proxy stops; every result and chunked message, its scrape tracked or not, marks the agent
-  that sent it active (with the transport filter disabled, only when sent as the identity the agent connected as), and a
-  late result doesn't count as a completed request; with the transport filter disabled, a scrape-request stream that
-  names an agentId before it is assigned neither streams nor removes the context another identity then connects with
-  under it, and 10,000 connects by one identity leave at most `maxAgentsPerIdentity` agents; a forward span is tagged
-  with its request's queue wait before the send, so a scrape that ends while the send waits keeps it, and is annotated
-  as sent only while its scrape still awaits the result; a dashboard update stream paced by its agent's pacer
-  (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again starting no new burst; with
-  agent auth off, an agent registering a launch its earlier connection still holds granted the relay, its streams ending
-  at once, normally, until that connection goes, and then taking the launch; and the lines a caller can repeat at will
-  logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other `transportFilterDisabled` mode,
-  for each identity, one service's second connect as an identity at DEBUG and another identity's at WARN, a
-  registration's cut fields and its "Connected to" for each agent, a fleet of 25 agents connecting at once each logging
-  its connect at INFO, an agentId that isn't the connection's, a call naming an agent of another identity, a path the
-  identity may not register, a result for another agent's scrape, and on a chunked stream, a message with no part set, a
-  second header, data for transfers another stream opened, a header past the transfers one stream may have, a chunk or
-  summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection. Its connection and
-  identity helpers carry the gRPC `Context` with `GrpcContextElement`, so a test that resumes on another thread keeps it
+  logs nothing above DEBUG; each response stream logs a failure at ERROR while the proxy runs or is still starting, but
+  not one its agent cancelled or one while the proxy stops; every result and chunked message, its scrape tracked or not,
+  marks the agent that sent it active (with the transport filter disabled, only when sent as the identity the agent
+  connected as), and a late result doesn't count as a completed request; with the transport filter disabled, a
+  scrape-request stream that names an agentId before it is assigned neither streams nor removes the context another
+  identity then connects with under it, and 10,000 connects by one identity leave at most `maxAgentsPerIdentity` agents;
+  a forward span is tagged with its request's queue wait before the send, so a scrape that ends while the send waits
+  keeps it, and is annotated as sent only while its scrape still awaits the result; a dashboard update stream paced by
+  its agent's pacer (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again starting
+  no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the relay,
+  its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a caller
+  can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
+  `transportFilterDisabled` mode, for each identity, one service's second connect as an identity at DEBUG and another
+  identity's at WARN, a registration's cut fields and its "Connected to" for each agent, a fleet of 25 agents connecting
+  at once each logging its connect at INFO, an agentId that isn't the connection's, a call naming an agent of another
+  identity, a path the identity may not register, a result for another agent's scrape, and on a chunked stream, a
+  message with no part set, a second header, data for transfers another stream opened, a header past the transfers one
+  stream may have, a chunk or summary that fails its checks, never at ERROR, and a transfer left unfinished, for each
+  connection. Its connection and identity helpers carry the gRPC `Context` with `GrpcContextElement`, so a test that
+  resumes on another thread keeps it
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's

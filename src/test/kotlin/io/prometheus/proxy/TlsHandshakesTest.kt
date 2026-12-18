@@ -102,10 +102,11 @@ class TlsHandshakesTest : StringSpec() {
     // though it names the same client as the trusted CA's, which is let in. Without the collection, the JVM's trust
     // store, which holds neither CA, would refuse both.
     "a mutual-TLS client whose certificate another CA signed is refused, and one the trusted CA signed is let in" {
+      val sslContext = serverContext(mutualAuth = true)
       val outcomes =
         [OTHER_CA_CLIENT_CERT to OTHER_CA_CLIENT_KEY, CLIENT_CERT to CLIENT_KEY].map { (cert, key) ->
           val failures = mutableListOf<HandshakeFailure>()
-          val server = serverChannel(TlsHandshakes { failures += it }, serverContext(mutualAuth = true))
+          val server = serverChannel(TlsHandshakes { failures += it }, sslContext)
           val handshake = server.pipeline().get(SslHandler::class.java).handshakeFuture()
           val client = clientChannel(cert, key)
 

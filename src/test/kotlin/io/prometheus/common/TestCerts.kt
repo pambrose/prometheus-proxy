@@ -18,8 +18,7 @@ object TestCerts {
 
   /**
    * A client certificate and its key for mutual TLS, named as [CLIENT_CERT] is, but signed by another CA,
-   * `othertestca`, which no spec trusts. Made as `make regen-certs` makes the client's, with that CA in place of
-   * `testca`; the CA's certificate and key were then deleted.
+   * `othertestca`, which no spec trusts. `make regen-certs` makes them, and then deletes that CA's certificate and key.
    */
   const val OTHER_CA_CLIENT_CERT = "testing/certs/other-ca-client.pem"
   const val OTHER_CA_CLIENT_KEY = "testing/certs/other-ca-client.key"

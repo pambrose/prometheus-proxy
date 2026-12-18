@@ -11,6 +11,7 @@ import io.grpc.Context
 import io.grpc.kotlin.GrpcContextElement
 import io.grpc.Status
 import io.grpc.StatusException
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
@@ -44,6 +45,7 @@ import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing
 import io.prometheus.common.collectingScrapeTracing
 import io.prometheus.common.awaitOnDaemonThread
+import io.prometheus.common.ConfigVals
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
@@ -143,6 +145,7 @@ class ProxyServiceImplTest : StringSpec() {
     metrics: ProxyMetrics = CountingProxyMetrics().metrics,
     scrapeRequestManager: ScrapeRequestManager? = null,
     agentContextManager: AgentContextManager? = null,
+    configVals: ConfigVals.Proxy2 = DEFAULT_CONFIG_VALS,
   ): Proxy {
     val mockOptions = mockk<ProxyOptions>(relaxed = true)
     every { mockOptions.transportFilterDisabled } returns transportFilterDisabled
@@ -173,8 +176,7 @@ class ProxyServiceImplTest : StringSpec() {
 
     val mockProxy = mockk<Proxy>(relaxed = true)
     every { mockProxy.options } returns mockOptions
-    every { mockProxy.proxyConfigVals } returns
-      proxyConfigVals("maxZippedContentSizeMBytes = 5, maxUnzippedContentSizeMBytes = 10")
+    every { mockProxy.proxyConfigVals } returns configVals
     every { mockProxy.streamKeepalive } returns 30.seconds
     every { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) } answers {
       val block = firstArg<ProxyMetrics.() -> Unit>()
@@ -189,29 +191,15 @@ class ProxyServiceImplTest : StringSpec() {
     return mockProxy
   }
 
-  // The proxy's settings, with [internal], HOCON settings of proxy.internal, set.
-  private fun proxyConfigVals(internal: String) =
-    testConfigVals(
-      """
-      proxy {
-        auth = []
-        internal { $internal }
-      }
-      agent {
-        pathConfigs = []
-        filters = []
-      }
-      """,
-    ).proxy
-
   // A mocked proxy whose path manager is real, with the given limits, and a real agent context it can find: what a
   // test of the path checks registerPath runs needs.
   private fun proxyWithRealPathManager(
     maxPathLength: Int = 0,
     maxTargetUrlLength: Int = 0,
     maxAgentFieldLength: Int = 0,
+    scrapeRequestManager: ScrapeRequestManager? = null,
   ): Pair<Proxy, AgentContext> {
-    val proxy = createMockProxy()
+    val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
     every { proxy.maxPathLength } returns maxPathLength
     every { proxy.maxTargetUrlLength } returns maxTargetUrlLength
     every { proxy.maxAgentFieldLength } returns maxAgentFieldLength
@@ -291,21 +279,20 @@ class ProxyServiceImplTest : StringSpec() {
       traceSpan = span,
     ).also { context.writeScrapeRequest(it) }
 
+  // What each response stream logs at ERROR, up to its "(): ", when its flow ends with [failure] on [proxy].
+  private suspend fun streamErrors(
+    proxy: Proxy,
+    failure: Throwable,
+  ): List<String> {
+    val service = ProxyServiceImpl(proxy)
+    return captureLogs<ProxyServiceImpl> {
+      service.writeResponsesToProxy(flow { throw failure }) shouldBe EMPTY_INSTANCE
+      service.writeChunkedResponsesToProxy(flow { throw failure }) shouldBe EMPTY_INSTANCE
+    }.filter { it.level == Level.ERROR }.map { it.formattedMessage.substringBefore("(): ") }
+  }
+
   // A real activity feed for this mock proxy, which it returns.
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
-
-  // The levels of these events whose message holds [text], in the order they were logged.
-
-  // Runs [block] with [identity] on the gRPC Context, as AgentAuthServerInterceptor attaches it. GrpcContextElement
-  // carries the Context, which is thread-local, across the block's suspensions, as it does for a server call, so the
-  // block can call the service directly rather than through runBlocking.
-  private suspend fun <T> withIdentity(
-    identity: AgentIdentity,
-    block: suspend () -> T,
-  ): T {
-    val context = Context.current().withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
-    return withContext(GrpcContextElement(context)) { block() }
-  }
 
   init {
     "connectAgent should succeed when transportFilterDisabled matches" {
@@ -1208,9 +1195,7 @@ class ProxyServiceImplTest : StringSpec() {
       coroutineScope {
         val ended = launch { flow.collect {} }
         registry.openUpdates(context.agentId)
-        withTimeout(5.seconds) {
-          while (registry.page("launch-1")?.relayUp != true) kotlinx.coroutines.delay(10.milliseconds)
-        }
+        eventually(5.seconds) { registry.page("launch-1")?.relayUp shouldBe true }
         registry.removed(context.agentId)
         withTimeoutOrNull(2.seconds) { ended.join() }.shouldNotBeNull()
       }
@@ -1739,15 +1724,7 @@ class ProxyServiceImplTest : StringSpec() {
         val events = captureLogs<ProxyServiceImpl> { reason = call() }
         withClue(rpc) {
           reason shouldContain ESCAPED_FORGED_LINE + "a".repeat(64 - FORGED_LINE.length) + "..."
-          reason.length shouldBeLessThan 200
-          events.single().formattedMessage.apply {
-            this shouldContain ESCAPED_FORGED_LINE
-            length shouldBeLessThan 200
-          }
-          (events.map { it.formattedMessage } + reason).forEach {
-            it shouldNotContain "\r"
-            it shouldNotContain "\n"
-          }
+          [reason, events.single().formattedMessage].forEach { it.shouldShowForgedLineEscaped() }
         }
       }
     }
@@ -1790,16 +1767,8 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       reason shouldContain ESCAPED_FORGED_LINE + "b".repeat(64 - FORGED_LINE.length) + "..."
-      reason.length shouldBeLessThan 200
       events.single().level shouldBe Level.WARN
-      events.single().formattedMessage.apply {
-        this shouldContain ESCAPED_FORGED_LINE
-        length shouldBeLessThan 200
-      }
-      (events.map { it.formattedMessage } + reason).forEach {
-        it shouldNotContain "\r"
-        it shouldNotContain "\n"
-      }
+      [reason, events.single().formattedMessage].forEach { it.shouldShowForgedLineEscaped() }
     }
 
     "sendHeartBeat should succeed with valid agent context" {
@@ -2081,9 +2050,8 @@ class ProxyServiceImplTest : StringSpec() {
       result shouldBe EMPTY_INSTANCE
     }
 
-    // A whole transfer for a tracked scrape completes it with what its chunks carried, in order. Real managers: a
-    // relaxed AgentContextManager answers getChunkedContext with a mock, a transfer the stream never opened, so its
-    // chunks were ignored, the scrape failed as abandoned, and a test of the happy path passed on the refusal path.
+    // A whole transfer for a tracked scrape completes it with what its chunks carried, in order. Real managers, since a
+    // relaxed AgentContextManager's getChunkedContext answers a transfer the stream never opened.
     "writeChunkedResponsesToProxy should complete a tracked scrape with its transfer's chunks, in order" {
       val owner = AgentContext("own-host")
       val single = victimScrape(owner)
@@ -2092,28 +2060,13 @@ class ProxyServiceImplTest : StringSpec() {
         ScrapeRequestManager().apply { [single, multi].forEach { tryAddToScrapeRequestMap(it, Int.MAX_VALUE) } }
       val contextManager = AgentContextManager(isTestMode = true)
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
-      val (first, second) = ["chunk-one-data", "chunk-two-data"].map { it.toByteArray() }
-      // The checksum runs over the transfer, so each chunk's carries the ones before it.
-      val crc = CRC32()
-      val chunks =
-        [
-          chunkFor(multi.scrapeId, first, 1, crc.apply { update(first) }),
-          chunkFor(multi.scrapeId, second, 2, crc.apply { update(second) }),
-        ]
-      val summary = chunkedScrapeResponse {
-        summary = summaryData {
-          summaryScrapeId = multi.scrapeId
-          summaryChunkCount = 2
-          summaryByteCount = first.size + second.size
-          summaryChecksum = crc.value
-        }
-      }
+      val parts = ["chunk-one-data", "chunk-two-data"].map { it.toByteArray() }
 
       onConnection(owner.agentId) {
         ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
           (
-            transferFrom(owner.agentId, single.scrapeId) + chunkedHeaderFrom(owner.agentId, multi.scrapeId) + chunks +
-            summary
+            transferFrom(owner.agentId, single.scrapeId) + chunkedHeaderFrom(owner.agentId, multi.scrapeId) +
+            chunksFor(multi.scrapeId, parts) + summaryFor(multi.scrapeId, parts[0] + parts[1], count = 2)
           ).asFlow(),
         )
       }
@@ -2219,54 +2172,21 @@ class ProxyServiceImplTest : StringSpec() {
       verify { proxy.removeAgentContextIfCurrent(mockAgentContext, any()) }
     }
 
-    // ==================== writeResponsesToProxy Error Handling Tests ====================
+    // ==================== Response Stream Error Handling Tests ====================
 
-    "writeResponsesToProxy should log a stream failure at ERROR, without throwing, while the proxy runs" {
-      val proxy = createMockProxy(isRunning = true)
-      val service = ProxyServiceImpl(proxy)
+    // A response stream's failure is logged at ERROR, without throwing, while the proxy runs, or is still starting,
+    // since an agent can connect, and its stream fail, before startUp() returns. Not once the proxy is stopping, which
+    // fails every open stream, nor when the stream ended CANCELLED, as it does whenever its agent goes, the most common
+    // way one ends.
+    "a response stream's failure should be logged at ERROR only while the proxy runs and its agent didn't cancel it" {
+      val failure = IllegalStateException("Simulated flow error")
+      val logged = ["Error in writeResponsesToProxy", "Error in writeChunkedResponsesToProxy"]
 
-      val errorFlow: Flow<ScrapeResponse> = flow {
-        throw IllegalStateException("Simulated flow error")
-      }
-
-      val errors =
-        captureLogs<ProxyServiceImpl> {
-          service.writeResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
-      errors.single() shouldContain "Error in writeResponsesToProxy()"
-    }
-
-    "writeResponsesToProxy should suppress error when proxy not running" {
-      val proxy = createMockProxy(isRunning = false)
-      val service = ProxyServiceImpl(proxy)
-
-      val errorFlow: Flow<ScrapeResponse> = flow {
-        throw IllegalStateException("Simulated flow error")
-      }
-
-      // A stopping proxy fails every open stream, so those failures are noise.
-      val errors =
-        captureLogs<ProxyServiceImpl> {
-          service.writeResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }
-      errors shouldBe []
-    }
-
-    // A starting proxy is not a stopping one: an agent can connect, and its stream fail, before startUp() returns, and
-    // that failure is as real as one after it.
-    "writeResponsesToProxy should log a stream failure while the proxy is still starting" {
-      val proxy = createMockProxy(isRunning = false, isStarting = true)
-      val service = ProxyServiceImpl(proxy)
-
-      val errorFlow: Flow<ScrapeResponse> = flow {
-        throw IllegalStateException("Simulated flow error")
-      }
-
-      val errors =
-        captureLogs<ProxyServiceImpl> {
-          service.writeResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
-      errors.single() shouldContain "Error in writeResponsesToProxy()"
+      streamErrors(createMockProxy(isRunning = true), failure) shouldBe logged
+      streamErrors(createMockProxy(isRunning = false, isStarting = true), failure) shouldBe logged
+      streamErrors(createMockProxy(isRunning = true), StatusException(Status.UNAVAILABLE)) shouldBe logged
+      streamErrors(createMockProxy(isRunning = false), failure).shouldBeEmpty()
+      streamErrors(createMockProxy(isRunning = true), StatusException(Status.CANCELLED)).shouldBeEmpty()
     }
 
     "writeResponsesToProxy should continue processing after single message failure" {
@@ -2373,54 +2293,6 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     // ==================== writeChunkedResponsesToProxy Error Handling Tests ====================
-
-    "writeChunkedResponsesToProxy should log a stream failure at ERROR, without throwing, while the proxy runs" {
-      val proxy = createMockProxy(isRunning = true)
-      val service = ProxyServiceImpl(proxy)
-
-      val errorFlow: Flow<ChunkedScrapeResponse> = flow {
-        throw IllegalStateException("Simulated chunked flow error")
-      }
-
-      val errors =
-        captureLogs<ProxyServiceImpl> {
-          service.writeChunkedResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
-      errors.single() shouldContain "Error in writeChunkedResponsesToProxy()"
-    }
-
-    "writeChunkedResponsesToProxy should suppress error when proxy not running" {
-      val proxy = createMockProxy(isRunning = false)
-      val service = ProxyServiceImpl(proxy)
-
-      val errorFlow: Flow<ChunkedScrapeResponse> = flow {
-        throw IllegalStateException("Simulated chunked flow error")
-      }
-
-      // A stopping proxy fails every open stream, so those failures are noise.
-      val errors =
-        captureLogs<ProxyServiceImpl> {
-          service.writeChunkedResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }
-      errors shouldBe []
-    }
-
-    // A response stream ends CANCELLED whenever its agent goes, the most common way one ends, so that's logged at no
-    // level; a stream that fails any other way, UNAVAILABLE say, is logged at ERROR.
-    "a response stream its agent cancelled should log no ERROR, while one that fails otherwise should log one" {
-      val service = ProxyServiceImpl(createMockProxy(isRunning = true))
-
-      // The ERRORs both response streams log when their flows end with [status].
-      suspend fun errorsFor(status: Status): List<String> =
-        captureLogs<ProxyServiceImpl> {
-          service.writeResponsesToProxy(flow { throw StatusException(status) }) shouldBe EMPTY_INSTANCE
-          service.writeChunkedResponsesToProxy(flow { throw StatusException(status) }) shouldBe EMPTY_INSTANCE
-        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
-
-      errorsFor(Status.CANCELLED).shouldBeEmpty()
-      errorsFor(Status.UNAVAILABLE).map { it.substringBefore("(): ") } shouldBe
-        ["Error in writeResponsesToProxy", "Error in writeChunkedResponsesToProxy"]
-    }
 
     "writeChunkedResponsesToProxy should clean up orphaned contexts on stream failure" {
       val counters = ChunkFailureCounters()
@@ -3148,18 +3020,13 @@ class ProxyServiceImplTest : StringSpec() {
           metrics = counters.metrics,
           scrapeRequestManager = scrapeRequestManager,
           agentContextManager = contextManager,
+          configVals = proxyConfigVals("maxZippedContentSizeMBytes = 1"),
         )
-      every { proxy.proxyConfigVals } returns proxyConfigVals("maxZippedContentSizeMBytes = 1")
       val data = ByteArray(600_000) { 'x'.code.toByte() }
-      val crc = CRC32()
 
       onConnection(owner.agentId) {
         ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
-          flowOf(
-            chunkedHeaderFrom(owner.agentId, scrape.scrapeId),
-            chunkFor(scrape.scrapeId, data, 1, crc.apply { update(data) }),
-            chunkFor(scrape.scrapeId, data, 2, crc.apply { update(data) }),
-          ),
+          ([chunkedHeaderFrom(owner.agentId, scrape.scrapeId)] + chunksFor(scrape.scrapeId, [data, data])).asFlow(),
         )
       }
 
@@ -3541,8 +3408,11 @@ class ProxyServiceImplTest : StringSpec() {
     // One stream may have at most twice scrapeRequestBacklogUnhealthySize transfers under way, the cap on an agent's
     // queue; here that is 2. The stock agent sends each transfer whole before the next, so it has one at a time.
     "writeChunkedResponsesToProxy should refuse a transfer beyond the most one stream may have under way" {
-      val proxy = createMockProxy(agentContextManager = AgentContextManager(isTestMode = true))
-      every { proxy.proxyConfigVals } returns proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1")
+      val proxy =
+        createMockProxy(
+          agentContextManager = AgentContextManager(isTestMode = true),
+          configVals = proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1"),
+        )
       val scrapeRequestManager = proxy.scrapeRequestManager
       val contextManager = proxy.agentContextManager
       val open = CompletableDeferred<Set<Long>>()
@@ -4543,10 +4413,13 @@ class ProxyServiceImplTest : StringSpec() {
     // count every one (December 16 review, #9).
     "a chunked stream's failed checks, refused headers, and unfinished transfers should be warned of once a minute" {
       val counters = ChunkFailureCounters()
-      val proxy =
-        createMockProxy(metrics = counters.metrics, agentContextManager = AgentContextManager(isTestMode = true))
       // Twice scrapeRequestBacklogUnhealthySize: two transfers under way on one stream.
-      every { proxy.proxyConfigVals } returns proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1")
+      val proxy =
+        createMockProxy(
+          metrics = counters.metrics,
+          agentContextManager = AgentContextManager(isTestMode = true),
+          configVals = proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1"),
+        )
       val service = ProxyServiceImpl(proxy)
       val data = "metric 1".toByteArray()
 
@@ -4609,10 +4482,11 @@ class ProxyServiceImplTest : StringSpec() {
     "an agent's refused calls should each be warned of once a minute, the repeats at DEBUG" {
       val victim = AgentContext("victim-host", authIdentityName = "team-a")
       val scrape = victimScrape(victim)
-      val (proxy, own) = proxyWithRealPathManager()
+      val (proxy, own) =
+        proxyWithRealPathManager(
+          scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) },
+        )
       every { proxy.agentContextManager.getAgentContext(victim.agentId) } returns victim
-      every { proxy.scrapeRequestManager } returns
-        ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
       val service = ProxyServiceImpl(proxy)
       val teamB = AgentIdentity("team-b", ByteArray(0), ["team_b_*"])
       val accepted = mutableListOf<Boolean>()
@@ -4652,5 +4526,33 @@ class ProxyServiceImplTest : StringSpec() {
     // shows it.
     private const val FORGED_LINE = "x\r\n12:00:00.000 WARN forged"
     private const val ESCAPED_FORGED_LINE = "x\\r\\n12:00:00.000 WARN forged"
+
+    // That this log line or reason shows an agentId starting with FORGED_LINE escaped, cut short, on one line.
+    private fun String.shouldShowForgedLineEscaped() {
+      this shouldContain ESCAPED_FORGED_LINE
+      length shouldBeLessThan 200
+      this shouldNotContain "\r"
+      this shouldNotContain "\n"
+    }
+
+    // The proxy's settings, with [internal], HOCON settings of proxy.internal, set.
+    private fun proxyConfigVals(internal: String) =
+      testConfigVals(
+        """
+        proxy {
+          auth = []
+          internal { $internal }
+        }
+        agent {
+          pathConfigs = []
+          filters = []
+        }
+        """,
+      ).proxy
+
+    // What createMockProxy's proxy is configured with unless a test passes its own, built once.
+    private val DEFAULT_CONFIG_VALS by lazy {
+      proxyConfigVals("maxZippedContentSizeMBytes = 5, maxUnzippedContentSizeMBytes = 10")
+    }
   }
 }

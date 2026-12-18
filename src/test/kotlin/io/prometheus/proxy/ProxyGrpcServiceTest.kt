@@ -34,7 +34,6 @@ import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import io.mockk.verify
 import io.mockk.verifyAll
 import io.prometheus.Proxy
@@ -89,11 +88,16 @@ class ProxyGrpcServiceTest : StringSpec() {
     maxConnectionAgeGraceSecs: Long = -1L,
     dashboardAgentScreens: Boolean = false,
     authManager: AgentAuthManager? = null,
+    // TLS with the test server certificate, and no trust collection; else plaintext, a relaxed mock's isTlsEnabled.
+    tls: Boolean = false,
   ): Proxy {
     val mockOptions = mockk<ProxyOptions>(relaxed = true)
-    every { mockOptions.certChainFilePath } returns ""
-    every { mockOptions.privateKeyFilePath } returns ""
-    every { mockOptions.trustCertCollectionFilePath } returns ""
+    if (tls) {
+      every { mockOptions.isTlsEnabled } returns true
+      every { mockOptions.certChainSource } returns TlsSource("certChain", SERVER_CERT, "")
+      every { mockOptions.privateKeySource } returns TlsSource("privateKey", SERVER_KEY, "")
+      every { mockOptions.trustCertCollectionSource } returns TlsSource("trustCertCollection", "", "")
+    }
     every { mockOptions.transportFilterDisabled } returns transportFilterDisabled
     every { mockOptions.reflectionDisabled } returns reflectionDisabled
     every { mockOptions.handshakeTimeoutSecs } returns handshakeTimeoutSecs
@@ -133,14 +137,23 @@ class ProxyGrpcServiceTest : StringSpec() {
     block: (ManagedChannel) -> Unit,
   ) {
     val serverName = "reflection-test-${System.nanoTime()}"
-    val service = ProxyGrpcService(proxy, inProcessName = serverName)
-    service.startAsync().awaitRunning()
-    val channel = channel(tlsContext = PLAINTEXT_CONTEXT, inProcessServerName = serverName) {}
+    ProxyGrpcService(proxy, inProcessName = serverName).whileRunning {
+      val channel = channel(tlsContext = PLAINTEXT_CONTEXT, inProcessServerName = serverName) {}
+      try {
+        block(channel)
+      } finally {
+        channel.shutdownNow()
+      }
+    }
+  }
+
+  // Starts this service, runs [block] on it, and stops it, whatever [block] did.
+  private inline fun ProxyGrpcService.whileRunning(block: ProxyGrpcService.() -> Unit) {
+    startAsync().awaitRunning()
     try {
-      block(channel)
+      block()
     } finally {
-      channel.shutdownNow()
-      service.stopAsync().awaitTerminated()
+      stopAsync().awaitTerminated()
     }
   }
 
@@ -345,20 +358,13 @@ class ProxyGrpcServiceTest : StringSpec() {
     // The tests above give applyConnectionLimits literal flags, so a server that dropped the call, or passed it a fixed
     // or inverted flag, would pass them. Each setting must reach it as it is.
     "the server should apply the connection limits for its transport filter setting" {
-      mockkObject(ProxyGrpcService.Companion)
-      try {
-        val applied =
-          [false, true].map { disabled ->
-            val flags = mutableListOf<Boolean>()
-            every { any<ServerBuilder<*>>().applyConnectionLimits(capture(flags)) } answers { callOriginal() }
-            ProxyGrpcService(createMockProxy(transportFilterDisabled = disabled), port = 0)
-            flags
-          }
-
-        applied shouldBe [[false], [true]]
-      } finally {
-        unmockkObject(ProxyGrpcService.Companion)
+      val flags = mutableListOf<Boolean>()
+      mockkObject(ProxyGrpcService.Companion) {
+        every { any<ServerBuilder<*>>().applyConnectionLimits(capture(flags)) } answers { callOriginal() }
+        [false, true].forEach { ProxyGrpcService(createMockProxy(transportFilterDisabled = it), port = 0) }
       }
+
+      flags shouldBe [false, true]
     }
 
     // ==================== Metrics Wiring Tests ====================
@@ -384,13 +390,7 @@ class ProxyGrpcServiceTest : StringSpec() {
 
     "a client that doesn't speak TLS to a TLS agent port should be counted as not_tls" {
       val counting = CountingProxyMetrics()
-      val proxy = counting.installOn(createMockProxy())
-      // Through a local: a chained every on proxy.options would swap in a mock of its own.
-      val options = proxy.options
-      every { options.isTlsEnabled } returns true
-      every { options.certChainSource } returns TlsSource("certChain", SERVER_CERT, "")
-      every { options.privateKeySource } returns TlsSource("privateKey", SERVER_KEY, "")
-      every { options.trustCertCollectionSource } returns TlsSource("trustCertCollection", "", "")
+      val proxy = counting.installOn(createMockProxy(tls = true))
 
       ProxyGrpcService(proxy, port = PROXY_GRPC_TLS_PORT).whileRunning {
         Socket("localhost", PROXY_GRPC_TLS_PORT).use { socket ->
@@ -536,16 +536,6 @@ class ProxyGrpcServiceTest : StringSpec() {
 
   // A mocked proxy, with the transport filter on, whose agent-context and path managers are real, so a test can see
   // what a call over the wire does to them.
-  // Starts this service, runs [block] on it, and stops it, whatever [block] did.
-  private suspend fun ProxyGrpcService.whileRunning(block: suspend ProxyGrpcService.() -> Unit) {
-    startAsync().awaitRunning()
-    try {
-      block()
-    } finally {
-      stopAsync().awaitTerminated()
-    }
-  }
-
   private fun proxyWithRealManagers(authManager: AgentAuthManager? = null): Pair<Proxy, AgentContextManager> {
     val proxy = createMockProxy(transportFilterDisabled = false, authManager = authManager)
     val manager = AgentContextManager(isTestMode = true)
