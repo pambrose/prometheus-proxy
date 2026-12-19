@@ -347,6 +347,8 @@ its [llms.txt](https://prometheus-proxy.com/llms.txt) links. Where to find each 
   or Azure Container Apps
 - [Running in Production](https://prometheus-proxy.com/production/): a pre-flight checklist, running as a service, high
   availability, sizing, and logging
+- [Scaling & Sizing](https://prometheus-proxy.com/scaling/): what one proxy was measured carrying, and the heap and CPU
+  to give yours
 - [Advanced Topics](https://prometheus-proxy.com/advanced/): nginx in front of the proxy, Prometheus federation,
   consolidated paths, gRPC reflection, tuning, and Zipkin tracing
 

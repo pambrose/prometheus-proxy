@@ -43,7 +43,8 @@ from.
 
 - [ ] `maxConcurrentClients` / timeouts [tuned](#sizing-tuning) for your targets
 - [ ] [Content-size limits](configuration/proxy.md#content-size-limits) sized for your largest payload
-- [ ] JVM heap [sized](#sizing-tuning) for peak decompressed payload × concurrency
+- [ ] JVM heap [sized](#sizing-tuning) for peak decompressed payload × concurrency, and for
+      [your paths](scaling.md#heap)
 
 **Observability**
 
@@ -252,7 +253,8 @@ your queries.
 
 ## Sizing & Tuning
 
-Start from the defaults and adjust against the backlog and latency metrics:
+[Scaling & Sizing](scaling.md) has what one proxy was measured carrying, and the heap and CPU to give yours. Start from
+the defaults and adjust against the backlog and latency metrics:
 
 | Parameter                                     | Default | When to change                                                        |
 |:----------------------------------------------|:--------|:----------------------------------------------------------------------|
