@@ -2,6 +2,7 @@
 
 package io.prometheus.load.support
 
+import io.ktor.http.HttpHeaders
 import io.prometheus.common.dashboard.gunzip
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.proxy.ScrapeHeaders
@@ -64,8 +65,8 @@ class ArrivalSchedule(
 
 /**
  * Drives load at the proxy and records what comes back in [StepStats]. Each request carries Prometheus's text-format
- * `Accept` header, its `Accept-Encoding: gzip`, so the proxy compresses its responses as it does for Prometheus, and a
- * scrape timeout of [scrapeTimeoutSecs], and its body, unzipped, is checked for its path's sentinel line.
+ * `Accept` header, its `Accept-Encoding: gzip`, and a scrape timeout of [scrapeTimeoutSecs], and each response's body,
+ * unzipped, is checked for its path's sentinel line.
  * The open-loop scheduler runs on a thread of its own, so the responses it waits on can't hold it back, as one loop
  * that parks that thread until each scrape is due. It never suspends between scrapes: a coroutine that did would wait
  * to be dispatched again for each, and one that called `delay` would resume through kotlinx's one `DefaultExecutor`
@@ -189,14 +190,14 @@ class LoadDriver(
 
   private suspend fun fetch(target: Target): HttpResponse<ByteArray> =
     http.get(target.uri, requestTimeout, BodyHandlers.ofByteArray()) {
-      header("Accept", PROMETHEUS_ACCEPT)
-      header("Accept-Encoding", GZIP)
+      header(HttpHeaders.Accept, PROMETHEUS_ACCEPT)
+      header(HttpHeaders.AcceptEncoding, GZIP)
       header(ScrapeHeaders.SCRAPE_TIMEOUT_HEADER, scrapeTimeoutSecs.toString())
     }
 
-  // The body as it was before the proxy compressed it, which it does only to one of 1 KiB or more.
+  // The body as it was before the proxy compressed it, if it did.
   private fun HttpResponse<ByteArray>.unzipped(): ByteArray =
-    if (headers().firstValue("Content-Encoding").orElse("") == GZIP) gunzip(body()) else body()
+    if (headers().firstValue(HttpHeaders.ContentEncoding).orElse("") == GZIP) gunzip(body()) else body()
 
   override fun close() {
     scheduler.close()

@@ -2416,21 +2416,20 @@ make load-tests LOAD_PROFILE=smoke LOAD_P99_MS=1 # A bound no run can meet, to s
 
 Three kinds of process run on the one machine. The proxy is the shipped fat JAR (`./gradlew proxyJar`, which a run with
 the `Load` tag builds first), in a JVM of its own on `TestPorts`' `LOAD_PROXY_*` ports, with its metrics (every JVM
-group) and admin servlets on and every other setting at its default, so a pass shows the defaults scale. The agents
-run in agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each (`LOAD_AGENTS_PER_FARM`), started
-with `embeddedAgent { }` as an app embedding the agent starts one, beside a target server on a port of its own
+group) and admin servlets on and every other setting at its default, so a pass shows the defaults scale. The agents run
+in agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each (`LOAD_AGENTS_PER_FARM`), started with
+`embeddedAgent { }` as an app embedding the agent starts one, beside a target server on a port of its own
 (`LOAD_TARGET_BASE_PORT` and up); the test JVM drives each farm with commands on its stdin (`FarmCommand`), which a
 farm answers on its stdout, and a farm exits when its stdin closes, so it never outlives the test JVM. The test JVM
 drives the scrapes: open-loop, as Prometheus scrapes, each scrape sent when it's due whatever is still in flight, and
 its latency measured from when it was due, so a stall shows as latency rather than as fewer scrapes (coordinated
-omission). Each scrape carries Prometheus's `Accept` and `Accept-Encoding: gzip` headers, so the proxy gzips each
-response of 1 KiB or more as it does for Prometheus, and a 10-second `X-Prometheus-Scrape-Timeout-Seconds`. A scrape
-ends as its last byte comes, so the driver's unzipping isn't in its latency; the driver gives up on it at that timeout
-as Prometheus does, and a 200 counts only when its body, unzipped, holds the line only its own path's body has, so a
-body routed to the wrong path fails the step. A step whose driver fell behind, sending late
-or not at all, fails as driver-bound, saying the load generator, not the proxy, set the pace, and how long its own
-garbage collector paused it during the step (`driverGcPauseSeconds` in `results.json`), to tell a paused driver from
-one the machine starved.
+omission), to its last byte, so the driver's unzipping isn't in it. Each scrape carries Prometheus's `Accept` and
+`Accept-Encoding: gzip` headers, so the proxy gzips each response of 1 KiB or more as it does for Prometheus, and a
+10-second `X-Prometheus-Scrape-Timeout-Seconds`, at which the driver gives up on it, as Prometheus does. A 200 counts
+only when its body, unzipped, holds the line only its own path's body has, so a body routed to the wrong path fails the
+step. A step whose driver fell behind, sending late or not at all, fails as driver-bound, saying the load generator,
+not the proxy, set the pace, and how long its own garbage collector paused it during the step (`driverGcPauseSeconds`
+in `results.json`), to tell a paused driver from one the machine starved.
 
 The harness reads the proxy's gauges, its heap, threads, and CPU from its metrics port through the `name[]` filter of
 the Prometheus client's servlet, only the families it needs (`ProxyProcess.metricsUri`): the whole page holds series
@@ -2533,9 +2532,10 @@ proxy, farms, and driver together, more than this machine has, so the large prof
 proxy's share would be about 10.
 
 The proxy's CPU for a scrape doesn't rise steadily with the rate: past a point it jumps, and gzip brings that point
-nearer. On one proxy with medium's 500 agents, gzip turned on and off in turn at each rate, a scrape of 2.3 KiB cost
-the proxy 0.8 to 1.2 ms without gzip up to 2,250 a second, and 3.6 ms at 2,500; with gzip, 1.0 to 1.3 ms up to 1,750,
-and 3.5 to 5.1 ms from 2,000 to 2,500. At 3,000, past both points, it cost 2.8 ms either way. The jump is the kernel's
+nearer. That was measured apart from the profiles, on one proxy with medium's 500 agents, by turning gzip on and off in
+turn at each rate, with a temporary switch in the driver that the harness doesn't keep. A scrape of 2.3 KiB cost the
+proxy 0.8 to 1.2 ms without gzip up to 2,250 a second, and 3.6 ms at 2,500; with gzip, 1.0 to 1.3 ms up to 1,750, and
+3.5 to 5.1 ms from 2,000 to 2,500. At 3,000, past both points, it cost 2.8 ms either way. The jump is the kernel's
 time, not the compression's: at 2,000 a second the proxy spent 7.1 cores in the kernel with gzip and 1.3 without, at
 1.7 times the context switches, nearly all of it on the coroutine dispatcher's threads, and the agents' and driver's
 costs rose with it. Where it comes varies: medium's own ramp, with gzip, still cost 1.4 ms at 2,250. It was seen on

@@ -490,7 +490,7 @@ private suspend fun LoadRun.payloadSizes(): ScenarioResult {
             "Largest body" to
               "${bytes(it.bytes.toDouble() / it.sent)} a scrape, " +
               "${bytes(it.wireBytes.toDouble() / it.sent)} gzipped, " +
-              "${bytes(it.bytes / it.seconds)}/s through the proxy, p99 ${ms(it.p99Ms)}",
+              "${bytes(it.bytes / it.seconds)}/s unzipped, p99 ${ms(it.p99Ms)}",
           )
         }
       },

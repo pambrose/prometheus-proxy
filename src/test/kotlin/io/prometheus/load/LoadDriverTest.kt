@@ -50,14 +50,14 @@ class LoadDriverTest : StringSpec() {
               call.respondText("late")
             }
             get("/headers") {
-              val accept = call.request.headers["Accept"]
-              val encoding = call.request.headers["Accept-Encoding"]
+              val accept = call.request.headers[HttpHeaders.Accept]
+              val encoding = call.request.headers[HttpHeaders.AcceptEncoding]
               val timeout = call.request.headers[ScrapeHeaders.SCRAPE_TIMEOUT_HEADER]
               call.respondText("accept=$accept\nencoding=$encoding\ntimeout=$timeout\n")
             }
             get("/gzipped") {
               call.response.header(HttpHeaders.ContentEncoding, "gzip")
-              call.respondBytes(GZIPPED_BODY.zip())
+              call.respondBytes(PLAIN_BODY.zip())
             }
             get("/corrupt") {
               call.response.header(HttpHeaders.ContentEncoding, "gzip")
@@ -163,8 +163,8 @@ class LoadDriverTest : StringSpec() {
         driver.openLoop([target("/gzipped")], rate = 40.0, duration = 250.milliseconds, stats = stats)
         val result = stats.result("s", "step", 1, 1, 40.0, 0.25)
         result.ok shouldBe 10L
-        result.bytes shouldBe 10L * GZIPPED_BODY.length
-        result.wireBytes shouldBe 10L * GZIPPED_BODY.zip().size
+        result.bytes shouldBe 10L * PLAIN_BODY.length
+        result.wireBytes shouldBe 10L * PLAIN_BODY.zip().size
         driver.scrapeOnce(target("/gzipped")) shouldBe true
         driver.scrapeOnce(target("/gzipped", "another path's")) shouldBe false
       }
@@ -201,6 +201,6 @@ class LoadDriverTest : StringSpec() {
   private fun goodTargets(n: Int) = (0 until n).map { target("/good/$it", "sentinel $it", agent = it) }
 
   private companion object {
-    val GZIPPED_BODY = "filler 1\n".repeat(500) + "sentinel 1\n"
+    val PLAIN_BODY = "filler 1\n".repeat(500) + "sentinel 1\n"
   }
 }
