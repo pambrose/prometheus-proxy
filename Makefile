@@ -1,7 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
-        container-tests scaling-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
+        container-tests scaling-tests load-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
@@ -296,6 +296,26 @@ tls-tests:  ## Run TLS harness tests
 
 lincheck-tests:  ## Run the Lincheck concurrency tests (excluded from the default test run)
 	$(GRADLE) test -PkotestTags=Lincheck --tests "*LincheckTest"
+
+# LOAD_* knobs honored by `load-tests` (LoadProfile.fromEnvironment): forwarded to Gradle when set, and shown in the
+# banner.
+LOAD_VARS = LOAD_PROFILE LOAD_PROXY_HEAP LOAD_FARM_HEAP LOAD_AGENTS_PER_FARM LOAD_DURATION_SCALE LOAD_P99_MS \
+            LOAD_TARGETS LOAD_JFR TEST_MAX_HEAP_SIZE
+LOAD_SETTINGS = $(strip $(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)=$($(v)))))
+LOAD_REPORTS = build/reports/load
+
+# The load harness (io.prometheus.load), tagged Load so no other run includes it, then the summary of the report this
+# run wrote: one newer than the marker it touches first, so a run that failed before writing one shows no old one.
+load-tests:  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large)
+	@$(SCALING_BANNER) load-tests "$(if $(LOAD_SETTINGS),$(LOAD_SETTINGS),the small profile)"
+	@mkdir -p $(LOAD_REPORTS) && touch $(LOAD_REPORTS)/.started; \
+	$(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)="$($(v))" )) \
+		$(GRADLE) test -PkotestTags=Load --tests "io.prometheus.load.LoadHarnessTest"; rc=$$?; \
+	report="$$(find $(LOAD_REPORTS) -name report.md -newer $(LOAD_REPORTS)/.started | sort | tail -1)"; \
+	if [ -n "$$report" ]; then \
+		echo; awk '/^## / && !/^## Scenarios/ { exit } { print }' "$$report"; echo "Full report: $$report"; \
+	fi; \
+	exit $$rc
 
 llm-evals:  ## Run the coding-agent evals of the prometheus-proxy skill, with and without it (runs Claude Code at a cost)
 	cd plugins/prometheus-proxy && claude plugin eval . --keep-temp --trust-plugin --threshold 0 \

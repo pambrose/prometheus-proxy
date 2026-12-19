@@ -206,6 +206,7 @@ dependencies {
   // through Logback; an app that embeds the agent sets up its own JVM's java.util.logging
   implementation(libs.slf4j.jul)
 
+  testImplementation(libs.hdrhistogram)
   testImplementation(libs.kaml)
   testImplementation(libs.logback.classic)
   testImplementation(libs.kotest)
@@ -414,6 +415,21 @@ fun Project.configureTesting() {
       }
     }
 
+    // Kotest tag expression. The default leaves out the slow Lincheck specs and the load harness; `make
+    // lincheck-tests` passes -PkotestTags=Lincheck to run only the first, `make load-tests` -PkotestTags=Load the second.
+    val kotestTags = providers.gradleProperty("kotestTags").getOrElse("!Lincheck & !Load")
+    systemProperty("kotest.tags", kotestTags)
+
+    // The load harness (io.prometheus.load) runs the proxy's fat JAR in a process of its own, beside agent farms
+    // launched from the test classpath, so the JAR must be current, and, like the container specs, it always runs: the
+    // processes it measures, and the LOAD_* variables that size them, aren't inputs Gradle can see.
+    val runsLoadHarness = Regex("""(^|[^!\w])Load\b""").containsMatchIn(kotestTags)
+    if (runsLoadHarness) {
+      outputs.upToDateWhen { false }
+      outputs.cacheIf("the load harness measures processes, which aren't inputs") { false }
+      dependsOn("proxyJar")
+    }
+
     // Scale the test JVM heap to the harness load. LARGE+ generates multi-MB scrape payloads
     // and runs them through 2000+ sequential calls; the default 512m heap OOMs in bodyAsText().
     // Only the harness specs read the profile, so unitTest, which runs beside harnessTest, keeps 1g: given the profile's
@@ -423,18 +439,15 @@ fun Project.configureTesting() {
     val testMaxHeapOverride =
       providers.gradleProperty("testMaxHeapSize").orNull
         ?: providers.environmentVariable("TEST_MAX_HEAP_SIZE").orNull
+    // The load harness's driver holds a latency histogram per step and up to thousands of scrape bodies in flight.
     maxHeapSize =
       testMaxHeapOverride
         ?: when (if (name == UNIT_TEST_TASK) null else harnessConfig?.uppercase()) {
           "XXLARGE" -> "16g"
           "XLARGE" -> "4g"
           "LARGE" -> "2g"
-          else -> "1g"
+          else -> if (runsLoadHarness) "2g" else "1g"
         }
-
-    // Kotest tag expression. The default leaves out the slow Lincheck specs; `make lincheck-tests` passes
-    // -PkotestTags=Lincheck to run only them.
-    systemProperty("kotest.tags", providers.gradleProperty("kotestTags").getOrElse("!Lincheck"))
 
     // Each test's result and a failure's full stack trace, but not what the specs write to stdout or stderr
     testLogging {
