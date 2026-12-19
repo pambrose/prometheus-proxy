@@ -90,6 +90,8 @@ make tla-checks       # Model-check the TLA+ specs in specs/tla with their quick
 make tla-checks-full  # The quick TLA+ checks plus the slower reconnect config
 make container-tests  # Full Testcontainers end-to-end suite (needs Docker)
 make scaling-tests    # Parameter-driven scaling container test only (needs Docker)
+make load-tests       # The load harness, which proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|
+                      #   large; see Load Tests below; not run by CI or `make all-tests`)
 make all-tests        # Full suite: `make tests` + `make lincheck-tests` + `make container-tests` +
                       #   `make tla-checks-full` (container-tests already includes ContainersScalingTest's
                       #   default table)
@@ -147,8 +149,9 @@ need Docker, so a plain `make tests` / `./gradlew check` registers each spec as 
 `make all-tests` to run everything in one shot.
 
 The Lincheck specs (`*LincheckTest`) explore thread interleavings and together take several minutes, so they carry
-the Kotest `Lincheck` tag (`common/Lincheck.kt`), and the `Test` task's default tag expression, `!Lincheck`, leaves
-them out of `./gradlew test`, `make tests`, and the CI build. `make lincheck-tests` runs them
+the Kotest `Lincheck` tag (`common/Lincheck.kt`), and the `Test` task's default tag expression, `!Lincheck & !Load`,
+leaves them out of `./gradlew test`, `make tests`, and the CI build, as it leaves out the load harness (`Load`, in
+`common/Load.kt`; see Load Tests below). `make lincheck-tests` runs them
 (`-PkotestTags=Lincheck`), and so do `make all-tests` and the manual **Lincheck** workflow in GitHub Actions; tag any
 new Lincheck spec the same way. The TLA+ specs are not tests but models of the design, checked by `make tla-checks`,
 which CI runs on every pull request; `specs/tla/README.md` describes them.
@@ -2392,6 +2395,202 @@ overrides, a small CI-safe default table runs (a baseline row, an agents × endp
 and a consolidated-fan-out row). Setting **any** `SCALE_*` variable collapses the run to a single tuned
 scenario built from those values (with modest fallbacks), letting the inputs be dialed up via
 `make scaling-tests SCALE_...=...` without editing code.
+
+### Load Tests (`load/`)
+
+The load harness proves the proxy and agents scale: that latency and the proxy's memory stay bounded as the agents and
+paths grow, that the proxy's ceiling sits well above the rate Prometheus scrapes at, that it sheds an overload and
+recovers, and that it lets go of everything once its agents have gone. **LoadHarnessTest** runs nine scenarios in
+order on one proxy, each a test that fails listing every gate it broke, and writes a report of what it measured. It
+carries the Kotest `Load` tag (`common/Load.kt`), which the default tag expression leaves out, so it runs only with
+`make load-tests` or the manual **Load Tests** workflow (`.github/workflows/load-tests.yml`, which runs the smoke or
+small profile, all a hosted runner's 4 cores hold, and puts the report in the run's summary), never in CI or
+`make all-tests`:
+
+```bash
+make load-tests                                  # The small profile, the default (about 15 minutes)
+make load-tests LOAD_PROFILE=smoke               # Every scenario in miniature (about 5 minutes)
+make load-tests LOAD_PROFILE=large               # Up to 1,000 agents and 99,000 paths (about 30 minutes)
+make load-tests LOAD_PROFILE=smoke LOAD_P99_MS=1 # A bound no run can meet, to see a gate fail
+```
+
+Three kinds of process run on the one machine. The proxy is the shipped fat JAR (`./gradlew proxyJar`, which a run with
+the `Load` tag builds first), in a JVM of its own on `TestPorts`' `LOAD_PROXY_*` ports, with its metrics (every JVM
+group) and admin servlets on and every other setting at its default, so a pass shows the defaults scale. The agents
+run in agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each (`LOAD_AGENTS_PER_FARM`), started
+with `embeddedAgent { }` as an app embedding the agent starts one, beside a target server on a port of its own
+(`LOAD_TARGET_BASE_PORT` and up); the test JVM drives each farm with commands on its stdin (`FarmCommand`), which a
+farm answers on its stdout, and a farm exits when its stdin closes, so it never outlives the test JVM. The test JVM
+drives the scrapes: open-loop, as Prometheus scrapes, each scrape sent when it's due whatever is still in flight, and
+its latency measured from when it was due, so a stall shows as latency rather than as fewer scrapes (coordinated
+omission). Each scrape carries Prometheus's `Accept` header and a 10-second `X-Prometheus-Scrape-Timeout-Seconds`, the
+driver gives up on it at that timeout as Prometheus does, and a 200 counts only when its body holds the line only its
+own path's body has, so a body routed to the wrong path fails the step. A step whose driver fell behind, sending late
+or not at all, fails as driver-bound, saying the load generator, not the proxy, set the pace, and how long its own
+garbage collector paused it during the step (`driverGcPauseSeconds` in `results.json`), to tell a paused driver from
+one the machine starved.
+
+The harness reads the proxy's gauges, its heap, threads, and CPU from its metrics port through the `name[]` filter of
+the Prometheus client's servlet, only the families it needs (`ProxyProcess.metricsUri`): the whole page holds series
+for each path, and at the large profile's 99,000 paths, fetched and parsed whole every quarter second while the fleet
+registered, it ran the driver out of heap and spent the proxy's CPU on the harness. The fleet ladder measures the
+whole page once after each step, streamed and never held, as Prometheus scraping the proxy itself gets it.
+
+The fleet's and dense agents' paths are in-process sources, an embedded agent's `source(path, …)`, unless
+`LOAD_TARGETS=http` makes them HTTP targets. A source takes the same path through the agent but for its HTTP client:
+the filter, gzip, chunking, and gRPC. The agent's HTTP client (Ktor's CIO, without pipelining) opens a connection for
+each scrape and closes it first, which holds the local port in TIME_WAIT, and on one machine, where every agent shares
+the kernel's ports, they run out at a few hundred scrapes a second on macOS (16,384 ports, held 30 seconds each),
+though each agent in production, on a host of its own, wouldn't. Linux reuses a loopback TIME_WAIT port
+(`tcp_tw_reuse=2`), so `LOAD_TARGETS=http` holds there. The payload and agent concurrency scenarios always scrape HTTP
+targets, at rates one machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which keeps
+its connections open, as Prometheus does.
+
+| # | Scenario | What it does | Its gates |
+|---|----------|--------------|-----------|
+| 1 | Fleet Ladder | Adds agents in place, step by step; at each, once the proxy shows every agent and path registered, scrapes every path at the Prometheus rate | Each step: 99.9% good scrapes, the p99 bound, 97% of the offered rate achieved, not driver-bound. p50 at the largest step at most 3x the smallest's (or under 20 ms). The proxy's heap after a GC per agent, a least-squares slope across the steps, within the profile's budget |
+| 2 | Ceiling Ramp | On the whole fleet, multiplies the rate by 1.5 a step until a step breaks a gate | The knee, the last rate that passed, at least the profile's headroom (3x for all but large's 1.5x) over the Prometheus rate. The report says whether the proxy, the driver, or the machine was the limit |
+| 3 | Overload and Recovery | Slows the targets to a second and offers 2,000 scrapes a second, twice the 1,000 the proxy holds in flight, and far more than the fleet, each agent scraping one at a time (the default `maxConcurrentClients`), serves, so the proxy holds its limit throughout; then steps back to the Prometheus rate | The proxy stays up, its `/ping` answers within a second throughout, it refuses what it can't take with 503s, and every other failure is a 504, a 408, or the scrape's own timeout, never a 500, a reset, or a wrong body; a step at the Prometheus rate passes within 30 seconds |
+| 4 | Churn Soak | Scrapes the fleet at the Prometheus rate for the soak while 5% of its agents restart every 10 seconds | The scrapes of agents not restarting at that moment keep the step's gates; each restarted agent serves every path again within 10 seconds: its last path, which it registers last, then its first and middle |
+| 5 | Fleet Teardown | Stops every agent | The proxy's agent, path, scrape, and chunk maps empty within 30 seconds |
+| 6 | Dense Agents | A few agents of thousands of paths each, on one gRPC stream apiece, added step by step | The fleet's step gates, and the proxy's heap per path within its budget |
+| 7 | Payload Sizes | Scrapes of 1,000 to 100,000 series, gzipped and chunked past 32 KB | The step gates, at a looser p99 |
+| 8 | Agent Concurrency | One agent whose targets answer in 100 ms, at `maxConcurrentClients` 1, 4, and 16, as fast as it answers | Each level's throughput at least 70% of its ideal (level / 100 ms), and 16 at least 8x 1's |
+| 9 | No Leaks | With every agent gone | The maps empty, the heap after a GC within 32 MiB (or 10%) of its baseline, and the threads too: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together |
+
+The overload's timeouts are the proxy's design: it waits for an agent up to `proxy.internal.scrapeRequestTimeoutSecs`
+(90 seconds), not the scrape's timeout header, which it passes to the agent for the target's fetch, so an admitted
+scrape queued behind slow ones outlives Prometheus's patience, and the client gives up first. The proxy then lets the
+scrape go (Ktor's `HttpRequestLifecycle` cancels its call), so the recovery gate shows it frees the slot.
+
+| Profile | Interval | Fleet ladder (agents x paths) | Dense ladder | Payloads (series) | Soak | Heaps (proxy, farms) | p99 bound |
+|---------|----------|-------------------------------|--------------|-------------------|------|----------------------|-----------|
+| smoke   | 1 s  | 2, 10 x 5              | 1, 2 x 200       | 1,000 to 10,000  | 25 s   | 256m, 512m | 500 ms |
+| small   | 15 s | 10, 50, 100 x 10       | 1, 3, 5 x 2,000  | 1,000 to 50,000  | 2 min  | 512m, 1g   | 250 ms |
+| medium  | 15 s | 50, 200, 500 x 20      | 2, 6, 10 x 5,000 | 1,000 to 100,000 | 5 min  | 1g, 2g     | 250 ms |
+| large   | 60 s | 100, 500, 1,000 x 99   | 4, 7, 10 x 9,900 | 1,000 to 100,000 | 10 min | 2g, 3g     | 500 ms |
+
+The large profile's 99 paths an agent, 99,000 in all, stay under `proxy.internal.maxPathsPerIdentity` (100,000, which
+every agent shares with auth off) with room for a churned agent's registration. It scrapes each path every minute, 1,650
+times a second, since a 15-second interval's 6,600 would take every core of an 18-core workstation (see Measured).
+`LOAD_PROXY_HEAP` and `LOAD_FARM_HEAP` change the heaps, `LOAD_DURATION_SCALE` stretches or shrinks every step,
+`LOAD_P99_MS` sets the steady steps' p99 bound, and `TEST_MAX_HEAP_SIZE` the driver's heap (2g by default for a load
+run). `LOAD_JFR=true` has the proxy, every farm, and the driver record themselves with Java Flight Recorder, at its
+profile settings, into `proxy.jfr`, `farm-N.jfr`, and `driver.jfr` beside the report, to show where a step's CPU went or
+what held the driver back (`jfr print`, or JDK Mission Control). Kotest's own filter, `kotest_filter_tests`, picks
+scenarios: a regex, `*` standing for any text, that a test's whole path, its spec's name included, must match (a comma
+joins patterns a test must match all of, not any). The ramp, overload, and churn soak need the fleet ladder before them:
+
+```bash
+make load-tests LOAD_PROFILE=medium LOAD_JFR=true kotest_filter_tests='*the (fleet ladder|ceiling ramp)*'
+```
+
+Each run writes `build/reports/load/<profile>-<time>/`: `report.md`, which `make load-tests` prints the summary of, and
+`results.json`, every step's numbers, both rewritten as each scenario ends, so a run that stops part way keeps what it
+measured; `proxy.log` and `farm-N.log`, each process's WARN and ERROR lines; and the Logback config the children ran
+with. The report leads with the machine, the JVM, the commit, and a row for each scenario, its result and findings (the
+ceiling, the heap per agent and per path, the size of the proxy's own metrics page, the recoveries, the lines the proxy
+logged at ERROR, which it reports rather than gates), then each scenario's steps: agents, paths, the offered and
+achieved rates, success, p50, p99, and max latency, every failure by status or exception (each exception with the first
+message along its first one's causes), the proxy's heap after a GC and its threads, and the CPU of the proxy, the farms
+together, and the driver, in cores, each read by the process itself (the proxy's `process_cpu_seconds_total`, a farm's
+reply to `cpu`), since macOS doesn't tell one process another's, and `other`, the cores the rest of the machine kept
+busy meanwhile (the JDK's `getCpuLoad`, less the run's own). The run shares the machine, so an IDE or another build
+lowers what it measures: the ceiling ramp names the machine as its limit when 85% of its cores were busy, and a ceiling
+that falls short then calls for a quieter machine, not a change to the proxy. Its charts are Mermaid `xychart-beta`s,
+which GitHub draws in the workflow's summary.
+
+#### Measured
+
+Measured on an 18-core Apple Silicon Mac with 128 GiB, macOS, and JDK 25 (Temurin), the fleet's paths on in-process
+sources, every gate passing but medium's first ramp and large's first churn soaks, which the paragraphs below the table
+explain. Small and medium ran before the driver's scheduler parked between scrapes; smoke and large ran after. All four
+ran with Kover's agent and the coroutines' debug mode on in the driver's JVM, which a load run now leaves off, so the
+driver's share of the CPU below is from before that. A run's report says where its time and CPU went; these are a
+workstation's numbers, not bounds, and the gates leave room above them.
+
+| | smoke | small | medium | large |
+|---|---|---|---|---|
+| Run time | 4.4 min | 13 min | 20 min | 29 min |
+| Fleet, largest step | 10 agents, 50 paths at 50/s: p50 6.9 ms, p99 10.5 ms | 100 agents, 1,000 paths at 66.7/s: p50 5.4 ms, p99 9.7 ms | 500 agents, 10,000 paths at 667/s: p50 0.7 ms, p99 2.6 ms | 1,000 agents, 99,000 paths at 1,650/s: p50 1.5 ms, p99 7.0 ms |
+| Proxy heap per fleet agent | 203 KiB (5 paths) | 108 KiB (10 paths), r² 0.99 | 117 KiB (20 paths), r² 1.00 | 472 KiB (99 paths), r² 1.00 |
+| Ceiling (passing every step) | past 225/s, 4.5x the fleet's rate | past 2,278/s, 34x the fleet's rate, with the proxy at 1.4 cores | 3,375/s, 5.1x, with the proxy at 4.1 cores; 5,063/s broke it | 3,713/s, 2.3x; 5,569/s broke it, 17.8 of 18 cores busy, 7.4 with other work |
+| Overload | 93.3% shed with 503s, recovered at 5 s | 93.7% shed with 503s, recovered at 5.2 s | 92.1% shed with 503s, recovered at once | 86.3% shed with 503s, recovered at once |
+| Churn | 1 restart, serving again within 0.12 s | 55 restarts, each serving again within 0.14 s | 725 restarts, each serving again within 0.36 s | 2,950 restarts, each serving again within 2.5 s; the other agents' p99 249 ms |
+| Dense agents, largest step | 2 agents, 400 paths at 400/s: p99 2.1 ms; 5.8 KiB a path | 5 agents, 10,000 paths at 667/s: p99 1.8 ms; 6.6 KiB a path | 10 agents, 50,000 paths at 3,333/s: p99 52 ms; 4.4 KiB a path | 10 agents, 99,000 paths at 1,650/s: p99 1.5 ms; 4.3 KiB a path |
+| Payloads, largest | 262 KiB a scrape: p99 13 ms | 1.4 MiB a scrape, 27 MiB/s: p99 31 ms | 2.7 MiB a scrape, 55 MiB/s: p99 46 ms | 2.7 MiB a scrape, 55 MiB/s: p99 48 ms |
+| Agent concurrency (ideal 10, 40, 160/s) | 10.3, 39.5, 155/s | 9.4, 37.2, 147/s | 9.7, 38.5, 153/s | 9.6, 38.7, 153/s |
+| No leaks | heap 25 MiB after a GC, from 13; threads 72, from 44 | heap 27 MiB after a GC, from 14; threads 72, from 44, all in the bounded pools | heap 33 MiB after a GC, from 14; threads 72, from 43 | heap 39 MiB after a GC, from 13; threads 72, from 43 |
+| Proxy metrics page, largest step | 143 KiB, 50 paths | not measured | not measured | 245 MiB in 2.8 million lines, 99,000 paths: 2.5 KiB a path |
+
+The ceiling is the measure most at the mercy of the machine. Medium's ramp in its first run broke at 2,250/s, with
+the knee at 1,500/s, while an IDE and another build kept about 11 of the 18 cores busy; rerun on a quieter machine, it
+reached 3,375/s. A Flight Recorder profile of that run (`LOAD_JFR`) put the proxy's CPU at the knee about 40% in
+coroutine scheduling and continuations, about a third in Ktor's HTTP server, and under a tenth in the proxy's own code,
+with no lock contention: about a millisecond of proxy CPU, and as much in the agents, for each scrape, 2.8 ms with
+the driver's. Scraping the large profile's 99,000 paths every 15 seconds, 6,600 times a second, would therefore take
+about 18 cores for the proxy, farms, and driver together, all of this machine, so the large profile scrapes them
+every minute; a proxy serving 6,600 scrapes a second needs about 7 cores of its own.
+
+Large's churn soak failed four times before it passed, each on the driver, never the proxy: its scheduler sent scrapes
+over 100 ms late at p99 while the agents restarted. Its recovery probe scraped every path of each restarted agent at
+once, a burst past the system's ceiling every 10 seconds, so it now probes three; and its scheduler yielded or called
+`delay` between scrapes, spending a core in kotlinx.coroutines' own dispatching, so it now parks until each scrape is
+due. The next soak's were 3.5 ms late at p99, with a third of the CPU, and no run's since have been over 13 ms late.
+Restarting 50 agents, 4,950 paths, every 10 seconds still raises the other agents' p99 from the fleet step's 4 to 7 ms
+to between 140 and 250 ms, within the gates, the highest in the run above, with twice the other work on the machine of
+the runs before it. One soak had 51 of their 986,000 scrapes fail to connect to the proxy, and the three since none.
+
+The proxy's own metrics page grows by about 2.5 KiB, some 28 lines, for each path: its scrape latency histogram by
+outcome and its response size histogram by encoding each carry a `path` label, with no setting to leave them out. At
+the large profile's 99,000 paths, Prometheus scraping the proxy itself gets 245 MiB at each scrape.
+
+The overload's 1,721 unanswered scrapes in the small run each left an ERROR line and a stack trace in `proxy.log`
+(`Unhandled server error: "Call context was cancelled by HttpRequestLifecycle plugin"`): the proxy lets go of a scrape
+whose client has gone, as it should, but Ktor logs the cancellation at ERROR, past the proxy's own handler for a client
+that's gone. The report counts those lines rather than gating on them.
+
+#### Load Harness Support (`load/support/`)
+
+- **LoadRun** — one run: the proxy process, the farms, launched as agents need them, the driver, and the report; it
+  starts and stops agents in blocks, waits for the proxy to show them registered, and measures steps
+- **Scenarios** — the nine scenarios in order (`SCENARIOS`), each with its name in the report, the claim that names its
+  test, and what runs it, a `LoadRun` extension returning a `ScenarioResult`
+- **LoadProfile** — the profiles, their SLO bounds (`SloLimits`), the fleet's `TargetMode`, and the `LOAD_*` overrides
+- **ProxyProcess** — the proxy's process: its start, `/ping`, metrics, heap after a `jcmd` GC, threads by kind,
+  and CPU
+- **FarmProcess** — the test JVM's side of a farm: its commands and replies, and its stop
+- **AgentFarm** — a farm's `main`: its agents, its target server, and its command loop (`Farm`, `FarmTargets`)
+- **FarmCommand** — the line protocol between the test JVM and a farm
+- **ChildJvm** — how the proxy and farms are launched (the test JVM's `java` and classpath, a Logback config at WARN
+  to stderr) and waited for as they stop, `jcmd`, and the free-port check
+- **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`)
+- **LoadHttp** — the JDK's HTTP client, which the driver and the probes of the proxy share, and why it's that one
+- **StepStats** — a step's latencies and lags (HdrHistogram), statuses, errors, and wrong bodies, as a `StepResult`
+- **Slo** — the gates, each returning the violations it found
+- **ScalingFit** — the least-squares fit of the heap ladders
+- **LoadReport** — `report.md` and `results.json`
+- **ChurnTracker** — when each restarted agent was down, so the churn soak counts its scrapes apart
+
+#### Load Harness Specs
+
+The support's own specs, untagged, run in `unitTest`, in seconds:
+
+- **LoadProfileTest** — the profiles fit the proxy's default path limits and the farms' ports, and the `LOAD_*`
+  variables override them or fail naming themselves
+- **SloTest** — each gate passes what it should and fails, saying why, on each way it should
+- **StepStatsTest** — what a step counts, its percentiles in milliseconds, and its rates, from many coroutines at once
+- **ScalingFitTest** — the least-squares slope, intercept, and r², and no fit through fewer than two x values
+- **LoadReportTest** — the report's summary, step rows, failures, and charts, and `results.json`
+- **FarmCommandTest** — every command parses back from the line it renders, and a malformed one fails saying why
+- **FarmProcessTest** — the test JVM's side of a farm against a MockK `Process` whose streams are a fake farm's pipes:
+  replies, log lines, refusals, timeouts, and stopping
+- **AgentFarmTest** — a farm in the test JVM, with no proxy, on `LOAD_FARM_TEST_PORT`: its command loop and its target
+  server's bodies and delay
+- **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub: what they count, the
+  in-flight cap, the client's timeout, and the headers each scrape carries
+- **ProxyProcessTest** — a `jcmd Thread.print` dump's threads counted by kind, and what grew
+- **ChurnTrackerTest** — which scrapes overlapped their agent's restart
 
 ### Spring Boot Starter Tests (`spring-boot-starter/`)
 
