@@ -35,7 +35,7 @@ gengrpc = "1.5.0"
 # Keep it at or below the protobuf-java Spring Boot manages (`protobuf-java.version`, 4.36.2 in 4.1.x and 4.2.0), which
 # an app's dependency management enforces over that pin: code from a newer protoc refuses the older runtime, so the
 # starter would fail in a Spring Boot 4.1 or 4.2 app, as its tests do.
-protoc = "4.36.2"
+protoc = "4.37.0"
 # Ahead of the netty-tcnative grpc-java is built and tested with (2.0.81.Final for grpc 1.84.x through 1.86.x, per its
 # SECURITY.md) for the native fixes in 2.0.82-2.0.87, among them a use-after-free on session-key rotation, NUL bytes
 # accepted in SNI names, an out-of-bounds read in ALPN protocol selection, session ticket keys left in freed memory, and
@@ -48,7 +48,7 @@ tcnative = "2.0.87.Final"
 # advisories 4.2.18.Final, 4.2.19.Final, and 4.2.20.Final fix. build.gradle.kts raises every Netty module except
 # netty-tcnative (pinned above) to this release, and declares them through the `netty` bundle so the published POM pins
 # it for embedders too. Drop the override and the bundle once grpc brings this release or later.
-netty = "4.2.21.Final"
+netty = "4.2.22.Final"
 
 # Ktor
 ktor = "3.6.2"
