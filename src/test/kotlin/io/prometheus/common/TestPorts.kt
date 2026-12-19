@@ -411,15 +411,14 @@ object TestPorts {
 
   // The load harness (io.prometheus.load): its proxy process's scrape, agent, admin, and metrics ports, and the first
   // of the agent farms' target servers' ports, one per farm (LOAD_TARGET_BASE_PORT + farm, up to MAX_FARMS of them,
-  // so 11710 to 11719). LoadDriverTest's stub and AgentFarmTest's farm have ports of their own, since they run in the
-  // default suite, which may run while a load run holds the others.
+  // so 11710 to 11719). AgentFarmTest's farm has a port of its own, since it runs in the default suite, which may run
+  // while a load run holds the others.
   const val LOAD_PROXY_HTTP_PORT = 11700
   const val LOAD_PROXY_AGENT_PORT = 11701
   const val LOAD_PROXY_ADMIN_PORT = 11702
   const val LOAD_PROXY_METRICS_PORT = 11703
   const val LOAD_TARGET_BASE_PORT = 11710
-  const val LOAD_DRIVER_TEST_PORT = 11720
-  const val LOAD_FARM_TEST_PORT = 11721
+  const val LOAD_FARM_TEST_PORT = 11720
 
   // First port of the block each standard harness suite registers scrape targets on (startPort + i)
   const val HARNESS_DEFAULT_START_PORT = 9600

@@ -2504,9 +2504,10 @@ which GitHub draws in the workflow's summary.
 
 Measured on an 18-core Apple Silicon Mac with 128 GiB, macOS, and JDK 25 (Temurin), the fleet's paths on in-process
 sources, every gate passing but medium's first ramp and large's first churn soaks, which the paragraphs below the table
-explain. Small and medium ran before the driver's scheduler parked between scrapes; smoke and large ran after. A run's
-report says where its time and CPU went; these are a workstation's numbers, not bounds, and the gates leave room above
-them.
+explain. Small and medium ran before the driver's scheduler parked between scrapes; smoke and large ran after. All four
+ran with Kover's agent and the coroutines' debug mode on in the driver's JVM, which a load run now leaves off, so the
+driver's share of the CPU below is from before that. A run's report says where its time and CPU went; these are a
+workstation's numbers, not bounds, and the gates leave room above them.
 
 | | smoke | small | medium | large |
 |---|---|---|---|---|
@@ -2553,7 +2554,8 @@ that's gone. The report counts those lines rather than gating on them.
 
 - **LoadRun** — one run: the proxy process, the farms, launched as agents need them, the driver, and the report; it
   starts and stops agents in blocks, waits for the proxy to show them registered, and measures steps
-- **Scenarios** — the nine scenarios, each a `LoadRun` extension returning a `ScenarioResult`
+- **Scenarios** — the nine scenarios in order (`SCENARIOS`), each with its name in the report, the claim that names its
+  test, and what runs it, a `LoadRun` extension returning a `ScenarioResult`
 - **LoadProfile** — the profiles, their SLO bounds (`SloLimits`), the fleet's `TargetMode`, and the `LOAD_*` overrides
 - **ProxyProcess** — the proxy's process: its start, `/ping`, metrics, heap after a `jcmd` GC, threads by kind,
   and CPU
@@ -2561,12 +2563,12 @@ that's gone. The report counts those lines rather than gating on them.
 - **AgentFarm** — a farm's `main`: its agents, its target server, and its command loop (`Farm`, `FarmTargets`)
 - **FarmCommand** — the line protocol between the test JVM and a farm
 - **ChildJvm** — how the proxy and farms are launched (the test JVM's `java` and classpath, a Logback config at WARN
-  to stderr) and the free-port check
-- **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`), on the JDK's HTTP client
+  to stderr) and waited for as they stop, `jcmd`, and the free-port check
+- **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`)
+- **LoadHttp** — the JDK's HTTP client, which the driver and the probes of the proxy share, and why it's that one
 - **StepStats** — a step's latencies and lags (HdrHistogram), statuses, errors, and wrong bodies, as a `StepResult`
 - **Slo** — the gates, each returning the violations it found
 - **ScalingFit** — the least-squares fit of the heap ladders
-- **MetricsText** — samples of the Prometheus text format, for the proxy's gauges
 - **LoadReport** — `report.md` and `results.json`
 - **ChurnTracker** — when each restarted agent was down, so the churn soak counts its scrapes apart
 
@@ -2579,15 +2581,14 @@ The support's own specs, untagged, run in `unitTest`, in seconds:
 - **SloTest** — each gate passes what it should and fails, saying why, on each way it should
 - **StepStatsTest** — what a step counts, its percentiles in milliseconds, and its rates, from many coroutines at once
 - **ScalingFitTest** — the least-squares slope, intercept, and r², and no fit through fewer than two x values
-- **MetricsTextTest** — the text format's samples, labels with escapes and quoted braces, sums, and infinities
 - **LoadReportTest** — the report's summary, step rows, failures, and charts, and `results.json`
 - **FarmCommandTest** — every command parses back from the line it renders, and a malformed one fails saying why
 - **FarmProcessTest** — the test JVM's side of a farm against a MockK `Process` whose streams are a fake farm's pipes:
   replies, log lines, refusals, timeouts, and stopping
 - **AgentFarmTest** — a farm in the test JVM, with no proxy, on `LOAD_FARM_TEST_PORT`: its command loop and its target
   server's bodies and delay
-- **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub on
-  `LOAD_DRIVER_TEST_PORT`: what they count, the in-flight cap, the client's timeout, and the headers each scrape carries
+- **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub: what they count, the
+  in-flight cap, the client's timeout, and the headers each scrape carries
 - **ProxyProcessTest** — a `jcmd Thread.print` dump's threads counted by kind, and what grew
 - **ChurnTrackerTest** — which scrapes overlapped their agent's restart
 

@@ -8,6 +8,7 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.prometheus.common.testConfigVals
 import io.prometheus.load.support.LoadProfile
 import io.prometheus.load.support.TargetMode
 import kotlin.time.Duration.Companion.seconds
@@ -22,13 +23,13 @@ class LoadProfileTest : StringSpec() {
     }
 
     // The proxy keeps every limit at its default, so each profile must fit within them, with room for a churned agent's
-    // registration: proxy.internal.maxPathsPerIdentity (100,000, shared by every agent with auth off) and
-    // maxPathsPerAgent (20,000).
+    // registration. With auth off, every agent shares one identity's limit.
     "every profile should fit the proxy's default path limits and the harness's farm ports" {
+      val limits = testConfigVals("").proxy.internal
       LoadProfile.PROFILES.values.forEach { profile ->
-        profile.maxFleetPaths shouldBeLessThan 100_000
-        (profile.denseAgents.max() * profile.densePathsPerAgent) shouldBeLessThan 100_000
-        profile.densePathsPerAgent shouldBeLessThanOrEqual 20_000
+        profile.maxFleetPaths shouldBeLessThan limits.maxPathsPerIdentity
+        (profile.denseAgents.max() * profile.densePathsPerAgent) shouldBeLessThan limits.maxPathsPerIdentity
+        profile.densePathsPerAgent shouldBeLessThanOrEqual limits.maxPathsPerAgent
         profile.farmsNeeded shouldBeLessThanOrEqual LoadProfile.MAX_FARMS
       }
     }

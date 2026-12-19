@@ -2,6 +2,7 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.load.support.LoadProfile.Companion.CHURN_EVERY
 import io.prometheus.load.support.LoadProfile.Companion.CHURN_FRACTION
 import io.prometheus.load.support.LoadProfile.Companion.CONCURRENCY_DELAY
@@ -36,68 +37,158 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 
-// The load harness's scenarios, which LoadHarnessTest runs in this order on one LoadRun: the fleet ladder grows the
-// fleet the next three scenarios load, and the teardown stops it before the dense, payload, and concurrency scenarios
-// start agents of their own. Each returns what it found, its gates' violations among them, and leaves no agent of its
-// own running.
+private const val FLEET = "Fleet Ladder"
+private const val RAMP = "Ceiling Ramp"
+private const val OVERLOAD = "Overload and Recovery"
+private const val CHURN = "Churn Soak"
+private const val TEARDOWN = "Fleet Teardown"
+private const val DENSE = "Dense Agents"
+private const val PAYLOAD = "Payload Sizes"
+private const val CONCURRENCY = "Agent Concurrency"
+private const val LEAKS = "No Leaks"
 
-const val FLEET = "Fleet Ladder"
-const val RAMP = "Ceiling Ramp"
-const val OVERLOAD = "Overload and Recovery"
-const val CHURN = "Churn Soak"
-const val TEARDOWN = "Fleet Teardown"
-const val DENSE = "Dense Agents"
-const val PAYLOAD = "Payload Sizes"
-const val CONCURRENCY = "Agent Concurrency"
-const val LEAKS = "No Leaks"
+/**
+ * One of the load harness's scenarios: its [name] in the report, the [claim] it proves, which names its test, and what
+ * runs it, which returns what it found, its gates' violations among them, and leaves no agent of its own running.
+ */
+class Scenario(
+  val name: String,
+  val claim: String,
+  val run: suspend LoadRun.() -> ScenarioResult,
+)
 
-/** Every scenario, in the order a run takes them. */
-val SCENARIOS = listOf(FLEET, RAMP, OVERLOAD, CHURN, TEARDOWN, DENSE, PAYLOAD, CONCURRENCY, LEAKS)
+/**
+ * Every scenario, in the order LoadHarnessTest runs them on one [LoadRun]: the fleet ladder grows the fleet the next
+ * three load, and the teardown stops it before the dense, payload, and concurrency scenarios start agents of their own.
+ */
+val SCENARIOS: List<Scenario> =
+  listOf(
+    Scenario(FLEET, "the fleet ladder keeps latency and the proxy's heap per agent bounded as agents are added") {
+      fleetLadder()
+    },
+    Scenario(RAMP, "the ceiling ramp finds a ceiling well above the fleet's Prometheus rate") { ceilingRamp() },
+    Scenario(OVERLOAD, "an overload is shed with 503s, and the proxy recovers once it ends") { overloadAndRecovery() },
+    Scenario(CHURN, "agents restarting under load disturb only their own paths, and serve them again quickly") {
+      churnSoak()
+    },
+    Scenario(TEARDOWN, "the proxy lets go of every agent and path once the fleet stops") { fleetTeardown() },
+    Scenario(DENSE, "agents with thousands of paths each keep latency and the heap per path bounded") { denseLadder() },
+    Scenario(PAYLOAD, "large scrape bodies, gzipped and chunked, pass within their SLOs") { payloadSizes() },
+    Scenario(CONCURRENCY, "an agent's throughput grows with its maxConcurrentClients") { agentConcurrency() },
+    Scenario(LEAKS, "nothing is left behind: the proxy's maps empty, and its heap and threads return to baseline") {
+      noLeaks()
+    },
+  )
 
 private const val PAYLOAD_AGENTS = 2
 private const val PAYLOAD_PATHS = 4
 private const val CONCURRENCY_SERIES = 10
+private const val CONCURRENCY_WORKER_SLACK = 4
 private val RAMP_WARMUP = 2.seconds
 private val PING_EVERY = 250.milliseconds
 private val PING_TIMEOUT = 1.seconds
 private val SERVING_POLL = 100.milliseconds
 private val THREAD_POLL = 5.seconds
-private const val MIB = 1024.0 * 1024.0
-private const val PATH_BYTES = "proxy_identity_path_bytes"
+
+// What a ladder measured at each of its steps, and the gates they broke.
+private class Ladder {
+  val steps = mutableListOf<StepResult>()
+  val violations = mutableListOf<String>()
+}
+
+// Climbs a ladder: at each of [sizes], agents of [pathsPerAgent] paths are added to make that many, and, once the proxy
+// shows them registered, every path is scraped at the Prometheus rate, the proxy's heap after a GC read, and [afterStep]
+// run. It stops where the proxy doesn't show them in time.
+private suspend fun LoadRun.climb(
+  scenario: String,
+  sizes: List<Int>,
+  pathsPerAgent: Int,
+  concurrency: Int = 1,
+  label: (Int) -> String,
+  afterStep: suspend () -> Unit = {},
+): Ladder {
+  val ladder = Ladder()
+  for (size in sizes) {
+    val added = size - liveAgents.size
+    startAgents(added, pathsPerAgent, profile.fleetSeries, concurrency, profile.fleetTargets)
+    val took = registered("$scenario: ${label(size)}", added, pathsPerAgent, ladder.violations) ?: break
+    val targets = targets()
+    val rate = profile.prometheusRate(targets.size)
+    val step =
+      openStep(scenario, label(size), targets, rate, profile.stepDuration, profile.warmup, heapAfterGc = true)
+        .copy(registrationSeconds = took.toDouble(DurationUnit.SECONDS))
+    ladder.steps += step
+    ladder.violations += Slo.step(step, profile.slo)
+    afterStep()
+  }
+  return ladder
+}
+
+// Has [step] measure [count] agents started for it alone, then stops them and waits for the proxy to let go of them.
+// Null, with the violation, when the proxy didn't show them registered in time.
+private suspend fun LoadRun.onFreshAgents(
+  at: String,
+  count: Int,
+  paths: Int,
+  series: Int,
+  concurrency: Int,
+  violations: MutableList<String>,
+  step: suspend (List<Target>) -> StepResult,
+): StepResult? {
+  val agents = startAgents(count, paths, series, concurrency)
+  val result = registered(at, count, paths, violations)?.let { step(targets(agents)) }
+  stopAgents(agents)
+  drained(at, violations)
+  return result
+}
+
+// awaitRegistered, adding to [violations], as [at]'s, that the proxy didn't show the agents when it didn't in time.
+private suspend fun LoadRun.registered(
+  at: String,
+  added: Int,
+  pathsPerAgent: Int,
+  violations: MutableList<String>,
+): Duration? =
+  awaitRegistered(added, pathsPerAgent).also {
+    if (it == null) violations += "[$at] the proxy didn't show every agent and path registered in time: ${proxyMaps()}"
+  }
+
+// awaitDrained, adding to [violations], as [at]'s, what the proxy held on to when its maps didn't empty in time.
+private suspend fun LoadRun.drained(
+  at: String,
+  violations: MutableList<String>,
+): Duration? =
+  awaitDrained().also {
+    if (it == null) violations += "[$at] the proxy's maps didn't empty within ${LoadRun.DRAIN_TIMEOUT}: ${proxyMaps()}"
+  }
+
+// The proxy's heap after a GC at each of [steps], fit to the [units] it held then.
+private fun heapFit(
+  steps: List<StepResult>,
+  units: (StepResult) -> Int,
+) = ScalingFit.of(steps.map { units(it).toDouble() to (it.proxyHeapAfterGcBytes ?: 0L).toDouble() })
+
+private fun mib(bytes: Long?) = (bytes ?: 0L).toDouble() / BYTES_PER_MIB
 
 /**
  * 1. The fleet grows in place, step by step; at each, every path is scraped at the Prometheus rate. After each step,
  * the proxy's whole metrics page is measured too, as Prometheus scraping the proxy gets it: it holds series for each
  * path, so it grows with the fleet.
  */
-suspend fun LoadRun.fleetLadder(): ScenarioResult {
-  val steps = mutableListOf<StepResult>()
+private suspend fun LoadRun.fleetLadder(): ScenarioResult {
   val pages = mutableListOf<ProxyProcess.PageSize?>()
-  val violations = mutableListOf<String>()
-  for (size in profile.fleetAgents) {
-    val added = size - liveAgents.size
-    val inProcess = profile.fleetTargets == TargetMode.SOURCE
-    if (added > 0) startAgents(added, profile.fleetPathsPerAgent, profile.fleetSeries, inProcess = inProcess)
-    val took = awaitRegistered(LoadRun.registrationTimeout(added, added * profile.fleetPathsPerAgent))
-    if (took == null) {
-      violations +=
-        "[$FLEET: $size agents] the proxy didn't show every agent and path registered in time: ${proxyMaps()}"
-      break
+  val ladder =
+    climb(FLEET, profile.fleetAgents, profile.fleetPathsPerAgent, label = { "$it agents" }) {
+      pages += proxy.metricsPageSize()
     }
-    val targets = targets()
-    val offered = profile.prometheusRate(targets.size)
-    val step =
-      openStep(FLEET, "$size agents", targets, offered, profile.stepDuration, profile.warmup, heapAfterGc = true)
-        .copy(registrationSeconds = took.toDouble(DurationUnit.SECONDS))
-    steps += step
-    pages += proxy.metricsPageSize()
-    violations += Slo.step(step, profile.slo)
-  }
+  val steps = ladder.steps
+  val violations = ladder.violations
   if (steps.size >= 2)
     violations += Slo.latencyGrowth(steps.first(), steps.last(), profile.maxLatencyGrowth, profile.latencyGrowthFloorMs)
-  val fit = ScalingFit.of(steps.map { it.agents.toDouble() to (it.proxyHeapAfterGcBytes ?: 0L).toDouble() })
+  val fit = heapFit(steps) { it.agents }
   violations += Slo.heapSlope(fit, profile.maxHeapBytesPerFleetAgent, "agent")
-  val estimate = runCatching { proxy.metrics(PATH_BYTES).sum(PATH_BYTES) }.getOrNull()
+  val estimate = runCatching { proxy.pathBytes() }.getOrNull()
+  val sizes = steps.map { "${it.agents}" }
   return ScenarioResult(
     name = FLEET,
     steps = steps,
@@ -125,37 +216,22 @@ suspend fun LoadRun.fleetLadder(): ScenarioResult {
           )
       },
     charts =
-      if (steps.size < 2)
-        []
-      else
-        [
-          Chart(
-            "Latency by Fleet Size",
-            "agents",
-            steps.map { "${it.agents}" },
-            "ms",
-            ["p50" to steps.map { it.p50Ms }, "p99" to steps.map { it.p99Ms }],
-          ),
-          Chart(
-            "Proxy Heap After GC",
-            "agents",
-            steps.map { "${it.agents}" },
-            "MiB",
-            ["heap" to steps.map { (it.proxyHeapAfterGcBytes ?: 0L) / MIB }],
-          ),
-          Chart(
-            "Proxy Metrics Page",
-            "agents",
-            steps.map { "${it.agents}" },
-            "MiB",
-            ["page" to pages.map { (it?.bytes ?: 0L) / MIB }],
-          ),
-        ],
-  )
+      [
+        Chart(
+          "Latency by Fleet Size",
+          "agents",
+          sizes,
+          "ms",
+          ["p50" to steps.map { it.p50Ms }, "p99" to steps.map { it.p99Ms }],
+        ),
+        Chart("Proxy Heap After GC", "agents", sizes, "MiB", ["heap" to steps.map { mib(it.proxyHeapAfterGcBytes) }]),
+        Chart("Proxy Metrics Page", "agents", sizes, "MiB", ["page" to pages.map { mib(it?.bytes) }]),
+      ],
+  ).also { fleetHeld = it.passed }
 }
 
 /** 2. On the full fleet, the rate rises by [RAMP_FACTOR] a step until a step breaks an SLO: the knee is the ceiling. */
-suspend fun LoadRun.ceilingRamp(fleetHeld: Boolean): ScenarioResult {
+private suspend fun LoadRun.ceilingRamp(): ScenarioResult {
   val targets = targets()
   if (targets.isEmpty()) return ScenarioResult(RAMP, [], ["no fleet to ramp: the fleet ladder started none"])
   val base = profile.prometheusRate(targets.size)
@@ -176,7 +252,7 @@ suspend fun LoadRun.ceilingRamp(fleetHeld: Boolean): ScenarioResult {
       "at least ${rate(knee)}: every step passed, up to the profile's ${profile.rampSteps}"
     else
       "${rate(knee)}; the step at ${rate(steps.last().offeredRate)} broke: ${broke.joinToString("; ")}"
-  val limit = Slo.rampLimit(broke, steps.lastOrNull(), Runtime.getRuntime().availableProcessors())
+  val limit = Slo.rampLimit(steps.last(), profile.slo, Runtime.getRuntime().availableProcessors())
   return ScenarioResult(
     name = RAMP,
     steps = steps,
@@ -212,7 +288,7 @@ suspend fun LoadRun.ceilingRamp(fleetHeld: Boolean): ScenarioResult {
  * more than the fleet's agents, each scraping one at a time by default, serve: the proxy must hold its limit, shed the
  * rest with 503s, stay up, and serve the fleet again soon after the load is back to normal.
  */
-suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
+private suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
   coroutineScope {
     val targets = targets()
     if (targets.isEmpty()) return@coroutineScope ScenarioResult(OVERLOAD, [], ["no fleet to overload"])
@@ -250,10 +326,13 @@ suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
     val shedShare = if (overload.sent == 0L) 0.0 else shed.toDouble() / overload.sent
     val unanswered = overload.errors[Slo.CLIENT_TIMEOUT] ?: 0L
     val proxyTimeouts = (overload.statuses[504] ?: 0L) + (overload.statuses[408] ?: 0L)
+    val failedPings = pingFailures.get()
+    val served =
+      recovery?.let { "a $RECOVERY_STEP step at ${rate(base)} starting ${seconds(it)} after the overload passed" }
     ScenarioResult(
       name = OVERLOAD,
       steps = steps,
-      violations = Slo.overload(overload, alive, pingFailures.get(), recovery, MAX_RECOVERY),
+      violations = Slo.overload(overload, alive, failedPings, recovery, MAX_RECOVERY),
       facts =
         [
           "Demand" to
@@ -265,19 +344,8 @@ suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
             "$unanswered admitted scrapes unanswered at their ${LoadProfile.SCRAPE_TIMEOUT_SECS} s scrape timeout, " +
             "$proxyTimeouts answered 504 or 408",
           "Admin /ping" to
-            if (pingFailures.get() ==
-              0
-            )
-              "answered within $PING_TIMEOUT throughout"
-              else
-              "failed ${pingFailures.get()} times",
-          "Recovery" to
-            (
-              recovery?.let {
-              "a $RECOVERY_STEP step at ${rate(base)} starting ${seconds(it)} after the overload passed"
-            }
-              ?: "none within $MAX_RECOVERY"
-            ),
+            if (failedPings == 0) "answered within $PING_TIMEOUT throughout" else "failed $failedPings times",
+          "Recovery" to (served ?: "none within $MAX_RECOVERY"),
         ],
     )
   }
@@ -287,7 +355,7 @@ suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
  * [CHURN_EVERY]: the other agents' paths must keep to the SLOs throughout, and each restarted agent must serve every
  * path again within [MAX_CHURN_RECOVERY].
  */
-suspend fun LoadRun.churnSoak(): ScenarioResult =
+private suspend fun LoadRun.churnSoak(): ScenarioResult =
   coroutineScope {
     val targets = targets()
     val agents = liveAgents.map { it.index }
@@ -296,8 +364,8 @@ suspend fun LoadRun.churnSoak(): ScenarioResult =
     val tracker = ChurnTracker()
     val steady = StepStats()
     val churned = StepStats()
+    // Each restarted agent's slowest recovery, infinite when it didn't serve its paths again
     val recoveries = ConcurrentHashMap<Int, Duration>()
-    val unrecovered = ConcurrentHashMap.newKeySet<Int>()
     val perRound = ceil(agents.size * CHURN_FRACTION).toInt().coerceAtLeast(1)
     val rounds = ((profile.soakDuration - MAX_CHURN_RECOVERY) / CHURN_EVERY).toInt().coerceAtLeast(1)
     val heapBefore = proxy.heapAfterGc()
@@ -311,8 +379,7 @@ suspend fun LoadRun.churnSoak(): ScenarioResult =
           val restarted = TimeSource.Monotonic.markNow()
           batch.forEach { agent ->
             launch {
-              val took = awaitServing(agent, restarted)
-              if (took == null) unrecovered += agent else recoveries.merge(agent, took) { a, b -> maxOf(a, b) }
+              recoveries.merge(agent, awaitServing(agent, restarted) ?: Duration.INFINITE) { a, b -> maxOf(a, b) }
               tracker.up(agent)
             }
           }
@@ -327,16 +394,16 @@ suspend fun LoadRun.churnSoak(): ScenarioResult =
     val share = soaked.sent.toDouble() / (soaked.sent + churnedResult.sent).coerceAtLeast(1)
     val steadyResult = soaked.copy(offeredRate = base * share)
     val heapAfter = proxy.heapAfterGc()
-    val allRecoveries: Map<Int, Duration?> = recoveries + unrecovered.associateWith { null }
     ScenarioResult(
       name = CHURN,
       steps = [steadyResult, churnedResult],
-      violations = Slo.step(steadyResult, profile.slo) + Slo.churnRecovery(allRecoveries, MAX_CHURN_RECOVERY),
+      violations = Slo.step(steadyResult, profile.slo) + Slo.churnRecovery(recoveries, MAX_CHURN_RECOVERY),
       facts =
         [
           "Restarts" to
             "${tracker.restarts}: $perRound of ${agents.size} agents every $CHURN_EVERY for ${profile.soakDuration}",
-          "Slowest recovery" to (recoveries.values.maxOrNull()?.let { seconds(it) } ?: "none recovered"),
+          "Slowest recovery" to
+            (recoveries.values.filter { it.isFinite() }.maxOrNull()?.let { seconds(it) } ?: "none recovered"),
           "Scrapes caught by a restart" to "${churnedResult.sent}, ${churnedResult.ok} of them good",
           "Proxy heap after GC" to
             "${bytes(heapBefore.toDouble())} before the soak, ${bytes(heapAfter.toDouble())} after",
@@ -345,67 +412,31 @@ suspend fun LoadRun.churnSoak(): ScenarioResult =
   }
 
 /** 5. Every fleet agent stops: the proxy's maps must empty. */
-suspend fun LoadRun.fleetTeardown(): ScenarioResult {
+private suspend fun LoadRun.fleetTeardown(): ScenarioResult {
   val agents = liveAgents.size
+  val violations = mutableListOf<String>()
   stopAllAgents()
-  val took = awaitDrained()
+  val took = drained(TEARDOWN, violations)
   return ScenarioResult(
     name = TEARDOWN,
     steps = [],
-    violations = if (took ==
-      null
-    )
-      ["the proxy's maps didn't empty within ${LoadRun.DRAIN_TIMEOUT}: ${proxyMaps()}"]
-      else
-      [],
+    violations = violations,
     facts = ["Drained" to (took?.let { "$agents agents' paths and contexts in ${seconds(it)}" } ?: "no")],
   )
 }
 
 /** 6. A few agents, each serving thousands of paths on its one gRPC stream, added step by step. */
-suspend fun LoadRun.denseLadder(): ScenarioResult {
+private suspend fun LoadRun.denseLadder(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
-  val steps = mutableListOf<StepResult>()
-  val violations = mutableListOf<String>()
-  for (size in profile.denseAgents) {
-    val added = size - liveAgents.size
-    if (added > 0)
-      startAgents(
-        added,
-        profile.densePathsPerAgent,
-        profile.fleetSeries,
-        profile.denseConcurrency,
-        profile.fleetTargets == TargetMode.SOURCE,
-      )
-    val took = awaitRegistered(LoadRun.registrationTimeout(added, added * profile.densePathsPerAgent))
-    if (took == null) {
-      violations +=
-        "[$DENSE: $size agents] the proxy didn't show every agent and path registered in time: ${proxyMaps()}"
-      break
-    }
-    val targets = targets()
-    val label = "$size agents x ${profile.densePathsPerAgent} paths"
-    val step =
-      openStep(
-        DENSE,
-        label,
-        targets,
-        profile.prometheusRate(targets.size),
-        profile.stepDuration,
-        profile.warmup,
-        heapAfterGc = true,
-      )
-        .copy(registrationSeconds = took.toDouble(DurationUnit.SECONDS))
-    steps += step
-    violations += Slo.step(step, profile.slo)
-  }
-  val fit = ScalingFit.of(steps.map { it.paths.toDouble() to (it.proxyHeapAfterGcBytes ?: 0L).toDouble() })
+  val perAgent = profile.densePathsPerAgent
+  val ladder =
+    climb(DENSE, profile.denseAgents, perAgent, profile.denseConcurrency, { "$it agents x $perAgent paths" })
+  val steps = ladder.steps
+  val violations = ladder.violations
+  val fit = heapFit(steps) { it.paths }
   violations += Slo.heapSlope(fit, profile.maxHeapBytesPerDensePath, "path")
   stopAllAgents()
-  if (awaitDrained() ==
-    null
-  )
-    violations += "the proxy's maps didn't empty after the dense agents stopped: ${proxyMaps()}"
+  drained(DENSE, violations)
   return ScenarioResult(
     name = DENSE,
     steps = steps,
@@ -423,41 +454,30 @@ suspend fun LoadRun.denseLadder(): ScenarioResult {
         add("Scrapes at once per agent" to "${profile.denseConcurrency} (agent.http.maxConcurrentClients)")
       },
     charts =
-      if (steps.size < 2)
-        []
-      else
-        [
-          Chart(
-            "Proxy Heap After GC by Paths",
-            "paths",
-            steps.map { "${it.paths}" },
-            "MiB",
-            ["heap" to steps.map { (it.proxyHeapAfterGcBytes ?: 0L) / MIB }],
-          ),
-        ],
+      [
+        Chart(
+          "Proxy Heap After GC by Paths",
+          "paths",
+          steps.map { "${it.paths}" },
+          "MiB",
+          ["heap" to steps.map { mib(it.proxyHeapAfterGcBytes) }],
+        ),
+      ],
   )
 }
 
 /** 7. Scrapes of growing bodies, gzipped by the agent and sent in chunks once past 32 KB. */
-suspend fun LoadRun.payloadSizes(): ScenarioResult {
+private suspend fun LoadRun.payloadSizes(): ScenarioResult {
   val steps = mutableListOf<StepResult>()
   val violations = mutableListOf<String>()
   for (series in profile.payloadSeries) {
-    val agents = startAgents(PAYLOAD_AGENTS, PAYLOAD_PATHS, series)
-    if (awaitRegistered(LoadRun.registrationTimeout(PAYLOAD_AGENTS, PAYLOAD_AGENTS * PAYLOAD_PATHS)) == null) {
-      violations += "[$PAYLOAD: $series series] the proxy didn't show the agents registered in time: ${proxyMaps()}"
-      stopAgents(agents)
-      break
-    }
+    val label = "$series series"
     val step =
-      openStep(PAYLOAD, "$series series", targets(agents), profile.payloadRate, profile.stepDuration, profile.warmup)
+      onFreshAgents("$PAYLOAD: $label", PAYLOAD_AGENTS, PAYLOAD_PATHS, series, concurrency = 1, violations) { targets ->
+        openStep(PAYLOAD, label, targets, profile.payloadRate, profile.stepDuration, profile.warmup)
+      } ?: break
     steps += step
     violations += Slo.step(step, profile.payloadSlo)
-    stopAgents(agents)
-    if (awaitDrained() ==
-      null
-    )
-      violations += "the proxy's maps didn't empty after the $series-series agents stopped: ${proxyMaps()}"
   }
   return ScenarioResult(
     name = PAYLOAD,
@@ -474,18 +494,15 @@ suspend fun LoadRun.payloadSizes(): ScenarioResult {
         }
       },
     charts =
-      if (steps.size < 2)
-        []
-      else
-        [
-          Chart(
+      [
+        Chart(
           "p99 by Body Size",
           "series",
           steps.map { it.label.substringBefore(' ') },
           "ms",
           ["p99" to steps.map { it.p99Ms }],
         ),
-        ],
+      ],
   )
 }
 
@@ -493,40 +510,26 @@ suspend fun LoadRun.payloadSizes(): ScenarioResult {
  * 8. One agent whose targets answer in [CONCURRENCY_DELAY], at each of [CONCURRENCY_LEVELS] scrapes at once, driven as
  * fast as it answers: its throughput must grow with the setting, near the level / delay it allows.
  */
-suspend fun LoadRun.agentConcurrency(): ScenarioResult {
+private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
   val steps = mutableListOf<StepResult>()
   val violations = mutableListOf<String>()
-  val throughput = linkedMapOf<Int, Double>()
   val delayMs = CONCURRENCY_DELAY.toDouble(DurationUnit.MILLISECONDS)
   setTargetDelay(CONCURRENCY_DELAY)
   try {
     for (level in CONCURRENCY_LEVELS) {
-      val agents = startAgents(1, CONCURRENCY_PATHS, CONCURRENCY_SERIES, level)
-      if (awaitRegistered(LoadRun.registrationTimeout(1, CONCURRENCY_PATHS)) == null) {
-        violations += "[$CONCURRENCY: $level] the proxy didn't show the agent registered in time: ${proxyMaps()}"
-        stopAgents(agents)
-        break
-      }
+      val label = "maxConcurrentClients $level"
       val workers = 2 * level + CONCURRENCY_WORKER_SLACK
       val step =
-        closedStep(
-          CONCURRENCY,
-          "maxConcurrentClients $level",
-          targets(agents),
-          workers,
-          profile.stepDuration,
-          profile.warmup,
-        )
+        onFreshAgents("$CONCURRENCY: $label", 1, CONCURRENCY_PATHS, CONCURRENCY_SERIES, level, violations) { targets ->
+          closedStep(CONCURRENCY, label, targets, workers, profile.stepDuration, profile.warmup)
+        } ?: break
       steps += step
-      throughput[level] = step.achievedRate
-      if (step.successRate < profile.slo.minSuccessRate || step.sentinelMisses > 0)
-        violations += "[$CONCURRENCY: $level] success ${pct(step.successRate)}, ${step.sentinelMisses} wrong bodies"
-      stopAgents(agents)
-      awaitDrained()
+      violations += Slo.goodScrapes(step, profile.slo)
     }
   } finally {
     setTargetDelay(Duration.ZERO)
   }
+  val throughput = CONCURRENCY_LEVELS.zip(steps) { level, step -> level to step.achievedRate }.toMap()
   violations += Slo.concurrency(throughput, delayMs, MIN_CONCURRENCY_EFFICIENCY, MIN_CONCURRENCY_SPEEDUP)
   return ScenarioResult(
     name = CONCURRENCY,
@@ -540,25 +543,20 @@ suspend fun LoadRun.agentConcurrency(): ScenarioResult {
           },
       ],
     charts =
-      if (steps.size < 2)
-        []
-      else
-        [
-          Chart(
-            "Throughput by maxConcurrentClients",
-            "scrapes at once",
-            throughput.keys.map { "$it" },
-            "scrapes/s",
-            ["measured" to throughput.values.toList(), "ideal" to throughput.keys.map { it * 1_000.0 / delayMs }],
-          ),
-        ],
+      [
+        Chart(
+          "Throughput by maxConcurrentClients",
+          "scrapes at once",
+          throughput.keys.map { "$it" },
+          "scrapes/s",
+          ["measured" to throughput.values.toList(), "ideal" to throughput.keys.map { it * 1_000.0 / delayMs }],
+        ),
+      ],
   )
 }
 
-private const val CONCURRENCY_WORKER_SLACK = 4
-
 /** 9. With every agent gone: the proxy's maps are empty, and its heap and threads are back near their baseline. */
-suspend fun LoadRun.noLeaks(): ScenarioResult {
+private suspend fun LoadRun.noLeaks(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
   awaitDrained()
   // Idle threads past a pool's core (Dispatchers.IO's, gRPC's executor's) retire a minute or so after the load that
@@ -594,8 +592,8 @@ private fun fitNote(fit: ScalingFit) = if (fit.points >= 3) " (r² ${"%.2f".form
  * How long after its restart [agent] served every one of its paths again, or null if it didn't within twice the
  * bound. An agent registers its paths one at a time, in the order it was given them (`AgentPathManager.registerPaths`),
  * so its last path serving means every one has registered: that one is probed first, then the first and the middle.
- * Probing all of them, back to back, had each round's restarted agents scrape thousands of paths at once at the large
- * profile, a burst past the system's ceiling that held the driver back and failed the soak's own gates.
+ * Never all of them: at the large profile each round's restarted agents have thousands of paths, and probing those back
+ * to back is a burst past the system's ceiling, which holds the driver back and breaks the soak's own gates.
  */
 private suspend fun LoadRun.awaitServing(
   agent: Int,

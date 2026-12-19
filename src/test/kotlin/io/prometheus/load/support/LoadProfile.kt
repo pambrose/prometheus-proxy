@@ -2,9 +2,11 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.testConfigVals
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
 
 /** The bounds a load step must keep to pass. */
 data class SloLimits(
@@ -31,6 +33,14 @@ enum class TargetMode(
 ) {
   SOURCE("in-process sources"),
   HTTP("HTTP targets"),
+  ;
+
+  /** This mode as `LOAD_TARGETS` and a farm's start command ([FarmCommand.Start]) write it. */
+  val word: String get() = name.lowercase()
+
+  companion object {
+    fun of(word: String): TargetMode? = entries.firstOrNull { it.word == word.trim().lowercase() }
+  }
 }
 
 /**
@@ -82,7 +92,7 @@ data class LoadProfile(
   val maxFleetPaths: Int get() = fleetAgents.max() * fleetPathsPerAgent
 
   /** Every path scraped once per [interval]. */
-  fun prometheusRate(paths: Int): Double = paths / interval.toDouble(kotlin.time.DurationUnit.SECONDS)
+  fun prometheusRate(paths: Int): Double = paths / interval.toDouble(DurationUnit.SECONDS)
 
   /** The farms the largest scenario needs. */
   val farmsNeeded: Int get() = (maxOf(fleetAgents.max(), denseAgents.max()) + agentsPerFarm - 1) / agentsPerFarm
@@ -105,10 +115,10 @@ data class LoadProfile(
     // The ceiling ramp multiplies its rate by this at each step.
     const val RAMP_FACTOR = 1.5
 
-    // Overload: the targets answer after this long, and the driver offers twice the proxy's in-flight limit
-    // (proxy.internal.maxInFlightScrapeRequests, 1000 by default) per OVERLOAD_DELAY, so half the demand can't get in.
+    // Overload: the targets answer after this long, and the driver offers twice the proxy's in-flight limit, its
+    // default, per OVERLOAD_DELAY, so half the demand can't get in.
     val OVERLOAD_DELAY = 1.seconds
-    const val PROXY_MAX_IN_FLIGHT = 1000
+    val PROXY_MAX_IN_FLIGHT = testConfigVals("").proxy.internal.maxInFlightScrapeRequests
     const val OVERLOAD_DEMAND_FACTOR = 2
     val MAX_RECOVERY = 30.seconds
     val RECOVERY_STEP = 5.seconds
@@ -288,9 +298,7 @@ data class LoadProfile(
     }
 
     private fun targetMode(value: String): TargetMode =
-      requireNotNull(TargetMode.entries.firstOrNull { it.name.equals(value.trim(), ignoreCase = true) }) {
-        "LOAD_TARGETS must be source or http: $value"
-      }
+      requireNotNull(TargetMode.of(value)) { "LOAD_TARGETS must be source or http: $value" }
 
     private fun flag(
       name: String,

@@ -14,6 +14,7 @@ import io.prometheus.load.support.ProcessCpu
 import io.prometheus.load.support.Slo
 import io.prometheus.load.support.SloLimits
 import io.prometheus.load.support.StepResult
+import kotlin.time.Duration.Companion.INFINITE
 import kotlin.time.Duration.Companion.seconds
 
 class SloTest : StringSpec() {
@@ -33,33 +34,44 @@ class SloTest : StringSpec() {
       Slo.step(step(sent = 0), limits).single() shouldContain "no scrape completed"
     }
 
+    "a closed-loop step's scrapes should be judged whatever its pace" {
+      Slo.goodScrapes(step(p99Ms = 150.0, shed = 3), limits).shouldBeEmpty()
+      Slo.goodScrapes(step(ok = 990, statuses = mapOf(503 to 10L)), limits).single() shouldContain "success 99.00%"
+      Slo.goodScrapes(step(sentinelMisses = 1), limits).single() shouldContain "lacked their path's sentinel"
+      Slo.goodScrapes(step(sent = 0), limits).single() shouldContain "no scrape completed"
+    }
+
     "a step the driver couldn't keep up with should say so, apart from the proxy's failings" {
-      val lagging = Slo.step(step(lagP99Ms = 80.0), limits)
-      Slo.driverBound(lagging) shouldBe true
-      Slo.driverBound(Slo.step(step(shed = 3), limits)) shouldBe true
-      Slo.driverBound(Slo.step(step(p99Ms = 150.0), limits)) shouldBe false
+      Slo.driverBound(step(lagP99Ms = 80.0), limits) shouldBe true
+      Slo.driverBound(step(shed = 3), limits) shouldBe true
+      Slo.driverBound(step(p99Ms = 150.0), limits) shouldBe false
+      val lagging = Slo.step(step(lagP99Ms = 80.0), limits).single()
+      lagging shouldContain "the load generator, not the proxy, was the limit"
       // Its own GC pauses, when measured, so a reader can tell a paused driver from a starved one.
       Slo.step(step(lagP99Ms = 200.0).copy(driverGcPauseSeconds = 4.25), limits).single() shouldContain
         "its own GC pausing it 4.3 s in all"
-      lagging.single() shouldNotContain "GC"
+      lagging shouldNotContain "GC"
     }
 
     "the ramp's limit should be the machine when its cores were nearly all busy, then the driver, then the proxy" {
-      val lagging = Slo.step(step(lagP99Ms = 500.0), limits)
-      val slow = Slo.step(step(p99Ms = 900.0), limits)
+      val lagging = step(lagP99Ms = 500.0)
+      val slow = step(p99Ms = 900.0)
 
-      fun cpu(vararg cores: Pair<String, Double>) = step().copy(cpu = cores.map { (p, c) -> ProcessCpu(p, c) })
+      fun limit(
+        last: StepResult,
+        vararg cores: Pair<String, Double>,
+      ) = Slo.rampLimit(last.copy(cpu = cores.map { (p, c) -> ProcessCpu(p, c) }), limits, cores = 16)
 
-      val full = cpu("proxy" to 6.0, "farms" to 3.0, "driver" to 1.5, ProcessCpu.OTHER to 5.5)
-      val roomy = cpu("proxy" to 6.0, "farms" to 3.0, "driver" to 1.5, ProcessCpu.OTHER to 1.0)
+      val full = arrayOf("proxy" to 6.0, "farms" to 3.0, "driver" to 1.5, ProcessCpu.OTHER to 5.5)
+      val roomy = arrayOf("proxy" to 6.0, "farms" to 3.0, "driver" to 1.5, ProcessCpu.OTHER to 1.0)
 
-      Slo.rampLimit([], full, cores = 16) shouldBe "not reached"
-      Slo.rampLimit(lagging, full, cores = 16) shouldContain "the machine: 16.0 of its 16 cores were busy, 5.5 of them"
-      Slo.rampLimit(lagging, roomy, cores = 16) shouldContain "the load generator"
-      Slo.rampLimit(slow, roomy, cores = 16) shouldContain "the proxy and agents"
+      limit(step(), *full) shouldBe "not reached"
+      limit(lagging, *full) shouldContain "the machine: 16.0 of its 16 cores were busy, 5.5 of them"
+      limit(lagging, *roomy) shouldContain "the load generator"
+      limit(slow, *roomy) shouldContain "the proxy and agents"
       // With no reading of the machine, the driver's lag is all there is to go on.
-      Slo.rampLimit(lagging, cpu("proxy" to 15.0, "driver" to 1.0), cores = 16) shouldContain "the load generator"
-      Slo.rampLimit(slow, null, cores = 16) shouldContain "the proxy and agents"
+      limit(lagging, "proxy" to 15.0, "driver" to 1.0) shouldContain "the load generator"
+      limit(slow) shouldContain "the proxy and agents"
     }
 
     "latency growth should fail only past both the factor and the floor" {
@@ -120,7 +132,7 @@ class SloTest : StringSpec() {
 
     "churn recovery should fail for an agent that never recovered or was slow to" {
       Slo.churnRecovery(mapOf(1 to 1.seconds, 2 to 2.seconds), maxRecovery = 10.seconds).shouldBeEmpty()
-      Slo.churnRecovery(mapOf(1 to null, 2 to 2.seconds), maxRecovery = 10.seconds).single() shouldContain "[1]"
+      Slo.churnRecovery(mapOf(1 to INFINITE, 2 to 2.seconds), maxRecovery = 10.seconds).single() shouldContain "[1]"
       Slo.churnRecovery(mapOf(3 to 11.seconds), maxRecovery = 10.seconds).single() shouldContain "agent 3 took 11s"
     }
 

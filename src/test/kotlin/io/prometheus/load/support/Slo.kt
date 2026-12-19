@@ -9,33 +9,33 @@ import kotlin.time.Duration
  * collects every broken gate and its test fails once, listing them all.
  */
 object Slo {
-  /** The message a step's violation starts with when the driver, not the proxy, set the pace. */
-  const val DRIVER_BOUND = "driver-bound"
-
-  /** Whether [violations] hold one that says the driver, not the proxy, was the limit. */
-  fun driverBound(violations: List<String>): Boolean = violations.any { DRIVER_BOUND in it }
+  /** Whether the driver, not the proxy, set the pace of the step [result]: it sent scrapes late, or not at all. */
+  fun driverBound(
+    result: StepResult,
+    limits: SloLimits,
+  ): Boolean = result.shed > 0 || result.lagP99Ms > limits.maxLagP99Ms
 
   /**
-   * What set the ceiling ramp's limit, from the gates its last step [broke] and that step's CPU: the machine when
-   * its cores were nearly all busy (a share of [MACHINE_BUSY] of [cores]), since the driver then falls behind too, and
-   * other work on the machine counts against the proxy; else the driver, when it fell behind; else the proxy and
-   * agents.
+   * What set the ceiling ramp's limit, from its [last] step, the one that broke a gate unless the ramp ran out of
+   * steps: the machine when its cores were nearly all busy (a share of [MACHINE_BUSY] of [cores]), since the driver
+   * then falls behind too, and other work on the machine counts against the proxy; else the driver, when it fell
+   * behind; else the proxy and agents.
    */
   fun rampLimit(
-    broke: List<String>,
-    last: StepResult?,
+    last: StepResult,
+    limits: SloLimits,
     cores: Int,
   ): String {
-    val busy = last?.cpu?.sumOf { it.cores } ?: 0.0
-    val other = last?.cpu?.firstOrNull { it.process == ProcessCpu.OTHER }?.cores
+    val busy = last.cpu.sumOf { it.cores }
+    val other = last.cpu.firstOrNull { it.process == ProcessCpu.OTHER }?.cores
     val machineFull = other != null && busy >= MACHINE_BUSY * cores
     val machine =
       "the machine: ${"%.1f".format(busy)} of its $cores cores were busy, ${"%.1f".format(other ?: 0.0)} of them " +
         "with work outside the run, so this ceiling is the machine's, not the proxy's"
     return when {
-      broke.isEmpty() -> "not reached"
+      step(last, limits).isEmpty() -> "not reached"
       machineFull -> machine
-      driverBound(broke) -> "the load generator, not the proxy: see the driver's CPU"
+      driverBound(last, limits) -> "the load generator, not the proxy: see the driver's CPU"
       else -> "the proxy and agents (see each process's CPU)"
     }
   }
@@ -43,38 +43,46 @@ object Slo {
   /** The share of a machine's cores busy past which a step measured the machine rather than the proxy. */
   const val MACHINE_BUSY = 0.85
 
+  /** The scrapes of a step, whatever its pace: some came back, nearly all good, each with its own path's body. */
+  fun goodScrapes(
+    result: StepResult,
+    limits: SloLimits,
+  ): List<String> =
+    buildList {
+      val at = at(result)
+      if (result.sent == 0L)
+        add("$at no scrape completed")
+      else if (result.successRate < limits.minSuccessRate)
+        add("$at success ${pct(result.successRate)} < ${pct(limits.minSuccessRate)}${failures(result)}")
+      if (result.sentinelMisses > 0)
+        add("$at ${result.sentinelMisses} 200s lacked their path's sentinel line: another path's body, or none")
+    }
+
   /** A steady step: every scrape good, fast enough, at the offered rate, with a driver that kept up. */
   fun step(
     result: StepResult,
     limits: SloLimits,
   ): List<String> =
     buildList {
-      val at = "[${result.scenario}: ${result.label}]"
-      if (result.sent == 0L) {
-        add("$at no scrape completed")
-        return@buildList
-      }
-      if (result.successRate < limits.minSuccessRate)
-        add("$at success ${pct(result.successRate)} < ${pct(limits.minSuccessRate)}${failures(result)}")
-      if (result.sentinelMisses > 0)
-        add("$at ${result.sentinelMisses} 200s lacked their path's sentinel line: another path's body, or none")
+      addAll(goodScrapes(result, limits))
+      if (result.sent == 0L) return@buildList
+      val at = at(result)
       if (result.p99Ms > limits.maxP99Ms)
         add("$at p99 ${ms(result.p99Ms)} > ${ms(limits.maxP99Ms)}")
-      val wanted = limits.minAchievedRatio * result.offeredRate
-      if (result.achievedRate < wanted)
-        add(
-          "$at achieved ${rate(result.achievedRate)} < ${pct(limits.minAchievedRatio)} of the offered ${rate(
-            result.offeredRate,
-          )}",
-        )
-      if (result.shed > 0 || result.lagP99Ms > limits.maxLagP99Ms) {
+      if (result.achievedRate < limits.minAchievedRatio * result.offeredRate) {
+        val offered = rate(result.offeredRate)
+        add("$at achieved ${rate(result.achievedRate)} < ${pct(limits.minAchievedRatio)} of the offered $offered")
+      }
+      if (driverBound(result, limits)) {
         val gc = result.driverGcPauseSeconds?.let { ", its own GC pausing it ${"%.1f".format(it)} s in all" } ?: ""
         add(
-          "$at $DRIVER_BOUND: the load generator, not the proxy, was the limit (send lag p99 ${ms(result.lagP99Ms)}, " +
+          "$at driver-bound: the load generator, not the proxy, was the limit (send lag p99 ${ms(result.lagP99Ms)}, " +
             "${result.shed} scrapes not sent at its in-flight cap$gc)",
         )
       }
     }
+
+  private fun at(result: StepResult) = "[${result.scenario}: ${result.label}]"
 
   /** The fleet's median latency may grow by at most [maxGrowth] from its smallest step to its largest. */
   fun latencyGrowth(
@@ -173,23 +181,21 @@ object Slo {
       }
     }
 
-  /** Churn: each restarted agent served its paths again within [maxRecovery]. */
+  /** Churn: each restarted agent served its paths again within [maxRecovery], infinite for one that never did. */
   fun churnRecovery(
-    recoveries: Map<Int, Duration?>,
+    recoveries: Map<Int, Duration>,
     maxRecovery: Duration,
   ): List<String> =
     buildList {
-      recoveries.filterValues { it == null }.keys.takeIf { it.isNotEmpty() }?.let {
-        add("restarted agents that never served their paths again: ${it.sorted()}")
-      }
-      recoveries
-        .mapNotNull { (agent, took) -> took?.takeIf { it > maxRecovery }?.let { agent to it } }
-        .forEach { (agent, took) -> add("agent $agent took $took to serve its paths again, past $maxRecovery") }
+      val (never, late) = recoveries.filterValues { it > maxRecovery }.toList().partition { it.second.isInfinite() }
+      if (never.isNotEmpty())
+        add("restarted agents that never served their paths again: ${never.map { it.first }.sorted()}")
+      late.forEach { (agent, took) -> add("agent $agent took $took to serve its paths again, past $maxRecovery") }
     }
 
   /** What the proxy holds once every agent has gone: nothing in its maps, and its heap and threads near baseline. */
   fun leaks(
-    maps: Map<String, Double?>,
+    maps: Map<String, Double>,
     heapBytes: Long,
     baselineHeapBytes: Long,
     threadGrowth: List<Pair<String, Int>>,

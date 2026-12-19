@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.load.support.FarmCommand
+import io.prometheus.load.support.TargetMode
 
 class FarmCommandTest : StringSpec() {
   init {
@@ -15,7 +16,7 @@ class FarmCommandTest : StringSpec() {
       val commands =
         [
           FarmCommand.Start(first = 10, count = 5, paths = 20, series = 100, concurrency = 4),
-          FarmCommand.Start(first = 0, count = 1, paths = 1, series = 0, concurrency = 1, inProcess = true),
+          FarmCommand.Start(first = 0, count = 1, paths = 1, series = 0, concurrency = 1, TargetMode.SOURCE),
           FarmCommand.Stop([3, 1, 2]),
           FarmCommand.Restart([7]),
           FarmCommand.Delay(1_000),
@@ -28,7 +29,7 @@ class FarmCommandTest : StringSpec() {
 
     "a start should name how its targets are served" {
       FarmCommand.Start(0, 2, 3, 4, 1).render() shouldBe "start 0 2 3 4 1 http"
-      FarmCommand.Start(0, 2, 3, 4, 1, inProcess = true).render() shouldBe "start 0 2 3 4 1 source"
+      FarmCommand.Start(0, 2, 3, 4, 1, TargetMode.SOURCE).render() shouldBe "start 0 2 3 4 1 source"
     }
 
     "parse should take extra whitespace around a command's words" {

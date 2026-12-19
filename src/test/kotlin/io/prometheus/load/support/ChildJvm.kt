@@ -8,20 +8,13 @@ import jdk.jfr.Recording
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.net.ServerSocket
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
 
 /** What the load harness's child JVMs, the proxy and the agent farms, are launched and measured with. */
 object ChildJvm {
-  private val javaHome = File(System.getProperty("java.home"))
-
-  /** The test JVM's own `java`, so the children run on the same JDK. */
-  val java: String = File(javaHome, "bin/java").path
-
-  /** The JDK's `jcmd`, which forces a child's GC before its heap is read. */
-  val jcmd: String = File(javaHome, "bin/jcmd").path
-
   /**
    * The test JVM's classpath, which the farms run with. Gradle launches the test worker with the whole test runtime
    * classpath, so it holds the agent, Kotest, and these support classes; a farm that can't find its main fails at once.
@@ -29,15 +22,19 @@ object ChildJvm {
   val classpath: String = System.getProperty("java.class.path")
 
   /**
-   * The properties every child JVM starts with: logging at WARN, to stderr, through [logback], and, given a
-   * [recording] file (`LOAD_JFR`), a Flight Recorder recording at its profile settings, which samples where the
-   * threads spend their time and what they allocate and wait on, written there as the JVM exits.
+   * The start of every child's command: the test JVM's own `java`, so the children run on the same JDK, with a [heap]
+   * `-Xmx`, logging at WARN, to stderr, through [logback], and, given a [recording] file (`LOAD_JFR`), a Flight
+   * Recorder recording at its profile settings, which samples where the threads spend their time and what they allocate
+   * and wait on, written there as the JVM exits.
    */
-  fun commonArgs(
+  fun command(
+    heap: String,
     logback: File,
-    recording: File? = null,
+    recording: File?,
   ): List<String> =
     listOfNotNull(
+      tool("java"),
+      "-Xmx$heap",
       "-Dlogback.configurationFile=${logback.absolutePath}",
       "-Dkotlin-logging.logStartupMessage=false",
       recording?.let { "-XX:StartFlightRecording=filename=${it.absolutePath},settings=profile,dumponexit=true" },
@@ -105,15 +102,34 @@ object ChildJvm {
       start()
     }
 
-  /** The last [lines] lines of [log], to explain a child that failed. */
-  fun tail(
-    log: File,
-    lines: Int = TAIL_LINES,
-  ): String =
+  /** What the JDK's `jcmd` answers [command] with, asked of the JVM at [pid]. */
+  fun jcmd(
+    pid: Long,
+    command: String,
+  ): String = output(tool("jcmd"), "$pid", command)
+
+  /** What [command] printed, its errors with the rest, trimmed; it throws, quoting that, when the command failed. */
+  fun output(vararg command: String): String {
+    val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText().trim()
+    check(process.waitFor(OUTPUT_WAIT_SECS, TimeUnit.SECONDS) && process.exitValue() == 0) {
+      "${command.joinToString(" ")} failed: $output"
+    }
+    return output
+  }
+
+  /** Waits for [process], which has been told to stop, to exit, and kills it when it hasn't within a minute. */
+  fun awaitExit(process: Process) {
+    if (!process.waitFor(EXIT_WAIT_SECS, TimeUnit.SECONDS))
+      process.destroyForcibly().waitFor(EXIT_WAIT_SECS, TimeUnit.SECONDS)
+  }
+
+  /** The last lines of [log], to explain a child that failed. */
+  fun tail(log: File): String =
     if (!log.exists())
       "(no log at $log)"
     else
-      "last lines of ${log.name}:\n" + log.readLines().takeLast(lines).joinToString("\n")
+      "last lines of ${log.name}:\n" + log.readLines().takeLast(TAIL_LINES).joinToString("\n")
 
   /** The ports of [ports] something already listens on. */
   fun portsInUse(ports: List<Int>): List<Int> =
@@ -121,5 +137,11 @@ object ChildJvm {
       runCatching { ServerSocket(port).close() }.isFailure
     }
 
+  private fun tool(name: String) = File(System.getProperty("java.home"), "bin/$name").path
+
   private const val TAIL_LINES = 20
+  private const val OUTPUT_WAIT_SECS = 30L
+
+  // Long enough for a JVM recording with LOAD_JFR to write its recording as it exits.
+  private const val EXIT_WAIT_SECS = 60L
 }

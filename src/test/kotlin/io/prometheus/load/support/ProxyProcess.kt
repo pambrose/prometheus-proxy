@@ -2,27 +2,26 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.LOAD_PROXY_ADMIN_PORT
 import io.prometheus.common.TestPorts.LOAD_PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.LOAD_PROXY_HTTP_PORT
 import io.prometheus.common.TestPorts.LOAD_PROXY_METRICS_PORT
+import io.prometheus.containers.support.sampleValue
+import io.prometheus.load.support.LoadHttp.Companion.OK
+import io.prometheus.proxy.ProxyMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
 import java.net.http.HttpResponse.BodyHandlers
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
-import kotlin.time.toJavaDuration
 
 /**
  * The proxy under load: the shipped fat JAR (`prometheus-proxy.jar`), in a JVM of its own so its CPU and heap are its
@@ -33,22 +32,17 @@ class ProxyProcess private constructor(
   private val process: Process,
   private val log: File,
 ) : AutoCloseable {
-  // The JDK's client, which keeps its connections open between calls: Ktor's CIO client opens one for each call and
-  // closes it first, which holds a local port for TIME_WAIT's 30 seconds on macOS, and under load, with every port
-  // so held, the next call can't connect.
-  private val client =
-    HttpClient
-      .newBuilder()
-      .version(HttpClient.Version.HTTP_1_1)
-      .connectTimeout(REQUEST_TIMEOUT.toJavaDuration())
-      .build()
-
-  val pid: Long get() = process.pid()
+  private val http = LoadHttp()
 
   val isAlive: Boolean get() = process.isAlive
 
-  /** The CPU time the proxy's JVM has used, from its `process_cpu_seconds_total`; null if it can't be read. */
-  suspend fun cpu(): Duration? = runCatching { metrics(CPU).value(CPU)?.seconds }.getOrNull()
+  /** The CPU time the proxy's JVM has used; null if it can't be read. */
+  suspend fun cpu(): Duration? = runCatching { sample(CPU).seconds }.getOrNull()
+
+  suspend fun threads(): Int = sample(THREADS).toInt()
+
+  /** What the proxy's own path budget estimates its paths hold, which with auth off are all one identity's. */
+  suspend fun pathBytes(): Double = sample(PATH_BYTES, """{identity="${ProxyMetrics.NO_IDENTITY}"}""")
 
   fun logTail(): String = ChildJvm.tail(log)
 
@@ -58,32 +52,33 @@ class ProxyProcess private constructor(
   /** Whether the admin `/ping` answered 200 within [timeout]. */
   suspend fun ping(timeout: Duration): Boolean =
     withTimeoutOrNull(timeout) {
-      runCatching { get(URI.create(PING_URL), timeout).statusCode() == OK }.getOrDefault(false)
+      runCatching { http.get(PING_URI, timeout, BodyHandlers.discarding()).statusCode() == OK }.getOrDefault(false)
     } ?: false
 
   /**
    * The metric families [names] of the proxy's metrics, and nothing else ([metricsUri]): the whole page holds series
-   * for each path, hundreds of MiB at the large profile's 99,000, which parsed whole took the driver's heap, and served
-   * whole, over and over, a share of the proxy's CPU the run would then measure.
+   * for each path, hundreds of MiB at the large profile's 99,000, more than the driver's heap has room for, and serving
+   * it over and over would be a share of the proxy's CPU the run would then measure.
    */
-  suspend fun metrics(vararg names: String): MetricsText =
-    get(metricsUri(names.toList()), REQUEST_TIMEOUT).let { response ->
+  suspend fun metrics(names: List<String>): String =
+    http.get(metricsUri(names), REQUEST_TIMEOUT, BodyHandlers.ofString()).let { response ->
       check(response.statusCode() == OK) { "the proxy's metrics answered ${response.statusCode()}" }
-      MetricsText(response.body())
+      response.body()
     }
+
+  // The value of [family]'s sample with [labels], as the page writes them.
+  private suspend fun sample(
+    family: String,
+    labels: String = "",
+  ): Double = metrics([family]).sampleValue(family + labels)
 
   /**
    * The size of the proxy's whole metrics page, as Prometheus scraping the proxy gets it, read a buffer at a time and
-   * never held; null if it can't be read within [timeout].
+   * never held; null if it can't be read within [PAGE_TIMEOUT].
    */
-  suspend fun metricsPageSize(timeout: Duration = PAGE_TIMEOUT): PageSize? =
+  suspend fun metricsPageSize(): PageSize? =
     runCatching {
-      val response =
-        client
-          .sendAsync(
-            HttpRequest.newBuilder(URI.create(METRICS_URL)).timeout(timeout.toJavaDuration()).build(),
-            BodyHandlers.ofInputStream(),
-          ).await()
+      val response = http.get(URI.create(METRICS_URL), PAGE_TIMEOUT, BodyHandlers.ofInputStream())
       withContext(Dispatchers.IO) {
         response.body().use { body ->
           check(response.statusCode() == OK) { "the proxy's metrics answered ${response.statusCode()}" }
@@ -107,68 +102,42 @@ class ProxyProcess private constructor(
     val lines: Long,
   )
 
-  private suspend fun get(
-    uri: URI,
-    timeout: Duration,
-  ) = client.sendAsync(
-      HttpRequest.newBuilder(uri).timeout(timeout.toJavaDuration()).build(),
-      BodyHandlers.ofString(),
-    ).await()
-
-  /** The heap in use, without a GC first. */
-  suspend fun heapBytes(): Long = heapBytes(metrics(HEAP))
-
   /** The heap in use right after a full GC, which `jcmd` asks the proxy's JVM for: what the proxy holds on to. */
   suspend fun heapAfterGc(): Long {
     jcmd("GC.run")
-    return heapBytes()
+    return sample(HEAP, """{area="heap"}""").toLong()
   }
 
   /** The proxy's threads, by [threadGroups]. */
   suspend fun threadGroups(): Map<String, Int> = threadGroups(jcmd("Thread.print"))
 
   private suspend fun jcmd(command: String): String =
-    withContext(Dispatchers.IO) {
-      val jcmd = ProcessBuilder(ChildJvm.jcmd, "$pid", command).redirectErrorStream(true).start()
-      val output = jcmd.inputStream.bufferedReader().readText()
-      check(jcmd.waitFor(JCMD_TIMEOUT_SECS, TimeUnit.SECONDS) && jcmd.exitValue() == 0) {
-        "jcmd $command failed: $output"
-      }
-      output
-    }
+    withContext(Dispatchers.IO) { ChildJvm.jcmd(process.pid(), command) }
 
-  suspend fun threads(): Int =
-    requireNotNull(metrics(THREADS).value(THREADS)) { "the proxy's metrics have no $THREADS" }.toInt()
-
-  /** Stops the proxy, as SIGTERM does, and kills it if it hasn't stopped within a few seconds. */
+  /** Stops the proxy, as SIGTERM does, and kills it if it doesn't ([ChildJvm.awaitExit]). */
   override fun close() {
     process.destroy()
-    if (!process.waitFor(STOP_WAIT_SECS, TimeUnit.SECONDS))
-      process.destroyForcibly().waitFor(STOP_WAIT_SECS, TimeUnit.SECONDS)
+    ChildJvm.awaitExit(process)
   }
 
   companion object {
-    const val HTTP_BASE = "http://127.0.0.1:$LOAD_PROXY_HTTP_PORT"
-    const val AGENT_ENDPOINT = "127.0.0.1:$LOAD_PROXY_AGENT_PORT"
-    private const val PING_URL = "http://127.0.0.1:$LOAD_PROXY_ADMIN_PORT/ping"
-    private const val METRICS_URL = "http://127.0.0.1:$LOAD_PROXY_METRICS_PORT/metrics"
+    const val HTTP_BASE = "http://$LOOPBACK_HOST:$LOAD_PROXY_HTTP_PORT"
+    const val AGENT_ENDPOINT = "$LOOPBACK_HOST:$LOAD_PROXY_AGENT_PORT"
+    private val PING_URI = URI.create("http://$LOOPBACK_HOST:$LOAD_PROXY_ADMIN_PORT/ping")
+    private const val METRICS_URL = "http://$LOOPBACK_HOST:$LOAD_PROXY_METRICS_PORT/metrics"
     private const val HEAP = "jvm_memory_used_bytes"
     private const val THREADS = "jvm_threads_current"
     private const val CPU = "process_cpu_seconds_total"
-    private const val OK = 200
+    private const val PATH_BYTES = "proxy_identity_path_bytes"
     private const val NEWLINE = '\n'.code.toByte()
     private const val PAGE_BUFFER = 64 * 1024
     private val PAGE_TIMEOUT = 120.seconds
     private const val ERROR_LINE = " ERROR ["
-    private const val JCMD_TIMEOUT_SECS = 30L
-
-    // Long enough for a JVM recording with LOAD_JFR to write its recording as it exits.
-    private const val STOP_WAIT_SECS = 60L
     private val REQUEST_TIMEOUT = 5.seconds
     private val START_TIMEOUT = 60.seconds
 
-    /** The fat JAR `./gradlew proxyJar` builds, which `make load-tests` builds first. */
-    val JAR = File("build/libs/prometheus-proxy.jar")
+    // The fat JAR `./gradlew proxyJar` builds, which `make load-tests` builds first.
+    private val JAR = File("build/libs/prometheus-proxy.jar")
 
     /** The ports the proxy binds, which must be free before it starts. */
     val PORTS: List<Int> = [LOAD_PROXY_HTTP_PORT, LOAD_PROXY_AGENT_PORT, LOAD_PROXY_ADMIN_PORT, LOAD_PROXY_METRICS_PORT]
@@ -177,13 +146,13 @@ class ProxyProcess private constructor(
     private val SETTINGS: List<String> =
       [
         "-Dproxy.http.port=$LOAD_PROXY_HTTP_PORT",
-        "-Dproxy.http.host=127.0.0.1",
+        "-Dproxy.http.host=$LOOPBACK_HOST",
         "-Dproxy.agent.port=$LOAD_PROXY_AGENT_PORT",
         "-Dproxy.admin.enabled=true",
-        "-Dproxy.admin.host=127.0.0.1",
+        "-Dproxy.admin.host=$LOOPBACK_HOST",
         "-Dproxy.admin.port=$LOAD_PROXY_ADMIN_PORT",
         "-Dproxy.metrics.enabled=true",
-        "-Dproxy.metrics.host=127.0.0.1",
+        "-Dproxy.metrics.host=$LOOPBACK_HOST",
         "-Dproxy.metrics.port=$LOAD_PROXY_METRICS_PORT",
         "-Dproxy.metrics.standardExportsEnabled=true",
         "-Dproxy.metrics.memoryPoolsExportsEnabled=true",
@@ -222,27 +191,18 @@ class ProxyProcess private constructor(
       return URI.create("$METRICS_URL?$query")
     }
 
-    private fun heapBytes(metrics: MetricsText): Long =
-      requireNotNull(metrics.sum(HEAP, mapOf("area" to "heap"))) { "the proxy's metrics have no $HEAP{area=\"heap\"}" }
-        .toLong()
-
-    /**
-     * Starts the proxy from [jar] with a [heap] `-Xmx`, recording it in `proxy.jfr` when [record] is set, and returns
-     * once its `/ping` answers.
-     */
+    /** Starts the proxy, recording it in `proxy.jfr` when [record] is set, and returns once its `/ping` answers. */
     suspend fun start(
-      jar: File,
       heap: String,
       reportDir: File,
       logback: File,
       record: Boolean = false,
     ): ProxyProcess {
-      require(jar.exists()) { "${jar.path} is missing; `make load-tests` builds it first (./gradlew proxyJar)" }
+      require(JAR.exists()) { "${JAR.path} is missing; `make load-tests` builds it first (./gradlew proxyJar)" }
       val log = File(reportDir, "proxy.log")
       val command =
-        listOf(ChildJvm.java, "-Xmx$heap") +
-          ChildJvm.commonArgs(logback, File(reportDir, "proxy.jfr").takeIf { record }) +
-          listOf("-jar", jar.path) + SETTINGS
+        ChildJvm.command(heap, logback, File(reportDir, "proxy.jfr").takeIf { record }) +
+          listOf("-jar", JAR.path) + SETTINGS
       val process =
         ProcessBuilder(command)
           .redirectErrorStream(true)

@@ -25,12 +25,10 @@ import kotlin.time.Duration.Companion.seconds
 
 class FarmProcessTest : StringSpec() {
   init {
-    "send should write the command and return what the farm's ok reply says it did" {
-      FakeFarm { line ->
-          if (line.startsWith("start")) [FarmCommand.ok("start", "5 1.2s")] else okTo(line)
-        }.use { farm ->
+    "send should write the command and return what the farm's ok reply carries" {
+      FakeFarm { line -> if (line.startsWith("start")) [FarmCommand.ok("start", "done")] else okTo(line) }.use { farm ->
         farmProcess(farm).use { process ->
-          process.send(FarmCommand.Start(0, 5, 10, 100, 1), 5.seconds) shouldBe "5 1.2s"
+          process.send(FarmCommand.Start(0, 5, 10, 100, 1), 5.seconds) shouldBe "done"
           farm.received.first() shouldBe "start 0 5 10 100 1 http"
         }
       }
@@ -87,7 +85,7 @@ class FarmProcessTest : StringSpec() {
     "close should have a running farm quit, and wait for it to exit" {
       FakeFarm(::okTo).use { farm ->
         val process = mockProcess(farm)
-        FarmProcess(0, PORT, process, tempfile()).close()
+        FarmProcess(0, process, tempfile()).close()
         eventually(5.seconds) { farm.received.toList() shouldBe listOf("quit") }
         verify { process.waitFor(any(), TimeUnit.SECONDS) }
         verify(exactly = 0) { process.destroyForcibly() }
@@ -97,7 +95,7 @@ class FarmProcessTest : StringSpec() {
     "a farm that has exited should fail a command, and close should kill nothing it can't" {
       FakeFarm(::okTo).use { farm ->
         val process = mockProcess(farm, alive = false)
-        val farmProcess = FarmProcess(0, PORT, process, tempfile())
+        val farmProcess = FarmProcess(0, process, tempfile())
         shouldThrow<IllegalStateException> { farmProcess.send(FarmCommand.Cpu, 1.seconds) }.message shouldContain
           "has exited"
         farmProcess.close()
@@ -109,7 +107,7 @@ class FarmProcessTest : StringSpec() {
       FakeFarm(::okTo).use { farm ->
         val process = mockProcess(farm)
         every { process.waitFor(any(), any()) } returns false
-        FarmProcess(0, PORT, process, tempfile()).close()
+        FarmProcess(0, process, tempfile()).close()
         verify { process.destroyForcibly() }
       }
     }
@@ -118,7 +116,7 @@ class FarmProcessTest : StringSpec() {
   private fun farmProcess(
     farm: FakeFarm,
     log: java.io.File = tempfile(),
-  ) = FarmProcess(0, PORT, mockProcess(farm), log)
+  ) = FarmProcess(0, mockProcess(farm), log)
 
   // A farm's process, its stdin and stdout the fake farm's pipes.
   private fun mockProcess(
@@ -164,7 +162,6 @@ class FarmProcessTest : StringSpec() {
   }
 
   private companion object {
-    const val PORT = 1
     const val PIPE_BYTES = 64 * 1024
     const val JOIN_MILLIS = 5_000L
 

@@ -3,14 +3,16 @@
 package io.prometheus.load.support
 
 /**
- * The commands the test JVM sends an agent farm ([AgentFarm]) on its stdin, one a line. The farm answers each on its
- * stdout with a line that starts with [REPLY_PREFIX], then `ok <verb>` and what it did, or `err <verb>` and why, so the
- * reply can't be mistaken for anything else a library prints there.
+ * The commands the test JVM sends an agent farm ([AgentFarm]) on its stdin, one a line: a [verb], then its [args]. The
+ * farm answers each on its stdout with a line that starts with [REPLY_PREFIX], then `ok <verb>`, with the CPU time for
+ * [Cpu], or `err <verb>` and why, so the reply can't be mistaken for anything else a library prints there.
  */
-sealed interface FarmCommand {
-  val verb: String
-
-  fun render(): String
+sealed class FarmCommand(
+  val verb: String,
+  private val args: List<Any> = [],
+) {
+  /** The line that sends this command, which [parse] reads back. */
+  fun render(): String = (listOf(verb) + args).joinToString(" ")
 
   /** Starts agents [first] to [first] + [count] - 1, each serving [paths] paths of [series] series. */
   data class Start(
@@ -19,73 +21,43 @@ sealed interface FarmCommand {
     val paths: Int,
     val series: Int,
     val concurrency: Int,
-    val inProcess: Boolean = false,
-  ) : FarmCommand {
-    override val verb get() = START
-
-    override fun render() = "$START $first $count $paths $series $concurrency ${if (inProcess) SOURCE else HTTP}"
-  }
+    val targets: TargetMode = TargetMode.HTTP,
+  ) : FarmCommand(START, [first, count, paths, series, concurrency, targets.word])
 
   /** Stops [agents], each shut down as an app stops its embedded agent. */
   data class Stop(
     val agents: List<Int>,
-  ) : FarmCommand {
-    override val verb get() = STOP
-
-    override fun render() = "$STOP ${agents.joinToString(" ")}"
-  }
+  ) : FarmCommand(STOP, agents)
 
   /** Stops [agents] and starts each again with the same paths, at once: a rolling restart of part of the fleet. */
   data class Restart(
     val agents: List<Int>,
-  ) : FarmCommand {
-    override val verb get() = RESTART
-
-    override fun render() = "$RESTART ${agents.joinToString(" ")}"
-  }
+  ) : FarmCommand(RESTART, agents)
 
   /** Has every target answer after [millis], to make slow exporters. */
   data class Delay(
     val millis: Long,
-  ) : FarmCommand {
-    override val verb get() = DELAY
-
-    override fun render() = "$DELAY $millis"
-  }
+  ) : FarmCommand(DELAY, [millis])
 
   /** Asks for the CPU time the farm's JVM has used, in nanoseconds, which its reply carries. */
-  data object Cpu : FarmCommand {
-    override val verb get() = CPU
-
-    override fun render() = CPU
-  }
+  data object Cpu : FarmCommand(CPU)
 
   /** Stops every agent. */
-  data object StopAll : FarmCommand {
-    override val verb get() = STOP_ALL
-
-    override fun render() = STOP_ALL
-  }
+  data object StopAll : FarmCommand(STOP_ALL)
 
   /** Stops every agent and exits, as the farm also does when its stdin closes. */
-  data object Quit : FarmCommand {
-    override val verb get() = QUIT
-
-    override fun render() = QUIT
-  }
+  data object Quit : FarmCommand(QUIT)
 
   companion object {
     const val REPLY_PREFIX = "LOADFARM "
     const val READY = "ready"
-    const val START = "start"
-    const val STOP = "stop"
-    const val RESTART = "restart"
-    const val DELAY = "delay"
-    const val STOP_ALL = "stopall"
-    const val CPU = "cpu"
-    const val QUIT = "quit"
-    private const val HTTP = "http"
-    private const val SOURCE = "source"
+    private const val START = "start"
+    private const val STOP = "stop"
+    private const val RESTART = "restart"
+    private const val DELAY = "delay"
+    private const val STOP_ALL = "stopall"
+    private const val CPU = "cpu"
+    private const val QUIT = "quit"
     private const val START_ARGS = 6
 
     /** The command [line] holds. */
@@ -96,10 +68,9 @@ sealed interface FarmCommand {
       return when (words.first()) {
         START -> {
           require(args.size == START_ARGS) { "start takes $START_ARGS arguments: $line" }
-          val target = args.last()
-          require(target == HTTP || target == SOURCE) { "start's target is http or source: $line" }
+          val targets = requireNotNull(TargetMode.of(args.last())) { "start's target is http or source: $line" }
           val n = ints(args.dropLast(1), line)
-          Start(n[0], n[1], n[2], n[3], n[4], inProcess = target == SOURCE)
+          Start(n[0], n[1], n[2], n[3], n[4], targets)
         }
 
         STOP -> {

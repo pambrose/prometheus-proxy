@@ -43,17 +43,17 @@ class AgentFarmTest : StringSpec() {
         val replies = serve(farm, "delay 0", "", "cpu", "stop 5", "restart 5", "launch", "stopall")
         replies.size shouldBe 7
         replies[0] shouldBe FarmCommand.ok(FarmCommand.READY)
-        replies[1] shouldBe FarmCommand.ok("delay", "0")
+        replies[1] shouldBe FarmCommand.ok("delay")
         replies[2] shouldStartWith "${FarmCommand.REPLY_PREFIX}ok cpu "
         replies[2].substringAfterLast(' ').toLong() shouldBeGreaterThan 0L
-        replies[3] shouldStartWith "${FarmCommand.REPLY_PREFIX}ok stop 1 "
+        replies[3] shouldBe FarmCommand.ok("stop")
         replies[4] shouldBe
           FarmCommand.err(
             "restart",
             "IllegalStateException: 1 of 1 failed; first: IllegalArgumentException: agent 5 isn't running",
           )
         replies[5] shouldBe FarmCommand.err("launch", "IllegalArgumentException: unknown command: launch")
-        replies[6] shouldStartWith "${FarmCommand.REPLY_PREFIX}ok stopall 0 "
+        replies[6] shouldBe FarmCommand.ok("stopall")
       }
     }
 
@@ -61,7 +61,7 @@ class AgentFarmTest : StringSpec() {
       Farm(LOAD_FARM_TEST_PORT, "127.0.0.1:1").use { farm ->
         val replies = serve(farm, "quit", "cpu")
         replies.size shouldBe 2
-        replies[1] shouldStartWith "${FarmCommand.REPLY_PREFIX}ok quit 0 "
+        replies[1] shouldBe FarmCommand.ok("quit")
       }
     }
 

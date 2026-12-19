@@ -44,9 +44,9 @@ class LoadReportTest : StringSpec() {
 
     "a run stopped part way, or filtered, should name the scenarios it didn't run" {
       val report = report()
-      SCENARIOS.dropLast(2).forEach { report.add(ScenarioResult(it, [step()], [])) }
+      SCENARIOS.dropLast(2).forEach { report.add(ScenarioResult(it.name, [step()], [])) }
       report.markdown() shouldContain "**Result: PASS** (7 of 7 scenarios passed). Not run: Agent Concurrency, No Leaks"
-      SCENARIOS.takeLast(2).forEach { report.add(ScenarioResult(it, [step()], [])) }
+      SCENARIOS.takeLast(2).forEach { report.add(ScenarioResult(it.name, [step()], [])) }
       report.markdown() shouldContain "**Result: PASS** (9 of 9 scenarios passed)\n"
     }
 
@@ -86,6 +86,13 @@ class LoadReportTest : StringSpec() {
       markdown shouldContain """    x-axis "agents" ["10", "50"]"""
       markdown shouldContain "    line [1.50, 2.00]\n    line [10.0, 120]"
       markdown shouldContain "Lines, in order: p50, p99."
+    }
+
+    "a chart of one step, which has no line to draw, should be left out" {
+      val report = report()
+      val chart = Chart("Latency by Fleet Size", "agents", ["10"], "ms", ["p50" to [1.5]])
+      report.add(ScenarioResult("Fleet Ladder", [step()], [], charts = [chart]))
+      report.markdown() shouldNotContain "mermaid"
     }
 
     "a pipe or line break in a finding should not break the table" {

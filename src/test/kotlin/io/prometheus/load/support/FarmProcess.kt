@@ -16,8 +16,7 @@ import kotlin.time.Duration.Companion.seconds
  * One command at a time: each waits for its reply.
  */
 class FarmProcess internal constructor(
-  val index: Int,
-  val port: Int,
+  private val index: Int,
   private val process: Process,
   private val log: File,
 ) : AutoCloseable {
@@ -39,14 +38,10 @@ class FarmProcess internal constructor(
     }
   }
 
-  val pid: Long get() = process.pid()
-
-  val isAlive: Boolean get() = process.isAlive
-
   /** The CPU time the farm's JVM has used, as it reports it; null if it can't. */
-  fun cpu(): Duration? = runCatching { send(FarmCommand.Cpu, CPU_TIMEOUT).trim().toLong().nanoseconds }.getOrNull()
+  fun cpu(): Duration? = runCatching { send(FarmCommand.Cpu, CPU_TIMEOUT).toLong().nanoseconds }.getOrNull()
 
-  /** Sends [command] and returns what the farm's `ok` reply says it did; throws on an `err` reply or none. */
+  /** Sends [command] and returns what the farm's `ok` reply carries, if anything; throws on an `err` reply or none. */
   @Synchronized
   fun send(
     command: FarmCommand,
@@ -59,7 +54,7 @@ class FarmProcess internal constructor(
     return awaitReply(command.verb, timeout)
   }
 
-  internal fun awaitReply(
+  private fun awaitReply(
     verb: String,
     timeout: Duration,
   ): String {
@@ -71,12 +66,11 @@ class FarmProcess internal constructor(
     return words.getOrElse(2) { "" }
   }
 
-  /** Has the farm stop its agents and exit, and kills it if it doesn't within a few seconds. */
+  /** Has the farm stop its agents and exit, and kills it if it doesn't ([ChildJvm.awaitExit]). */
   override fun close() {
     if (process.isAlive) runCatching { send(FarmCommand.Quit, QUIT_TIMEOUT) }
     runCatching { writer.close() }
-    if (!process.waitFor(EXIT_WAIT_SECS, TimeUnit.SECONDS))
-      process.destroyForcibly().waitFor(EXIT_WAIT_SECS, TimeUnit.SECONDS)
+    ChildJvm.awaitExit(process)
   }
 
   companion object {
@@ -85,9 +79,6 @@ class FarmProcess internal constructor(
     private val READY_TIMEOUT = 60.seconds
     private val QUIT_TIMEOUT = 60.seconds
     private val CPU_TIMEOUT = 10.seconds
-
-    // Long enough for a farm recording with LOAD_JFR to write its recording as it exits.
-    private const val EXIT_WAIT_SECS = 60L
 
     /**
      * Starts farm [index], its target server on [port], its agents connecting to [proxyEndpoint], recording it in
@@ -104,14 +95,13 @@ class FarmProcess internal constructor(
     ): FarmProcess {
       val log = File(reportDir, "farm-$index.log")
       val command =
-        listOf(ChildJvm.java, "-Xmx$heap") +
-          ChildJvm.commonArgs(logback, File(reportDir, "farm-$index.jfr").takeIf { record }) +
+        ChildJvm.command(heap, logback, File(reportDir, "farm-$index.jfr").takeIf { record }) +
           listOf("-cp", ChildJvm.classpath, MAIN, "$port", proxyEndpoint)
       val process =
         ProcessBuilder(command)
           .redirectError(ProcessBuilder.Redirect.appendTo(log))
           .start()
-      val farm = FarmProcess(index, port, process, log)
+      val farm = FarmProcess(index, process, log)
       runCatching { farm.awaitReply(FarmCommand.READY, READY_TIMEOUT) }.onFailure {
         farm.close()
         throw IllegalStateException("farm $index didn't start: ${it.message}", it)

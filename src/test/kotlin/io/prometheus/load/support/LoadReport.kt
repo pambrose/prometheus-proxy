@@ -15,7 +15,6 @@ import java.lang.management.ManagementFactory
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.TimeUnit
 
 /** A chart of one scenario's steps, drawn in the report as a Mermaid `xychart-beta`, one line per series. */
 data class Chart(
@@ -47,11 +46,9 @@ class LoadReport(
   val dir: File,
   private val environment: List<Pair<String, String>> = environment(profile),
   // The scenarios a whole run takes, so a report of a run stopped part way, or filtered, names those it didn't.
-  private val planned: List<String> = SCENARIOS,
+  private val planned: List<String> = SCENARIOS.map { it.name },
 ) {
   private val scenarios = mutableListOf<ScenarioResult>()
-
-  val results: List<ScenarioResult> @Synchronized get() = scenarios.toList()
 
   @Synchronized
   fun add(result: ScenarioResult) {
@@ -114,7 +111,8 @@ class LoadReport(
       appendLine("|---|--:|--:|--:|--:|--:|--:|--:|--:|---|--:|--:|---|")
       s.steps.forEach { appendLine(row(it)) }
     }
-    s.charts.forEach { appendChart(it) }
+    // One step makes no line to draw.
+    s.charts.filter { it.xs.size > 1 }.forEach { appendChart(it) }
   }
 
   private fun row(r: StepResult): String {
@@ -202,7 +200,6 @@ class LoadReport(
 
     const val REPORT_FILE = "report.md"
     const val RESULTS_FILE = "results.json"
-    private const val GIT_TIMEOUT_SECS = 10L
     private const val BYTES_PER_GIB = 1024.0 * 1024 * 1024
 
     /** `build/reports/load/<profile>-<time>`, under [root]. */
@@ -255,15 +252,9 @@ class LoadReport(
     // The checkout's commit, marked when it has changes of its own.
     private fun commit(): String =
       runCatching {
-        val head = git("rev-parse", "--short", "HEAD")
-        if (git("status", "--porcelain").isBlank()) head else "$head (with uncommitted changes)"
+        val head = ChildJvm.output("git", "rev-parse", "--short", "HEAD")
+        val changes = ChildJvm.output("git", "status", "--porcelain")
+        if (changes.isEmpty()) head else "$head (with uncommitted changes)"
       }.getOrDefault("unknown")
-
-    private fun git(vararg args: String): String {
-      val process = ProcessBuilder(["git"] + args.toList()).redirectErrorStream(true).start()
-      val output = process.inputStream.bufferedReader().readText().trim()
-      check(process.waitFor(GIT_TIMEOUT_SECS, TimeUnit.SECONDS) && process.exitValue() == 0) { output }
-      return output
-    }
   }
 }

@@ -12,7 +12,12 @@ import io.ktor.server.routing.routing
 import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.MetricsSource
 import io.prometheus.agent.embeddedAgent
+import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.shownSummary
+import io.prometheus.common.startAndAwaitReady
+import io.prometheus.metrics.expositionformats.PrometheusTextFormatWriter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import java.io.BufferedReader
 import java.io.PrintStream
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +26,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 /**
  * An agent farm: a JVM that runs many embedded agents, each started with the public `embeddedAgent { }` API as an app
@@ -39,8 +43,7 @@ fun main(args: Array<String>) {
 
 /** The names, URLs, and bodies of the farms' targets, which the test JVM builds its scrapes and checks from. */
 object FarmTargets {
-  const val LOOPBACK = "127.0.0.1"
-  const val CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+  const val CONTENT_TYPE: String = PrometheusTextFormatWriter.CONTENT_TYPE
 
   fun agentName(agent: Int) = "load-agent-$agent"
 
@@ -78,24 +81,17 @@ object FarmTargets {
   ) = filler + sentinel(agent, path) + "\n"
 }
 
-/** What a farm runs one agent with, kept so a restart starts it again the same way. */
-data class FarmAgentSpec(
-  val index: Int,
-  val paths: Int,
-  val series: Int,
-  val concurrency: Int,
-  val inProcess: Boolean,
-)
-
 internal class Farm(
   private val targetPort: Int,
   private val proxyEndpoint: String,
 ) : AutoCloseable {
+  // An agent, with the command that started it, so a restart starts it again the same way.
   private class Running(
-    val spec: FarmAgentSpec,
+    val started: FarmCommand.Start,
     val info: EmbeddedAgentInfo,
   )
 
+  private val targetBase = "http://$LOOPBACK_HOST:$targetPort"
   private val agents = ConcurrentHashMap<Int, Running>()
   private val fillers = ConcurrentHashMap<Int, String>()
 
@@ -106,7 +102,7 @@ internal class Farm(
   private val pool = Executors.newFixedThreadPool(LIFECYCLE_THREADS)
 
   private val server =
-    embeddedServer(CIO, port = targetPort, host = FarmTargets.LOOPBACK) {
+    embeddedServer(CIO, port = targetPort, host = LOOPBACK_HOST) {
       routing {
         get("/t/{series}/{agent}/{path}") {
           val series = call.parameters["series"]?.toIntOrNull() ?: 0
@@ -122,15 +118,18 @@ internal class Farm(
     input: BufferedReader,
     out: PrintStream,
   ) {
-    server.start(wait = false)
+    runBlocking { server.startAndAwaitReady() }
     out.println(FarmCommand.ok(FarmCommand.READY))
     out.flush()
     for (line in input.lineSequence().filterNot { it.isBlank() }) {
       val command = runCatching { FarmCommand.parse(line) }
       val reply =
         command.fold(
-          onSuccess = { runCatching { handle(it) }.getOrElse { e -> FarmCommand.err(it.verb, describe(e)) } },
-          onFailure = { FarmCommand.err(line.trim().substringBefore(' '), describe(it)) },
+          onSuccess = {
+            runCatching { handle(it) }
+              .fold({ detail -> FarmCommand.ok(it.verb, detail) }, { e -> FarmCommand.err(it.verb, e.shownSummary) })
+          },
+          onFailure = { FarmCommand.err(line.trim().substringBefore(' '), it.shownSummary) },
         )
       out.println(reply)
       out.flush()
@@ -138,82 +137,75 @@ internal class Farm(
     }
   }
 
-  private fun handle(command: FarmCommand): String =
+  // Does what [command] says, and returns what its ok reply carries: the CPU time for Cpu, nothing for the rest.
+  private fun handle(command: FarmCommand): String {
     when (command) {
       is FarmCommand.Start -> {
-        val specs =
-          (command.first until command.first + command.count).map {
-            FarmAgentSpec(it, command.paths, command.series, command.concurrency, command.inProcess)
-          }
-        val took = timed { inParallel(specs) { start(it) } }
-        FarmCommand.ok(command.verb, "${specs.size} $took")
+        inParallel((command.first until command.first + command.count).toList()) { start(it, command) }
       }
 
       is FarmCommand.Stop -> {
-        val took = timed { inParallel(command.agents) { stop(it) } }
-        FarmCommand.ok(command.verb, "${command.agents.size} $took")
+        inParallel(command.agents) { stop(it) }
       }
 
       is FarmCommand.Restart -> {
-        val took =
-          timed {
-            inParallel(command.agents) { agent ->
-              val running = requireNotNull(agents[agent]) { "agent $agent isn't running" }
-              stop(agent)
-              start(running.spec)
-            }
-          }
-        FarmCommand.ok(command.verb, "${command.agents.size} $took")
+        inParallel(command.agents) { agent ->
+          val running = requireNotNull(agents[agent]) { "agent $agent isn't running" }
+          stop(agent)
+          start(agent, running.started)
+        }
       }
 
       is FarmCommand.Delay -> {
         delayMillis = command.millis
-        FarmCommand.ok(command.verb, "${command.millis}")
       }
 
       FarmCommand.Cpu -> {
-        FarmCommand.ok(command.verb, "${ChildJvm.ownCpu().inWholeNanoseconds}")
+        return "${ChildJvm.ownCpu().inWholeNanoseconds}"
       }
 
       FarmCommand.StopAll, FarmCommand.Quit -> {
-        val all = agents.keys.toList()
-        val took = timed { inParallel(all) { stop(it) } }
-        FarmCommand.ok(command.verb, "${all.size} $took")
+        stopAll()
       }
     }
+    return ""
+  }
 
-  private fun start(spec: FarmAgentSpec) {
-    require(!agents.containsKey(spec.index)) { "agent ${spec.index} is already running" }
+  private fun start(
+    agent: Int,
+    command: FarmCommand.Start,
+  ) {
+    require(!agents.containsKey(agent)) { "agent $agent is already running" }
     val config =
       embeddedAgent {
-        name = FarmTargets.agentName(spec.index)
+        name = FarmTargets.agentName(agent)
         proxy = proxyEndpoint
-        repeat(spec.paths) { p ->
-          val proxyPath = FarmTargets.pathName(spec.index, p)
-          if (spec.inProcess)
-            source(proxyPath, inProcessSource(spec, p))
-          else
-            path(
-              proxyPath,
-              "http://${FarmTargets.LOOPBACK}:$targetPort${FarmTargets.targetPath(spec.series, spec.index, p)}",
-            )
+        repeat(command.paths) { p ->
+          val proxyPath = FarmTargets.pathName(agent, p)
+          when (command.targets) {
+            TargetMode.SOURCE -> source(proxyPath, inProcessSource(command.series, agent, p))
+            TargetMode.HTTP -> path(proxyPath, targetBase + FarmTargets.targetPath(command.series, agent, p))
+          }
         }
-        setting("http.maxConcurrentClients", spec.concurrency)
+        setting("http.maxConcurrentClients", command.concurrency)
       }
-    agents[spec.index] = Running(spec, config.start(logBanner = false))
+    agents[agent] = Running(command, config.start(logBanner = false))
   }
 
   private fun stop(agent: Int) {
     agents.remove(agent)?.info?.shutdown()
   }
 
+  private fun stopAll() = inParallel(agents.keys.toList()) { stop(it) }
+
   // A path served in-process, as an app's registry is: the same body as the target server's, after the same delay.
   private fun inProcessSource(
-    spec: FarmAgentSpec,
+    series: Int,
+    agent: Int,
     path: Int,
   ) = MetricsSource { _, _, out ->
     delayMillis.takeIf { it > 0 }?.let { Thread.sleep(it) }
-    out.write(body(spec.series, spec.index, path).toByteArray())
+    out.write(body(series, agent, path).toByteArray())
     FarmTargets.CONTENT_TYPE
   }
 
@@ -237,17 +229,11 @@ internal class Farm(
       }
     }
     if (failures.isNotEmpty())
-      throw IllegalStateException("${failures.size} of ${items.size} failed; first: ${describe(failures.first())}")
-  }
-
-  private fun timed(block: () -> Unit): Long {
-    val started = TimeSource.Monotonic.markNow()
-    block()
-    return started.elapsedNow().inWholeMilliseconds
+      throw IllegalStateException("${failures.size} of ${items.size} failed; first: ${failures.first().shownSummary}")
   }
 
   override fun close() {
-    runCatching { inParallel(agents.keys.toList()) { stop(it) } }
+    runCatching { stopAll() }
     server.stop(SERVER_GRACE_MILLIS, SERVER_TIMEOUT_MILLIS)
     pool.shutdownNow()
     pool.awaitTermination(SERVER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
@@ -257,7 +243,5 @@ internal class Farm(
     const val LIFECYCLE_THREADS = 16
     const val SERVER_GRACE_MILLIS = 100L
     const val SERVER_TIMEOUT_MILLIS = 2_000L
-
-    fun describe(e: Throwable) = "${e::class.simpleName}: ${e.message}"
   }
 }

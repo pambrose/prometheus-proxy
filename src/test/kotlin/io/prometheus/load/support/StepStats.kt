@@ -2,6 +2,9 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.Utils.causeChain
+import io.prometheus.common.summary
+import io.prometheus.load.support.LoadHttp.Companion.OK
 import org.HdrHistogram.ConcurrentHistogram
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.LongAdder
@@ -88,7 +91,6 @@ class StepStats {
     )
 
   companion object {
-    const val OK = 200
     private const val MESSAGE_LENGTH = 80
     private const val MAX_CAUSES = 8
 
@@ -97,12 +99,12 @@ class StepStats {
      * leaves off the exception it throws, named by the cause's class when that isn't [e]'s, and cut short.
      */
     fun describe(e: Throwable): String {
-      val said = generateSequence(e) { it.cause }.take(MAX_CAUSES).firstOrNull { !it.message.isNullOrBlank() }
+      val said = e.causeChain().take(MAX_CAUSES).firstOrNull { !it.message.isNullOrBlank() }
       val text =
         when {
           said == null -> ""
           said::class == e::class -> said.message.orEmpty()
-          else -> "${said::class.simpleName}: ${said.message}"
+          else -> said.summary { it }
         }
       return text.replace(Regex("\\s+"), " ").take(MESSAGE_LENGTH)
     }

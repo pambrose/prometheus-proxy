@@ -4,14 +4,15 @@ package io.prometheus.load.support
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.TestPorts.LOAD_TARGET_BASE_PORT
+import io.prometheus.containers.support.sampleValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import jdk.jfr.Recording
 import java.io.File
+import java.net.URI
 import kotlin.concurrent.thread
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -20,14 +21,13 @@ import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 
 /**
- * One load run: the proxy process, the agent farms, the driver, and the report, shared by the scenarios
- * ([Scenarios.kt][fleetLadder]) in the order the spec runs them. It starts agents on the farms in blocks, a farm at a
- * time filling up to [LoadProfile.agentsPerFarm] before the next is launched, and knows which agents are running, so
- * it can wait for the proxy to show them all registered and build the scrapes of their paths.
+ * One load run: the proxy process, the agent farms, the driver, and the report, shared by the scenarios ([SCENARIOS])
+ * in the order the spec runs them. It starts agents on the farms in blocks, a farm at a time filling up to
+ * [LoadProfile.agentsPerFarm] before the next is launched, and knows which agents are running, so it can wait for the
+ * proxy to show them all registered and build the scrapes of their paths.
  */
 class LoadRun(
   val profile: LoadProfile,
-  reportRoot: File = File("build/reports/load"),
 ) : AutoCloseable {
   data class LiveAgent(
     val index: Int,
@@ -35,7 +35,7 @@ class LoadRun(
     val paths: Int,
   )
 
-  val report = LoadReport(profile, LoadReport.newDir(reportRoot, profile))
+  val report = LoadReport(profile, LoadReport.newDir(REPORT_ROOT, profile))
   val driver = LoadDriver()
 
   lateinit var proxy: ProxyProcess
@@ -59,6 +59,9 @@ class LoadRun(
 
   val liveAgents: List<LiveAgent> get() = live.values.toList()
 
+  /** Whether the fleet ladder kept every gate, so the ceiling is at least the fleet's Prometheus rate. */
+  var fleetHeld = false
+
   /** Checks the ports are free, starts the proxy, and measures its baseline heap and threads. */
   suspend fun start() {
     report.dir.mkdirs()
@@ -72,106 +75,105 @@ class LoadRun(
     logback = ChildJvm.writeLogbackConfig(report.dir)
     logger.info { "Load run ${profile.name}: report in ${report.dir}" }
     if (profile.recordJfr) driverRecording = ChildJvm.recordSelf(File(report.dir, DRIVER_RECORDING))
-    proxy = ProxyProcess.start(ProxyProcess.JAR, profile.proxyHeap, report.dir, logback, profile.recordJfr)
+    proxy = ProxyProcess.start(profile.proxyHeap, report.dir, logback, profile.recordJfr)
     baselineHeapBytes = proxy.heapAfterGc()
     baselineThreads = proxy.threads()
     baselineThreadGroups = proxy.threadGroups()
   }
 
   /**
-   * Starts [count] agents, each serving [paths] paths of [series] series, scraping [concurrency] at once, and returns
-   * their indexes. The farms are sent their blocks at once.
+   * Starts [count] agents, each serving [paths] paths of [series] series as [targets], scraping [concurrency] at once,
+   * and returns their indexes. The farms are sent their blocks at once.
    */
   suspend fun startAgents(
     count: Int,
     paths: Int,
     series: Int,
     concurrency: Int = 1,
-    inProcess: Boolean = false,
+    targets: TargetMode = TargetMode.HTTP,
   ): List<Int> {
-    val blocks = mutableListOf<Pair<FarmProcess, IntRange>>()
+    // Each farm's block: what this call starts on it, which fills it unless the agents run out.
+    val blocks = mutableMapOf<FarmProcess, IntRange>()
 
-    // What each farm runs, and what this call has planned for it.
-    fun used(farm: FarmProcess) =
-      live.values.count { it.farm == farm } + blocks.filter { it.first == farm }.sumOf { it.second.count() }
+    fun room(farm: FarmProcess) =
+      profile.agentsPerFarm - live.values.count { it.farm == farm } - (blocks[farm]?.count() ?: 0)
+
     var remaining = count
     while (remaining > 0) {
-      val farm = farms.firstOrNull { used(it) < profile.agentsPerFarm } ?: launchFarm()
-      val n = minOf(profile.agentsPerFarm - used(farm), remaining)
-      blocks += farm to (nextAgent until nextAgent + n)
+      val farm = farms.firstOrNull { room(it) > 0 } ?: launchFarm()
+      val n = minOf(room(farm), remaining)
+      blocks[farm] = nextAgent until nextAgent + n
       nextAgent += n
       remaining -= n
     }
-    onFarms(blocks) { farm, range ->
+    atOnce(blocks.entries) { (farm, range) ->
       farm.send(
-        FarmCommand.Start(range.first, range.count(), paths, series, concurrency, inProcess),
+        FarmCommand.Start(range.first, range.count(), paths, series, concurrency, targets),
         lifecycleTimeout(range.count()),
       )
     }
     blocks.forEach { (farm, range) -> range.forEach { live[it] = LiveAgent(it, farm, paths) } }
-    return blocks.flatMap { it.second }
+    return blocks.values.flatten()
   }
 
   /** Stops [agents]. */
   suspend fun stopAgents(agents: Collection<Int>) {
-    val byFarm =
-      agents.mapNotNull { live[it] }.groupBy { it.farm }.map { (farm, list) -> farm to list.map { it.index } }
-    onFarms(byFarm) { farm, indexes -> farm.send(FarmCommand.Stop(indexes), lifecycleTimeout(indexes.size)) }
+    sendByFarm(agents) { FarmCommand.Stop(it) }
     agents.forEach { live.remove(it) }
   }
 
   /** Stops every agent on every farm. */
   suspend fun stopAllAgents() {
-    onFarms(farms.map { it to Unit }) { farm, _ ->
-      farm.send(FarmCommand.StopAll, lifecycleTimeout(profile.agentsPerFarm))
-    }
+    atOnce(farms) { it.send(FarmCommand.StopAll, lifecycleTimeout(profile.agentsPerFarm)) }
     live.clear()
   }
 
   /** Restarts [agents] at once, each with the paths it had, and returns once each has started again. */
-  suspend fun restartAgents(agents: Collection<Int>) {
-    val byFarm =
-      agents.mapNotNull { live[it] }.groupBy { it.farm }.map { (farm, list) -> farm to list.map { it.index } }
-    onFarms(byFarm) { farm, indexes -> farm.send(FarmCommand.Restart(indexes), lifecycleTimeout(indexes.size)) }
-  }
+  suspend fun restartAgents(agents: Collection<Int>) = sendByFarm(agents) { FarmCommand.Restart(it) }
 
   /** Has every target answer after [delay]. */
   suspend fun setTargetDelay(delay: Duration) {
-    onFarms(
-      farms.map {
-      it to Unit
-    },
-    ) { farm, _ -> farm.send(FarmCommand.Delay(delay.inWholeMilliseconds), COMMAND_TIMEOUT) }
+    atOnce(farms) { it.send(FarmCommand.Delay(delay.inWholeMilliseconds), COMMAND_TIMEOUT) }
+  }
+
+  // Sends each farm running any of [agents] the [command] for those it runs.
+  private suspend fun sendByFarm(
+    agents: Collection<Int>,
+    command: (List<Int>) -> FarmCommand,
+  ) {
+    val byFarm = agents.mapNotNull { live[it] }.groupBy({ it.farm }, { it.index })
+    atOnce(byFarm.entries) { (farm, indexes) -> farm.send(command(indexes), lifecycleTimeout(indexes.size)) }
   }
 
   /**
-   * Waits, up to [timeout], for the proxy to show every running agent connected and every path of theirs registered,
-   * and returns how long that took, or null if it didn't happen in time.
+   * Waits for the proxy to show every running agent connected and every path of theirs registered, as long as [added]
+   * new agents of [pathsPerAgent] paths each may take, and returns how long that took, or null if it didn't happen.
    */
-  suspend fun awaitRegistered(timeout: Duration): Duration? {
+  suspend fun awaitRegistered(
+    added: Int,
+    pathsPerAgent: Int,
+  ): Duration? {
     val agents = live.size.toDouble()
     val paths = live.values.sumOf { it.paths }.toDouble()
-    return awaitProxy(timeout, [AGENT_MAP, PATH_MAP]) { m ->
-      m.value(AGENT_MAP) == agents && m.value(PATH_MAP) == paths
+    return awaitMaps(registrationTimeout(added, added * pathsPerAgent)) { maps ->
+      maps[AGENT_MAP] == agents && maps[PATH_MAP] == paths
     }
   }
 
-  /** Waits, up to [timeout], for the proxy's maps to empty once its agents have gone; how long it took, or null. */
-  suspend fun awaitDrained(timeout: Duration = DRAIN_TIMEOUT): Duration? =
-    awaitProxy(timeout, DRAIN_MAPS) { m -> DRAIN_MAPS.all { m.value(it) == 0.0 } }
+  /** Waits, up to [DRAIN_TIMEOUT], for the proxy's maps to empty once its agents have gone; how long, or null. */
+  suspend fun awaitDrained(): Duration? = awaitMaps(DRAIN_TIMEOUT) { maps -> maps.values.all { it == 0.0 } }
 
-  /** The proxy's maps, as [awaitDrained] checks them. */
-  suspend fun proxyMaps(): Map<String, Double?> =
-    proxy.metrics(*DRAIN_MAPS.toTypedArray()).let { m -> DRAIN_MAPS.associateWith { m.value(it) } }
+  /** The sizes of the proxy's maps, by their metrics' names: its agents, paths, scrapes, and chunked transfers. */
+  suspend fun proxyMaps(): Map<String, Double> =
+    proxy.metrics(MAPS).let { page -> MAPS.associateWith { page.sampleValue(it) } }
 
-  private suspend fun awaitProxy(
+  private suspend fun awaitMaps(
     timeout: Duration,
-    names: List<String>,
-    done: (MetricsText) -> Boolean,
+    done: (Map<String, Double>) -> Boolean,
   ): Duration? {
     val started = TimeSource.Monotonic.markNow()
     while (started.elapsedNow() < timeout) {
-      if (runCatching { done(proxy.metrics(*names.toTypedArray())) }.getOrDefault(false)) return started.elapsedNow()
+      if (runCatching { done(proxyMaps()) }.getOrDefault(false)) return started.elapsedNow()
       check(proxy.isAlive) { "the proxy process has exited; ${proxy.logTail()}" }
       delay(POLL)
     }
@@ -183,7 +185,7 @@ class LoadRun(
     agents.mapNotNull { live[it] }.flatMap { agent ->
       (0 until agent.paths).map { p ->
         Target(
-          url = "${ProxyProcess.HTTP_BASE}/${FarmTargets.pathName(agent.index, p)}",
+          uri = URI.create("${ProxyProcess.HTTP_BASE}/${FarmTargets.pathName(agent.index, p)}"),
           sentinel = FarmTargets.sentinel(agent.index, p),
           agent = agent.index,
         )
@@ -259,14 +261,10 @@ class LoadRun(
     )
 
   // The farms' CPU time together, asked of each at once; null if any can't say, rather than a sum that's too small.
-  private suspend fun farmsCpu(): Duration? =
-    withContext(Dispatchers.IO) {
-      farms.map {
-        async {
-          it.cpu()
-        }
-      }.awaitAll().let { all -> if (null in all) null else all.filterNotNull().fold(Duration.ZERO, Duration::plus) }
-    }
+  private suspend fun farmsCpu(): Duration? {
+    val all = atOnce(farms) { it.cpu() }
+    return if (null in all) null else all.filterNotNull().fold(Duration.ZERO, Duration::plus)
+  }
 
   // The next farm, launched when every farm running is full.
   private fun launchFarm(): FarmProcess {
@@ -288,14 +286,11 @@ class LoadRun(
     return farm
   }
 
-  private suspend fun <T> onFarms(
-    work: List<Pair<FarmProcess, T>>,
-    action: (FarmProcess, T) -> Unit,
-  ) {
-    withContext(Dispatchers.IO) {
-      coroutineScope { work.map { (farm, item) -> async { action(farm, item) } }.awaitAll() }
-    }
-  }
+  // What [action], which waits on a farm's reply, returns for each of [items], run on all of them at once.
+  private suspend fun <T, R> atOnce(
+    items: Collection<T>,
+    action: (T) -> R,
+  ): List<R> = withContext(Dispatchers.IO) { items.map { async { action(it) } }.awaitAll() }
 
   override fun close() {
     runCatching { report.write() }
@@ -346,19 +341,20 @@ class LoadRun(
 
   companion object {
     private const val DRIVER_RECORDING = "driver.jfr"
+    private val REPORT_ROOT = File("build/reports/load")
     private val logger = logger {}
-    const val AGENT_MAP = "proxy_agent_map_size"
-    const val PATH_MAP = "proxy_path_map_size"
-    val DRAIN_MAPS = [AGENT_MAP, PATH_MAP, "proxy_scrape_map_size", "proxy_chunk_context_map_size"]
+    private const val AGENT_MAP = "proxy_agent_map_size"
+    private const val PATH_MAP = "proxy_path_map_size"
+    private val MAPS: List<String> = [AGENT_MAP, PATH_MAP, "proxy_scrape_map_size", "proxy_chunk_context_map_size"]
     val DRAIN_TIMEOUT = 30.seconds
     private val COMMAND_TIMEOUT = 30.seconds
     private val POLL = 250.milliseconds
 
     // A start or stop of [agents] agents: a minute, and more for a big block.
-    fun lifecycleTimeout(agents: Int): Duration = 60.seconds + (agents * 200).milliseconds
+    private fun lifecycleTimeout(agents: Int): Duration = 60.seconds + (agents * 200).milliseconds
 
-    /** How long [agents] new agents with [paths] paths in all may take to show registered. */
-    fun registrationTimeout(
+    // How long [agents] new agents with [paths] paths in all may take to show registered.
+    private fun registrationTimeout(
       agents: Int,
       paths: Int,
     ): Duration = 60.seconds + (agents * 100).milliseconds + (paths * 2).milliseconds

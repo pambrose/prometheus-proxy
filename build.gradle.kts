@@ -365,6 +365,11 @@ fun Project.configureTesting() {
   val testConfigFiles = testConfigFiles()
   val checkedFiles = checkedFiles()
 
+  // Kotest tag expression. The default leaves out the slow Lincheck specs and the load harness; `make lincheck-tests`
+  // passes -PkotestTags=Lincheck to run only the first, `make load-tests` -PkotestTags=Load the second.
+  val kotestTags = providers.gradleProperty("kotestTags").getOrElse("!Lincheck & !Load")
+  val runsLoadHarness = Regex("""(^|[^!\w])Load\b""").containsMatchIn(kotestTags)
+
   tasks.withType<Test>().configureEach {
     // Kotest runs on the JUnit Platform
     useJUnitPlatform()
@@ -403,8 +408,7 @@ fun Project.configureTesting() {
     val runContainerTests = providers.environmentVariable("RUN_CONTAINER_TESTS").orNull == "true"
     inputs.property("runContainerTests", runContainerTests)
     if (runContainerTests) {
-      outputs.upToDateWhen { false }
-      outputs.cacheIf("the container specs test Docker images, which aren't inputs") { false }
+      alwaysRun("the container specs test Docker images, which aren't inputs")
       // The images are built from the fat JARs, so the specs never test stale ones.
       dependsOn("agentJar", "proxyJar")
       // A run of only the container specs runs several at a time (ContainerTestsConfig); one with any other spec
@@ -415,19 +419,17 @@ fun Project.configureTesting() {
       }
     }
 
-    // Kotest tag expression. The default leaves out the slow Lincheck specs and the load harness; `make
-    // lincheck-tests` passes -PkotestTags=Lincheck to run only the first, `make load-tests` -PkotestTags=Load the second.
-    val kotestTags = providers.gradleProperty("kotestTags").getOrElse("!Lincheck & !Load")
     systemProperty("kotest.tags", kotestTags)
 
     // The load harness (io.prometheus.load) runs the proxy's fat JAR in a process of its own, beside agent farms
     // launched from the test classpath, so the JAR must be current, and, like the container specs, it always runs: the
-    // processes it measures, and the LOAD_* variables that size them, aren't inputs Gradle can see.
-    val runsLoadHarness = Regex("""(^|[^!\w])Load\b""").containsMatchIn(kotestTags)
+    // processes it measures, and the LOAD_* variables that size them, aren't inputs Gradle can see. This JVM is the
+    // harness's load generator, so it runs without the coroutines' debug mode, which assertions, on in every Test task,
+    // turn on, and which renames a thread each time a coroutine resumes on it, twice a scrape or more.
     if (runsLoadHarness) {
-      outputs.upToDateWhen { false }
-      outputs.cacheIf("the load harness measures processes, which aren't inputs") { false }
+      alwaysRun("the load harness measures processes, which aren't inputs")
       dependsOn("proxyJar")
+      systemProperty("kotlinx.coroutines.debug", "off")
     }
 
     // Scale the test JVM heap to the harness load. LARGE+ generates multi-MB scrape payloads
@@ -439,15 +441,15 @@ fun Project.configureTesting() {
     val testMaxHeapOverride =
       providers.gradleProperty("testMaxHeapSize").orNull
         ?: providers.environmentVariable("TEST_MAX_HEAP_SIZE").orNull
+    val harnessHeap =
+      when (if (name == UNIT_TEST_TASK) null else harnessConfig?.uppercase()) {
+        "XXLARGE" -> "16g"
+        "XLARGE" -> "4g"
+        "LARGE" -> "2g"
+        else -> "1g"
+      }
     // The load harness's driver holds a latency histogram per step and up to thousands of scrape bodies in flight.
-    maxHeapSize =
-      testMaxHeapOverride
-        ?: when (if (name == UNIT_TEST_TASK) null else harnessConfig?.uppercase()) {
-          "XXLARGE" -> "16g"
-          "XLARGE" -> "4g"
-          "LARGE" -> "2g"
-          else -> if (runsLoadHarness) "2g" else "1g"
-        }
+    maxHeapSize = testMaxHeapOverride ?: if (runsLoadHarness) "2g" else harnessHeap
 
     // Each test's result and a failure's full stack trace, but not what the specs write to stdout or stderr
     testLogging {
@@ -457,7 +459,19 @@ fun Project.configureTesting() {
     }
   }
 
+  // Kover's agent counts every line the load generator runs, which slows it as it measures, for coverage no report wants.
+  if (runsLoadHarness)
+    kover {
+      currentProject { instrumentation { disabledForTestTasks.addAll("test", UNIT_TEST_TASK, HARNESS_TEST_TASK) } }
+    }
+
   configureTestPartitions()
+}
+
+// Has this task run whenever it's asked for, never up to date or from the build cache, for a [reason] Gradle can't see.
+fun Test.alwaysRun(reason: String) {
+  outputs.upToDateWhen { false }
+  outputs.cacheIf(reason) { false }
 }
 
 // The variables a .env file in the project directory sets, a developer's own, which git ignores, for the Test and
