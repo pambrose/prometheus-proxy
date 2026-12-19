@@ -25,16 +25,22 @@ class StepStats {
   private val sentinelMisses = LongAdder()
   private val shed = LongAdder()
   private val bytes = LongAdder()
+  private val wireBytes = LongAdder()
 
-  /** A response: a 200 whose body has its path's sentinel counts as ok, a 200 without one as a sentinel miss. */
+  /**
+   * A response: a 200 whose body has its path's sentinel counts as ok, a 200 without one as a sentinel miss. Its body
+   * is [bodyBytes] long, and came as [wireBytes], fewer when the proxy gzipped it.
+   */
   fun response(
     status: Int,
     latencyNanos: Long,
     sentinelFound: Boolean,
     bodyBytes: Int,
+    wireBytes: Int = bodyBytes,
   ) {
     latency.recordValue(micros(latencyNanos))
     bytes.add(bodyBytes.toLong())
+    this.wireBytes.add(wireBytes.toLong())
     when {
       status == OK && sentinelFound -> ok.increment()
       status == OK -> sentinelMisses.increment()
@@ -82,6 +88,7 @@ class StepStats {
       sentinelMisses = sentinelMisses.sum(),
       shed = shed.sum(),
       bytes = bytes.sum(),
+      wireBytes = wireBytes.sum(),
       p50Ms = percentileMs(latency, P50),
       p90Ms = percentileMs(latency, P90),
       p99Ms = percentileMs(latency, P99),
@@ -152,7 +159,9 @@ data class StepResult(
   val errorMessages: Map<String, String> = mapOf(),
   val sentinelMisses: Long,
   val shed: Long,
+  // The bodies' bytes, and those they came as, gzipped but for the small ones.
   val bytes: Long,
+  val wireBytes: Long,
   val p50Ms: Double,
   val p90Ms: Double,
   val p99Ms: Double,

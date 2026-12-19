@@ -2,16 +2,20 @@
 
 package io.prometheus.load
 
+import com.pambrose.common.util.zip
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -46,9 +50,18 @@ class LoadDriverTest : StringSpec() {
               call.respondText("late")
             }
             get("/headers") {
-              val accept = call.request.headers["Accept"]
+              val accept = call.request.headers[HttpHeaders.Accept]
+              val encoding = call.request.headers[HttpHeaders.AcceptEncoding]
               val timeout = call.request.headers[ScrapeHeaders.SCRAPE_TIMEOUT_HEADER]
-              call.respondText("accept=$accept\ntimeout=$timeout\n")
+              call.respondText("accept=$accept\nencoding=$encoding\ntimeout=$timeout\n")
+            }
+            get("/gzipped") {
+              call.response.header(HttpHeaders.ContentEncoding, "gzip")
+              call.respondBytes(PLAIN_BODY.zip())
+            }
+            get("/corrupt") {
+              call.response.header(HttpHeaders.ContentEncoding, "gzip")
+              call.respondText("sentinel, but not gzipped")
             }
           }
         }
@@ -144,10 +157,35 @@ class LoadDriverTest : StringSpec() {
       }
     }
 
-    "each scrape should carry Prometheus's Accept header and its scrape timeout" {
+    "a gzipped body should be checked and sized unzipped, beside the bytes it came as" {
+      LoadDriver().use { driver ->
+        val stats = StepStats()
+        driver.openLoop([target("/gzipped")], rate = 40.0, duration = 250.milliseconds, stats = stats)
+        val result = stats.result("s", "step", 1, 1, 40.0, 0.25)
+        result.ok shouldBe 10L
+        result.bytes shouldBe 10L * PLAIN_BODY.length
+        result.wireBytes shouldBe 10L * PLAIN_BODY.zip().size
+        driver.scrapeOnce(target("/gzipped")) shouldBe true
+        driver.scrapeOnce(target("/gzipped", "another path's")) shouldBe false
+      }
+    }
+
+    "a body that isn't the gzip it says it is should fail its scrape" {
+      LoadDriver().use { driver ->
+        val stats = StepStats()
+        driver.openLoop([target("/corrupt")], rate = 40.0, duration = 100.milliseconds, stats = stats)
+        val result = stats.result("s", "step", 1, 1, 40.0, 0.1)
+        result.ok shouldBe 0L
+        result.errors shouldBe mapOf("ZipException" to 4L)
+        driver.scrapeOnce(target("/corrupt")) shouldBe false
+      }
+    }
+
+    "each scrape should carry Prometheus's Accept and Accept-Encoding headers and its scrape timeout" {
       LoadDriver(scrapeTimeoutSecs = 7).use { driver ->
         driver.scrapeOnce(target("/headers", "timeout=7")) shouldBe true
         driver.scrapeOnce(target("/headers", "accept=${LoadDriver.PROMETHEUS_ACCEPT}")) shouldBe true
+        driver.scrapeOnce(target("/headers", "encoding=gzip")) shouldBe true
         driver.scrapeOnce(target("/wrong")) shouldBe false
         driver.scrapeOnce(target("/busy")) shouldBe false
       }
@@ -161,4 +199,8 @@ class LoadDriverTest : StringSpec() {
   ) = Target(URI.create("http://$LOOPBACK_HOST:$port$path"), sentinel, agent)
 
   private fun goodTargets(n: Int) = (0 until n).map { target("/good/$it", "sentinel $it", agent = it) }
+
+  private companion object {
+    val PLAIN_BODY = "filler 1\n".repeat(500) + "sentinel 1\n"
+  }
 }

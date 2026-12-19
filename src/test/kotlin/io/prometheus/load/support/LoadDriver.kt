@@ -2,6 +2,8 @@
 
 package io.prometheus.load.support
 
+import io.ktor.http.HttpHeaders
+import io.prometheus.common.dashboard.gunzip
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.proxy.ScrapeHeaders
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +29,7 @@ data class Target(
   val agent: Int,
 ) {
   /** Whether [body] is this path's own. The sentinel is its last line, so it's looked for from the end. */
-  fun owns(body: String): Boolean = body.lastIndexOf(sentinel) >= 0
+  fun owns(body: ByteArray): Boolean = body.decodeToString().lastIndexOf(sentinel) >= 0
 }
 
 /**
@@ -63,7 +65,8 @@ class ArrivalSchedule(
 
 /**
  * Drives load at the proxy and records what comes back in [StepStats]. Each request carries Prometheus's text-format
- * `Accept` header and a scrape timeout of [scrapeTimeoutSecs], and its body is checked for its path's sentinel line.
+ * `Accept` header, its `Accept-Encoding: gzip`, and a scrape timeout of [scrapeTimeoutSecs], and each response's body,
+ * unzipped, is checked for its path's sentinel line.
  * The open-loop scheduler runs on a thread of its own, so the responses it waits on can't hold it back, as one loop
  * that parks that thread until each scrape is due. It never suspends between scrapes: a coroutine that did would wait
  * to be dispatched again for each, and one that called `delay` would resume through kotlinx's one `DefaultExecutor`
@@ -165,11 +168,11 @@ class LoadDriver(
 
   /** One scrape of [target], for a check outside a step: whether it came back 200 with its own body. */
   suspend fun scrapeOnce(target: Target): Boolean =
-    runCatchingNonFatal { fetch(target) }
-      .map { it.statusCode() == LoadHttp.OK && target.owns(it.body()) }
+    runCatchingNonFatal { fetch(target).let { it.statusCode() == LoadHttp.OK && target.owns(it.unzipped()) } }
       .getOrDefault(false)
 
-  // Scrapes [target], and records how it ended in the StepStats [sink] picks for it.
+  // Scrapes [target], and records how it ended in the StepStats [sink] picks for it. A scrape ends as its last byte
+  // comes: unzipping and checking its body is the driver's own work, so it doesn't count as the proxy's latency.
   private suspend fun scrape(
     target: Target,
     dueNanos: Long,
@@ -178,16 +181,23 @@ class LoadDriver(
     val fetched = runCatchingNonFatal { fetch(target) }
     val end = System.nanoTime()
     val stats = sink.statsFor(target, dueNanos, end)
-    fetched
-      .onSuccess { stats.response(it.statusCode(), end - dueNanos, target.owns(it.body()), it.body().length) }
-      .onFailure { stats.error(it, end - dueNanos) }
+    runCatchingNonFatal {
+      val response = fetched.getOrThrow()
+      val body = response.unzipped()
+      stats.response(response.statusCode(), end - dueNanos, target.owns(body), body.size, response.body().size)
+    }.onFailure { stats.error(it, end - dueNanos) }
   }
 
-  private suspend fun fetch(target: Target): HttpResponse<String> =
-    http.get(target.uri, requestTimeout, BodyHandlers.ofString()) {
-      header("Accept", PROMETHEUS_ACCEPT)
+  private suspend fun fetch(target: Target): HttpResponse<ByteArray> =
+    http.get(target.uri, requestTimeout, BodyHandlers.ofByteArray()) {
+      header(HttpHeaders.Accept, PROMETHEUS_ACCEPT)
+      header(HttpHeaders.AcceptEncoding, GZIP)
       header(ScrapeHeaders.SCRAPE_TIMEOUT_HEADER, scrapeTimeoutSecs.toString())
     }
+
+  // The body as it was before the proxy compressed it, if it did.
+  private fun HttpResponse<ByteArray>.unzipped(): ByteArray =
+    if (headers().firstValue(HttpHeaders.ContentEncoding).orElse("") == GZIP) gunzip(body()) else body()
 
   override fun close() {
     scheduler.close()
@@ -195,6 +205,7 @@ class LoadDriver(
 
   companion object {
     const val PROMETHEUS_ACCEPT = "text/plain;version=0.0.4;q=0.5,*/*;q=0.1"
+    private const val GZIP = "gzip"
     private val REQUEST_TIMEOUT_SLACK = 1.seconds
     private const val MAX_PARK_NANOS = 50_000_000L
   }
