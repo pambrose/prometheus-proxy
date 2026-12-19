@@ -204,6 +204,7 @@ class SloTest : StringSpec() {
       sentinelMisses = sentinelMisses,
       shed = shed,
       bytes = 0,
+      wireBytes = 0,
       p50Ms = p50Ms,
       p90Ms = p99Ms,
       p99Ms = p99Ms,

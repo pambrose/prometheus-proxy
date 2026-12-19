@@ -2423,9 +2423,11 @@ with `embeddedAgent { }` as an app embedding the agent starts one, beside a targ
 farm answers on its stdout, and a farm exits when its stdin closes, so it never outlives the test JVM. The test JVM
 drives the scrapes: open-loop, as Prometheus scrapes, each scrape sent when it's due whatever is still in flight, and
 its latency measured from when it was due, so a stall shows as latency rather than as fewer scrapes (coordinated
-omission). Each scrape carries Prometheus's `Accept` header and a 10-second `X-Prometheus-Scrape-Timeout-Seconds`, the
-driver gives up on it at that timeout as Prometheus does, and a 200 counts only when its body holds the line only its
-own path's body has, so a body routed to the wrong path fails the step. A step whose driver fell behind, sending late
+omission). Each scrape carries Prometheus's `Accept` and `Accept-Encoding: gzip` headers, so the proxy gzips each
+response of 1 KiB or more as it does for Prometheus, and a 10-second `X-Prometheus-Scrape-Timeout-Seconds`. A scrape
+ends as its last byte comes, so the driver's unzipping isn't in its latency; the driver gives up on it at that timeout
+as Prometheus does, and a 200 counts only when its body, unzipped, holds the line only its own path's body has, so a
+body routed to the wrong path fails the step. A step whose driver fell behind, sending late
 or not at all, fails as driver-bound, saying the load generator, not the proxy, set the pace, and how long its own
 garbage collector paused it during the step (`driverGcPauseSeconds` in `results.json`), to tell a paused driver from
 one the machine starved.
@@ -2502,50 +2504,63 @@ which GitHub draws in the workflow's summary.
 
 #### Measured
 
-Measured on an 18-core Apple Silicon Mac with 128 GiB, macOS, and JDK 25 (Temurin), the fleet's paths on in-process
-sources, every gate passing but medium's first ramp and large's first churn soaks, which the paragraphs below the table
-explain. Small and medium ran before the driver's scheduler parked between scrapes; smoke and large ran after. All four
-ran with Kover's agent and the coroutines' debug mode on in the driver's JVM, which a load run now leaves off, so the
-driver's share of the CPU below is from before that. A run's report says where its time and CPU went; these are a
-workstation's numbers, not bounds, and the gates leave room above them.
+Measured on December 19, 2026, on an 18-core Apple Silicon Mac with 128 GiB, macOS, and JDK 25 (Temurin), the fleet's
+paths on in-process sources: the four profiles one after another, at one version of the harness, every gate passing. A
+run's report says where its time and CPU went; these are a workstation's numbers, not bounds, and the gates leave room
+above them.
 
 | | smoke | small | medium | large |
 |---|---|---|---|---|
-| Run time | 4.4 min | 13 min | 20 min | 29 min |
-| Fleet, largest step | 10 agents, 50 paths at 50/s: p50 6.9 ms, p99 10.5 ms | 100 agents, 1,000 paths at 66.7/s: p50 5.4 ms, p99 9.7 ms | 500 agents, 10,000 paths at 667/s: p50 0.7 ms, p99 2.6 ms | 1,000 agents, 99,000 paths at 1,650/s: p50 1.5 ms, p99 7.0 ms |
-| Proxy heap per fleet agent | 203 KiB (5 paths) | 108 KiB (10 paths), r² 0.99 | 117 KiB (20 paths), r² 1.00 | 472 KiB (99 paths), r² 1.00 |
-| Ceiling (passing every step) | past 225/s, 4.5x the fleet's rate | past 2,278/s, 34x the fleet's rate, with the proxy at 1.4 cores | 3,375/s, 5.1x, with the proxy at 4.1 cores; 5,063/s broke it | 3,713/s, 2.3x; 5,569/s broke it, 17.8 of 18 cores busy, 7.4 with other work |
-| Overload | 93.3% shed with 503s, recovered at 5 s | 93.7% shed with 503s, recovered at 5.2 s | 92.1% shed with 503s, recovered at once | 86.3% shed with 503s, recovered at once |
-| Churn | 1 restart, serving again within 0.12 s | 55 restarts, each serving again within 0.14 s | 725 restarts, each serving again within 0.36 s | 2,950 restarts, each serving again within 2.5 s; the other agents' p99 249 ms |
-| Dense agents, largest step | 2 agents, 400 paths at 400/s: p99 2.1 ms; 5.8 KiB a path | 5 agents, 10,000 paths at 667/s: p99 1.8 ms; 6.6 KiB a path | 10 agents, 50,000 paths at 3,333/s: p99 52 ms; 4.4 KiB a path | 10 agents, 99,000 paths at 1,650/s: p99 1.5 ms; 4.3 KiB a path |
-| Payloads, largest | 262 KiB a scrape: p99 13 ms | 1.4 MiB a scrape, 27 MiB/s: p99 31 ms | 2.7 MiB a scrape, 55 MiB/s: p99 46 ms | 2.7 MiB a scrape, 55 MiB/s: p99 48 ms |
-| Agent concurrency (ideal 10, 40, 160/s) | 10.3, 39.5, 155/s | 9.4, 37.2, 147/s | 9.7, 38.5, 153/s | 9.6, 38.7, 153/s |
-| No leaks | heap 25 MiB after a GC, from 13; threads 72, from 44 | heap 27 MiB after a GC, from 14; threads 72, from 44, all in the bounded pools | heap 33 MiB after a GC, from 14; threads 72, from 43 | heap 39 MiB after a GC, from 13; threads 72, from 43 |
-| Proxy metrics page, largest step | 143 KiB, 50 paths | not measured | not measured | 245 MiB in 2.8 million lines, 99,000 paths: 2.5 KiB a path |
+| Run time | 4.3 min | 14 min | 20 min | 29 min |
+| Fleet, largest step | 10 agents, 50 paths at 50/s: p50 6.9 ms, p99 12.5 ms | 100 agents, 1,000 paths at 66.7/s: p50 4.5 ms, p99 6.8 ms | 500 agents, 10,000 paths at 667/s: p50 1.2 ms, p99 3.1 ms | 1,000 agents, 99,000 paths at 1,650/s: p50 0.5 ms, p99 2.0 ms |
+| Proxy heap per fleet agent | 191 KiB (5 paths) | 84 KiB (10 paths), r² 0.99 | 118 KiB (20 paths), r² 1.00 | 466 KiB (99 paths), r² 1.00 |
+| Ceiling | past 225/s, 4.5x the fleet's rate, every step passing | 5,126/s, 77x; 7,689/s broke it, 17.5 of 18 cores busy, 2.4 with other work | 3,375/s, 5.1x; 5,063/s broke it, 17.7 of 18 cores busy, 3.4 with other work | 3,713/s, 2.3x; 5,569/s broke it, 17.6 of 18 cores busy, 1.8 with other work |
+| Cores at the ceiling: proxy, agents, driver | not reached | 7.8, 5.0, 2.1 | 7.8, 5.9, 1.8 | 6.9, 7.2, 1.8 |
+| Overload | 93.3% shed with 503s, recovered at once | 93.7% shed with 503s, recovered at once | 92.1% shed with 503s, recovered at 5 s | 86.2% shed with 503s, recovered at once |
+| Churn | 1 restart, serving again within 0.11 s | 55 restarts, each serving again within 0.12 s | 725 restarts, each serving again within 0.16 s | 2,950 restarts, each serving again within 1.0 s; the other agents' p99 204 ms |
+| Dense agents, largest step | 2 agents, 400 paths at 400/s: p99 2.2 ms; 5.8 KiB a path | 5 agents, 10,000 paths at 667/s: p99 2.5 ms; 4.3 KiB a path | 10 agents, 50,000 paths at 3,333/s: p99 8.8 ms; 4.4 KiB a path | 10 agents, 99,000 paths at 1,650/s: p99 1.6 ms; 4.3 KiB a path |
+| Payloads, largest | 262 KiB a scrape, 50 KiB gzipped: p99 27 ms | 1.4 MiB a scrape, 249 KiB gzipped, 27 MiB/s unzipped: p99 29 ms | 2.7 MiB a scrape, 496 KiB gzipped, 55 MiB/s unzipped: p99 49 ms | 2.7 MiB a scrape, 496 KiB gzipped, 55 MiB/s unzipped: p99 51 ms |
+| Agent concurrency (ideal 10, 40, 160/s) | 10.1, 39.0, 153/s | 9.7, 38.4, 152/s | 9.4, 37.2, 147/s | 9.3, 37.2, 147/s |
+| No leaks | heap 26 MiB after a GC, from 13; threads 72, from 44 | heap 28 MiB after a GC, from 13; threads 72, from 45 | heap 33 MiB after a GC, from 13; threads 72, from 43 | heap 38 MiB after a GC, from 13; threads 72, from 38 |
+| Proxy metrics page, largest step | 143 KiB, 50 paths | 2.4 MiB, 1,000 paths: 2.5 KiB a path | 24.7 MiB, 10,000 paths: 2.5 KiB a path | 245 MiB in 2.8 million lines, 99,000 paths: 2.5 KiB a path |
 
-The ceiling is the measure most at the mercy of the machine. Medium's ramp in its first run broke at 2,250/s, with
-the knee at 1,500/s, while an IDE and another build kept about 11 of the 18 cores busy; rerun on a quieter machine, it
-reached 3,375/s. A Flight Recorder profile of that run (`LOAD_JFR`) put the proxy's CPU at the knee about 40% in
-coroutine scheduling and continuations, about a third in Ktor's HTTP server, and under a tenth in the proxy's own code,
-with no lock contention: about a millisecond of proxy CPU, and as much in the agents, for each scrape, 2.8 ms with
-the driver's. Scraping the large profile's 99,000 paths every 15 seconds, 6,600 times a second, would therefore take
-about 18 cores for the proxy, farms, and driver together, all of this machine, so the large profile scrapes them
-every minute; a proxy serving 6,600 scrapes a second needs about 7 cores of its own.
+The ceiling is the measure most at the mercy of the machine, which set it in all three runs that reached one: at the
+step that broke, the proxy, the agents, the driver, and the machine's other work kept nearly every core busy. An early
+medium run broke at 2,250/s while an IDE and another build kept about 11 of the 18 cores busy. At small's ceiling,
+5,126/s, a scrape cost 1.5 ms of CPU in the proxy, 1.0 ms in the agents, and 0.4 ms in the driver. At that cost,
+scraping the large profile's 99,000 paths every 15 seconds, 6,600 times a second, would take about 19 cores for the
+proxy, farms, and driver together, more than this machine has, so the large profile scrapes them every minute; the
+proxy's share would be about 10.
 
-Large's churn soak failed four times before it passed, each on the driver, never the proxy: its scheduler sent scrapes
-over 100 ms late at p99 while the agents restarted. Its recovery probe scraped every path of each restarted agent at
-once, a burst past the system's ceiling every 10 seconds, so it now probes three; and its scheduler yielded or called
-`delay` between scrapes, spending a core in kotlinx.coroutines' own dispatching, so it now parks until each scrape is
-due. The next soak's were 3.5 ms late at p99, with a third of the CPU, and no run's since have been over 13 ms late.
-Restarting 50 agents, 4,950 paths, every 10 seconds still raises the other agents' p99 from the fleet step's 4 to 7 ms
-to between 140 and 250 ms, within the gates, the highest in the run above, with twice the other work on the machine of
-the runs before it. One soak had 51 of their 986,000 scrapes fail to connect to the proxy, and the three since none.
+The proxy's CPU for a scrape doesn't rise steadily with the rate: past a point it jumps, and gzip brings that point
+nearer. On one proxy with medium's 500 agents, gzip turned on and off in turn at each rate, a scrape of 2.3 KiB cost
+the proxy 0.8 to 1.2 ms without gzip up to 2,250 a second, and 3.6 ms at 2,500; with gzip, 1.0 to 1.3 ms up to 1,750,
+and 3.5 to 5.1 ms from 2,000 to 2,500. At 3,000, past both points, it cost 2.8 ms either way. The jump is the kernel's
+time, not the compression's: at 2,000 a second the proxy spent 7.1 cores in the kernel with gzip and 1.3 without, at
+1.7 times the context switches, nearly all of it on the coroutine dispatcher's threads, and the agents' and driver's
+costs rose with it. Where it comes varies: medium's own ramp, with gzip, still cost 1.4 ms at 2,250. It was seen on
+macOS, and hasn't been looked for on Linux.
+
+Short of that point, gzip itself cost the proxy 0.2 to 0.45 ms for a 2.3 KiB body. It cost 4.4 ms for one of 262 KiB
+and 13.8 ms for one of 2.7 MiB, which took 9.8 and 24 ms of the proxy's CPU in all, at 20 scrapes a second.
+
+A Flight Recorder profile of an earlier medium run (`LOAD_JFR`), from before the driver asked for gzip, put the proxy's
+CPU at the ceiling about 40% in coroutine scheduling and continuations, about a third in Ktor's HTTP server, and under
+a tenth in the proxy's own code, with no lock contention.
+
+Large's churn soak failed four times before it first passed, each on the driver, never the proxy: its scheduler sent
+scrapes over 100 ms late at p99 while the agents restarted. Its recovery probe scraped every path of each restarted
+agent at once, a burst past the system's ceiling every 10 seconds, so it now probes three; and its scheduler yielded or
+called `delay` between scrapes, spending a core in kotlinx.coroutines' own dispatching, so it now parks until each
+scrape is due. No run's since have been over 13 ms late at p99. Restarting 50 agents, 4,950 paths, every 10 seconds
+still raises the other agents' p99 from the fleet step's 2 to 7 ms to between 140 and 250 ms, within the gates. One
+soak had 51 of their 986,000 scrapes fail to connect to the proxy, and the four since none.
 
 The proxy's own metrics page grows by about 2.5 KiB, some 28 lines, for each path: its scrape latency histogram by
 outcome and its response size histogram by encoding each carry a `path` label, with no setting to leave them out. At
 the large profile's 99,000 paths, Prometheus scraping the proxy itself gets 245 MiB at each scrape.
 
-The overload's 1,721 unanswered scrapes in the small run each left an ERROR line and a stack trace in `proxy.log`
+The overload's 1,735 unanswered scrapes in the small run each left an ERROR line and a stack trace in `proxy.log`
 (`Unhandled server error: "Call context was cancelled by HttpRequestLifecycle plugin"`): the proxy lets go of a scrape
 whose client has gone, as it should, but Ktor logs the cancellation at ERROR, past the proxy's own handler for a client
 that's gone. The report counts those lines rather than gating on them.
@@ -2564,9 +2579,10 @@ that's gone. The report counts those lines rather than gating on them.
 - **FarmCommand** — the line protocol between the test JVM and a farm
 - **ChildJvm** — how the proxy and farms are launched (the test JVM's `java` and classpath, a Logback config at WARN
   to stderr) and waited for as they stop, `jcmd`, and the free-port check
-- **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`)
+- **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`), which ask for gzip and unzip what they get
 - **LoadHttp** — the JDK's HTTP client, which the driver and the probes of the proxy share, and why it's that one
-- **StepStats** — a step's latencies and lags (HdrHistogram), statuses, errors, and wrong bodies, as a `StepResult`
+- **StepStats** — a step's latencies and lags (HdrHistogram), statuses, errors, wrong bodies, and the bodies' bytes,
+  unzipped and as they came, as a `StepResult`
 - **Slo** — the gates, each returning the violations it found
 - **ScalingFit** — the least-squares fit of the heap ladders
 - **LoadReport** — `report.md` and `results.json`
@@ -2588,7 +2604,7 @@ The support's own specs, untagged, run in `unitTest`, in seconds:
 - **AgentFarmTest** — a farm in the test JVM, with no proxy, on `LOAD_FARM_TEST_PORT`: its command loop and its target
   server's bodies and delay
 - **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub: what they count, the
-  in-flight cap, the client's timeout, and the headers each scrape carries
+  in-flight cap, the client's timeout, the headers each scrape carries, and gzipped and corrupt bodies
 - **ProxyProcessTest** — a `jcmd Thread.print` dump's threads counted by kind, and what grew
 - **ChurnTrackerTest** — which scrapes overlapped their agent's restart
 

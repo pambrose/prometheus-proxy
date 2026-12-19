@@ -237,7 +237,7 @@ data class LoadProfile(
         // 99 paths an agent, 99,000 in all: under proxy.internal.maxPathsPerIdentity (100,000, which every agent shares
         // with auth off), so a churned agent's re-registration never meets the limit. The dense ladder stays under it
         // too, and under maxPathsPerAgent (20,000). Each path is scraped every minute, 1,650 a second: every scrape
-        // costs about 2.8 ms of CPU across the proxy, the agents, and the driver, so a 15-second interval's 6,600 a
+        // costs about 3 ms of CPU across the proxy, the agents, and the driver, so a 15-second interval's 6,600 a
         // second would take all of an 18-core workstation's cores, which a run shares with whatever else it runs.
         LoadProfile(
           name = "large",

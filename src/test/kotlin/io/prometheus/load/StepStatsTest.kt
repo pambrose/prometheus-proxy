@@ -17,7 +17,7 @@ class StepStatsTest : StringSpec() {
   init {
     "a 200 should count as ok only with its path's sentinel" {
       val stats = StepStats()
-      stats.response(200, MILLI, sentinelFound = true, bodyBytes = 100)
+      stats.response(200, MILLI, sentinelFound = true, bodyBytes = 100, wireBytes = 30)
       stats.response(200, MILLI, sentinelFound = false, bodyBytes = 50)
       stats.response(503, MILLI, sentinelFound = false, bodyBytes = 0)
       val result = stats.result("s", "step", agents = 1, paths = 2, offeredRate = 3.0, seconds = 1.0)
@@ -25,6 +25,7 @@ class StepStatsTest : StringSpec() {
       result.sentinelMisses shouldBe 1L
       result.statuses shouldBe mapOf(503 to 1L)
       result.bytes shouldBe 150L
+      result.wireBytes shouldBe 80L
       result.sent shouldBe 3L
       result.successRate shouldBe (1.0 / 3 plusOrMinus 1e-9)
     }

@@ -155,6 +155,7 @@ class LoadReportTest : StringSpec() {
         sentinelMisses = 0,
         shed = 0,
         bytes = 1_000,
+        wireBytes = 200,
         p50Ms = 5.0,
         p90Ms = 8.0,
         p99Ms = 12.0,

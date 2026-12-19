@@ -182,6 +182,7 @@ class LoadReport(
       put("sentinelMisses", r.sentinelMisses)
       put("shed", r.shed)
       put("bytes", r.bytes)
+      put("wireBytes", r.wireBytes)
       put("p50Ms", r.p50Ms)
       put("p90Ms", r.p90Ms)
       put("p99Ms", r.p99Ms)

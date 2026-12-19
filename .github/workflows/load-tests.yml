@@ -3,7 +3,7 @@ name: Load Tests
 # Runs the load harness (io.prometheus.load, tagged Load), which drives a proxy process and agent farms on the runner
 # and fails on any SLO a scenario broke. It takes minutes, measures the runner as much as the code, and so stays out of
 # CI; this runs it on demand (Actions > Load Tests > Run workflow) at the profile chosen, and puts its report in the
-# run's summary. A hosted runner has 4 cores, and a scrape costs about 2.8 ms of CPU across the proxy, the agents, and
+# run's summary. A hosted runner has 4 cores, and a scrape costs about 3 ms of CPU across the proxy, the agents, and
 # the driver, so medium's ceiling gate, 2,000 scrapes a second, needs more than it has: medium and large are for a
 # workstation. The only input is a choice, which reaches the shell through env, never a template.
 on:
