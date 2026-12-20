@@ -136,21 +136,23 @@ class SloTest : StringSpec() {
       Slo.churnRecovery(mapOf(3 to 11.seconds), maxRecovery = 10.seconds).single() shouldContain "agent 3 took 11s"
     }
 
-    "the leak check should pass empty maps, a heap near its baseline, and pools within their bounds" {
-      val maps = mapOf("proxy_agent_map_size" to 0.0, "proxy_path_map_size" to 0.0)
-      val growth = ["grpc-nio-worker-ELG-#-#" to 16, "DefaultDispatcher-worker-#" to 8, "Attach Listener" to 1]
-      Slo
-        .leaks(maps, heapBytes = 40 * MIB, baselineHeapBytes = 20 * MIB, threadGrowth = growth, cores = 8)
-        .shouldBeEmpty()
+    "a pool's threads should be held to its bound" {
+      val within = ["grpc-nio-worker-ELG-#-#" to 16, "DefaultDispatcher-worker-#" to 8, "Attach Listener" to 1]
+      Slo.threadLeaks(within, cores = 8).shouldBeEmpty()
+      Slo.threadLeaks(["grpc-nio-worker-ELG-#-#" to 17], cores = 8).single() shouldContain "past their pool's 16"
     }
 
-    "the leak check should fail on a map left holding entries, a heap past its slack, or a pool past its bound" {
-      val empty = mapOf("proxy_agent_map_size" to 0.0)
-      Slo.leaks(mapOf("proxy_path_map_size" to 3.0), 20 * MIB, 20 * MIB, [], cores = 8).single() shouldContain "is 3.0"
-      Slo.leaks(empty, heapBytes = 60 * MIB, baselineHeapBytes = 20 * MIB, threadGrowth = [], cores = 8)
-        .single() shouldContain "heap after a GC"
-      Slo.leaks(empty, 20 * MIB, 20 * MIB, ["grpc-nio-worker-ELG-#-#" to 17], cores = 8).single() shouldContain
-        "past their pool's 16"
+    "the heap may grow from the first round to the last by its allowance, whatever the first one kept" {
+      val allowed = LoadProfile.LEAK_HEAP_GROWTH_BYTES
+      Slo.heapLeak([500 * MIB, 500 * MIB + allowed]).shouldBeEmpty()
+      Slo.heapLeak([500 * MIB, 500 * MIB + allowed + 1]).single() shouldContain "past 4.0 MiB"
+      Slo.heapLeak([30 * MIB, 20 * MIB]).shouldBeEmpty()
+      Slo.heapLeak([20 * MIB, 23 * MIB, 26 * MIB]).single() shouldContain "grew 6.0 MiB over 3 rounds"
+    }
+
+    "a heap read in fewer than two rounds should fail, since it shows no growth either way" {
+      Slo.heapLeak([]).single() shouldContain "fewer than two rounds"
+      Slo.heapLeak([20 * MIB]).single() shouldContain "fewer than two rounds"
     }
 
     "threads outside the pools should be held together to the slack" {

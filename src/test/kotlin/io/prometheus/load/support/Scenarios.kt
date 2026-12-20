@@ -17,6 +17,8 @@ import io.prometheus.load.support.LoadProfile.Companion.OVERLOAD_DEMAND_FACTOR
 import io.prometheus.load.support.LoadProfile.Companion.PROXY_MAX_IN_FLIGHT
 import io.prometheus.load.support.LoadProfile.Companion.RAMP_FACTOR
 import io.prometheus.load.support.LoadProfile.Companion.RECOVERY_STEP
+import io.prometheus.load.support.LoadProfile.Companion.LEAK_ROUNDS
+import io.prometheus.load.support.LoadProfile.Companion.LEAK_SCRAPE
 import io.prometheus.load.support.LoadProfile.Companion.THREAD_SETTLE
 import io.prometheus.load.support.LoadReport.Companion.num
 import io.prometheus.load.support.Slo.bytes
@@ -75,7 +77,7 @@ val SCENARIOS: List<Scenario> =
     Scenario(DENSE, "agents with thousands of paths each keep latency and the heap per path bounded") { denseLadder() },
     Scenario(PAYLOAD, "large scrape bodies, gzipped and chunked, pass within their SLOs") { payloadSizes() },
     Scenario(CONCURRENCY, "an agent's throughput grows with its maxConcurrentClients") { agentConcurrency() },
-    Scenario(LEAKS, "nothing is left behind: the proxy's maps empty, and its heap and threads return to baseline") {
+    Scenario(LEAKS, "nothing is left behind as agents come and go: the proxy's maps, heap, and threads settle") {
       noLeaks()
     },
   )
@@ -133,9 +135,10 @@ private suspend fun LoadRun.onFreshAgents(
   series: Int,
   concurrency: Int,
   violations: MutableList<String>,
+  targetMode: TargetMode = TargetMode.HTTP,
   step: suspend (List<Target>) -> StepResult,
 ): StepResult? {
-  val agents = startAgents(count, paths, series, concurrency)
+  val agents = startAgents(count, paths, series, concurrency, targetMode)
   val result = registered(at, count, paths, violations)?.let { step(targets(agents)) }
   stopAgents(agents)
   drained(at, violations)
@@ -556,10 +559,32 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
   )
 }
 
-/** 9. With every agent gone: the proxy's maps are empty, and its heap and threads are back near their baseline. */
+/**
+ * 9. The whole fleet starts, is scraped at the Prometheus rate, and stops, [LEAK_ROUNDS] times over: the proxy's maps
+ * empty each time, its heap after a GC stops growing from round to round, and its threads end near their baseline.
+ */
 private suspend fun LoadRun.noLeaks(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
-  awaitDrained()
+  val steps = mutableListOf<StepResult>()
+  // Read once each round's agents have gone, where a step's own heap is read with them connected.
+  val heaps = mutableListOf<Long>()
+  val violations = mutableListOf<String>()
+  drained(LEAKS, violations)
+  val agents = profile.fleetAgents.max()
+  val paths = profile.fleetPathsPerAgent
+  // No round after a broken gate: the run has failed, and what the proxy held on to would keep the next round's agents
+  // from showing as registered until its timeout, minutes at the large profile.
+  while (heaps.size < LEAK_ROUNDS && violations.isEmpty()) {
+    val label = "round ${heaps.size + 1}"
+    val at = "$LEAKS: $label"
+    val step =
+      onFreshAgents(at, agents, paths, profile.fleetSeries, concurrency = 1, violations, profile.fleetTargets) {
+        openStep(LEAKS, label, it, profile.prometheusRate(it.size), LEAK_SCRAPE)
+      } ?: break
+    steps += step
+    heaps += proxy.heapAfterGc()
+    violations += Slo.goodScrapes(step, profile.slo)
+  }
   // Idle threads past a pool's core (Dispatchers.IO's, gRPC's executor's) retire a minute or so after the load that
   // started them.
   val cores = Runtime.getRuntime().availableProcessors()
@@ -570,14 +595,16 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
     grown = ProxyProcess.threadGrowth(baselineThreadGroups, proxy.threadGroups())
   }
   val threads = proxy.threads()
-  val heap = proxy.heapAfterGc()
+  violations += Slo.heapLeak(heaps) + Slo.threadLeaks(grown, cores)
   return ScenarioResult(
     name = LEAKS,
-    steps = [],
-    violations = Slo.leaks(proxyMaps(), heap, baselineHeapBytes, grown, cores),
+    steps = steps,
+    violations = violations,
     facts =
       [
-        "Heap after GC" to "${bytes(heap.toDouble())}, from a baseline of ${bytes(baselineHeapBytes.toDouble())}",
+        "Heap after each round" to
+          "${heaps.joinToString(", ") { bytes(it.toDouble()) }}, from a baseline of " +
+          bytes(baselineHeapBytes.toDouble()),
         "Threads" to "$threads, from a baseline of $baselineThreads",
         "Threads added" to (grown.joinToString(", ") { (name, n) -> "$name +$n" }.ifEmpty { "none" }),
       ],

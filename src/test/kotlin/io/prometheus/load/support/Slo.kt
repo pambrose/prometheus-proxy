@@ -193,25 +193,22 @@ object Slo {
       late.forEach { (agent, took) -> add("agent $agent took $took to serve its paths again, past $maxRecovery") }
     }
 
-  /** What the proxy holds once every agent has gone: nothing in its maps, and its heap and threads near baseline. */
-  fun leaks(
-    maps: Map<String, Double>,
-    heapBytes: Long,
-    baselineHeapBytes: Long,
-    threadGrowth: List<Pair<String, Int>>,
-    cores: Int,
-  ): List<String> =
-    buildList {
-      maps.forEach { (name, value) -> if (value != 0.0) add("$name is $value with no agents connected, not 0") }
-      val heapSlack =
-        maxOf(LoadProfile.LEAK_HEAP_SLACK_BYTES.toDouble(), LoadProfile.LEAK_HEAP_SLACK_RATIO * baselineHeapBytes)
-      if (heapBytes > baselineHeapBytes + heapSlack)
-        add(
-          "heap after a GC is ${bytes(heapBytes.toDouble())}, " +
-            "past its baseline ${bytes(baselineHeapBytes.toDouble())} + ${bytes(heapSlack)}",
-        )
-      addAll(threadLeaks(threadGrowth, cores))
-    }
+  /**
+   * The proxy's heap after a GC, read as each round of the same load ended and its agents had gone, may grow by at most
+   * [LoadProfile.LEAK_HEAP_GROWTH_BYTES] from the first round, which fills the pools the proxy keeps, to the last.
+   */
+  fun heapLeak(heapByRound: List<Long>): List<String> {
+    if (heapByRound.size < 2) return ["heap after each round: fewer than two rounds measured, so no growth to judge"]
+    val growth = heapByRound.last() - heapByRound.first()
+    val allowed = LoadProfile.LEAK_HEAP_GROWTH_BYTES
+    return if (growth > allowed)
+      [
+        "heap after a GC grew ${bytes(growth.toDouble())} over ${heapByRound.size} rounds of the same load, past " +
+          "${bytes(allowed.toDouble())}: ${heapByRound.joinToString(", ") { bytes(it.toDouble()) }}",
+      ]
+    else
+      []
+  }
 
   /**
    * The threads the proxy added since its baseline ([ProxyProcess.threadGrowth]) that a leak may explain: a pool

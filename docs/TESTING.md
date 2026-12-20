@@ -2443,9 +2443,12 @@ the filter, gzip, chunking, and gRPC. The agent's HTTP client (Ktor's CIO, witho
 each scrape and closes it first, which holds the local port in TIME_WAIT, and on one machine, where every agent shares
 the kernel's ports, they run out at a few hundred scrapes a second on macOS (16,384 ports, held 30 seconds each),
 though each agent in production, on a host of its own, wouldn't. Linux reuses a loopback TIME_WAIT port
-(`tcp_tw_reuse=2`), so `LOAD_TARGETS=http` holds there. The payload and agent concurrency scenarios always scrape HTTP
-targets, at rates one machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which keeps
-its connections open, as Prometheus does.
+(`tcp_tw_reuse=2`), so `LOAD_TARGETS=http` holds there, with fewer agents to a farm: `LOAD_AGENTS_PER_FARM=50`. Each
+agent's HTTP client can hold a thread of `Dispatchers.IO`, 64 to a JVM by default, while it waits on its sockets, and
+with 200 agents in one farm they held all 64, and three scrapes in four failed. That rules out large, whose 1,000 agents
+would need 20 farms of 50, past the 10 there are ports for. The payload and agent concurrency scenarios always scrape
+HTTP targets, at rates one machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which
+keeps its connections open, as Prometheus does.
 
 | # | Scenario | What it does | Its gates |
 |---|----------|--------------|-----------|
@@ -2457,7 +2460,7 @@ its connections open, as Prometheus does.
 | 6 | Dense Agents | A few agents of thousands of paths each, on one gRPC stream apiece, added step by step | The fleet's step gates, and the proxy's heap per path within its budget |
 | 7 | Payload Sizes | Scrapes of 1,000 to 100,000 series, gzipped and chunked past 32 KB | The step gates, at a looser p99 |
 | 8 | Agent Concurrency | One agent whose targets answer in 100 ms, at `maxConcurrentClients` 1, 4, and 16, as fast as it answers | Each level's throughput at least 70% of its ideal (level / 100 ms), and 16 at least 8x 1's |
-| 9 | No Leaks | With every agent gone | The maps empty, the heap after a GC within 32 MiB (or 10%) of its baseline, and the threads too: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together |
+| 9 | No Leaks | Starts the whole fleet, scrapes it for 5 seconds at the Prometheus rate, and stops it, four times over, reading the proxy's heap after a GC each time its agents have gone | Each round's scrapes 99.9% good, the maps empty, the heap at most 4 MiB larger after the last round than after the first, and the threads near their baseline: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together |
 
 The overload's timeouts are the proxy's design: it waits for an agent up to `proxy.internal.scrapeRequestTimeoutSecs`
 (90 seconds), not the scrape's timeout header, which it passes to the agent for the target's fetch, so an admitted
@@ -2473,7 +2476,9 @@ scrape go (Ktor's `HttpRequestLifecycle` cancels its call), so the recovery gate
 
 The large profile's 99 paths an agent, 99,000 in all, stay under `proxy.internal.maxPathsPerIdentity` (100,000, which
 every agent shares with auth off) with room for a churned agent's registration. It scrapes each path every minute, 1,650
-times a second, since a 15-second interval's 6,600 would take every core of an 18-core workstation (see Measured).
+times a second, since a 15-second interval's 6,600 would take every core of an 18-core workstation (see Measured on
+macOS).
+
 `LOAD_PROXY_HEAP` and `LOAD_FARM_HEAP` change the heaps, `LOAD_DURATION_SCALE` stretches or shrinks every step,
 `LOAD_P99_MS` sets the steady steps' p99 bound, and `TEST_MAX_HEAP_SIZE` the driver's heap (2g by default for a load
 run). `LOAD_JFR=true` has the proxy, every farm, and the driver record themselves with Java Flight Recorder, at its
@@ -2501,12 +2506,12 @@ lowers what it measures: the ceiling ramp names the machine as its limit when 85
 that falls short then calls for a quieter machine, not a change to the proxy. Its charts are Mermaid `xychart-beta`s,
 which GitHub draws in the workflow's summary.
 
-#### Measured
+#### Measured on macOS
 
 Measured on December 19, 2026, on an 18-core Apple Silicon Mac with 128 GiB, macOS, and JDK 25 (Temurin), the fleet's
-paths on in-process sources: the four profiles one after another, at one version of the harness, every gate passing. A
-run's report says where its time and CPU went; these are a workstation's numbers, not bounds, and the gates leave room
-above them.
+paths on in-process sources: the four profiles one after another, at one version of the harness, every gate passing, the
+no-leaks one in its earlier form (see Measured on Linux). A run's report says where its time and CPU went; these are a
+workstation's numbers, not bounds, and the gates leave room above them.
 
 | | smoke | small | medium | large |
 |---|---|---|---|---|
@@ -2538,8 +2543,8 @@ proxy 0.8 to 1.2 ms without gzip up to 2,250 a second, and 3.6 ms at 2,500; with
 3.5 to 5.1 ms from 2,000 to 2,500. At 3,000, past both points, it cost 2.8 ms either way. The jump is the kernel's
 time, not the compression's: at 2,000 a second the proxy spent 7.1 cores in the kernel with gzip and 1.3 without, at
 1.7 times the context switches, nearly all of it on the coroutine dispatcher's threads, and the agents' and driver's
-costs rose with it. Where it comes varies: medium's own ramp, with gzip, still cost 1.4 ms at 2,250. It was seen on
-macOS, and hasn't been looked for on Linux.
+costs rose with it. Where it comes varies: medium's own ramp, with gzip, still cost 1.4 ms at 2,250. Linux has the jump
+too, a smaller one (Measured on Linux).
 
 Short of that point, gzip itself cost the proxy 0.2 to 0.45 ms for a 2.3 KiB body. It cost 4.4 ms for one of 262 KiB
 and 13.8 ms for one of 2.7 MiB, which took 9.8 and 24 ms of the proxy's CPU in all, at 20 scrapes a second.
@@ -2564,6 +2569,51 @@ The overload's 1,735 unanswered scrapes in the small run each left an ERROR line
 (`Unhandled server error: "Call context was cancelled by HttpRequestLifecycle plugin"`): the proxy lets go of a scrape
 whose client has gone, as it should, but Ktor logs the cancellation at ERROR, past the proxy's own handler for a client
 that's gone. The report counts those lines rather than gating on them.
+
+#### Measured on Linux
+
+Measured on December 19, 2026, in Docker Desktop's Linux VM (kernel 7.0.14, aarch64) on the same Mac, given 18 cores and
+31 GiB, with JDK 25: a VM on a workstation, not a server. The docs site's Scaling & Sizing page
+(`website/prometheus-proxy/docs/scaling.md`) is written from this section, with the worse of large's two runs, so change
+the two together.
+
+| | small | medium | medium, HTTP targets | large, first run | large, second run |
+|---|---|---|---|---|---|
+| Fleet, largest step: p99 | 7.0 ms | 2.3 ms | 4.8 ms | 4.1 ms | 3.5 ms |
+| Its proxy cores, and heap after a GC | 0.2, 25 MiB | 0.8, 76 MiB | 1.3, 78 MiB | 3.3, 475 MiB | 3.9, 475 MiB |
+| Proxy heap per fleet agent | 85 KiB (10 paths) | 117 KiB (20 paths) | 121 KiB (20 paths) | 467 KiB (99 paths) | 468 KiB (99 paths) |
+| Ceiling, the load generator the limit | 7,689/s, 115x | 7,594/s, 11x | 5,063/s, 7.6x | 12,530/s, 7.6x | 8,353/s, 5.1x |
+| Overload | recovered at 5 s | recovered at once | not run | recovered at once | recovered at once |
+| Churn: slowest recovery, the other agents' p99 | 0.12 s, 6.5 ms | 0.15 s, 2.6 ms | not run | 0.52 s, 27 ms | 0.55 s, 38 ms |
+| Dense agents, largest step: p99 | 2.0 ms | 6.6 ms | not run | 3.4 ms | 3.8 ms |
+| Its proxy cores, heap after a GC, and heap a path | 0.8, 86 MiB, 4.3 KiB | 5.5, 273 MiB, 4.4 KiB | not run | 2.5, 500 MiB, 4.3 KiB | 2.6, 499 MiB, 4.3 KiB |
+| Payloads, 1,000 and 10,000 series: p99 | 13, 18 ms | 17, 25 ms | not run | 19, 26 ms | 19, 24 ms |
+| Payloads, largest: p99 | 37 ms (1.4 MiB) | 101 ms (2.7 MiB) | not run | 54 ms (2.7 MiB) | 51 ms (2.7 MiB) |
+| Agent concurrency at 1, 4, and 16 | 9.7, 38.5, 153/s | 9.6, 38.4, 153/s | not run | 9.4, 37.7, 150/s | 9.5, 37.7, 150/s |
+
+Every gate passed but the no-leaks one of large's first run, described below. The HTTP run was the fleet ladder and the
+ramp alone, with 50 agents to a farm. At 67, 667, 1,000, 2,250, and 5,063 scrapes a second, the proxy took 0.2, 0.8,
+1.1, 4.0, and 5.1 cores in medium's run, and 0.3, 1.3, 2.1, 2.7, and 3.9 in the HTTP one.
+
+Take 7,500 scrapes a second, which every profile passed, as what the proxy sustains here, not the 12,530 at the top of
+large's first ramp, where the p99 was 8.9 ms: the second run broke at that rate, at 658 ms and 99.7%, as did three steps
+that went straight to 12,500.
+
+The proxy's CPU for a scrape has its jump on Linux as on macOS, at about the same rates but a smaller one: for medium's
+500 agents, with gzip, from 1.2 to 1.4 ms at 1,000 a second to 2.4 ms at 2,000, and down to 1.4 by 4,000. The cause
+isn't known on either.
+
+The no-leaks gate once read the heap a single time and allowed it 32 MiB over the baseline. The macOS runs, small,
+medium, and large's first run used that form, which failed large here, at 49.5 MiB, with nothing leaking: the proxy
+keeps more to reuse the harder it was pushed, 93 MiB after three steps at 12,500 a second, the last of which added 0.3.
+In a test of its own, 648,000 restarts of large's agents in three rounds left the heap 0.3 MiB higher after the last
+round than after the first. Large's second run used the gate as it is now, and its rounds left the heap at 50.8, 51.0,
+51.0, and 51.0 MiB, from a baseline of 13.
+
+The earlier gate would also have passed a proxy changed to keep every `AgentContext`, at 44.4 MiB, which this one fails:
+it grew 2.3 MiB a round, 2.4 KiB an agent. Only large starts enough agents to show a leak that small: medium's 500 would
+grow the heap 3.5 MiB over the rounds, and small's 100 would grow it 0.7, within the 4 allowed. A tighter bound for the
+smaller profiles could fail on noise: 10 agents grew it 1.0 and 1.2 MiB in two clean smoke runs.
 
 #### Load Harness Support (`load/support/`)
 

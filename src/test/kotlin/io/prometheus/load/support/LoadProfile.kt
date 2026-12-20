@@ -2,6 +2,7 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.testConfigVals
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -144,10 +145,14 @@ data class LoadProfile(
     // Sent as X-Prometheus-Scrape-Timeout-Seconds, as Prometheus sends its scrape_timeout.
     const val SCRAPE_TIMEOUT_SECS = 10
 
-    // The leak check: once every agent has gone, the proxy's heap after a GC may exceed its baseline by the larger of
-    // these, and its threads by THREAD_SLACK, once its idle pool threads have retired.
-    const val LEAK_HEAP_SLACK_BYTES = 32L * 1024 * 1024
-    const val LEAK_HEAP_SLACK_RATIO = 0.10
+    // The leak check: the proxy's heap after a GC may grow by LEAK_HEAP_GROWTH_BYTES from the first of LEAK_ROUNDS to
+    // the last, each scraping the whole fleet for LEAK_SCRAPE. Growth, not what's left over the baseline: the proxy
+    // keeps buffers to reuse, more of them the harder it was pushed, tens of MiB after a large run, but a repeat of the
+    // same load adds next to nothing, where a leak adds as much each time. Its threads may exceed the baseline by
+    // THREAD_SLACK, once its idle pool threads have retired.
+    const val LEAK_ROUNDS = 4
+    val LEAK_SCRAPE = 5.seconds
+    const val LEAK_HEAP_GROWTH_BYTES = 4 * BYTES_PER_MIB
     const val THREAD_SLACK = 20
     val THREAD_SETTLE = 90.seconds
 
@@ -237,8 +242,8 @@ data class LoadProfile(
         // 99 paths an agent, 99,000 in all: under proxy.internal.maxPathsPerIdentity (100,000, which every agent shares
         // with auth off), so a churned agent's re-registration never meets the limit. The dense ladder stays under it
         // too, and under maxPathsPerAgent (20,000). Each path is scraped every minute, 1,650 a second, since a
-        // 15-second interval's 6,600 would take every core of an 18-core workstation (docs/TESTING.md, Measured), which
-        // a run shares with whatever else it runs.
+        // 15-second interval's 6,600 would take every core of an 18-core workstation (docs/TESTING.md, Measured on
+        // macOS), which a run shares with whatever else it runs.
         LoadProfile(
           name = "large",
           interval = 60.seconds,
