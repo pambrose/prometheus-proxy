@@ -65,7 +65,7 @@ from the checkout) starts every demo, one after another, and `make demos-down` s
 of memory and CPU.
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.10.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.11.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/basics
 make up      # pulls the images, starts everything, and prints the screens page's URL
 make tour    # the guided tour
@@ -85,27 +85,25 @@ scenarios.
 
 ## ✨ New Features
 
-Version 4.10.0 adds:
+Version 4.11.0 adds:
 
-- **Memory limits on the proxy** - one identity's agents can no longer fill the proxy's heap: the proxy bounds the
-  memory its paths hold, the scrapes one identity has in flight, and the results in flight, each by default a share of
-  the JVM's max heap, and limits the calls on each agent connection
-- **Safer dashboards** - every response carries a `Content-Security-Policy`, a dashboard with no login answers only to
-  the names it knows, against DNS rebinding, and a guesser with many addresses can't lock everyone out
-- **Quieter, safer logs** - what clients, agents, and targets send is logged escaped, cut, and with URLs' credentials
-  redacted, a WARN any client can cause is logged at most once a minute for each path or caller, and
-  `--log_level debug` no longer turns on the libraries' logs, which can hold an agent's token
-- **Verifiable releases** - each GitHub release has a signed `SHA256SUMS` of its JARs and Docker images' digests, and
-  each image an SBOM and the provenance of its build
-- **TLS by the JVM's trust store** - `agent.tls.enabled` (`--tls`, `TLS_ENABLED`) connects an agent to a proxy whose
-  certificate a public CA issued, such as one behind a load balancer, with no certificate to set
-- **Admin and metrics ports on the host** - `admin.host` and `metrics.host` keep the admin and metrics ports on
-  `127.0.0.1`, and the Helm charts' `networkPolicy` admits each pod port only from the peers listed for it
+- **Measured scale** - the docs site's new [Scaling & Sizing](https://prometheus-proxy.com/scaling/) page gives what one
+  proxy carried on Linux, up to 1,000 agents and 99,000 paths, and how to size its heap and CPU
+- **Tighter limits** - a scrape counts against the identity its path was registered under, and its body against the
+  result budgets as it's unzipped, and the agent retries a path the path budgets refused once there's room
+- **Reconnects that keep their paths** - an agent that reconnects before the proxy sees its old connection close keeps
+  its paths, exclusive or consolidated, where every scrape waited on the connection that never answered
+- **Scrapes that serve what the target sent** - a target that cuts its body short fails the scrape, a metric filter
+  matches a counter in either format, a consolidated path whose agents answer in different formats is served in one,
+  and a path Prometheus percent-encodes is found
+- **Config URLs with a login** - a config URL's user info is sent as Basic auth, its fetch is bounded, and a failure
+  says why
 
-The first four come from a security audit against the OWASP Top 10:2025. The [release notes](RELEASE_NOTES.md) and
-the [changelog](CHANGELOG.md) have the full list. Read the release notes' **Before you upgrade** first: a dashboard
-with no login now answers only to the names it knows, and a few settings 4.9.0 took now stop the proxy or the agent at
-startup. Import the Grafana dashboards and `grafana/alerts.yml` again for their new panels and alerts.
+It also takes Netty 4.2.22.Final, a security release that fixes CVE-2026-147423 and CVE-2026-147407, both high: upgrade
+from 4.10.0 or earlier promptly. The [release notes](RELEASE_NOTES.md) and the
+[changelog](CHANGELOG.md) have the full list. Read the release notes' **Before you upgrade** first: OpenSSL
+`TRUSTED CERTIFICATE` blocks are skipped, the result budgets count unzipped bodies, a config URL's user info reaches its
+server, and a few settings 4.10.0 took now stop the proxy or the agent at startup.
 
 Each earlier release's summary is in the [release notes](RELEASE_NOTES.md), and the [changelog](CHANGELOG.md) has
 every change.
@@ -176,7 +174,7 @@ authentication, and running them as services.
    ```bash
    java -jar prometheus-agent.jar \
      --proxy mymachine.local \
-     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.10.0/examples/myapps.conf
+     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/myapps.conf
    ```
 
 4. Point Prometheus at the proxy, one scrape job per path, as [How Paths Work](#how-paths-work) shows, and check a
@@ -197,7 +195,7 @@ prometheus-proxy
 # On the agent's machine, inside the firewall
 brew install pambrose/tap/prometheus-agent
 prometheus-agent --proxy mymachine.local \
-  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.10.0/examples/myapps.conf
+  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/myapps.conf
 ```
 
 `brew services start prometheus-proxy` keeps one running, and starts it again at every login, with its config in
@@ -213,13 +211,13 @@ docker network create prometheus-proxy-net
 docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
   -p 127.0.0.1:8080:8080 \
   --env METRICS_ENABLED=true \
-  pambrose/prometheus-proxy:4.10.0
+  pambrose/prometheus-proxy:4.11.0
 
 # Start agent, in another terminal
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
-  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.10.0/examples/simple.conf' \
-  pambrose/prometheus-agent:4.10.0
+  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/simple.conf' \
+  pambrose/prometheus-agent:4.11.0
 
 # Scrape the proxy's and the agent's own metrics through the proxy
 curl http://localhost:8080/proxy_metrics
@@ -291,7 +289,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.10.0")
+  implementation("com.pambrose:prometheus-proxy:4.11.0")
 }
 ```
 

@@ -10,6 +10,26 @@ A release that changed nothing an embedding app sees isn't listed; the
 your app's agent connects to, and the standalone agents beside it, see
 [Upgrading the Proxy and Agents](upgrading.md), including which versions work together.
 
+## Upgrading from 4.10.0
+
+- A `PrometheusRegistry` served in-process, with `source(path, registry)`, the Ktor plugin, or the Spring Boot starter,
+  to a Prometheus that allows UTF-8 names, as Prometheus 3 does, writes a metric or label name outside the legacy
+  character set as it is, as the Prometheus client's own HTTP handler does. A counter named `my.requests` is stored as
+  `my.requests_total`, where earlier releases stored `my_requests_total`. Change the queries, rules, alerts, and
+  dashboards that name such a series with underscores, or set the scrape job's `metric_name_escaping_scheme` to
+  `underscores`.
+- Inside the Ktor plugin's `agent { }` block, `path`, `registry`, `labels`, `enabled`, and `required` no longer compile
+  without a receiver. Each set the install block's property after the plugin had read it, so it did nothing. To read
+  one there, name its receiver, as `this@install.required`.
+- `BaseOptions.dynamicParams` is a read-only `Map`, so Kotlin code that changed it no longer compiles. Code compiled
+  against an earlier release runs unchanged.
+- `EmbeddedAgentInfo` gains `isRunning` and `failure`, which tell an agent that stopped for good from one reconnecting.
+  The Spring Boot starter's `prometheusAgent` health component shows a stopped agent as UNKNOWN, with `proxy`
+  `stopped`, where it showed `reconnecting`.
+- `start()` fails on a certificate or trust collection that holds only OpenSSL `BEGIN TRUSTED CERTIFICATE` blocks,
+  and the agent sends a config URL's user info to its server as Basic auth, as a standalone agent does
+  ([Upgrading](upgrading.md#upgrading-from-4100)).
+
 ## Upgrading from 4.9.0
 
 - The agent, the Ktor plugin, and the Spring Boot starter depend on the Ktor server modules they use rather than

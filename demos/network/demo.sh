@@ -675,13 +675,13 @@ main() {
       "https://prometheus-proxy.com/configuration/agent/#metric-filtering"
     watch_for
     point "The restart makes a new connection, so click agent-branch on the primary's dashboard again, the row with" \
-      "paths, and its 'Recent scrapes' show the inventory at about 199,000 characters, 21 KB gzipped, down from" \
-      "about 496,000: ${SCREENS_URL}#primary"
-    point "With thin's limit on the link, each scrape now takes about 3 seconds, inside Prometheus's 4, so every path" \
-      "is green again within about 5 seconds. Grafana's 'Filter bytes saved at the agent' climbs to about 60 KB/s:" \
-      "what never crosses the WAN costs nothing to send, store, or query."
+      "paths, and its 'Recent scrapes' show the inventory at about 199,000 characters, down from about 496,000:" \
+      "${SCREENS_URL}#primary"
+    point "With thin's limit on the link, the inventory, now about 21 KB gzipped, takes about 3 seconds a scrape," \
+      "inside Prometheus's 4, so every path is green again within about 5 seconds. Grafana's 'Filter bytes saved at" \
+      "the agent' climbs to about 60 KB/s: what never crosses the WAN costs nothing to send, store, or query."
     point "The restarted agent connects at once. With thin's limit on, its old connection stays on the proxy" \
-      "dashboard's agent list, with no paths, for about 20 seconds more, until what it had queued drains through" \
+      "dashboard's agent list, with no paths, for about 10 seconds more, until what it had queued drains through" \
       "the thin link."
     point "agent-branch's direct dashboard reconnects to the restarted agent by itself. On the inventory path's page" \
       "it shows the filter's rules and how many lines and bytes it has dropped so far, and its Recent scrapes give" \

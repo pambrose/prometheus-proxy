@@ -42,7 +42,7 @@ Clone the repository at the latest release, then run the demo's commands from it
 targets:
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.10.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.11.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/network
 make up      # pulls the images, starts everything, and prints the screens page's URL
 make tour    # walks through the guided tour below, pausing before each step
@@ -175,11 +175,11 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
 - The filter (`config/agent-branch-filtered.conf`) drops the per-item price family, which no dashboard uses, at the
   agent, before the payload is compressed and chunked. The restart makes a new connection, so click agent-branch on
   the primary's dashboard again, the row with paths: its **Recent scrapes** show the inventory at about 199,000
-  characters, 21 KB gzipped, down from about 496,000, and each scrape takes about 3 seconds on the thin link.
+  characters, down from about 496,000. It's now about 21 KB gzipped, which takes about 3 seconds on the thin link.
 - Every path is green again within about 5 seconds, and **Filter bytes saved at the agent** climbs to about 60 KB/s.
   What never crosses the WAN costs nothing to send, store, or query.
 - The restarted agent connects at once. Its old connection stays on the proxy dashboard's agent list, with no paths,
-  for about 20 seconds more: what it had queued has to drain through the thin link before its close gets through.
+  for about 10 seconds more: what it had queued has to drain through the thin link before its close gets through.
 - agent-branch's direct dashboard reconnects to the restarted agent by itself. The inventory path's page,
   <http://localhost:8195/screens#agent-branch/paths/inventory_metrics>, shows the filter's rules and how many lines and
   bytes it has dropped, and its **Recent scrapes** give each body's size before and after the filter.

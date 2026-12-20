@@ -78,7 +78,7 @@ Clone the repository at the latest release, then run the demo's commands from it
 targets:
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.10.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.11.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/network
 make up      # pulls the images, starts everything, prints the screens page's URL
 make tour    # walks through the guided tour, pausing before each step
@@ -208,7 +208,7 @@ chunked, so the inventory falls from about 496,000 characters to about 199,000, 
 seconds on the thin link, inside Prometheus's 4, and every path is green again within about 5 seconds. Grafana's
 **Filter bytes saved at the agent**, from `agent_filter_bytes_saved_total`, climbs to about 60 KB a second: what never
 crosses the WAN costs nothing to send, store, or query. The restarted agent connects at once; its old connection stays
-on the agent list, with no paths, for about 20 seconds more, until what it had queued drains through the thin link. On
+on the agent list, with no paths, for about 10 seconds more, until what it had queued drains through the thin link. On
 agent-branch's direct dashboard, which reconnects to the restarted agent by itself, the inventory path's page shows the
 filter's rules and how many lines and bytes it has dropped, and its recent scrapes give each body's size before and
 after the filter. `./demo.sh heal` and then `./demo.sh unfilter` restore the link and the full payload. `heal` alone,

@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [Unreleased]
+## [4.11.0] - 2026-12-20
 
 ### Security
 
@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file.
   its 20 advisories are in modules the fat JARs and images ship: unbounded memory use and a header confusion in
   `netty-codec-http2`; request smuggling and two costly form decodes in `netty-codec-http`; OpenSSL trust restrictions
   ignored, unbounded TLS 1.3 key-update replies, and a slow PEM match in `netty-handler`; and a buffer overflow in
-  `netty-buffer`
+  `netty-buffer`. Among them are CVE-2026-147423 and CVE-2026-147407, rated high, and CVE-2026-147405
 - A scrape counts against the auth identity its path was registered under, for
   `proxy.internal.maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, and the dashboard
   records it under that identity. It counted against the identity the agent's connection registered as, which an agent
@@ -323,6 +323,8 @@ All notable changes to this project are documented in this file.
   (`docs/CODE_REVIEW_DECEMBER_16_2026.md`): 78 findings (13 medium, 65 low, none high), each with a status, and an
   18-step fix plan in waves. The December 4 security audit moves to `docs/archive/`, since each of its findings is
   resolved, won't be fixed, or waits on the agent's HTTP client
+- The network demo's `filter` step says the old connection's row stays for about 10 seconds, as it does, not 20, and
+  no longer says Recent scrapes shows the inventory's gzipped size
 
 ### Build & Tooling
 
@@ -374,6 +376,8 @@ All notable changes to this project are documented in this file.
   protocol names capped at 255 bytes, non-certificate PEM blocks skipped in a certificate chain, and peer-supplied
   strings decoded with a fixed charset
 - Update Ktor 3.6.2 → 3.6.3, a bug-fix release, which embedders get through the published POM
+- Update common-utils 6.0.0 → 6.1.0, which embedders get through the published POM; its JVM modules' code is unchanged,
+  and the libraries it brings are at the versions this build already sets
 - Update Logback 1.6.8 → 1.6.10, which only the fat JARs and images carry; its changes are to its Kryo encoder and
   decoder, which neither uses
 - Update Spring Boot 4.2.0 → 4.2.1, which the starter compiles and tests against and the Spring Boot demo runs on

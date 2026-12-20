@@ -39,11 +39,47 @@ and the new one, in the [release notes](https://github.com/pambrose/prometheus-p
 lists the changes you have to act on first.
 
 Look hardest for what the new release refuses at startup: a proxy that refuses its config doesn't start, and while
-it's down, no team's paths are scraped. The boxes below give what the last four releases change for a standalone
-proxy and its agents. From 4.9.0, read the first; from 4.8.0, open the second too, from 4.7.0, the third, and from
-4.6.x, the fourth as well.
+it's down, no team's paths are scraped. The boxes below give what the last five releases change for a standalone
+proxy and its agents. From 4.10.0, read the first; from 4.9.0, open the second too, from 4.8.0, the third, from 4.7.0,
+the fourth, and from 4.6.x, the fifth as well.
 
-!!! warning "Upgrading from 4.9.0"
+!!! warning "Upgrading from 4.10.0"
+
+    <span id="upgrading-from-4100"></span>4.11.0 fixes two Netty advisories rated high, CVE-2026-147423 and
+    CVE-2026-147407, so upgrade from 4.10.0 or earlier promptly. The
+    [release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md) describe both.
+
+    The proxy:
+
+    - Refuses to start with a `proxy.auth` path pattern that is blank, `""` or `"/"`, or has whitespace, a control or
+      invisible formatting character, or `#`, naming the identity and the pattern. No path could match one.
+    - With service discovery on, refuses to start with a `targetPrefix` whose port is outside 1-65535, or whose path
+      has an encoded `/` (`%2F`).
+    - Counts each scrape's unzipped body against `proxy.internal.maxInFlightResultMBytes` and its per-identity share
+      until it has answered, and holds a consolidated path's agents' bodies to `maxUnzippedContentSizeMBytes` together.
+      A proxy with many large scrapes in flight can answer 503 where 4.10.0 answered 200, and a consolidated path can
+      leave an agent's body out as a 413: give it more heap, or raise the limit.
+    - Refuses a path past its path budgets as `PATH_BUDGET_FULL`, which 4.11.0's agents retry. An older agent tries the
+      path again only when it reconnects.
+
+    The proxy and the agents:
+
+    - Skip a `BEGIN TRUSTED CERTIFICATE` block in a certificate or trust collection with a WARN, and refuse to start
+      with a file or PEM value that holds no other kind: write it out as a plain certificate with
+      `openssl x509 -in trusted.pem -out ca.pem`.
+    - Send a config URL's user info to its server as Basic auth. A server that refuses credentials it doesn't expect
+      answers 401 and the process doesn't start: take user info the server doesn't need out of the URL.
+    - Take a `-D` value as written, so write each backslash once, and refuse to start with a `-D` key that isn't a
+      config path, such as `-D.agent.name`.
+
+    In a copy of `logback/docker-logback.xml`, remove the `<logger>` for `io.prometheus.agent.AgentHttpService`, so
+    `--log_level` sets the agent's scraping logger.
+
+    An app that embeds the agent and serves a `PrometheusRegistry` in-process now gives Prometheus 3 a name outside the
+    legacy character set as it is, which renames such series
+    ([Upgrading an Embedded Agent](embedded-upgrading.md#upgrading-from-4100)).
+
+??? warning "Upgrading from 4.9.0"
 
     <span id="upgrading-from-490"></span>The proxy:
 
@@ -404,6 +440,8 @@ Each of these needs both the proxy and the agent on the release named, or later:
   ([An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths)).
 - **Agents' dashboards on the [screens page](screens-page.md#agent-screens), 4.8.0.** An agent from 4.7.0 or earlier
   gets no tab there.
+- **Retrying a path the path budgets refused, 4.11.0.** An agent from 4.10.0 or earlier tries such a path again only
+  when it reconnects.
 
 The project names no range of releases that work together, and its tests run a proxy and agents of the same release.
 The [nginx demo](nginx-demo.md#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) does mix them: its proxy
