@@ -74,6 +74,7 @@ nav = [
     { "Kubernetes" = "kubernetes.md" },
     { "Cloud Platforms" = "cloud-platforms.md" },
     { "Running in Production" = "production.md" },
+    { "Scaling & Sizing" = "scaling.md" },
     { "Advanced Topics" = "advanced.md" },
   ]},
   { "Operate" = [
