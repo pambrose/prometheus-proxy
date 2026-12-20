@@ -14,7 +14,7 @@
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
         upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
         _tla-tools _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
-        release-sums
+        release-sums _check-load-vars
 
 # No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
 # own rule turned demo.sh into a copy named demo for `make demo`.
@@ -303,10 +303,24 @@ LOAD_VARS = LOAD_PROFILE LOAD_PROXY_HEAP LOAD_FARM_HEAP LOAD_AGENTS_PER_FARM LOA
             LOAD_TARGETS LOAD_JFR TEST_MAX_HEAP_SIZE
 LOAD_SETTINGS = $(strip $(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)=$($(v)))))
 LOAD_REPORTS = build/reports/load
+# The LOAD_ variables given on make's command line that aren't settings, which _check-load-vars refuses: a misspelled
+# one, or a name of the Makefile's own, such as LOAD_SETTINGS, which a value given replaced, so the banner showed it
+# while the run took the small profile. One from the environment is left alone: it can't replace the Makefile's own,
+# so the banner still shows what the run takes, and a shell may hold LOAD_ variables of other tools.
+UNREAD_LOAD_VARS = $(strip $(foreach v,$(filter-out $(LOAD_VARS),$(filter LOAD_%,$(.VARIABLES))),$(if \
+                   $(filter command,$(origin $(v))),$(v))))
+
+# Fails, naming the variables it doesn't read and the settings it does, before a run with any of UNREAD_LOAD_VARS.
+_check-load-vars:
+	@if [ -n "$(UNREAD_LOAD_VARS)" ]; then \
+		echo "ERROR: make load-tests doesn't read $(UNREAD_LOAD_VARS); its settings are" \
+			"$(patsubst LOAD_PROFILE,LOAD_PROFILE=smoke|small|medium|large,$(LOAD_VARS))" >&2; \
+		exit 1; \
+	fi
 
 # The load harness (io.prometheus.load), tagged Load so no other run includes it, then the summary of the report this
 # run wrote: one newer than the marker it touches first, so a run that failed before writing one shows no old one.
-load-tests:  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large)
+load-tests: _check-load-vars  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large)
 	@$(SCALING_BANNER) load-tests "$(if $(LOAD_SETTINGS),$(LOAD_SETTINGS),the small profile)"
 	@mkdir -p $(LOAD_REPORTS) && touch $(LOAD_REPORTS)/.started; \
 	$(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)="$($(v))" )) \

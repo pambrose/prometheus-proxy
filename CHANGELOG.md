@@ -331,7 +331,9 @@ All notable changes to this project are documented in this file.
   default, and fails on any SLO a scenario breaks: latency and the proxy's heap as the fleet grows to 1,000 agents and
   99,000 paths, a ceiling well above the Prometheus rate, an overload shed with 503s and recovered from, agents
   restarting under load, large payloads, an agent's concurrency, and nothing left behind. Each run writes a report with
-  its scaling curves to `build/reports/load/`. It adds HdrHistogram 2.2.2 as a test dependency
+  its scaling curves to `build/reports/load/`. A `LOAD_` variable on make's command line that the harness doesn't
+  read, such as `LOAD_SETTINGS`, fails the run, naming the ones it reads. It adds HdrHistogram 2.2.2 as a test
+  dependency
 - `make github-release` creates the GitHub release as a draft, uploads its files one at a time, and publishes it once
   the draft has them all, so a dropped connection, which stopped the 4.10.0 release's uploads twice, leaves a draft
   that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has

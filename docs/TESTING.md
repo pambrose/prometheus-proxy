@@ -2416,6 +2416,10 @@ make load-tests LOAD_PROFILE=large               # Up to 1,000 agents and 99,000
 make load-tests LOAD_PROFILE=smoke LOAD_P99_MS=1 # A bound no run can meet, to see a gate fail
 ```
 
+A `LOAD_` variable on its command line that the harness doesn't read, a misspelling or the `Makefile`'s own
+`LOAD_SETTINGS`, the banner's summary of the settings given, fails the run before it starts, naming the ones it reads.
+Given `LOAD_SETTINGS=large`, the run once took the small profile under a banner that said large.
+
 Three kinds of process run on the one machine. The proxy is the shipped fat JAR (`./gradlew proxyJar`, which a run with
 the `Load` tag builds first), in a JVM of its own on `TestPorts`' `LOAD_PROXY_*` ports, with its metrics (every JVM
 group) and admin servlets on and every other setting at its default, so a pass shows the defaults scale. The agents run
@@ -2655,8 +2659,9 @@ smaller profiles could fail on noise: 10 agents grew it 1.0 and 1.2 MiB in two c
 
 The support's own specs, untagged, run in `unitTest`, in seconds:
 
-- **LoadProfileTest** — the profiles fit the proxy's default path limits and the farms' ports, and the `LOAD_*`
-  variables override them or fail naming themselves
+- **LoadProfileTest** — the profiles fit the proxy's default path limits and the farms' ports, the `LOAD_*`
+  variables override them or fail naming themselves, the `Makefile`'s `LOAD_VARS` are the ones read, and
+  `make load-tests` refuses any other `LOAD_` variable on its command line
 - **SloTest** — each gate passes what it should and fails, saying why, on each way it should
 - **StepStatsTest** — what a step counts, its percentiles in milliseconds, and its rates, from many coroutines at once
 - **ScalingFitTest** — the least-squares slope, intercept, and r², and no fit through fewer than two x values

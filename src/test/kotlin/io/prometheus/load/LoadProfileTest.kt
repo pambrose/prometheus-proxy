@@ -4,13 +4,18 @@ package io.prometheus.load
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
+import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.common.testConfigVals
 import io.prometheus.load.support.LoadProfile
 import io.prometheus.load.support.TargetMode
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 class LoadProfileTest : StringSpec() {
@@ -94,6 +99,40 @@ class LoadProfileTest : StringSpec() {
       failing("LOAD_JFR", "yes") shouldContain "LOAD_JFR must be true or false"
     }
 
+    // make load-tests refuses a LOAD_ variable on its command line that isn't in LOAD_VARS, so a name fromEnvironment
+    // reads but LOAD_VARS left out would be refused.
+    "the Makefile's LOAD_VARS should be the variables fromEnvironment reads, and the test JVM's heap" {
+      val read = mutableListOf<String>()
+      LoadProfile.fromEnvironment { name ->
+        read += name
+        null
+      }
+      val loadVars = make(["-p", "-n", CHECK_TARGET]).output.lines().first { it.startsWith("LOAD_VARS = ") }
+
+      loadVars.substringAfter(" = ").trim().split(Regex("""\s+""")) shouldContainExactlyInAnyOrder
+        read + "TEST_MAX_HEAP_SIZE"
+    }
+
+    // LOAD_SETTINGS is the banner's summary of the settings given: LOAD_SETTINGS=large replaced it, so the banner said
+    // large while the run took the small profile.
+    "make load-tests should refuse a LOAD variable on its command line that isn't a setting, naming the settings" {
+      make(["-p", "-n", CHECK_TARGET]).output.lines() shouldContain "load-tests: $CHECK_TARGET"
+      ["LOAD_SETTINGS", "LOAD_PROFLE"].forEach { name ->
+        make([CHECK_TARGET, "$name=large"]).apply {
+          exitCode.shouldNotBeZero()
+          errors shouldContain "make load-tests doesn't read $name;"
+          errors shouldContain "LOAD_PROFILE=smoke|small|medium|large"
+        }
+      }
+
+      make([CHECK_TARGET, "LOAD_PROFILE=large", "LOAD_P99_MS=1", "TEST_MAX_HEAP_SIZE=2g"]).apply {
+        exitCode shouldBe 0
+        errors shouldBe ""
+      }
+      // One from the environment can't replace the Makefile's own, and may be another tool's
+      make([CHECK_TARGET], env = mapOf("LOAD_SETTINGS" to "large", "LOAD_OTHER" to "1")).exitCode shouldBe 0
+    }
+
     "a profile needing more farms than the harness has ports for should fail" {
       val env = mapOf("LOAD_PROFILE" to "large", "LOAD_AGENTS_PER_FARM" to "50")
       shouldThrow<IllegalArgumentException> { LoadProfile.fromEnvironment(env::get) }.message shouldContain
@@ -105,5 +144,34 @@ class LoadProfileTest : StringSpec() {
       (LoadProfile.OVERLOAD_DEMAND_FACTOR * LoadProfile.PROXY_MAX_IN_FLIGHT / perSecond) shouldBe 2_000L
       LoadProfile.OVERLOAD_DELAY shouldBe 1.seconds
     }
+  }
+
+  private class MakeResult(
+    val exitCode: Int,
+    val output: String,
+    val errors: String,
+  )
+
+  // Runs make from the project directory, with a parent make's flags left out, since the build can run under one
+  // (make ci-build).
+  private fun make(
+    args: List<String>,
+    env: Map<String, String> = emptyMap(),
+  ): MakeResult {
+    val process =
+      ProcessBuilder(["make", "-s", "--no-print-directory"] + args)
+        .apply {
+          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
+          environment().putAll(env)
+        }.start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    val errors = process.errorStream.bufferedReader().use { it.readText() }
+    process.waitFor(MAKE_TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
+    return MakeResult(process.exitValue(), output, errors)
+  }
+
+  companion object {
+    private const val CHECK_TARGET = "_check-load-vars"
+    private const val MAKE_TIMEOUT_SECS = 60L
   }
 }
