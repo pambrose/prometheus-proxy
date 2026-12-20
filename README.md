@@ -99,7 +99,8 @@ Version 4.11.0 adds:
 - **Config URLs with a login** - a config URL's user info is sent as Basic auth, its fetch is bounded, and a failure
   says why
 
-It also takes Netty 4.2.22.Final, a security release. The [release notes](RELEASE_NOTES.md) and the
+It also takes Netty 4.2.22.Final, a security release that fixes CVE-2026-147423 and CVE-2026-147407, both high: upgrade
+from 4.10.0 or earlier promptly. The [release notes](RELEASE_NOTES.md) and the
 [changelog](CHANGELOG.md) have the full list. Read the release notes' **Before you upgrade** first: OpenSSL
 `TRUSTED CERTIFICATE` blocks are skipped, the result budgets count unzipped bodies, a config URL's user info reaches its
 server, and a few settings 4.10.0 took now stop the proxy or the agent at startup.

@@ -45,7 +45,11 @@ the fourth, and from 4.6.x, the fifth as well.
 
 !!! warning "Upgrading from 4.10.0"
 
-    <span id="upgrading-from-4100"></span>The proxy:
+    <span id="upgrading-from-4100"></span>4.11.0 fixes two Netty advisories rated high, CVE-2026-147423 and
+    CVE-2026-147407, so upgrade from 4.10.0 or earlier promptly. The
+    [release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md) describe both.
+
+    The proxy:
 
     - Refuses to start with a `proxy.auth` path pattern that is blank, `""` or `"/"`, or has whitespace, a control or
       invisible formatting character, or `#`, naming the identity and the pattern. No path could match one.

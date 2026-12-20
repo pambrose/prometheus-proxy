@@ -6,9 +6,11 @@
 
 _Released 2026-12-20_
 
-4.11.0 fixes what reviews of the code and its tests found, and measures how far one proxy scales. It takes Netty's
-4.2.22.Final security release, and closes gaps in the proxy's limits: a scrape counts against the identity its path was
-registered under, and its body against the result budgets as it's unzipped. An agent that reconnects before the proxy
+4.11.0 is a security release: upgrade the proxy and agents from 4.10.0 or earlier. It takes Netty 4.2.22.Final, which
+fixes CVE-2026-147423, a denial of service in the HTTP/2 code every gRPC connection runs on, and CVE-2026-147407, both
+rated high. It also fixes what reviews of the code and its tests found, and measures how far one proxy scales. It
+closes gaps in the proxy's limits: a scrape counts against the identity its path was registered under, and its body
+against the result budgets as it's unzipped. An agent that reconnects before the proxy
 sees its old connection close keeps its paths, a target that cuts its body short fails the scrape rather than serving
 part of it, and a metric filter matches a counter whichever format the target answers in. A config URL's user info is
 now sent as Basic auth, and its fetch is bounded. The docs site's new Scaling & Sizing page gives what one proxy was
@@ -18,7 +20,7 @@ measured carrying, up to 1,000 agents and 99,000 paths, and how to size it.
 
 - **OpenSSL `TRUSTED CERTIFICATE` blocks are skipped.** The proxy and the agent read only `BEGIN CERTIFICATE` blocks
   from a certificate or trust collection, as Netty 4.2.22.Final does, and skip a `BEGIN TRUSTED CERTIFICATE` one with a
-  WARN, since its trust restrictions were ignored. A file or PEM value that holds no other kind stops the startup:
+  WARN, since its trust restrictions were ignored (CVE-2026-147407). A file or PEM value that holds no other kind stops the startup:
   write it out as a plain certificate with `openssl x509 -in trusted.pem -out ca.pem`.
 - **The result budgets count unzipped bodies.** A scrape's body counts against `proxy.internal.maxInFlightResultMBytes`
   and `maxInFlightResultMBytesPerIdentity` as it's unzipped, until the proxy has answered, where only the result as
@@ -65,10 +67,21 @@ measured carrying, up to 1,000 agents and 99,000 paths, and how to size it.
 
 ### Security
 
-- **Netty 4.2.22.Final**, a security release, which embedders get through the published POM. Nine of its advisories are
-  in modules the JARs and images ship, among them request smuggling in `netty-codec-http`, unbounded memory use in
-  `netty-codec-http2`, and a buffer overflow in `netty-buffer`. netty-tcnative 2.0.87.Final hardens its TLS too, and
-  the images' base takes a `libc6` that fixes CVE-2026-136270.
+- **Netty 4.2.22.Final fixes three advisories in what the JARs and images ship: upgrade promptly.** Embedders get it
+  through the published POM.
+  - **CVE-2026-147423 (high):** crafted HTTP/2 headers make Netty's header decoder spend CPU and memory far out of
+    proportion to their size, enough to exhaust the heap: a denial of service. It's in the HTTP/2 code every proxy's
+    and agent's gRPC connection runs on, so every deployment of 4.10.0 or earlier has it, and an embedded agent's
+    out-of-memory error is its host app's.
+  - **CVE-2026-147407 (high):** a trust collection in OpenSSL's `BEGIN TRUSTED CERTIFICATE` form had its restrictions
+    ignored, so a root the bundle marks as rejected or distrusted was trusted anyway. It affects a proxy or agent whose
+    `trustCertCollectionFilePath`, `trustCertCollectionPem`, or `PROMETHEUS_PROXY_CERT` names such a bundle, as RHEL's
+    `ca-bundle.trust.crt` is. A plain `BEGIN CERTIFICATE` bundle, and the JVM's trust store, aren't affected. 4.11.0
+    skips those blocks (see Before you upgrade).
+  - **CVE-2026-147405 (medium):** a TLS 1.3 peer that keeps asking for key updates without reading their replies can
+    make Netty queue the replies without a limit, growing its memory.
+
+  netty-tcnative 2.0.87.Final hardens its TLS too, and the images' base takes a `libc6` that fixes CVE-2026-136270.
 - **The proxy's limits count the right identity and the real size.** A scrape counts against the identity its path
   was registered under, for `maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, where an
   agent that never called `registerAgent` left it empty, so any valid token could take every slot and the whole budget.

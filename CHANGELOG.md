@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file.
   its 20 advisories are in modules the fat JARs and images ship: unbounded memory use and a header confusion in
   `netty-codec-http2`; request smuggling and two costly form decodes in `netty-codec-http`; OpenSSL trust restrictions
   ignored, unbounded TLS 1.3 key-update replies, and a slow PEM match in `netty-handler`; and a buffer overflow in
-  `netty-buffer`
+  `netty-buffer`. Among them are CVE-2026-147423 and CVE-2026-147407, rated high, and CVE-2026-147405
 - A scrape counts against the auth identity its path was registered under, for
   `proxy.internal.maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, and the dashboard
   records it under that identity. It counted against the identity the agent's connection registered as, which an agent
