@@ -723,13 +723,17 @@ docker-scan: docker-build  ## Build the proxy and agent images locally, then lis
 	docker scout cves prometheus-proxy:$(LOCAL_IMAGE_TAG)
 	docker scout cves prometheus-agent:$(LOCAL_IMAGE_TAG)
 
+# The multi-platform builds run in a builder of their own, buildx, which is created on the Docker VM's host network:
+# on Docker Desktop, whose default bridge has an MTU of 65535, large uploads from a container on the bridge failed in
+# tests where the same uploads from the host network passed. An existing buildx builder is used as it is, so
+# `docker buildx rm buildx` has the next push create it this way.
 docker-push: _require-version jars  ## Build and push multi-arch agent/proxy images
 	@case "$(VERSION)" in \
 		*SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 			echo "Refusing to push pre-release version $(VERSION) as :latest" >&2; exit 1;; \
 	esac
 	# prepare multiarch
-	docker buildx use buildx 2>/dev/null || docker buildx create --use --name=buildx
+	docker buildx use buildx 2>/dev/null || docker buildx create --use --name=buildx --driver-opt network=host
 	docker buildx build --platform $(PLATFORMS) $(IMAGE_LABELS) $(IMAGE_ATTESTATIONS) -f ./etc/docker/proxy.Dockerfile --push -t $(IMAGE_PREFIX)-proxy:latest -t $(IMAGE_PREFIX)-proxy:$(VERSION) .
 	docker buildx build --platform $(PLATFORMS) $(IMAGE_LABELS) $(IMAGE_ATTESTATIONS) -f ./etc/docker/agent.Dockerfile --push -t $(IMAGE_PREFIX)-agent:latest -t $(IMAGE_PREFIX)-agent:$(VERSION) .
 
