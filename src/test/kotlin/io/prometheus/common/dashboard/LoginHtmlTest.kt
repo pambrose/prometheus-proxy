@@ -6,6 +6,8 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.BaseOptions.Companion.HTTPS_PREFIX
+import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
@@ -122,8 +124,8 @@ class LoginHtmlTest : StringSpec() {
         this shouldContain "<script>${DashboardPage.THEME_SCRIPT}</script>"
         this shouldContain "<script>${LoginHtml.KEEP_HASH_SCRIPT}</script>"
         Regex("""src="(?!data:)""").containsMatchIn(this) shouldBe false
-        this shouldNotContain "http://"
-        this shouldNotContain "https://"
+        this shouldNotContain HTTP_PREFIX
+        this shouldNotContain HTTPS_PREFIX
       }
     }
 
