@@ -377,7 +377,9 @@ class DashboardServerSecondPageTest : StringSpec() {
 
         val logged =
           captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
-            repeat(2) { target { error("A predicate that throws") } }
+            // Each captures n, so they're two predicates: without it, both are one object, which a batch that takes
+            // both holds once.
+            repeat(2) { n -> target { error("Predicate $n throws") } }
             target { it == "initial a" }
             thing.nextText() shouldBe "snapshot 1 for initial a"
           }
