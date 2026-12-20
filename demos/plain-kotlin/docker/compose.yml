@@ -79,7 +79,7 @@ services:
   # The order queue, a Redis list. Not published: demo.sh reaches it with docker compose exec. It keeps nothing on
   # disk: the queue starts empty each time.
   redis:
-    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     command: [redis-server, --save, "", --appendonly, "no"]
     tmpfs: [/data]
     healthcheck:
@@ -92,7 +92,7 @@ services:
   # The counter, where the customers' orders come in (../counter/counter.sh): a steady trickle onto the queue, which
   # one oven keeps up with. `demo.sh rush` runs a rush beside it, in this container. The Redis image, for its redis-cli.
   counter:
-    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     entrypoint: [sh, /counter.sh]
     volumes:
       - ../counter/counter.sh:/counter.sh:ro
@@ -141,7 +141,7 @@ services:
     restart: on-failure
 
   grafana:
-    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     environment:
       # Anyone who opens Grafana sees the dashboards without signing in, as a Viewer, the only role Grafana gives
       # anonymous users. To use Explore or change a dashboard, sign in as admin / admin.

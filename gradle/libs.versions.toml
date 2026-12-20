@@ -114,6 +114,9 @@ annotation = "1.3.2"
 jedis = "8.1.0"
 
 # Testing
+# Latency histograms for the load harness (src/test/kotlin/io/prometheus/load), which records each scrape's latency
+# from when it was due, not when it was sent.
+hdrhistogram = "2.2.2"
 # YAML parser for tests (grafana/alerts.yml). Only the tests use this version: the fat JARs keep the 0.79.0 that
 # Ktor's OpenAPI module brings.
 kaml = "0.104.0"
@@ -228,6 +231,7 @@ annotation-api = { module = "javax.annotation:javax.annotation-api", version.ref
 jedis = { module = "redis.clients:jedis", version.ref = "jedis" }
 
 # Testing
+hdrhistogram = { module = "org.hdrhistogram:HdrHistogram", version.ref = "hdrhistogram" }
 kaml = { module = "com.charleskorn.kaml:kaml", version.ref = "kaml" }
 kotest = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
 lincheck = { module = "org.jetbrains.lincheck:lincheck", version.ref = "lincheck" }
