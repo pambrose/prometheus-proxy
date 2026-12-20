@@ -22,6 +22,7 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
+import io.mockk.clearAllMocks
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -241,6 +242,10 @@ class ProxyPathManagerTest : StringSpec() {
   }
 
   init {
+    // MockK keeps every call to a mock, each with its stack trace, past the end of the spec. This spec makes so many
+    // that they'd leave the specs after it short of heap.
+    afterTest { clearAllMocks() }
+
     "addPath should add new path successfully" {
       val proxy = createMockProxy()
       val manager = ProxyPathManager(proxy, isTestMode = true)

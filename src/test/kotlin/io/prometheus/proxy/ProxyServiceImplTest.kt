@@ -29,6 +29,7 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
+import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -292,6 +293,10 @@ class ProxyServiceImplTest : StringSpec() {
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
 
   init {
+    // MockK keeps every call to a mock, each with its stack trace, past the end of the spec. This spec makes so many
+    // that they'd leave the specs after it short of heap.
+    afterTest { clearAllMocks() }
+
     "connectAgent should succeed when transportFilterDisabled matches" {
       val proxy = createMockProxy(transportFilterDisabled = false)
       val service = ProxyServiceImpl(proxy)

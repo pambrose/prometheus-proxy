@@ -29,12 +29,12 @@ held is what a garbage collection left, so the JVM needs more than that ([Heap](
 | 1,000  | 99,000 | 60 s          | 1,650            | 4.1 ms      | 3.9 cores | 475 MiB         |
 
 In those runs each agent read its metrics in-process, as an [embedded agent](embedded-agent.md) can. With agents that
-scraped HTTP targets, the 500-agent fleet's scrapes all succeeded too, 99% of them within 5 ms, with the proxy using
-1.3 cores.
+scraped HTTP targets instead, the 500-agent and 1,000-agent fleets' scrapes all succeeded too, 99% of them within about
+5 ms, with the proxy using 1.5 and 2.8 cores.
 
 Raising the rate until something gave, the proxy kept up with about **7,500 scrapes a second** with in-process metrics,
-in every run, and about **5,000** with HTTP targets. The load generator gave out first each time, so the proxy's own
-ceiling wasn't reached.
+in every run, and about **5,000** with HTTP targets. The load generator or the machine gave out first each time, so the
+proxy's own ceiling wasn't reached.
 
 ## Work Out Your Scrape Rate
 
@@ -52,8 +52,8 @@ What the proxy used at each rate. Each range covers the runs with in-process met
 | Scrapes a second | Proxy CPU        |
 |:-----------------|:-----------------|
 | 67               | 0.2 to 0.3 cores |
-| 667              | 0.8 to 1.3 cores |
-| 1,000            | 1.1 to 2.1 cores |
+| 667              | 0.8 to 1.5 cores |
+| 1,000            | 1.1 to 2.2 cores |
 | 2,250            | 2.7 to 4 cores   |
 | 5,000            | 3.9 to 5.1 cores |
 
@@ -98,12 +98,11 @@ With targets that took 100 ms, one agent measured:
 
 Raise it when an agent's paths ÷ interval comes near its row here, or when `agent_scrape_backlog_size` keeps growing.
 
-!!! warning "Many embedded agents in one JVM"
+!!! note "Many embedded agents in one JVM"
 
-    Agents that scrape HTTP targets share a pool of 64 threads in each JVM, and each HTTP client an agent has can hold
-    one while it waits. An agent has one client, and one more for each login its targets use. With 200 such agents in
-    one JVM, most scrapes failed; with 50, all succeeded. Keep to 50 or fewer, or have them
-    [read their metrics in-process](embedded-agent.md). One agent in a JVM, the usual setup, isn't affected.
+    An agent that scrapes HTTP targets has an HTTP client, and one more for each login its targets use, and each client
+    holds a thread, between scrapes too. A JVM with 250 such agents ran about 530 threads, and up to about 800 at the
+    highest rates. Agents that [read their metrics in-process](embedded-agent.md) don't need the client or its thread.
 
 ## Large Bodies
 
@@ -162,13 +161,13 @@ The numbers come from the load tests in the repository, run in December 2026.
 - **Machine:** a Linux virtual machine (Docker Desktop) on an Apple Silicon Mac, not a server, with 18 cores, 31 GiB,
   and JDK 25.
 - **What ran:** the released form of the proxy, its JAR, in a process of its own. The agents were real ones, up to 250
-  to a JVM with in-process metrics and 50 with HTTP targets.
+  to a JVM.
 - **Settings:** every proxy limit at its default. TLS, agent tokens, and the dashboard were off, so allow for what those
   add.
-- **Repeats:** the 1,000-agent run was done twice, and this page gives the worse figure of the two. The others were done
-  once.
+- **Repeats:** the 1,000-agent run with in-process metrics and the 500-agent run with HTTP targets were done twice, and
+  this page gives the worse figure of the two. The others were done once.
 - **Heap:** 512 MiB for the 100-agent run, 1 GiB for the 500-agent runs and the 50,000 paths, and 2 GiB for the
-  1,000-agent run.
+  1,000-agent runs.
 - **Load:** scrapes started on a fixed schedule, whether or not earlier ones had finished, and each was timed from when
   it was due. Every body was checked to be the right path's.
 

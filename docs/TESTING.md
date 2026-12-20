@@ -384,6 +384,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   and nothing recorded while recording is off, until it's turned on
 - **AgentHttpServiceHeaderTest** — each scrape through one cached client sends its own `Accept` and `Authorization`
   headers, and none it didn't ask for, so a bearer token forwarded for one scrape goes with no other (Bug #11)
+- **AgentHttpServiceThreadsTest** — a scrape doesn't wait for the threads that 128 idle HTTP clients of other agents
+  hold, with only four of `Dispatchers.IO`'s left free, since each client waits on threads of its own
 - **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling, scrapes
   that finish after the close each finishing with its result dropped; the first of its tasks' failures kept as what
   ended it; and what it can't send handed to `onUndeliveredResult`, which the agent counts as dropped, once: each result
@@ -2438,17 +2440,14 @@ registered, it ran the driver out of heap and spent the proxy's CPU on the harne
 whole page once after each step, streamed and never held, as Prometheus scraping the proxy itself gets it.
 
 The fleet's and dense agents' paths are in-process sources, an embedded agent's `source(path, …)`, unless
-`LOAD_TARGETS=http` makes them HTTP targets. A source takes the same path through the agent but for its HTTP client:
-the filter, gzip, chunking, and gRPC. The agent's HTTP client (Ktor's CIO, without pipelining) opens a connection for
-each scrape and closes it first, which holds the local port in TIME_WAIT, and on one machine, where every agent shares
-the kernel's ports, they run out at a few hundred scrapes a second on macOS (16,384 ports, held 30 seconds each),
-though each agent in production, on a host of its own, wouldn't. Linux reuses a loopback TIME_WAIT port
-(`tcp_tw_reuse=2`), so `LOAD_TARGETS=http` holds there, with fewer agents to a farm: `LOAD_AGENTS_PER_FARM=50`. Each
-agent's HTTP client can hold a thread of `Dispatchers.IO`, 64 to a JVM by default, while it waits on its sockets, and
-with 200 agents in one farm they held all 64, and three scrapes in four failed. That rules out large, whose 1,000 agents
-would need 20 farms of 50, past the 10 there are ports for. The payload and agent concurrency scenarios always scrape
-HTTP targets, at rates one machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which
-keeps its connections open, as Prometheus does.
+`LOAD_TARGETS=http` makes them HTTP targets. A source takes the same path through the agent but for its HTTP client: the
+filter, gzip, chunking, and gRPC. The agent's HTTP client (Ktor's CIO, without pipelining) opens a connection for each
+scrape and closes it first, which holds the local port in TIME_WAIT, and on one machine, where every agent shares the
+kernel's ports, they run out at a few hundred scrapes a second on macOS (16,384 ports, held 30 seconds each), though
+each agent in production, on a host of its own, wouldn't. Linux reuses a loopback TIME_WAIT port (`tcp_tw_reuse=2`), so
+`LOAD_TARGETS=http` holds there. The payload and agent concurrency scenarios always scrape HTTP targets, at rates one
+machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which keeps its connections open, as
+Prometheus does.
 
 | # | Scenario | What it does | Its gates |
 |---|----------|--------------|-----------|
@@ -2577,23 +2576,29 @@ Measured on December 19, 2026, in Docker Desktop's Linux VM (kernel 7.0.14, aarc
 (`website/prometheus-proxy/docs/scaling.md`) is written from this section, with the worse of large's two runs, so change
 the two together.
 
-| | small | medium | medium, HTTP targets | large, first run | large, second run |
-|---|---|---|---|---|---|
-| Fleet, largest step: p99 | 7.0 ms | 2.3 ms | 4.8 ms | 4.1 ms | 3.5 ms |
-| Its proxy cores, and heap after a GC | 0.2, 25 MiB | 0.8, 76 MiB | 1.3, 78 MiB | 3.3, 475 MiB | 3.9, 475 MiB |
-| Proxy heap per fleet agent | 85 KiB (10 paths) | 117 KiB (20 paths) | 121 KiB (20 paths) | 467 KiB (99 paths) | 468 KiB (99 paths) |
-| Ceiling, the load generator the limit | 7,689/s, 115x | 7,594/s, 11x | 5,063/s, 7.6x | 12,530/s, 7.6x | 8,353/s, 5.1x |
-| Overload | recovered at 5 s | recovered at once | not run | recovered at once | recovered at once |
-| Churn: slowest recovery, the other agents' p99 | 0.12 s, 6.5 ms | 0.15 s, 2.6 ms | not run | 0.52 s, 27 ms | 0.55 s, 38 ms |
-| Dense agents, largest step: p99 | 2.0 ms | 6.6 ms | not run | 3.4 ms | 3.8 ms |
-| Its proxy cores, heap after a GC, and heap a path | 0.8, 86 MiB, 4.3 KiB | 5.5, 273 MiB, 4.4 KiB | not run | 2.5, 500 MiB, 4.3 KiB | 2.6, 499 MiB, 4.3 KiB |
-| Payloads, 1,000 and 10,000 series: p99 | 13, 18 ms | 17, 25 ms | not run | 19, 26 ms | 19, 24 ms |
-| Payloads, largest: p99 | 37 ms (1.4 MiB) | 101 ms (2.7 MiB) | not run | 54 ms (2.7 MiB) | 51 ms (2.7 MiB) |
-| Agent concurrency at 1, 4, and 16 | 9.7, 38.5, 153/s | 9.6, 38.4, 153/s | not run | 9.4, 37.7, 150/s | 9.5, 37.7, 150/s |
+| | small | medium | medium, HTTP targets | large, first run | large, second run | large, HTTP targets |
+|---|---|---|---|---|---|---|
+| Fleet, largest step: p99 | 7.0 ms | 2.3 ms | 4.6 ms | 4.1 ms | 3.5 ms | 5.0 ms |
+| Its proxy cores, and heap after a GC | 0.2, 25 MiB | 0.8, 76 MiB | 1.5, 78 MiB | 3.3, 475 MiB | 3.9, 475 MiB | 2.8, 480 MiB |
+| Proxy heap per fleet agent | 85 KiB (10 paths) | 117 KiB (20 paths) | 120 KiB (20 paths) | 467 KiB (99 paths) | 468 KiB (99 paths) | 472 KiB (99 paths) |
+| Ceiling, the load generator the limit | 7,689/s, 115x | 7,594/s, 11x | 5,063/s, 7.6x | 12,530/s, 7.6x | 8,353/s, 5.1x | 5,569/s, 3.4x, the machine the limit |
+| Overload | recovered at 5 s | recovered at once | not run | recovered at once | recovered at once | not run |
+| Churn: slowest recovery, the other agents' p99 | 0.12 s, 6.5 ms | 0.15 s, 2.6 ms | not run | 0.52 s, 27 ms | 0.55 s, 38 ms | not run |
+| Dense agents, largest step: p99 | 2.0 ms | 6.6 ms | not run | 3.4 ms | 3.8 ms | not run |
+| Its proxy cores, heap after a GC, and heap a path | 0.8, 86 MiB, 4.3 KiB | 5.5, 273 MiB, 4.4 KiB | not run | 2.5, 500 MiB, 4.3 KiB | 2.6, 499 MiB, 4.3 KiB | not run |
+| Payloads, 1,000 and 10,000 series: p99 | 13, 18 ms | 17, 25 ms | not run | 19, 26 ms | 19, 24 ms | not run |
+| Payloads, largest: p99 | 37 ms (1.4 MiB) | 101 ms (2.7 MiB) | not run | 54 ms (2.7 MiB) | 51 ms (2.7 MiB) | not run |
+| Agent concurrency at 1, 4, and 16 | 9.7, 38.5, 153/s | 9.6, 38.4, 153/s | not run | 9.4, 37.7, 150/s | 9.5, 37.7, 150/s | not run |
 
-Every gate passed but the no-leaks one of large's first run, described below. The HTTP run was the fleet ladder and the
-ramp alone, with 50 agents to a farm. At 67, 667, 1,000, 2,250, and 5,063 scrapes a second, the proxy took 0.2, 0.8,
-1.1, 4.0, and 5.1 cores in medium's run, and 0.3, 1.3, 2.1, 2.7, and 3.9 in the HTTP one.
+Every gate passed but the no-leaks one of large's first run, described below. The HTTP runs were the fleet ladder and
+the ramp alone. At 67, 667, 1,000, 2,250, and 5,063 scrapes a second, the proxy took 0.2, 0.8, 1.1, 4.0, and 5.1 cores
+in medium's run, and 0.2, 1.5, 2.2, 2.7, and 3.9 in its HTTP one.
+
+The HTTP runs came once each of an agent's HTTP clients had threads of its own. A client's selector holds a thread,
+between scrapes too, and when a farm's 250 agents shared the 64 of `Dispatchers.IO`, medium over HTTP got 7.5% of its
+scrapes at 200 agents and 5.8% at 500 (`AgentHttpServiceThreadsTest`). It passed then only with 50 agents to a farm,
+at 1.3 proxy cores and a p99 of 4.8 ms, and of 11 ms at 5,063 a second, where 250 to a farm now take 60. A farm of 250
+ran about 530 threads at the fleet's rate and up to about 800 in the ramp, in at most 1.1 GiB.
 
 Take 7,500 scrapes a second, which every profile passed, as what the proxy sustains here, not the 12,530 at the top of
 large's first ramp, where the p99 was 8.9 ms: the second run broke at that rate, at 658 ms and 99.7%, as did three steps
