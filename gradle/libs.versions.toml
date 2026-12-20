@@ -80,7 +80,7 @@ dropwizard = "4.2.40"
 # 2.21.4), all high. build.gradle.kts imports this BOM to raise them, and declares the `jackson` bundle at this version so
 # the published POM raises them for Maven builds that embed the agent too. jackson-annotations has had no patch number
 # since 2.20, so its version is jackson's major.minor, which build.gradle.kts checks.
-jackson = "2.23.0"
+jackson = "2.23.1"
 jacksonAnnotations = "2.23"
 
 # Spring Boot
