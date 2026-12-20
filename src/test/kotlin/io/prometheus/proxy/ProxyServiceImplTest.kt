@@ -29,6 +29,7 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
+import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -292,6 +293,9 @@ class ProxyServiceImplTest : StringSpec() {
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
 
   init {
+    // Frees the calls MockK recorded, so many here that later specs would run short of heap (docs/TESTING.md).
+    afterTest { clearAllMocks() }
+
     "connectAgent should succeed when transportFilterDisabled matches" {
       val proxy = createMockProxy(transportFilterDisabled = false)
       val service = ProxyServiceImpl(proxy)

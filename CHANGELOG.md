@@ -239,6 +239,10 @@ All notable changes to this project are documented in this file.
   `/dashboard/%2e%2e/other`, or before a fragment, as in `/dashboard/..#x`, and goes to the dashboard instead, as it
   does for one written with dots alone. A browser reads `%2e%2e` as `..`, and resolves the dots before the fragment, so
   a login link could send it to another page of the same site, outside the dashboard
+- Agents embedded in one JVM no longer hold up each other's scrapes of HTTP targets. Each of an agent's HTTP clients
+  holds a thread, and they shared the 64 of Kotlin's `Dispatchers.IO`, so past 64 clients, from many agents or from one
+  whose targets use many logins, a scrape could take seconds, and with 200 agents in one JVM most failed. Each client
+  now has threads of its own
 
 ### Behavior Changes
 
@@ -298,6 +302,9 @@ All notable changes to this project are documented in this file.
 - The docs site's new Alternatives page compares Prometheus Proxy with PushProx, tunnels (Cloudflare Tunnel, Tailscale,
   ngrok, frp, Chisel, inlets), Prometheus in agent mode and vmagent, the Pushgateway, and scraping through a Kubernetes
   API server, and says when each fits well
+- The docs site's new Scaling & Sizing page gives what one proxy was measured carrying on Linux, up to 1,000 agents and
+  99,000 paths, and how to size its heap and CPU, an agent's `maxConcurrentClients`, and the scrape of the proxy's own
+  metrics
 - Add the December 16, 2026 test suite review (`docs/TESTS_REVIEW_DECEMBER_16_2026.md`): 72 findings (10 high, 48
   medium, 14 low) on tests that wouldn't catch the regression they're named for and behavior no test asserts, backed by
   a Kover run, with an 11-step fix plan in waves. It turned up three product issues: an empty `PROXY_HOSTNAME` that
@@ -310,6 +317,12 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- A load harness, `make load-tests` (`LOAD_PROFILE` smoke, small, medium, or large) and the manual Load Tests
+  workflow, runs the proxy's fat JAR and farms of embedded agents as processes of their own, every limit at its
+  default, and fails on any SLO a scenario breaks: latency and the proxy's heap as the fleet grows to 1,000 agents and
+  99,000 paths, a ceiling well above the Prometheus rate, an overload shed with 503s and recovered from, agents
+  restarting under load, large payloads, an agent's concurrency, and nothing left behind. Each run writes a report with
+  its scaling curves to `build/reports/load/`. It adds HdrHistogram 2.2.2 as a test dependency
 - `make github-release` creates the GitHub release as a draft, uploads its files one at a time, and publishes it once
   the draft has them all, so a dropped connection, which stopped the 4.10.0 release's uploads twice, leaves a draft
   that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has
