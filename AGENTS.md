@@ -623,7 +623,9 @@ own, every limit at its default, and agent farms (`support/AgentFarm.kt`), JVMs 
 started with `embeddedAgent { }`, driven over their stdin (`FarmCommand`), and drives scrapes at the proxy open-loop,
 latency measured from each scrape's due time, through nine scenarios that each fail on the gates they break (`Slo`):
 the fleet ladder, the ceiling ramp, overload and recovery, a churn soak, the fleet's teardown, dense agents, payload
-sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their size, and each
+sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their size. The
+`Makefile`'s `LOAD_VARS` lists the variables `LoadProfile.fromEnvironment` reads, and `make load-tests` refuses any other
+`LOAD_` variable on its command line (`_check-load-vars`), so a new one goes in both (`LoadProfileTest`). Each
 run writes `report.md` and `results.json` under `build/reports/load/`. The fleet's and dense agents' paths are
 in-process sources unless `LOAD_TARGETS=http`: an agent opens a connection for each scrape of an HTTP target and
 closes it first, so on one machine, macOS above all, their TIME_WAITs take every local port at a few hundred scrapes a
