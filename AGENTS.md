@@ -613,7 +613,22 @@ for the current spec list.
 
 All container specs require Docker and are gated on `RUN_CONTAINER_TESTS=true` (set automatically by `make container-tests` / `make scaling-tests`). Default `./gradlew test` registers placeholders marked SKIPPED. With it set, the test task builds the fat JARs first, and a run that names only container specs with `--tests` runs three specs at a time (`support/ContainerTestsConfig.kt`, selected in `build.gradle.kts`), so a container spec must keep to its own containers and network and share nothing else in the JVM.
 
-Lincheck concurrency specs (`*LincheckTest`) carry the Kotest `Lincheck` tag (`common/Lincheck.kt`) and take minutes, so the `Test` task's default `kotest.tags` expression (`!Lincheck`) leaves them out of `./gradlew test` and the CI build; run them with `make lincheck-tests` (`-PkotestTags=Lincheck`) or the manual **Lincheck** workflow (`.github/workflows/lincheck.yml`). Tag any new Lincheck spec the same way. Lincheck records an exception thrown inside an operation as that operation's result, not a failure, so a spec's checks must be reported through its `@Validate` function; and keep MockK out of Lincheck specs: its inline mocking rewrites `Object`'s methods JVM-wide, so later specs in the same JVM fail with `Non-determinism found` (see `docs/TESTING.md`).
+Lincheck concurrency specs (`*LincheckTest`) carry the Kotest `Lincheck` tag (`common/Lincheck.kt`) and take minutes, so the `Test` task's default `kotest.tags` expression (`!Lincheck & !Load`) leaves them out of `./gradlew test` and the CI build; run them with `make lincheck-tests` (`-PkotestTags=Lincheck`) or the manual **Lincheck** workflow (`.github/workflows/lincheck.yml`). Tag any new Lincheck spec the same way. Lincheck records an exception thrown inside an operation as that operation's result, not a failure, so a spec's checks must be reported through its `@Validate` function; and keep MockK out of Lincheck specs: its inline mocking rewrites `Object`'s methods JVM-wide, so later specs in the same JVM fail with `Non-determinism found` (see `docs/TESTING.md`).
+
+The load harness, `LoadHarnessTest` in `src/test/kotlin/io/prometheus/load/`, carries the Kotest `Load` tag
+(`common/Load.kt`), which the default tag expression leaves out as it does `Lincheck`, and runs only with
+`make load-tests` (`-PkotestTags=Load`, which builds `proxyJar` first) or the manual **Load Tests** workflow
+(`.github/workflows/load-tests.yml`), never in CI or `make all-tests`. It runs the shipped proxy JAR in a process of its
+own, every limit at its default, and agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each
+started with `embeddedAgent { }`, driven over their stdin (`FarmCommand`), and drives scrapes at the proxy open-loop,
+latency measured from each scrape's due time, through nine scenarios that each fail on the gates they break (`Slo`):
+the fleet ladder, the ceiling ramp, overload and recovery, a churn soak, the fleet's teardown, dense agents, payload
+sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their size, and each
+run writes `report.md` and `results.json` under `build/reports/load/`. The fleet's and dense agents' paths are
+in-process sources unless `LOAD_TARGETS=http`: an agent opens a connection for each scrape of an HTTP target and
+closes it first, so on one machine, macOS above all, their TIME_WAITs take every local port at a few hundred scrapes a
+second. Its fast specs, untagged, run in `unitTest`, and its ports are `TestPorts`' `LOAD_*`. `docs/TESTING.md`'s Load
+Tests section has the scenarios, gates, profiles, and measured numbers.
 
 TLA+ specs in `specs/tla/` model the design rather than test the code: `ProxyRegistry.tla` covers `AgentContextManager`, `AgentContext`'s invalidate and drain, `ProxyPathManager`'s register and remove, `ScrapeRequestManager`, and `Proxy.removeAgentContext`; `AgentFailover.tla` covers `EndpointFailover`. When you change the locking, ordering, or lifecycle of one of those, update the matching action and run `make tla-checks` (about a minute; it fetches the pinned TLA+ tools into `specs/tla/`, git-ignored, and checks their SHA-256), which CI's `tla` job runs on every pull request; it runs `make tla-checks-full`, which adds the slower `ProxyRegistryReconnect.cfg`, instead when a file under `specs/tla/` or the pinned TLA+ tools (`TLA_VERSION`, `TLA_SHA256`) change, as TLC reads nothing else. Run `make tla-checks-full` locally when you change how a reconnect treats a taken-over path. `specs/tla/README.md` lists the properties.
 

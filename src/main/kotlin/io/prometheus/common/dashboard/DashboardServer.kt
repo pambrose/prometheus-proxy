@@ -52,6 +52,7 @@ import io.ktor.websocket.readText
 import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues
 import io.prometheus.common.AgentValues.shownValue
+import io.prometheus.common.BaseOptions.Companion.HTTPS_PREFIX
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.runCatchingNonFatal
@@ -633,7 +634,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
       respondLogin(next, username, LoginHtml.LIMITED, HttpStatusCode.TooManyRequests)
     } else if (login.accepts(username, form[LoginHtml.PASSWORD_FIELD].orEmpty())) {
       // Secure when the browser reached the dashboard over https, as through a TLS-terminating reverse proxy.
-      val secure = request.headers[HttpHeaders.Origin]?.startsWith("https://", ignoreCase = true) == true
+      val secure = request.headers[HttpHeaders.Origin]?.startsWith(HTTPS_PREFIX, ignoreCase = true) == true
       setSessionCookie(logins.create(), secure)
       onLogin(DashboardLoginOutcome.SUCCESS)
       limiter.recordSuccess(address)
