@@ -194,22 +194,6 @@ object Slo {
     }
 
   /**
-   * What the proxy holds once every agent has gone: nothing in its maps, a heap that [heapByRound] shows no longer
-   * growing, and its threads near baseline.
-   */
-  fun leaks(
-    maps: Map<String, Double>,
-    heapByRound: List<Long>,
-    threadGrowth: List<Pair<String, Int>>,
-    cores: Int,
-  ): List<String> =
-    buildList {
-      maps.forEach { (name, value) -> if (value != 0.0) add("$name is $value with no agents connected, not 0") }
-      addAll(heapLeak(heapByRound))
-      addAll(threadLeaks(threadGrowth, cores))
-    }
-
-  /**
    * The proxy's heap after a GC, read as each round of the same load ended and its agents had gone, may grow by at most
    * [LoadProfile.LEAK_HEAP_GROWTH_BYTES] from the first round, which fills the pools the proxy keeps, to the last.
    */

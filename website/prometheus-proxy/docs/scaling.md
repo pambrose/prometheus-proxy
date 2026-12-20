@@ -18,17 +18,15 @@ how to size a proxy for your own fleet.
 
 ## What One Proxy Carried
 
-Each scrape returned 100 series, about 2.3 KiB. Every scrape in this table succeeded:
+Each scrape returned 100 series, about 2.3 KiB, and every one succeeded, 99% of them within the p99 latency. The heap
+held is what a garbage collection left, so the JVM needs more than that ([Heap](#heap)).
 
 | Agents | Paths  | Scraped every | Scrapes a second | p99 latency | Proxy CPU | Proxy heap held |
 |:-------|:-------|:--------------|:-----------------|:------------|:----------|:----------------|
 | 100    | 1,000  | 15 s          | 67               | 7.0 ms      | 0.2 cores | 25 MiB          |
 | 500    | 10,000 | 15 s          | 667              | 2.3 ms      | 0.8 cores | 76 MiB          |
-| 10     | 50,000 | 15 s          | 3,333            | 6.6 ms      | 5.6 cores | 273 MiB         |
+| 10     | 50,000 | 15 s          | 3,333            | 6.6 ms      | 5.5 cores | 273 MiB         |
 | 1,000  | 99,000 | 60 s          | 1,650            | 4.1 ms      | 3.9 cores | 475 MiB         |
-
-99% of scrapes were answered within the p99 latency. The heap held is what was left after a garbage collection, so the
-JVM needs more than that ([Heap](#heap)).
 
 In those runs each agent read its metrics in-process, as an [embedded agent](embedded-agent.md) can. With agents that
 scraped HTTP targets, the 500-agent fleet's scrapes all succeeded too, 99% of them within 5 ms, with the proxy using
@@ -78,9 +76,8 @@ Two things fill the proxy's heap, the paths it holds and the bodies passing thro
 | Up to 50,000    | 1 GiB                                           |
 | Up to 99,000    | 2 GiB, as measured                              |
 
-**Bodies.** Unzipped bodies in flight may hold a quarter of the max heap by default, so large bodies or slow targets can
-need more heap than the paths do. Size it for your largest body times the scrapes in flight at once, as
-[Sizing & Tuning](production.md#sizing-tuning) describes.
+**Bodies.** Large bodies or slow targets can need more heap than the paths do.
+[Sizing & Tuning](production.md#sizing-tuning) says how to size it for them.
 
 Past 100,000 paths, or 20,000 on one agent, raise the proxy's
 [path limits](configuration/proxy.md#internal-settings) as well as its heap.
@@ -103,8 +100,9 @@ Raise it when an agent's paths ÷ interval comes near its row here, or when `age
 
 !!! warning "Many embedded agents in one JVM"
 
-    Agents that scrape HTTP targets share a pool of 64 threads in each JVM, and each agent can hold one while it waits.
-    With 200 such agents in one JVM, most scrapes failed; with 50, all succeeded. Keep to 50 or fewer, or have them
+    Agents that scrape HTTP targets share a pool of 64 threads in each JVM, and each HTTP client an agent has can hold
+    one while it waits. An agent has one client, and one more for each login its targets use. With 200 such agents in
+    one JVM, most scrapes failed; with 50, all succeeded. Keep to 50 or fewer, or have them
     [read their metrics in-process](embedded-agent.md). One agent in a JVM, the usual setup, isn't affected.
 
 ## Large Bodies
@@ -128,8 +126,8 @@ serving every scrape normally again within 5 seconds of the overload ending.
 its paths again within about half a second. Every scrape of the other agents succeeded, 99% of them within 38 ms.
 
 **Memory over time.** The proxy keeps some buffers to reuse, so its heap stays higher after heavy load than when it
-started. Repeating the same load added almost nothing: after 648,000 agent restarts in three rounds, the heap held was
-within 0.3 MiB of what it was after the first.
+started. Repeating the same load added almost nothing: in a separate test of 648,000 agent restarts in three rounds, the
+heap held after the last round was within 0.3 MiB of what it was after the first.
 
 ## The Proxy's Own Metrics
 
@@ -161,8 +159,8 @@ alerts on latency, without data.
 
 The numbers come from the load tests in the repository, run in December 2026.
 
-- **Machine:** a Linux virtual machine (Docker Desktop) on an Apple Silicon Mac, with 18 cores, 31 GiB, and JDK 25. It's
-  real Linux, but not a server, so expect yours to differ.
+- **Machine:** a Linux virtual machine (Docker Desktop) on an Apple Silicon Mac, not a server, with 18 cores, 31 GiB,
+  and JDK 25.
 - **What ran:** the released form of the proxy, its JAR, in a process of its own. The agents were real ones, up to 250
   to a JVM with in-process metrics and 50 with HTTP targets.
 - **Settings:** every proxy limit at its default. TLS, agent tokens, and the dashboard were off, so allow for what those

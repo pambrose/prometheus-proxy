@@ -136,22 +136,10 @@ class SloTest : StringSpec() {
       Slo.churnRecovery(mapOf(3 to 11.seconds), maxRecovery = 10.seconds).single() shouldContain "agent 3 took 11s"
     }
 
-    "the leak check should pass empty maps, a heap that stopped growing, and pools within their bounds" {
-      val maps = mapOf("proxy_agent_map_size" to 0.0, "proxy_path_map_size" to 0.0)
-      val growth = ["grpc-nio-worker-ELG-#-#" to 16, "DefaultDispatcher-worker-#" to 8, "Attach Listener" to 1]
-      Slo
-        .leaks(maps, heapByRound = [90 * MIB, 91 * MIB, 91 * MIB], threadGrowth = growth, cores = 8)
-        .shouldBeEmpty()
-    }
-
-    "the leak check should fail on a map left holding entries, a heap still growing, or a pool past its bound" {
-      val empty = mapOf("proxy_agent_map_size" to 0.0)
-      val level = [20 * MIB, 20 * MIB]
-      Slo.leaks(mapOf("proxy_path_map_size" to 3.0), level, [], cores = 8).single() shouldContain "is 3.0"
-      Slo.leaks(empty, [20 * MIB, 23 * MIB, 26 * MIB], [], cores = 8).single() shouldContain
-        "grew 6.0 MiB over 3 rounds"
-      Slo.leaks(empty, level, ["grpc-nio-worker-ELG-#-#" to 17], cores = 8).single() shouldContain
-        "past their pool's 16"
+    "a pool's threads should be held to its bound" {
+      val within = ["grpc-nio-worker-ELG-#-#" to 16, "DefaultDispatcher-worker-#" to 8, "Attach Listener" to 1]
+      Slo.threadLeaks(within, cores = 8).shouldBeEmpty()
+      Slo.threadLeaks(["grpc-nio-worker-ELG-#-#" to 17], cores = 8).single() shouldContain "past their pool's 16"
     }
 
     "the heap may grow from the first round to the last by its allowance, whatever the first one kept" {
@@ -159,6 +147,7 @@ class SloTest : StringSpec() {
       Slo.heapLeak([500 * MIB, 500 * MIB + allowed]).shouldBeEmpty()
       Slo.heapLeak([500 * MIB, 500 * MIB + allowed + 1]).single() shouldContain "past 4.0 MiB"
       Slo.heapLeak([30 * MIB, 20 * MIB]).shouldBeEmpty()
+      Slo.heapLeak([20 * MIB, 23 * MIB, 26 * MIB]).single() shouldContain "grew 6.0 MiB over 3 rounds"
     }
 
     "a heap read in fewer than two rounds should fail, since it shows no growth either way" {

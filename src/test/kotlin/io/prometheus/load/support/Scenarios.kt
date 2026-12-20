@@ -560,28 +560,31 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
 }
 
 /**
- * 9. The whole fleet comes and goes, [LEAK_ROUNDS] times over, scraped at the Prometheus rate each time: with every
- * agent gone, the proxy's maps are empty, its heap after a GC is no longer growing from round to round, and its threads
- * are back near their baseline. A round's heap, in its step, is read once its agents have gone.
+ * 9. The whole fleet starts, is scraped at the Prometheus rate, and stops, [LEAK_ROUNDS] times over: the proxy's maps
+ * empty each time, its heap after a GC stops growing from round to round, and its threads end near their baseline.
  */
 private suspend fun LoadRun.noLeaks(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
-  awaitDrained()
   val steps = mutableListOf<StepResult>()
+  // Read once each round's agents have gone, where a step's own heap is read with them connected.
+  val heaps = mutableListOf<Long>()
   val violations = mutableListOf<String>()
+  drained(LEAKS, violations)
   val agents = profile.fleetAgents.max()
-  for (round in 1..LEAK_ROUNDS) {
-    val label = "round $round"
+  val paths = profile.fleetPathsPerAgent
+  // No round after a broken gate: the run has failed, and what the proxy held on to would keep the next round's agents
+  // from showing as registered until its timeout, minutes at the large profile.
+  while (heaps.size < LEAK_ROUNDS && violations.isEmpty()) {
+    val label = "round ${heaps.size + 1}"
     val at = "$LEAKS: $label"
-    val paths = profile.fleetPathsPerAgent
     val step =
       onFreshAgents(at, agents, paths, profile.fleetSeries, concurrency = 1, violations, profile.fleetTargets) {
         openStep(LEAKS, label, it, profile.prometheusRate(it.size), LEAK_SCRAPE)
       } ?: break
-    steps += step.copy(proxyHeapAfterGcBytes = proxy.heapAfterGc())
+    steps += step
+    heaps += proxy.heapAfterGc()
     violations += Slo.goodScrapes(step, profile.slo)
   }
-  val heaps = steps.mapNotNull { it.proxyHeapAfterGcBytes }
   // Idle threads past a pool's core (Dispatchers.IO's, gRPC's executor's) retire a minute or so after the load that
   // started them.
   val cores = Runtime.getRuntime().availableProcessors()
@@ -592,7 +595,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
     grown = ProxyProcess.threadGrowth(baselineThreadGroups, proxy.threadGroups())
   }
   val threads = proxy.threads()
-  violations += Slo.leaks(proxyMaps(), heaps, grown, cores)
+  violations += Slo.heapLeak(heaps) + Slo.threadLeaks(grown, cores)
   return ScenarioResult(
     name = LEAKS,
     steps = steps,
@@ -602,19 +605,8 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
         "Heap after each round" to
           "${heaps.joinToString(", ") { bytes(it.toDouble()) }}, from a baseline of " +
           bytes(baselineHeapBytes.toDouble()),
-        "Heap once idle" to bytes(proxy.heapAfterGc().toDouble()),
         "Threads" to "$threads, from a baseline of $baselineThreads",
         "Threads added" to (grown.joinToString(", ") { (name, n) -> "$name +$n" }.ifEmpty { "none" }),
-      ],
-    charts =
-      [
-        Chart(
-          "Proxy Heap After Each Round",
-          "round",
-          List(heaps.size) { "${it + 1}" },
-          "MiB",
-          ["heap" to heaps.map { mib(it) }],
-        ),
       ],
   )
 }

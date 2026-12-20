@@ -2,6 +2,7 @@
 
 package io.prometheus.load.support
 
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.testConfigVals
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -144,15 +145,14 @@ data class LoadProfile(
     // Sent as X-Prometheus-Scrape-Timeout-Seconds, as Prometheus sends its scrape_timeout.
     const val SCRAPE_TIMEOUT_SECS = 10
 
-    // The leak check: the whole fleet comes and goes LEAK_ROUNDS times, scraped for LEAK_SCRAPE each time, and the
-    // proxy's heap after a GC, read each time every agent has gone, may grow by LEAK_HEAP_GROWTH_BYTES from the first
-    // round to the last. Growth, not what's left over the baseline: the proxy keeps buffers to reuse, more of them the
-    // harder it was pushed, tens of MiB after a large run, but a repeat of the same load adds next to nothing, where a
-    // leak adds as much each time. Its threads may exceed the baseline by THREAD_SLACK, once its idle pool threads have
-    // retired.
+    // The leak check: the proxy's heap after a GC may grow by LEAK_HEAP_GROWTH_BYTES from the first of LEAK_ROUNDS to
+    // the last, each scraping the whole fleet for LEAK_SCRAPE. Growth, not what's left over the baseline: the proxy
+    // keeps buffers to reuse, more of them the harder it was pushed, tens of MiB after a large run, but a repeat of the
+    // same load adds next to nothing, where a leak adds as much each time. Its threads may exceed the baseline by
+    // THREAD_SLACK, once its idle pool threads have retired.
     const val LEAK_ROUNDS = 4
     val LEAK_SCRAPE = 5.seconds
-    const val LEAK_HEAP_GROWTH_BYTES = 4L * 1024 * 1024
+    const val LEAK_HEAP_GROWTH_BYTES = 4 * BYTES_PER_MIB
     const val THREAD_SLACK = 20
     val THREAD_SETTLE = 90.seconds
 

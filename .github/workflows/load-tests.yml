@@ -4,8 +4,8 @@ name: Load Tests
 # and fails on any SLO a scenario broke. It takes minutes, measures the runner as much as the code, and so stays out of
 # CI; this runs it on demand (Actions > Load Tests > Run workflow) at the profile chosen, and puts its report in the
 # run's summary. A hosted runner's 4 cores are too few for medium's ceiling gate, 2,000 scrapes a second
-# (docs/TESTING.md, Measured): medium and large are for a workstation. The only input is a choice, which reaches the
-# shell through env, never a template.
+# (docs/TESTING.md, Measured on macOS): medium and large are for a workstation. The only input is a choice, which
+# reaches the shell through env, never a template.
 on:
   workflow_dispatch:
     inputs:
