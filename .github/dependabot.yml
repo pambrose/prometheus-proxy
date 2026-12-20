@@ -34,11 +34,15 @@ updates:
     ignore:
       # A protobuf major changes the runtime the code protoc generates needs, and grpc's own generated classes have to
       # run on it too, so it's a planned upgrade, not a routine bump. The project needn't wait for grpc-java to move: it
-      # is on protobuf 4.x while grpc depends on 3.25.9 (see `protoc` in libs.versions.toml).
+      # is on protobuf 4.x while grpc depends on 3.25.9 (see `protoc` in libs.versions.toml). 4.37.0 is skipped too:
+      # Spring Boot 4.1 and 4.2 manage 4.36.2, and an app of theirs enforces it, so the starter fails there with code
+      # protoc 4.37.0 generated. A later release is proposed as usual; take it once Spring Boot manages it.
       - dependency-name: "com.google.protobuf:protobuf-*"
         update-types: ["version-update:semver-major"]
+        versions: ["4.37.0"]
       - dependency-name: "com.google.protobuf:protoc"
         update-types: ["version-update:semver-major"]
+        versions: ["4.37.0"]
       # The dashboard is built against the htmx 4 API, whose WebSocket extension ships in htmx.org. An htmx major
       # changes that API and needs a planned upgrade, not a routine bump.
       - dependency-name: "org.webjars.npm:htmx*"
