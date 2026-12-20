@@ -1,0 +1,66 @@
+name: Load Tests
+
+# Runs the load harness (io.prometheus.load, tagged Load), which drives a proxy process and agent farms on the runner
+# and fails on any SLO a scenario broke. It takes minutes, measures the runner as much as the code, and so stays out of
+# CI; this runs it on demand (Actions > Load Tests > Run workflow) at the profile chosen, and puts its report in the
+# run's summary. A hosted runner's 4 cores are too few for medium's ceiling gate, 2,000 scrapes a second
+# (docs/TESTING.md, Measured on macOS): medium and large are for a workstation. The only input is a choice, which
+# reaches the shell through env, never a template.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Load profile
+        type: choice
+        options:
+          - smoke
+          - small
+        default: small
+
+permissions:
+  contents: read
+
+jobs:
+  load-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          # JDK 25 (the last, so the default) runs Gradle, the tests, and the processes they start, matching the
+          # Docker runtime; JDK 17 is the toolchain the main code compiles with.
+          java-version: |
+            17
+            25
+
+      # Saves the cache on develop and master only; the build job in ci.yml says why.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+
+      - name: Run the load harness
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: make load-tests LOAD_PROFILE="$PROFILE"
+
+      - name: Add the report to the summary
+        if: always()
+        run: |
+          report="$(find build/reports/load -name report.md 2>/dev/null | sort | tail -1)"
+          if [ -n "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the report, logs, and test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: load-report
+          path: |
+            build/reports/load/
+            build/reports/tests/
+            build/test-results/
+          retention-days: 14
