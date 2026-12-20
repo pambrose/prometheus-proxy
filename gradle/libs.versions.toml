@@ -51,7 +51,7 @@ tcnative = "2.0.87.Final"
 netty = "4.2.22.Final"
 
 # Ktor
-ktor = "3.6.2"
+ktor = "3.6.3"
 
 # WebJars (htmx client assets, served from the classpath -- no CDN, works airgapped).
 # htmx 4 ships its WebSocket extension in this same WebJar (dist/ext/hx-ws.min.js), so there is no separate
@@ -73,7 +73,7 @@ simple-icons = "16.2.0"
 prometheus = "1.10.0"
 # The Ktor demo's app (demos/ktor/app) uses Micrometer, as a Ktor app that embeds the agent would, and the
 # Spring Boot starter (spring-boot-starter/) brings its Prometheus registry, whose version an app's Spring Boot sets.
-micrometer = "1.18.0"
+micrometer = "1.18.1"
 dropwizard = "4.2.40"
 # Dropwizard metrics-json (common-utils' service-utils) asks for jackson-core 2.12.7 and jackson-databind 2.12.7.2, which
 # have CVE-2025-52999 (jackson-core, fixed in 2.15.0) and CVE-2026-54512/54513 (jackson-databind, fixed in 2.18.8 and
@@ -86,7 +86,7 @@ jacksonAnnotations = "2.23"
 # Spring Boot
 # What the Spring Boot starter (spring-boot-starter/) compiles and tests against, through this BOM. Its POM names no
 # Spring Boot artifact, so an app runs it with the app's own Spring Boot.
-spring-boot = "4.2.0"
+spring-boot = "4.2.1"
 # The oldest Spring Boot the starter supports: its tests run again under this release's dependency management
 # (oldestSpringBootTest), which sets the agent's libraries furthest behind, the Prometheus client at 1.4.3 among them.
 # The last release of Spring Boot 4.0, taken through spring-boot-starter-parent, whose dependency management is
@@ -98,7 +98,7 @@ zipkin = "6.3.1"
 
 # Logging
 logging = "8.0.7"
-logback = "1.6.8"
+logback = "1.6.10"
 slf4j = "2.0.20"
 
 # Config / CLI
@@ -120,7 +120,7 @@ hdrhistogram = "2.2.2"
 # YAML parser for tests (grafana/alerts.yml). Only the tests use this version: the fat JARs keep the 0.79.0 that
 # Ktor's OpenAPI module brings.
 kaml = "0.104.0"
-kotest = "6.2.7"
+kotest = "6.3.0"
 lincheck = "4.0"
 mockk = "1.14.12"
 testcontainers = "2.0.5"
