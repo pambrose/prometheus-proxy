@@ -369,6 +369,12 @@ All notable changes to this project are documented in this file.
 - Update netty-tcnative-boringssl-static 2.0.86.Final → 2.0.87.Final, natives included, for its TLS hardening: ALPN
   protocol names capped at 255 bytes, non-certificate PEM blocks skipped in a certificate chain, and peer-supplied
   strings decoded with a fixed charset
+- Update Ktor 3.6.2 → 3.6.3, a bug-fix release, which embedders get through the published POM
+- Update Logback 1.6.8 → 1.6.10, which only the fat JARs and images carry; its changes are to its Kryo encoder and
+  decoder, which neither uses
+- Update Spring Boot 4.2.0 → 4.2.1, which the starter compiles and tests against and the Spring Boot demo runs on
+- Update the Ktor demo's Micrometer 1.18.0 → 1.18.1, the version Spring Boot 4.2.1 manages
+- Update Kotest 6.2.7 → 6.3.0; tests only
 - Update Gradle 9.9.3 → 9.9.4
 - Update detekt 2.0.0-alpha.7 → 2.0.0-alpha.8
 - Update kotlinter 5.7.0 → 6.0.0, whose newer ktlint wants braces on every entry of a `when` with a braced or
