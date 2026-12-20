@@ -25,6 +25,11 @@ and read Running in Production before they carry production scrapes, whichever y
     A pre-flight checklist, then security, running as a service, high availability, sizing, logging, and shutdown,
     section by section.
 
+- [Scaling & Sizing](../scaling.md)
+
+    How many agents, paths, and scrapes one proxy was measured carrying, and how to size its heap and CPU for your
+    fleet.
+
 - [Advanced Topics](../advanced.md)
 
     nginx in front of the proxy, Prometheus federation, consolidated mode, gRPC reflection and keepalive tuning,
