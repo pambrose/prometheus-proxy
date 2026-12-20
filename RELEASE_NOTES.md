@@ -2,6 +2,140 @@
 
 ---
 
+## 4.11.0
+
+_Released 2026-12-20_
+
+4.11.0 fixes what reviews of the code and its tests found, and measures how far one proxy scales. It takes Netty's
+4.2.22.Final security release, and closes gaps in the proxy's limits: a scrape counts against the identity its path was
+registered under, and its body against the result budgets as it's unzipped. An agent that reconnects before the proxy
+sees its old connection close keeps its paths, a target that cuts its body short fails the scrape rather than serving
+part of it, and a metric filter matches a counter whichever format the target answers in. A config URL's user info is
+now sent as Basic auth, and its fetch is bounded. The docs site's new Scaling & Sizing page gives what one proxy was
+measured carrying, up to 1,000 agents and 99,000 paths, and how to size it.
+
+### Before you upgrade
+
+- **OpenSSL `TRUSTED CERTIFICATE` blocks are skipped.** The proxy and the agent read only `BEGIN CERTIFICATE` blocks
+  from a certificate or trust collection, as Netty 4.2.22.Final does, and skip a `BEGIN TRUSTED CERTIFICATE` one with a
+  WARN, since its trust restrictions were ignored. A file or PEM value that holds no other kind stops the startup:
+  write it out as a plain certificate with `openssl x509 -in trusted.pem -out ca.pem`.
+- **The result budgets count unzipped bodies.** A scrape's body counts against `proxy.internal.maxInFlightResultMBytes`
+  and `maxInFlightResultMBytesPerIdentity` as it's unzipped, until the proxy has answered, where only the result as
+  sent, most often gzipped, counted. A proxy with many large scrapes in flight can answer 503
+  (`proxy_result_bytes_limit`) where it answered 200: raise the budgets, above all where they were set explicitly, or
+  the heap, a quarter of which is the default. A consolidated path's agents' bodies are held to
+  `maxUnzippedContentSizeMBytes` (10 MiB) together, so an agent whose body is past what the others leave answers 413 and
+  is left out: raise it for a path whose agents serve more between them.
+- **A config URL's user info reaches its server.** `https://user:pass@host/agent.conf` now sends the user and password
+  as HTTP Basic auth, to that host and port alone. A server that refuses credentials it doesn't expect, as some do even
+  for a file anyone may read, answers 401 and the agent or proxy doesn't start: take user info the server doesn't need
+  out of the URL. A user name with a `:`, which Basic auth can't send, is refused, and so is a redirect to another
+  scheme, which left the process on its built-in defaults.
+- **Some settings 4.10.0 took now stop the proxy or the agent at startup.** The proxy refuses a `proxy.auth` path
+  pattern that is blank, `""` or `"/"`, or has whitespace, a control or invisible formatting character, or `#`, which
+  no path could match, and, with service discovery on, a `targetPrefix` whose port is outside 1-65535 or whose path
+  has an encoded `/`. Both refuse a `-D` key that isn't a config path, such as `-D.agent.name`, and take a `-D` value
+  as written: a backslash doubled to survive the escapes, as in `C:\\certs`, now stays doubled, so write each once.
+- **An app's in-process registry keeps its UTF-8 names.** A `PrometheusRegistry` served in-process
+  (`source(path, registry)`, the Ktor plugin, or the Spring Boot starter) to a Prometheus that allows UTF-8 names, as
+  Prometheus 3 does, writes a name outside the legacy character set as it is, as the client's own HTTP handler does: a
+  counter named `my.requests` is stored as `my.requests_total`, where earlier releases stored `my_requests_total`.
+  Change the queries, rules, alerts, and dashboards that name such a series with underscores, or set the scrape job's
+  `metric_name_escaping_scheme` to `underscores`.
+- **Two changes for Kotlin code that embeds the agent.** Inside the Ktor plugin's `agent { }` block, `path`,
+  `registry`, `labels`, `enabled`, and `required` no longer compile without a receiver: they set the install block's
+  property after the plugin had read it, so did nothing. Name the receiver, as `this@install.required`, to read one.
+  `BaseOptions.dynamicParams` is a read-only `Map`; code compiled against an earlier release runs unchanged.
+
+### New Features
+
+- **Tell a stopped agent from a reconnecting one.** `EmbeddedAgentInfo` gains `isRunning` and `failure`, so a health
+  check can tell an agent that a JVM `Error`, such as an `OutOfMemoryError`, stopped for good from one reconnecting.
+  The Spring Boot starter's `prometheusAgent` health component shows such an agent as UNKNOWN, with `proxy` `stopped`
+  and the failure's class, where it showed `reconnecting`, and the Ktor Plugin page's health route uses them.
+- **Load a config from a server that asks for a login.** A config URL's user info is sent as Basic auth. Its fetch
+  takes at most 10 seconds to connect, 30 seconds a read, 16 MiB, and a minute in all, so a stalled server no longer
+  holds the startup forever, and one that fails to load logs why, such as a refused connection, a TLS failure, a 401, or
+  a timeout. Over plain `http://` the credentials go in the clear, which the startup warning says.
+- **The path budgets' refusals are retried.** The proxy refuses a path past `proxy.internal.maxPathMBytes` or
+  `maxPathMBytesPerIdentity` as `PATH_BUDGET_FULL` (`path_budget_full` in `proxy_path_rejections_total` and
+  `agent_path_rejections_total`), in place of `PATH_LIMIT_REACHED`, and the agent retries it, registering the path
+  once enough paths go to make room. An agent of an earlier release tries it again only when it reconnects.
+
+### Security
+
+- **Netty 4.2.22.Final**, a security release, which embedders get through the published POM. Nine of its advisories are
+  in modules the JARs and images ship, among them request smuggling in `netty-codec-http`, unbounded memory use in
+  `netty-codec-http2`, and a buffer overflow in `netty-buffer`. netty-tcnative 2.0.87.Final hardens its TLS too, and
+  the images' base takes a `libc6` that fixes CVE-2026-136270.
+- **The proxy's limits count the right identity and the real size.** A scrape counts against the identity its path
+  was registered under, for `maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, where an
+  agent that never called `registerAgent` left it empty, so any valid token could take every slot and the whole budget.
+  Bodies count as they're unzipped (see Before you upgrade), and a relayed agent dashboard's header counts at the memory
+  it takes.
+- **Logs and pages that can't be forged or flooded.** The agent refuses an agentId from the proxy that is blank, past
+  64 characters, or holds a control character, and logs a scrape request's path and a discovery entry's path, url, and
+  labels escaped and cut, as its `/debug` page now shows them. The proxy logs more of the lines any caller can repeat
+  at most once a minute, with the repeats at DEBUG, among them a connect in the other `transportFilterDisabled` mode and
+  an agent's result past its size limits, which were ERRORs, and its request log no longer looks up each client's host
+  name in DNS.
+- **A config URL's password stays masked** in the line logged for a setting the URL serves that the process refuses,
+  and in an embedded agent's `ConfigLoadException`.
+
+### Bug Fixes
+
+- **Agents that reconnect keep their paths.** A consolidated agent that reconnects before the proxy sees its old
+  connection close takes the old connection's place on each path, where it joined beside it and every scrape waited on
+  the connection that never answered. An exclusive path stays on the new connection when the old connection's
+  registration arrives late. An agent with `agent.discovery.enabled` stays connected, serving its discovered paths,
+  when the proxy refuses every static path. With agent auth off, an agent that reconnects after a half-open drop gets
+  its relayed dashboard within seconds of the old connection going.
+- **Scrapes serve what the target sent.** A target that cuts its body short, by crashing or a reset, fails the scrape
+  as a 503 where part of the body, often nothing, was served as a success. A metric filter matches a counter by both its
+  names, with and without `_total`, and an OpenMetrics info family by its `_info` name, so a rule works whichever format
+  the target answers in. A consolidated path whose agents answer in different formats is served in one, where
+  Prometheus refused the mix. The scrape port finds a path Prometheus percent-encodes, such as `métriques`. A Java
+  `MetricsSource` that returns null for its content type works. The scrape counters start each type at zero, so
+  `rate()` and the dashboards see a single timeout or failure.
+- **Agents embedded in one JVM no longer hold up each other's scrapes.** Each HTTP client has threads of its own, where
+  they shared Kotlin's 64 `Dispatchers.IO` threads, and with 200 agents in one JVM most scrapes failed.
+- **Configs that load.** A blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, as Compose gives with nothing exported, counts
+  as unset, and the Spring Boot starter reads a blank dashboard username so too. A config file of any name loads, such
+  as `agent.hocon` or a Secret mounted with no extension. A boolean option in an `@file` argument or in quotes takes
+  effect. PEM text with lines before its first `-----BEGIN`, as `openssl pkcs12` writes, is read. The Ktor plugin takes
+  `yes`, `on`, `no`, and `off` for a boolean. An embedded agent started on a thread whose context class loader can't see
+  the agent, such as a `ForkJoinPool` thread in a Spring Boot fat JAR, starts.
+- **`--log_level` reaches the agent's scraping logger** in the JAR and the image, whose Logback config held it at INFO.
+  Remove the `<logger>` for `io.prometheus.agent.AgentHttpService` from a copy of `logback/docker-logback.xml`.
+- **Quieter stops.** Stopping an agent with a call in flight no longer logs a WARN with a stack trace, counts a failure,
+  or shows it on the dashboard, and `shutdown()` keeps an interrupted caller's interrupt status.
+- **The screens page and the dashboards.** A link into a listed tool loads the link's own URL, and one to an agent that
+  hasn't connected yet opens what it names once the agent appears. Split with one screen, and an agent leaving the All
+  layout, no longer stop the page with a script error. Selecting a path keeps the Paths view's search, Left and Right
+  scroll a focused region that scrolls sideways, and a page stays connected while the process can't collect what it
+  shows. A relayed Activity view keeps to the agent's feed once it has filled, when both the agent and the proxy are on
+  4.11.0. Uptimes and connection times are measured on the monotonic clock, so a clock set back no longer shows them
+  negative, and an exception with no message reads as its class, not `EOFException: null`.
+- **The proxy.** A `targetPrefix` whose host has an underscore, such as `prom_proxy:8080`, no longer fails startup, and
+  a proxy started from the `Proxy` constructor's `initBlock` no longer answers 500 while the block runs.
+
+### Documentation
+
+- **Scaling & Sizing**, a new page, gives what one proxy carried on Linux, up to 1,000 agents and 99,000 paths, and how
+  to size its heap and CPU, an agent's `maxConcurrentClients`, and the scrape of the proxy's own metrics.
+- **Alternatives**, a new page, compares Prometheus Proxy with PushProx, tunnels, Prometheus in agent mode and vmagent,
+  the Pushgateway, and scraping through a Kubernetes API server, and says when each fits.
+- **The CLI Reference says how an empty variable is read**: as set, replacing the config's value, but for
+  `PROXY_HOSTNAME` and `DASHBOARD_USERNAME`.
+- **`llms.txt` and the coding-agent skill** give what 4.10.0 added, and `proxy_service.proto` says the proxy answers a
+  call naming another identity's agent as `INVALID_AGENT`.
+
+### Dependencies
+
+- Ktor 3.6.3 and common-utils 6.1.0, which embedders get through the published POM. The Spring Boot starter compiles
+  and tests against Spring Boot 4.2.1.
+
 ## 4.10.0
 
 _Released 2026-12-09_
