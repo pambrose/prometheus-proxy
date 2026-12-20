@@ -239,6 +239,10 @@ All notable changes to this project are documented in this file.
   `/dashboard/%2e%2e/other`, or before a fragment, as in `/dashboard/..#x`, and goes to the dashboard instead, as it
   does for one written with dots alone. A browser reads `%2e%2e` as `..`, and resolves the dots before the fragment, so
   a login link could send it to another page of the same site, outside the dashboard
+- Agents embedded in one JVM no longer hold up each other's scrapes of HTTP targets. Each of an agent's HTTP clients
+  holds a thread, and they shared the 64 of Kotlin's `Dispatchers.IO`, so past 64 clients, from many agents or from one
+  whose targets use many logins, a scrape could take seconds, and with 200 agents in one JVM most failed. Each client
+  now has threads of its own
 
 ### Behavior Changes
 

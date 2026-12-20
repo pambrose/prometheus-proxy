@@ -638,6 +638,12 @@ internal class AgentHttpService(
       // Redirects are followed by followSameOriginRedirects, installed below, rather than by Ktor.
       followRedirects = false
       engine {
+        // Threads beside Dispatchers.IO's, which a view of it isn't held to. The engine's selector blocks a thread
+        // while it waits on its sockets, between scrapes too, so on Dispatchers.IO itself, whose 64 threads the JVM's
+        // agents share with the app around them, more than 64 clients took turns with them, half a second at a time,
+        // and their scrapes timed out. Each client has a view of its own: sharing one, they'd take turns again.
+        // Ktor's socket reads and writes run on Dispatchers.IO whatever this is, but never block a thread there.
+        dispatcher = Dispatchers.IO.limitedParallelism(CLIENT_PARALLELISM)
         // Trust-all (insecure, all-or-nothing) takes precedence; otherwise a custom JKS/PKCS12 trust store (e.g. a
         // private CA); otherwise the JDK default trust store. Resolved once (see the httpsTrustManager field) rather
         // than re-read from disk on every client (re)creation.
@@ -762,6 +768,10 @@ internal class AgentHttpService(
         trustStorePath.isNotEmpty() -> SslSettings.getTrustManager(trustStorePath, trustStorePassword)
         else -> null
       }
+
+    // The threads an HTTP client's engine may use at once, started only as it needs them: one for its selector, and one
+    // for each host name lookup in progress, which blocks. As many as Dispatchers.IO has by default.
+    private const val CLIENT_PARALLELISM = 64
 
     // Cap on each retry's backoff delay; the scrape timeout bounds the retries' total time (finding 28).
     private const val MAX_RETRY_DELAY_MS = 5000L
