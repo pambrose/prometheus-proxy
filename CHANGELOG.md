@@ -12,6 +12,11 @@ All notable changes to this project are documented in this file.
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is
 
+### Dependencies
+
+- Update Jackson 2.23.0 → 2.23.1, which the fat JARs and images carry and the published POM pins for embedders. It
+  fixes CVE-2026-142546 and GHSA-268j-6pjg-73vh in jackson-databind, and GHSA-qfgh-52x5-cx93 in jackson-core
+
 ## [4.11.0] - 2026-12-20
 
 ### Security
