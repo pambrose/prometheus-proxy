@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file.
 
 ### Security
 
+- Update Netty 4.2.21.Final → 4.2.22.Final, a security release, which embedders get through the published POM. Nine of
+  its 20 advisories are in modules the fat JARs and images ship: unbounded memory use and a header confusion in
+  `netty-codec-http2`; request smuggling and two costly form decodes in `netty-codec-http`; OpenSSL trust restrictions
+  ignored, unbounded TLS 1.3 key-update replies, and a slow PEM match in `netty-handler`; and a buffer overflow in
+  `netty-buffer`
 - A scrape counts against the auth identity its path was registered under, for
   `proxy.internal.maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, and the dashboard
   records it under that identity. It counted against the identity the agent's connection registered as, which an agent
@@ -246,6 +251,10 @@ All notable changes to this project are documented in this file.
 
 ### Behavior Changes
 
+- The proxy and agent read only `BEGIN CERTIFICATE` blocks from a TLS certificate or trust collection, as Netty
+  4.2.22.Final does. One in OpenSSL's `BEGIN TRUSTED CERTIFICATE` form, whose trust restrictions were ignored, is
+  skipped with a WARN, and a file or PEM value that holds no other kind stops the startup. Write such a certificate
+  out as a plain one with `openssl x509 -in trusted.pem -out ca.pem`
 - Inside the Ktor plugin's `agent { }` block, only the builder's settings can be set without a receiver: `path`,
   `registry`, `labels`, `enabled`, or `required` there no longer compiles. It set the install block's property after
   the plugin had read it, so it did nothing, and said nothing. To read one of the install block's properties there,
