@@ -2667,7 +2667,8 @@ The support's own specs, untagged, run in `unitTest`, in seconds:
 - **AgentFarmTest** — a farm in the test JVM, with no proxy, on `LOAD_FARM_TEST_PORT`: its command loop and its target
   server's bodies and delay
 - **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub: what they count, the
-  in-flight cap, the client's timeout, the headers each scrape carries, and gzipped and corrupt bodies
+  in-flight cap, the client's timeout, the headers each scrape carries, and gzipped and corrupt bodies. How late the
+  open loop sends is checked everywhere but on GitHub (`GITHUB_ACTIONS`), whose shared runners can stall past the bound
 - **ProxyProcessTest** — a `jcmd Thread.print` dump's threads counted by kind, and what grew
 - **ChurnTrackerTest** — which scrapes overlapped their agent's restart
 

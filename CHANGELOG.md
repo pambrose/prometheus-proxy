@@ -343,6 +343,8 @@ All notable changes to this project are documented in this file.
   fingerprint the security guide gives, and no other
 - Fix a flaky `DashboardServerSecondPageTest` case, "a targeted change whose predicate throws should cost only that
   change": it sent one predicate twice, which the server counts once when both land in one batch
+- Fix a flaky `LoadDriverTest` case, "an open loop should send every scrape due in its step, and count each good body":
+  its 50 ms bound on how late the driver sends isn't checked on GitHub, whose shared runners can stall that long
 - Fix a flaky `DashboardPushTest` case, "a page that stops reading should be closed once its buffer is full": its
   stalled page now names its view in its route, so its large frame is the session's first, which the outbox always
   takes, where a tick's frame still waiting could have the outbox refuse it and end the session
