@@ -2576,29 +2576,37 @@ Measured on December 19, 2026, in Docker Desktop's Linux VM (kernel 7.0.14, aarc
 (`website/prometheus-proxy/docs/scaling.md`) is written from this section, with the worse of large's two runs, so change
 the two together.
 
-| | small | medium | medium, HTTP targets | large, first run | large, second run | large, HTTP targets |
-|---|---|---|---|---|---|---|
-| Fleet, largest step: p99 | 7.0 ms | 2.3 ms | 4.6 ms | 4.1 ms | 3.5 ms | 5.0 ms |
-| Its proxy cores, and heap after a GC | 0.2, 25 MiB | 0.8, 76 MiB | 1.5, 78 MiB | 3.3, 475 MiB | 3.9, 475 MiB | 2.8, 480 MiB |
-| Proxy heap per fleet agent | 85 KiB (10 paths) | 117 KiB (20 paths) | 120 KiB (20 paths) | 467 KiB (99 paths) | 468 KiB (99 paths) | 472 KiB (99 paths) |
-| Ceiling, the load generator the limit | 7,689/s, 115x | 7,594/s, 11x | 5,063/s, 7.6x | 12,530/s, 7.6x | 8,353/s, 5.1x | 5,569/s, 3.4x, the machine the limit |
-| Overload | recovered at 5 s | recovered at once | not run | recovered at once | recovered at once | not run |
-| Churn: slowest recovery, the other agents' p99 | 0.12 s, 6.5 ms | 0.15 s, 2.6 ms | not run | 0.52 s, 27 ms | 0.55 s, 38 ms | not run |
-| Dense agents, largest step: p99 | 2.0 ms | 6.6 ms | not run | 3.4 ms | 3.8 ms | not run |
-| Its proxy cores, heap after a GC, and heap a path | 0.8, 86 MiB, 4.3 KiB | 5.5, 273 MiB, 4.4 KiB | not run | 2.5, 500 MiB, 4.3 KiB | 2.6, 499 MiB, 4.3 KiB | not run |
-| Payloads, 1,000 and 10,000 series: p99 | 13, 18 ms | 17, 25 ms | not run | 19, 26 ms | 19, 24 ms | not run |
-| Payloads, largest: p99 | 37 ms (1.4 MiB) | 101 ms (2.7 MiB) | not run | 54 ms (2.7 MiB) | 51 ms (2.7 MiB) | not run |
-| Agent concurrency at 1, 4, and 16 | 9.7, 38.5, 153/s | 9.6, 38.4, 153/s | not run | 9.4, 37.7, 150/s | 9.5, 37.7, 150/s | not run |
+| | small | medium | large, first run | large, second run |
+|---|---|---|---|---|
+| Fleet, largest step: p99 | 7.0 ms | 2.3 ms | 4.1 ms | 3.5 ms |
+| Its proxy cores, and heap after a GC | 0.2, 25 MiB | 0.8, 76 MiB | 3.3, 475 MiB | 3.9, 475 MiB |
+| Proxy heap per fleet agent | 85 KiB (10 paths) | 117 KiB (20 paths) | 467 KiB (99 paths) | 468 KiB (99 paths) |
+| Ceiling, the load generator the limit | 7,689/s, 115x | 7,594/s, 11x | 12,530/s, 7.6x | 8,353/s, 5.1x |
+| Overload | recovered at 5 s | recovered at once | recovered at once | recovered at once |
+| Churn: slowest recovery, the other agents' p99 | 0.12 s, 6.5 ms | 0.15 s, 2.6 ms | 0.52 s, 27 ms | 0.55 s, 38 ms |
+| Dense agents, largest step: p99 | 2.0 ms | 6.6 ms | 3.4 ms | 3.8 ms |
+| Its proxy cores, heap after a GC, and heap a path | 0.8, 86 MiB, 4.3 KiB | 5.5, 273 MiB, 4.4 KiB | 2.5, 500 MiB, 4.3 KiB | 2.6, 499 MiB, 4.3 KiB |
+| Payloads, 1,000 and 10,000 series: p99 | 13, 18 ms | 17, 25 ms | 19, 26 ms | 19, 24 ms |
+| Payloads, largest: p99 | 37 ms (1.4 MiB) | 101 ms (2.7 MiB) | 54 ms (2.7 MiB) | 51 ms (2.7 MiB) |
+| Agent concurrency at 1, 4, and 16 | 9.7, 38.5, 153/s | 9.6, 38.4, 153/s | 9.4, 37.7, 150/s | 9.5, 37.7, 150/s |
 
-Every gate passed but the no-leaks one of large's first run, described below. The HTTP runs were the fleet ladder and
-the ramp alone. At 67, 667, 1,000, 2,250, and 5,063 scrapes a second, the proxy took 0.2, 0.8, 1.1, 4.0, and 5.1 cores
-in medium's run, and 0.2, 1.5, 2.2, 2.7, and 3.9 in its HTTP one.
+With `LOAD_TARGETS=http`, the fleet ladder and the ramp alone:
 
-The HTTP runs came once each of an agent's HTTP clients had threads of its own. A client's selector holds a thread,
-between scrapes too, and when a farm's 250 agents shared the 64 of `Dispatchers.IO`, medium over HTTP got 7.5% of its
-scrapes at 200 agents and 5.8% at 500 (`AgentHttpServiceThreadsTest`). It passed then only with 50 agents to a farm,
-at 1.3 proxy cores and a p99 of 4.8 ms, and of 11 ms at 5,063 a second, where 250 to a farm now take 60. A farm of 250
-ran about 530 threads at the fleet's rate and up to about 800 in the ramp, in at most 1.1 GiB.
+| | medium | large |
+|---|---|---|
+| Fleet, largest step: p99 | 4.6 ms | 5.0 ms |
+| Its proxy cores, and heap after a GC | 1.5, 78 MiB | 2.8, 480 MiB |
+| Proxy heap per fleet agent | 120 KiB (20 paths) | 472 KiB (99 paths) |
+| Ceiling, and its limit | 5,063/s, 7.6x, the load generator | 5,569/s, 3.4x, the machine |
+
+Every gate passed but the no-leaks one of large's first run, described below. At 67, 667, 1,000, 2,250, and 5,063
+scrapes a second, the proxy took 0.2, 0.8, 1.1, 4.0, and 5.1 cores in medium's run, and 0.2, 1.5, 2.2, 2.7, and 3.9 in
+its HTTP one.
+
+An HTTP client's selector holds a thread, between scrapes too: a farm of 250 agents ran about 530 threads at the fleet's
+rate and up to about 800 in the ramp, in at most 1.1 GiB. When a farm's clients shared the 64 of `Dispatchers.IO`,
+medium over HTTP got 7.5% of its scrapes at 200 agents and 5.8% at 500 (`AgentHttpServiceThreadsTest`). It passed only
+with 50 agents to a farm, where its p99 at 5,063 a second was 11 ms, against 60 with 250 now.
 
 Take 7,500 scrapes a second, which every profile passed, as what the proxy sustains here, not the 12,530 at the top of
 large's first ramp, where the p99 was 8.9 ms: the second run broke at that rate, at 658 ms and 99.7%, as did three steps
@@ -2871,6 +2879,11 @@ So a builder stubs the child MockK made rather than returning a mock (`createMoc
 val options = mockAgent.options
 every { options.scrapeTimeoutSecs } returns 3
 ```
+
+MockK keeps every call to a mock, with its stack trace, past the end of the spec, and no setting turns that off. A spec
+that makes a great many leaves the specs after it short of `unitTest`'s 1 GiB heap, so it frees them after each test
+with `afterTest { clearAllMocks() }`, as `ProxyPathManagerTest` and `ProxyServiceImplTest` do. That clears every stub
+too, so a spec that sets its mocks up once for all its tests can't.
 
 ### Test Mode
 

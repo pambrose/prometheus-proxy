@@ -47,11 +47,11 @@ scraping the same paths double the rate.
 
 ## CPU
 
-What the proxy used at each rate. Each range covers the runs with in-process metrics and with HTTP targets:
+What the proxy used at each rate, across the runs with in-process metrics and with HTTP targets:
 
 | Scrapes a second | Proxy CPU        |
 |:-----------------|:-----------------|
-| 67               | 0.2 to 0.3 cores |
+| 67               | 0.2 cores        |
 | 667              | 0.8 to 1.5 cores |
 | 1,000            | 1.1 to 2.2 cores |
 | 2,250            | 2.7 to 4 cores   |
@@ -100,9 +100,9 @@ Raise it when an agent's paths ÷ interval comes near its row here, or when `age
 
 !!! note "Many embedded agents in one JVM"
 
-    An agent that scrapes HTTP targets has an HTTP client, and one more for each login its targets use, and each client
-    holds a thread, between scrapes too. A JVM with 250 such agents ran about 530 threads, and up to about 800 at the
-    highest rates. Agents that [read their metrics in-process](embedded-agent.md) don't need the client or its thread.
+    An agent that scrapes HTTP targets holds a thread, and one more for each login its targets use. One that
+    [reads its metrics in-process](embedded-agent.md) doesn't. A JVM with 250 agents scraping HTTP targets ran about 530
+    threads, and up to about 800 at the highest rates.
 
 ## Large Bodies
 
@@ -164,8 +164,8 @@ The numbers come from the load tests in the repository, run in December 2026.
   to a JVM.
 - **Settings:** every proxy limit at its default. TLS, agent tokens, and the dashboard were off, so allow for what those
   add.
-- **Repeats:** the 1,000-agent run with in-process metrics and the 500-agent run with HTTP targets were done twice, and
-  this page gives the worse figure of the two. The others were done once.
+- **Repeats:** the 1,000-agent run with in-process metrics was done twice, and this page gives the worse figure of the
+  two. The others were done once.
 - **Heap:** 512 MiB for the 100-agent run, 1 GiB for the 500-agent runs and the 50,000 paths, and 2 GiB for the
   1,000-agent runs.
 - **Load:** scrapes started on a fixed schedule, whether or not earlier ones had finished, and each was timed from when

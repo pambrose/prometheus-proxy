@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.agentOptions
 import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,25 +24,18 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
-// Each of an agent's HTTP clients holds a thread for its selector, between scrapes too. On Dispatchers.IO, whose 64
-// threads every agent in the JVM shares, more clients than that took turns with them, half a second at a time, and most
-// scrapes failed with 200 agents in one JVM.
+// An HTTP client's selector blocks a thread between scrapes too (see AgentHttpService.newHttpClient). When those were
+// Dispatchers.IO's 64, shared by every agent in the JVM, most scrapes failed with 200 agents in one.
 class AgentHttpServiceThreadsTest : StringSpec() {
-  // A mock agent with the settings a scrape reads
-  private fun agent(): Agent {
-    val options = mockk<AgentOptions>(relaxed = true)
-    every { options.maxCacheSize } returns 100
-    every { options.maxCacheAgeMins } returns 30
-    every { options.maxCacheIdleMins } returns 10
-    every { options.cacheCleanupIntervalMins } returns 5
-    every { options.scrapeTimeoutSecs } returns 15
-    every { options.minGzipSizeBytes } returns 1_000_000
-    every { options.maxContentLengthMBytes } returns 10
-    return mockk<Agent>(relaxed = true).also { every { it.options } returns options }
-  }
+  // An agent at the default settings
+  private val agent =
+    mockk<Agent>(relaxed = true) {
+      every { options } returns agentOptions([], exitOnMissingConfig = false)
+    }
 
   init {
     "a scrape should not wait for the threads that other agents' idle HTTP clients hold" {
+      // The JDK's server, since Ktor's runs on Dispatchers.IO, which this fills
       val threads = Executors.newCachedThreadPool()
       val server = HttpServer.create(InetSocketAddress(LOOPBACK_HOST, 0), 2 * CLIENTS)
       server.executor = threads
@@ -52,7 +46,6 @@ class AgentHttpServiceThreadsTest : StringSpec() {
       }
       server.start()
 
-      val agent = agent()
       val services = List(CLIENTS) { AgentHttpService(agent) }
       // A scope of its own, since a scrape that waits for a thread can't end when it's cancelled either
       val scope = CoroutineScope(threads.asCoroutineDispatcher())
@@ -60,12 +53,12 @@ class AgentHttpServiceThreadsTest : StringSpec() {
       val scraped = CountDownLatch(1)
       try {
         // Makes each service's client, which then holds a thread though it has nothing to scrape
-        services.map { scope.async { it.fetchContent(url, scrapeRequest {}).srStatusCode } }.awaitAll()
+        services.map { scope.async { it.fetchContent(url, scrapeRequest {}) } }.awaitAll()
         // Leaves Dispatchers.IO a few threads, enough for Ktor's reads and writes, which use it but never block it
         repeat(maxOf(64, Runtime.getRuntime().availableProcessors()) - FREE_THREADS) {
           Dispatchers.IO.asExecutor().execute { scraped.await() }
         }
-        // Takes some milliseconds, but many seconds if the idle clients take turns with those few, half a second each
+        // Takes some milliseconds, but many seconds if the idle clients take turns with those few threads
         val scrape = scope.async { services.first().fetchContent(url, scrapeRequest {}).srStatusCode }
         withTimeoutOrNull(2.seconds) { scrape.await() } shouldBe HttpStatusCode.OK.value
       } finally {

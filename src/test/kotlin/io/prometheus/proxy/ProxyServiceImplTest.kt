@@ -293,8 +293,7 @@ class ProxyServiceImplTest : StringSpec() {
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
 
   init {
-    // MockK keeps every call to a mock, each with its stack trace, past the end of the spec. This spec makes so many
-    // that they'd leave the specs after it short of heap.
+    // Frees the calls MockK recorded, so many here that later specs would run short of heap (docs/TESTING.md).
     afterTest { clearAllMocks() }
 
     "connectAgent should succeed when transportFilterDisabled matches" {
