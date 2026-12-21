@@ -10,8 +10,8 @@ import RelayFeed.Model
   the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
   as the proxy's budgets have room for, all of it when they have room for that many entries.
 
-Neither needs a bound on the agent's feed: the agent sends at most `RelayCodec.MAX_FEED` of its newest entries, as
-many as the proxy keeps (`RelayLimits.FEED`), so its feed limit never passes what the proxy keeps (`changes_limit`).
+Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
+`RelayLimits.FEED` (`full_limit`, `changes_limit`).
 -/
 
 namespace RelayFeed
@@ -90,28 +90,17 @@ theorem activityChange_limit (size : α → Nat) (d : Differ α) (snapshot : Lis
   unfold activityChange
   extract_lets feed headSize tailFrom rest keepsTail natural fits encoded sentHead limit
   have hlim : limit ≤ d.limit := by
-    have hl : limit = if fits = true then d.limit else sentHead := rfl
-    have hs : sentHead = if fits = true then natural else fitCount (feed.map size) feed.length alone := rfl
-    have hfeed : feed.length ≤ d.limit := List.length_take_le _ _
-    cases hf : fits
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hl hs
-      rw [hl, hs]
-      exact Nat.le_trans (RelayBatches.fitCount_spec (by simp)).1 hfeed
-    · simp only [hf, ↓reduceIte] at hl
-      rw [hl]
-      exact Nat.le_refl _
-  split
-  · exact hlim
-  · exact hlim
+    simp only [limit, sentHead]
+    split
+    · exact Nat.le_refl _
+    · exact Nat.le_trans (RelayBatches.fitCount_spec (by simp)).1 (List.length_take_le _ _)
+  split <;> exact hlim
 
 omit [DecidableEq α] in
 theorem full_limit (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) :
     (full cap size snapshot budget).1.limit ≤ cap := by
-  simp only [full]
-  split
-  · have := List.length_take_le cap snapshot
-    omega
-  · exact Nat.le_refl _
+  simp only [full, List.length_take]
+  split <;> omega
 
 omit [DecidableEq α] in
 theorem full_length (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) :
@@ -138,9 +127,7 @@ theorem changes_limit {size : α → Nat} {cap : Nat} {d : Differ α} (hlim : d.
       cases h : activityChange size d snapshot alone budget with
       | mk feedChange lim =>
         rw [h] at hac
-        cases feedChange with
-        | none => exact Nat.le_trans hac hlim
-        | some p => exact Nat.le_trans hac hlim
+        cases feedChange <;> exact Nat.le_trans hac hlim
 
 /-! ## The proxy's copy -/
 
@@ -154,13 +141,8 @@ theorem start_roundTrip (cap : Nat) (size : α → Nat) (snapshot : List α) (bu
       (cap ≤ room →
         (start cap (full cap size snapshot budget).2 room).activity = (full cap size snapshot budget).1.sent) := by
   have hle := full_length cap size snapshot budget
-  have hs := full_sent cap size snapshot budget
-  refine ⟨⟨?_, ?_⟩, fun hroom => ?_⟩
-  · simp only [start, holdFeed, List.take_of_length_le hle, hs]
-  · simp only [start, holdFeed, List.take_of_length_le hle, hs]
-    exact List.take_prefix _ _
-  · simp only [start, holdFeed, List.take_of_length_le hle, hs]
-    exact List.take_of_length_le (by omega)
+  simp only [RoundTrip, start, holdFeed, List.take_of_length_le hle, full_sent]
+  exact ⟨⟨trivial, List.take_prefix _ _⟩, fun _ => List.take_of_length_le (by omega)⟩
 
 omit [DecidableEq α] in
 /-- A run of `l` past `start` that the copy holds, up to `count` of them, is the start of the agent's run there. -/

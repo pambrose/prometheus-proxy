@@ -12,16 +12,15 @@ which holds the newest of the entries its budgets have room for.
 The model follows the feed alone. An entry is a value of any type with equality, as `AgentActivityEntry`, a data class,
 is compared; the proxy's copy of an entry, which `RelayDecoder.heldActivityOf` cuts to the proxy's limits, is the entry
 it came from. `fitCount` and an entry's encoded size are `RelayBatches`', and the byte budgets, which the header, the
-removed paths, and the settings set, are any numbers. `holdFeed` keeps as many of its entries as the copy's budgets
-have room for, which the model takes as any number. `RelayCodec.MAX_FEED`, which `feedLimit` starts at, and
-`RelayLimits.FEED`, which it sets, are `cap`. The feed's change count, which `feedChange` compares, is whether the feed
-changed; the head too large for a change, which sends a full state, is any test.
+removed paths, and the settings set, are any numbers. `holdFeed` keeps as many of its entries as the copy's budgets have
+room for, which the model takes as any number. `RelayCodec.MAX_FEED`, the most `full` sends, and `RelayLimits.FEED`, the
+most the proxy keeps, are `cap`. The feed's change count, which `feedChange` compares, is whether the feed changed; the
+head too large for a change, which sends a full state, is any test.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt full
 fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
   val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
-  feedLimit = RelayCodec.MAX_FEED
   val startHeader = fitHeader(RelayCodec.header(snapshot))
   val headerOnly =
     relayStart {
@@ -36,7 +35,7 @@ fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
     )
   val bare = headerOnly.toBuilder().addAllSettings(settings).build()
   // The newest entries that fit; the feed the proxy holds is exactly what is sent.
-  val feed = snapshot.activity.take(feedLimit)
+  val feed = snapshot.activity.take(RelayCodec.MAX_FEED)
   val encoded = RelayCodec.activity(feed)
   val kept =
     fitCount(
@@ -45,7 +44,7 @@ fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
       maxMessageBytes - envelopeBytes - bare.serializedSize,
       RelayStart.ACTIVITY_FIELD_NUMBER,
     )
-  if (kept < encoded.size) feedLimit = kept
+  feedLimit = if (kept < encoded.size) kept else RelayCodec.MAX_FEED
   val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
   val updates = mutableListOf(update { this.start = start })
   updates += batches(rows)

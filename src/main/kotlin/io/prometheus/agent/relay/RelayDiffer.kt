@@ -54,7 +54,6 @@ internal class RelayDiffer(
   /** A full state of [snapshot]: `start`, the paths in batches, then `end`. */
   fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
     val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
-    feedLimit = RelayCodec.MAX_FEED
     val startHeader = fitHeader(RelayCodec.header(snapshot))
     val headerOnly =
       relayStart {
@@ -69,7 +68,7 @@ internal class RelayDiffer(
       )
     val bare = headerOnly.toBuilder().addAllSettings(settings).build()
     // The newest entries that fit; the feed the proxy holds is exactly what is sent.
-    val feed = snapshot.activity.take(feedLimit)
+    val feed = snapshot.activity.take(RelayCodec.MAX_FEED)
     val encoded = RelayCodec.activity(feed)
     val kept =
       fitCount(
@@ -78,7 +77,7 @@ internal class RelayDiffer(
         maxMessageBytes - envelopeBytes - bare.serializedSize,
         RelayStart.ACTIVITY_FIELD_NUMBER,
       )
-    if (kept < encoded.size) feedLimit = kept
+    feedLimit = if (kept < encoded.size) kept else RelayCodec.MAX_FEED
     val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
     val updates = mutableListOf(update { this.start = start })
     updates += batches(rows)

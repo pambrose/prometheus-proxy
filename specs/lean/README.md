@@ -70,19 +70,18 @@ feed last sent that it keeps; `RelayCopy` applies them on the proxy.
   the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
   as the proxy's budgets have room for, all of it when they have room for that many entries.
 
-Neither needs a bound on the agent's feed: the agent sends at most its newest `RelayCodec.MAX_FEED` entries, as many as
-the proxy keeps (`RelayLimits.FEED`), so the feed limit it sends within never passes what the proxy keeps
-(`changes_limit`). The model reuses `RelayBatches`' `fitCount`, takes an entry the proxy holds as the agent's entry it
-came from, and leaves the byte budgets and the copy's room to any number.
+Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
+`RelayLimits.FEED` (`full_limit`, `changes_limit`). The model reuses `RelayBatches`' `fitCount`, takes an entry the
+proxy holds as the agent's entry it came from, and leaves the byte budgets and the copy's room to any number.
 
 ### `PathEntries`: the proxy's path map
 
 `PathEntries.store` is the only way to change a path's entry. It keeps the index of the paths each agent waits on, and
 charges each waiting list to the path budgets.
 
-- **`Inv.store`**, **`run_from_empty`**: from the empty map, through any stores, each agent's set holds exactly the paths
-  whose waiting lists name it, no set is empty or repeats a path, and each identity is charged what its paths' lists'
-  footprints add up to, whatever `===` says of two lists, so long as it holds only of equal ones.
+- **`Inv.store`**, **`run_from_empty`**: from the empty map, through any stores, each agent's set holds exactly the
+  paths whose waiting lists name it, no set is empty or repeats a path, and each identity is charged what its paths'
+  lists' footprints add up to, whatever `===` says of two lists, so long as it holds only of equal ones.
 - **`charged_nonneg`**: so the lists never take an identity's count below zero, which `IdentityBytes.change` would drop.
 - **`forgetWaiter_inv`**: `forgetWaiter` takes the agent off every list, changes only the entries of the paths its set
   held, and leaves the index and the charges exact.

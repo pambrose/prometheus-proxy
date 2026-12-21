@@ -394,10 +394,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   which would have the agent send its whole state again, and again. The feed, which the agent's changes index from the
   newest, each its new lines over the run of the last feed it keeps (`tail_from` and `tail_count`, whose 0, as an older
   agent sends, keeps the rest), is held as the start of the agent's, whose whole length the copy counts, so a change
-  keeping entries it dropped still applies, bounded by its own caps too (`RelayLimits.FEED` entries, as many as the
-  agent sends, its `RelayCodec.MAX_FEED`, of at most `RelayLimits.ENTRY_PATHS`, the agent's
-  `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a
-  full feed, takes about 50 MiB of the 64. A full state is built beside the
+  keeping entries it dropped still applies, bounded by its own caps too (`RelayLimits.FEED` entries, the agent's
+  `RelayCodec.MAX_FEED`, of at most `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths
+  each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a full feed, takes about 50 MiB of the 64. A
+  full state is built beside the
   one shown and shares the copy's budget: it takes only what the shown state leaves, and when it needs more, the copy
   lets go of the shown state and shows the new one in part until its `end` (`RelayCopy.letGoOfShown`), its page saying
   the agent is sending it again (`RESENDING`), not that it's larger than the proxy keeps, so an agent that never ends a

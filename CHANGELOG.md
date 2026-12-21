@@ -8,10 +8,9 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
-- An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps. With
-  `agent.dashboard.activityLogSize` above 1,000, it sent the whole feed, and the proxy refused a change whose kept run
-  of the feed began past its 1,000th entry, which only a broken agent's feed could make, ending the relay's stream until
-  the agent sent its whole state again
+- An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
+  whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
+  of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again
 
 ### Build & Tooling
 

@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import io.prometheus.proxy.relay.RelayCopy
 import io.prometheus.proxy.relay.feed
+import io.prometheus.proxy.relay.relayActivity
 import io.prometheus.proxy.relay.relayAt
 import io.prometheus.proxy.relay.relayCut
 import io.prometheus.proxy.relay.relayView
@@ -232,9 +233,10 @@ class RelayDifferTest : StringSpec() {
     // An agent whose activityLogSize was past what the proxy keeps sent its whole feed, of which the proxy kept the
     // newest entries, so a change whose run of the last feed began past those was refused, ending the stream.
     "a feed longer than the proxy keeps should be sent as its newest entries, and every change of it taken" {
-      fun line(n: Int) = AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "line $n")
       val longest = RelayCodec.MAX_FEED + 500
-      val feed = (longest downTo 1).map(::line)
+      // The feed, and the line that comes after it.
+      val lines = relayActivity(longest + 1)
+      val feed = lines.drop(1)
       val differ = RelayDiffer("a1")
       val copy = RelayCopy(relayCut(1_000), 100)
       val full = differ.full(snapshot(activity = feed, changeCount = 1))
@@ -245,7 +247,7 @@ class RelayDifferTest : StringSpec() {
       // starts at its 1,100th entry.
       val refolded = RelayCodec.MAX_FEED + 100
       val next =
-        ([line(longest + 1)] + feed.take(refolded).map { it.copy(count = 2) } + feed.drop(refolded)).take(longest)
+        ([lines.first()] + feed.take(refolded).map { it.copy(count = 2) } + feed.drop(refolded)).take(longest)
       val change = differ.changes(snapshot(activity = next, changeCount = 2))
       change.single().change.activity.run {
         headCount shouldBe RelayCodec.MAX_FEED
