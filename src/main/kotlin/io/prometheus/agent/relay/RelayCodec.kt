@@ -65,6 +65,12 @@ internal object RelayCodec {
   /** The most scrape records a path sends, the newest. */
   const val MAX_HISTORY = 100
 
+  /**
+   * The most entries of the activity feed sent, the newest: as many as the proxy keeps. [RelayDiffer] cuts the feed to
+   * it before comparing it with the last one sent, since a change's run indexes that feed, so [activity] doesn't.
+   */
+  const val MAX_FEED = 1_000
+
   /** An update of [agentId]'s, which every update names, as [block] fills it. */
   fun update(
     agentId: String,

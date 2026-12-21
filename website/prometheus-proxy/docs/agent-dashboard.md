@@ -137,7 +137,8 @@ every agent that shows; see [The Dashboard on a Shared Proxy](security/index.md#
 An agent that shows on a proxy keeps its activity feed from startup, within `activityLogSize`, though its direct
 dashboard is off, and its per-path scrape history, within `pathHistorySize`, only with its direct dashboard on or once a
 proxy asks for its relayed one. Because of that, `refreshIntervalSecs`, `pathHistorySize`, and `activityLogSize` must be
-positive unless both the direct dashboard and `showOnProxy` are off, or the agent refuses to start.
+positive unless both the direct dashboard and `showOnProxy` are off, or the agent refuses to start. Its relayed
+dashboard shows at most the newest 1,000 lines of the feed, all the agent sends the proxy.
 
 ## Direct and Relayed Agent Dashboards
 

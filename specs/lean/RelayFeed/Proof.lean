@@ -1,3 +1,4 @@
+import RelayBatches.Proof
 import RelayFeed.Model
 
 /-!
@@ -9,9 +10,8 @@ import RelayFeed.Model
   the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
   as the proxy's budgets have room for, all of it when they have room for that many entries.
 
-Both rest on a feed no longer than the proxy keeps, `RelayLimits.FEED`'s 1,000 entries; an agent's
-`agent.dashboard.activityLogSize`, 500 by default, may be set higher. Past it, a change whose run starts past the
-proxy's last entry is refused, as `RelayFeed.Model`'s last case shows, and the stream opens again with a full state.
+Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
+`RelayLimits.FEED` (`full_limit`, `changes_limit`).
 -/
 
 namespace RelayFeed
@@ -21,9 +21,9 @@ open RelayBatches (fitCount)
 variable {α : Type} [DecidableEq α]
 
 theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List α} {alone budget : Nat}
-    {ch : Change α} {sent : List α} {lim : Option Nat}
+    {ch : Change α} {sent : List α} {lim : Nat}
     (h : activityChange size d snapshot alone budget = (some (ch, sent), lim)) :
-    sent.length ≤ (limited d.limit snapshot).length ∧
+    sent.length ≤ (snapshot.take d.limit).length ∧
       ((ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
         (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
           ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
@@ -85,6 +85,50 @@ theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List
           rw [← hrun, henc, hsh, hnat, List.take_take, Nat.min_self, hrest, List.take_append_drop]
 
 
+theorem activityChange_limit (size : α → Nat) (d : Differ α) (snapshot : List α) (alone budget : Nat) :
+    (activityChange size d snapshot alone budget).2 ≤ d.limit := by
+  unfold activityChange
+  extract_lets feed headSize tailFrom rest keepsTail natural fits encoded sentHead limit
+  have hlim : limit ≤ d.limit := by
+    simp only [limit, sentHead]
+    split
+    · exact Nat.le_refl _
+    · exact Nat.le_trans (RelayBatches.fitCount_spec (by simp)).1 (List.length_take_le _ _)
+  split <;> exact hlim
+
+omit [DecidableEq α] in
+theorem full_limit (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) :
+    (full cap size snapshot budget).1.limit ≤ cap := by
+  simp only [full, List.length_take]
+  split <;> omega
+
+omit [DecidableEq α] in
+theorem full_length (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) :
+    (full cap size snapshot budget).2.length ≤ cap := by
+  simp only [full, List.length_take]
+  omega
+
+omit [DecidableEq α] in
+theorem full_sent (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) :
+    (full cap size snapshot budget).1.sent = (full cap size snapshot budget).2 := rfl
+
+/-- The agent's feed limit never passes what the proxy keeps. -/
+theorem changes_limit {size : α → Nat} {cap : Nat} {d : Differ α} (hlim : d.limit ≤ cap) (snapshot : List α)
+    (changed : Bool) (alone budget fullBudget : Nat) (tooLarge : Bool) :
+    (changes cap size d snapshot changed alone budget fullBudget tooLarge).1.limit ≤ cap := by
+  cases tooLarge with
+  | true => exact full_limit cap size snapshot fullBudget
+  | false =>
+    cases changed with
+    | false => exact hlim
+    | true =>
+      simp only [changes, ↓reduceIte, Bool.false_eq_true]
+      have hac := activityChange_limit size d snapshot alone budget
+      cases h : activityChange size d snapshot alone budget with
+      | mk feedChange lim =>
+        rw [h] at hac
+        cases feedChange <;> exact Nat.le_trans hac hlim
+
 /-! ## The proxy's copy -/
 
 /-- The proxy's feed is the agent's as the agent last sent it: as long, and as much of its start as the copy had room
@@ -92,25 +136,13 @@ for. -/
 def RoundTrip (d : Differ α) (c : Copy α) : Prop := c.sentFeed = d.sent.length ∧ c.activity <+: d.sent
 
 omit [DecidableEq α] in
-theorem limited_length (lim : Option Nat) (snapshot : List α) : (limited lim snapshot).length ≤ snapshot.length := by
-  cases lim with
-  | none => exact Nat.le_refl _
-  | some n => simp only [limited, List.length_take]; exact Nat.min_le_right _ _
-
-omit [DecidableEq α] in
-theorem start_roundTrip {size : α → Nat} {snapshot : List α} {cap : Nat} (hcap : snapshot.length ≤ cap)
-    (budget room : Nat) :
-    RoundTrip (full size snapshot budget).1 (start cap (full size snapshot budget).2 room) ∧
+theorem start_roundTrip (cap : Nat) (size : α → Nat) (snapshot : List α) (budget room : Nat) :
+    RoundTrip (full cap size snapshot budget).1 (start cap (full cap size snapshot budget).2 room) ∧
       (cap ≤ room →
-        (start cap (full size snapshot budget).2 room).activity = (full size snapshot budget).1.sent) := by
-  have hle : (snapshot.take (fitCount (snapshot.map size) snapshot.length budget)).length ≤ cap := by
-    simp only [List.length_take]; omega
-  refine ⟨⟨?_, ?_⟩, fun hroom => ?_⟩
-  · simp only [start, full, holdFeed, List.take_of_length_le hle]
-  · simp only [start, full, holdFeed, List.take_of_length_le hle]
-    exact List.take_prefix _ _
-  · simp only [start, full, holdFeed, List.take_of_length_le hle]
-    exact List.take_of_length_le (by omega)
+        (start cap (full cap size snapshot budget).2 room).activity = (full cap size snapshot budget).1.sent) := by
+  have hle := full_length cap size snapshot budget
+  simp only [RoundTrip, start, holdFeed, List.take_of_length_le hle, full_sent]
+  exact ⟨⟨trivial, List.take_prefix _ _⟩, fun _ => List.take_of_length_le (by omega)⟩
 
 omit [DecidableEq α] in
 /-- A run of `l` past `start` that the copy holds, up to `count` of them, is the start of the agent's run there. -/
@@ -135,7 +167,7 @@ theorem held_run {sent held : List α} (h : held <+: sent) (t count : Nat) :
 
 omit [DecidableEq α] in
 theorem takeFeed_roundTrip {cap room : Nat} {d : Differ α} {c : Copy α} (hrt : RoundTrip d c) {ch : Change α}
-    {sent : List α} (lim : Option Nat) (hlen : sent.length ≤ cap)
+    {sent : List α} (lim : Nat) (hlen : sent.length ≤ cap)
     (hspec : (ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
       (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
         ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
@@ -183,21 +215,21 @@ theorem takeFeed_roundTrip {cap room : Nat} {d : Differ α} {c : Copy α} (hrt :
 
 /-! ## A run of changes -/
 
-/-- A change keeps the copy's feed the agent's, and the copy never refuses it, given a feed no longer than the copy
-keeps. -/
+/-- A change keeps the copy's feed the agent's, and the copy never refuses it. -/
 theorem changes_roundTrip {size : α → Nat} {cap : Nat} {d : Differ α} {c : Copy α} (hrt : RoundTrip d c)
-    {snapshot : List α} (hcap : snapshot.length ≤ cap) (changed : Bool) (alone budget fullBudget : Nat)
-    (tooLarge : Bool) (room : Nat) :
-    ∃ c', receive cap c (changes size d snapshot changed alone budget fullBudget tooLarge).2 room = some c' ∧
-      RoundTrip (changes size d snapshot changed alone budget fullBudget tooLarge).1 c' ∧
-      (c.activity = d.sent → cap ≤ room → c'.activity = (changes size d snapshot changed alone budget fullBudget
-        tooLarge).1.sent) := by
+    (hlim : d.limit ≤ cap) (snapshot : List α) (changed : Bool) (alone budget fullBudget : Nat) (tooLarge : Bool)
+    (room : Nat) :
+    ∃ c', receive cap c (changes cap size d snapshot changed alone budget fullBudget tooLarge).2 room = some c' ∧
+      RoundTrip (changes cap size d snapshot changed alone budget fullBudget tooLarge).1 c' ∧
+      (c.activity = d.sent → cap ≤ room →
+        c'.activity = (changes cap size d snapshot changed alone budget fullBudget tooLarge).1.sent) := by
   cases tooLarge with
   | true =>
-    obtain ⟨h1, h2⟩ := start_roundTrip (size := size) hcap fullBudget room
+    obtain ⟨h1, h2⟩ := start_roundTrip cap size snapshot fullBudget room
     exact ⟨_, rfl, h1, fun _ => h2⟩
   | false =>
-    have hnone : ∀ lim, ∃ c', receive cap c (Sent.change none) room = some c' ∧ RoundTrip ⟨d.sent, lim⟩ c' ∧
+    have hnone : ∀ lim : Nat,
+        ∃ c', receive cap c (Sent.change none) room = some c' ∧ RoundTrip ⟨d.sent, lim⟩ c' ∧
         (c.activity = d.sent → cap ≤ room → c'.activity = d.sent) :=
       fun _ => ⟨c, rfl, hrt, fun h _ => h⟩
     cases changed with
@@ -212,7 +244,7 @@ theorem changes_roundTrip {size : α → Nat} {cap : Nat} {d : Differ α} {c : C
           obtain ⟨ch, sent⟩ := p
           obtain ⟨hlen, hspec⟩ := activityChange_spec hac
           obtain ⟨hok, hrt', hexact⟩ := takeFeed_roundTrip (cap := cap) (room := room) hrt lim
-            (Nat.le_trans hlen (Nat.le_trans (limited_length _ _) hcap)) hspec
+            (Nat.le_trans hlen (Nat.le_trans (List.length_take_le _ _) hlim)) hspec
           refine ⟨takeFeed cap c ch room, ?_, hrt', hexact⟩
           simp only [receive, change, hok, ↓reduceIte]
 
@@ -229,48 +261,47 @@ structure Input (α : Type) where
 
 /-- The agent sends an update, and the proxy applies it, or refuses it, ending the stream. -/
 def step (size : α → Nat) (cap : Nat) (s : Differ α × Copy α) (i : Input α) : Option (Differ α × Copy α) :=
-  let r := changes size s.1 i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge
+  let r := changes cap size s.1 i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge
   (receive cap s.2 r.2 i.room).map fun c => (r.1, c)
 
 /-- A stream opens with a full state. -/
 def connect (size : α → Nat) (cap : Nat) (snapshot : List α) (budget room : Nat) : Differ α × Copy α :=
-  ((full size snapshot budget).1, start cap (full size snapshot budget).2 room)
+  ((full cap size snapshot budget).1, start cap (full cap size snapshot budget).2 room)
 
 def run (size : α → Nat) (cap : Nat) : Differ α × Copy α → List (Input α) → Option (Differ α × Copy α)
   | s, [] => some s
   | s, i :: is => (step size cap s i).bind fun s => run size cap s is
 
 theorem run_roundTrip {size : α → Nat} {cap : Nat} :
-    ∀ (is : List (Input α)) (s : Differ α × Copy α), RoundTrip s.1 s.2 →
-      (∀ i ∈ is, i.snapshot.length ≤ cap) →
+    ∀ (is : List (Input α)) (s : Differ α × Copy α), RoundTrip s.1 s.2 → s.1.limit ≤ cap →
       ∃ s', run size cap s is = some s' ∧ RoundTrip s'.1 s'.2 ∧
         (s.2.activity = s.1.sent → (∀ i ∈ is, cap ≤ i.room) → s'.2.activity = s'.1.sent) := by
   intro is
   induction is with
   | nil => intro s h _; exact ⟨s, rfl, h, fun h _ => h⟩
   | cons i is ih =>
-    intro s h hcap
+    intro s h hlim
     obtain ⟨c', hc', hrt', hexact'⟩ :=
-      changes_roundTrip (size := size) h (hcap i (by simp)) i.changed i.alone i.budget i.fullBudget i.tooLarge i.room
+      changes_roundTrip (size := size) h hlim i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge i.room
     obtain ⟨s'', hrun, hrt'', hexact''⟩ :=
-      ih ((changes size s.1 i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge).1, c') hrt'
-        fun j hj => hcap j (by simp [hj])
+      ih ((changes cap size s.1 i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge).1, c') hrt'
+        (changes_limit hlim i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge)
     refine ⟨s'', ?_, hrt'', fun hex hroom => hexact'' (hexact' hex (hroom i (by simp))) fun j hj =>
       hroom j (by simp [hj])⟩
     simp only [run, step, hc', Option.map_some, Option.bind_some]
     exact hrun
 
-/-- From the full state a stream opens with, through any updates, while the agent's feed is no longer than the copy
-keeps, the proxy refuses no change, and its feed is the agent's as the agent last sent it: as long, and as much of its
-start as its budgets have room for; all of it when they have room for that many entries. -/
-theorem relay_roundTrip {size : α → Nat} {cap : Nat} {snapshot : List α} (hcap : snapshot.length ≤ cap)
-    (budget room : Nat) (is : List (Input α)) (his : ∀ i ∈ is, i.snapshot.length ≤ cap) :
+/-- From the full state a stream opens with, through any updates, the proxy refuses no change, and its feed is the
+agent's as the agent last sent it: as long, and as much of its start as its budgets have room for; all of it when they
+have room for that many entries. -/
+theorem relay_roundTrip (size : α → Nat) (cap : Nat) (snapshot : List α) (budget room : Nat)
+    (is : List (Input α)) :
     ∃ s, run size cap (connect size cap snapshot budget room) is = some s ∧
       s.2.sentFeed = s.1.sent.length ∧ s.2.activity <+: s.1.sent ∧
       (cap ≤ room → (∀ i ∈ is, cap ≤ i.room) → s.2.activity = s.1.sent) := by
-  obtain ⟨h1, h2⟩ := start_roundTrip (size := size) hcap budget room
+  obtain ⟨h1, h2⟩ := start_roundTrip cap size snapshot budget room
   obtain ⟨s, hrun, ⟨hsf, hpre⟩, hexact⟩ :=
-    run_roundTrip (size := size) is (connect size cap snapshot budget room) h1 his
+    run_roundTrip (size := size) is (connect size cap snapshot budget room) h1 (full_limit cap size snapshot budget)
   exact ⟨s, hrun, hsf, hpre, fun hroom hrooms => hexact (h2 hroom) hrooms⟩
 
 end RelayFeed

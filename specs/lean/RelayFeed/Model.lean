@@ -12,16 +12,15 @@ which holds the newest of the entries its budgets have room for.
 The model follows the feed alone. An entry is a value of any type with equality, as `AgentActivityEntry`, a data class,
 is compared; the proxy's copy of an entry, which `RelayDecoder.heldActivityOf` cuts to the proxy's limits, is the entry
 it came from. `fitCount` and an entry's encoded size are `RelayBatches`', and the byte budgets, which the header, the
-removed paths, and the settings set, are any numbers. `holdFeed` keeps as many of its entries as the copy's budgets
-have room for, which the model takes as any number, and `RelayLimits.FEED` is `cap`. The feed's change count, which
-`feedChange` compares, is whether the feed changed; the head too large for a change, which sends a full state, is any
-test. `feedLimit` starts at `Int.MAX_VALUE`, which no list reaches, so the model takes it as no limit.
+removed paths, and the settings set, are any numbers. `holdFeed` keeps as many of its entries as the copy's budgets have
+room for, which the model takes as any number. `RelayCodec.MAX_FEED`, the most `full` sends, and `RelayLimits.FEED`, the
+most the proxy keeps, are `cap`. The feed's change count, which `feedChange` compares, is whether the feed changed; the
+head too large for a change, which sends a full state, is any test.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt full
 fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
   val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
-  feedLimit = Int.MAX_VALUE
   val startHeader = fitHeader(RelayCodec.header(snapshot))
   val headerOnly =
     relayStart {
@@ -36,7 +35,8 @@ fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
     )
   val bare = headerOnly.toBuilder().addAllSettings(settings).build()
   // The newest entries that fit; the feed the proxy holds is exactly what is sent.
-  val encoded = RelayCodec.activity(snapshot.activity)
+  val feed = snapshot.activity.take(RelayCodec.MAX_FEED)
+  val encoded = RelayCodec.activity(feed)
   val kept =
     fitCount(
       encoded,
@@ -44,12 +44,12 @@ fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
       maxMessageBytes - envelopeBytes - bare.serializedSize,
       RelayStart.ACTIVITY_FIELD_NUMBER,
     )
-  if (kept < encoded.size) feedLimit = kept
+  feedLimit = if (kept < encoded.size) kept else RelayCodec.MAX_FEED
   val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
   val updates = mutableListOf(update { this.start = start })
   updates += batches(rows)
   updates += update { end = Empty.getDefaultInstance() }
-  remember(snapshot.activity.take(kept), snapshot.activityChangeCount, rows.associate { it.path to normalized(it) })
+  remember(feed.take(kept), snapshot.activityChangeCount, rows.associate { it.path to normalized(it) })
   sentViews = viewsByKey(snapshot)
   return updates
 }
@@ -245,18 +245,10 @@ variable {α : Type} [DecidableEq α]
 
 /-! ## The agent -/
 
-/-- `RelayDiffer`'s feed: `sentActivity`, and `feedLimit`, `none` for `Int.MAX_VALUE`. -/
+/-- `RelayDiffer`'s feed: `sentActivity` and `feedLimit`. -/
 structure Differ (α : Type) where
   sent : List α
-  limit : Option Nat
-
-def Differ.reset : Differ α := ⟨[], none⟩
-
-/-- `snapshot.activity.take(feedLimit)` -/
-def limited (limit : Option Nat) (snapshot : List α) : List α :=
-  match limit with
-  | some n => snapshot.take n
-  | none => snapshot
+  limit : Nat
 
 /-- What a change says of the feed: `RelayActivityChange`'s head, `tail_from`, and `tail_count`. -/
 structure Change (α : Type) where
@@ -264,17 +256,19 @@ structure Change (α : Type) where
   tailFrom : Int
   tailCount : Nat
 
-/-- `full`'s feed: the newest entries that fit beside the header and settings, `budget` bytes. -/
-def full (size : α → Nat) (snapshot : List α) (budget : Nat) : Differ α × List α :=
-  let kept := fitCount (snapshot.map size) snapshot.length budget
-  let limit := if kept < snapshot.length then some kept else none
-  (⟨snapshot.take kept, limit⟩, snapshot.take kept)
+/-- `full`'s feed: the newest entries the proxy keeps, `cap`, that fit beside the header and settings, `budget`
+bytes. -/
+def full (cap : Nat) (size : α → Nat) (snapshot : List α) (budget : Nat) : Differ α × List α :=
+  let feed := snapshot.take cap
+  let kept := fitCount (feed.map size) feed.length budget
+  let limit := if kept < feed.length then kept else cap
+  (⟨feed.take kept, limit⟩, feed.take kept)
 
 /-- `activityChange`: the change, and the feed it sends, or none when the removed paths leave the new lines no room;
 and the feed limit after it. -/
 def activityChange (size : α → Nat) (d : Differ α) (snapshot : List α) (alone budget : Nat) :
-    Option (Change α × List α) × Option Nat :=
-  let feed := limited d.limit snapshot
+    Option (Change α × List α) × Nat :=
+  let feed := snapshot.take d.limit
   let headSize := feed.findIdx (· ∈ d.sent)
   let tailFrom : Int := if h : headSize < feed.length then (d.sent.idxOf feed[headSize]) else -1
   let rest := feed.drop headSize
@@ -283,7 +277,7 @@ def activityChange (size : α → Nat) (d : Differ α) (snapshot : List α) (alo
   let fits := fitCount ((feed.take natural).map size) natural alone == natural
   let encoded := if fits then feed.take natural else feed
   let sentHead := if fits then natural else fitCount (feed.map size) feed.length alone
-  let limit := if fits then d.limit else some sentHead
+  let limit := if fits then d.limit else sentHead
   if fitCount (encoded.map size) sentHead budget < sentHead then (none, limit)
   else
     let tail : Int := if fits && keepsTail then tailFrom else -1
@@ -298,12 +292,12 @@ inductive Sent (α : Type)
 
 /-- `changes`, as far as the feed goes: none when it didn't change (`feedChange`'s change count) or the removed paths
 leave it no room; a full state when the change's head is too large for a message. -/
-def changes (size : α → Nat) (d : Differ α) (snapshot : List α) (changed : Bool) (alone budget fullBudget : Nat)
-    (tooLarge : Bool) : Differ α × Sent α :=
+def changes (cap : Nat) (size : α → Nat) (d : Differ α) (snapshot : List α) (changed : Bool)
+    (alone budget fullBudget : Nat) (tooLarge : Bool) : Differ α × Sent α :=
   let (feedChange, limit) :=
     if changed then activityChange size d snapshot alone budget else (none, d.limit)
   if tooLarge then
-    let (d, activity) := full size snapshot fullBudget
+    let (d, activity) := full cap size snapshot fullBudget
     (d, .start activity)
   else
     match feedChange with
@@ -354,33 +348,36 @@ def receive (cap : Nat) (c : Copy α) (sent : Sent α) (room : Nat) : Option (Co
 
 /-! Cases over entries that are their own sizes. -/
 
-def d0 := (full id [4, 3, 2, 1] 100).1
-def c0 := start 1000 (full id [4, 3, 2, 1] 100).2 1000
+def d0 := (full 1000 id [4, 3, 2, 1] 100).1
+def c0 := start 1000 (full 1000 id [4, 3, 2, 1] 100).2 1000
 
 #guard d0.sent == [4, 3, 2, 1] && c0.activity == [4, 3, 2, 1] && c0.sentFeed == 4
 
 -- Two new lines over the feed sent, its oldest dropped: the change sends them alone, over the run it keeps.
-def s1 := changes id d0 [6, 5, 4, 3, 2] true 100 100 100 false
+def s1 := changes 1000 id d0 [6, 5, 4, 3, 2] true 100 100 100 false
 #guard s1.1.sent == [6, 5, 4, 3, 2]
 #guard (match s1.2 with | .change (some ch) => ch.head == [6, 5] && ch.tailFrom == 0 && ch.tailCount == 3 | _ => false)
 #guard (receive 1000 c0 s1.2 1000).map (·.activity) == some [6, 5, 4, 3, 2]
 
 -- Its newest line joined, so changed: the run starts at the line after it.
-def s2 := changes id s1.1 [7, 9, 5, 4, 3] true 100 100 100 false
+def s2 := changes 1000 id s1.1 [7, 9, 5, 4, 3] true 100 100 100 false
 #guard (match s2.2 with | .change (some ch) => ch.head == [7, 9] && ch.tailFrom == 1 && ch.tailCount == 3 | _ => false)
 #guard ((receive 1000 c0 s1.2 1000).bind fun c => receive 1000 c s2.2 1000).map (·.activity) == some [7, 9, 5, 4, 3]
 
 -- New lines too large for a change: the whole feed, as much as fits, and the limit lowered to it.
-def s3 := changes id s1.1 [50, 40, 30, 6, 5] true 100 100 100 false
-#guard s3.1.sent == [50, 40] && s3.1.limit == some 2
+def s3 := changes 1000 id s1.1 [50, 40, 30, 6, 5] true 100 100 100 false
+#guard s3.1.sent == [50, 40] && s3.1.limit == 2
 #guard (match s3.2 with | .change (some ch) => ch.head == [50, 40] && ch.tailFrom == -1 | _ => false)
 
 -- A copy past its budgets holds the newest entries it has room for.
 #guard ((receive 1000 c0 s1.2 2).map (·.activity)) == some [6, 5]
 
-
--- A feed longer than the copy keeps, here two entries: a run that starts past them is refused.
-def long := full id [1, 2, 3, 4] 100
-#guard (receive 2 (start 2 long.2 1000) (changes id long.1 [7, 8, 9, 4] true 100 100 100 false).2 1000).isNone
+-- A feed longer than the copy keeps, here two entries, is sent as its newest two, so a change whose newest lines all
+-- changed is sent whole, and taken.
+def long := full 2 id [1, 2, 3, 4] 100
+def s4 := changes 2 id long.1 [7, 8, 9, 4] true 100 100 100 false
+#guard long.2 == [1, 2] && long.1.limit == 2
+#guard (match s4.2 with | .change (some ch) => ch.head == [7, 8] && ch.tailFrom == -1 | _ => false)
+#guard (receive 2 (start 2 long.2 1000) s4.2 1000).map (·.activity) == some [7, 8]
 
 end RelayFeed

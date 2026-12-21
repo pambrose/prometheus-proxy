@@ -43,9 +43,9 @@ internal class RelayDiffer(
   private var sentActivity: List<AgentActivityEntry> = []
   private var sentChangeCount = 0L
 
-  // How many entries of the feed are sent, fewer once a message couldn't hold them all beside its header alone, until
-  // the next full state.
-  private var feedLimit = Int.MAX_VALUE
+  // How many entries of the feed are sent: as many as the proxy keeps, fewer once a message couldn't hold them all
+  // beside its header alone, until the next full state.
+  private var feedLimit = RelayCodec.MAX_FEED
 
   // What an update adds around its message: the agent ID, and the oneof field's tag and length prefix.
   private val envelopeBytes =
@@ -54,7 +54,6 @@ internal class RelayDiffer(
   /** A full state of [snapshot]: `start`, the paths in batches, then `end`. */
   fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
     val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
-    feedLimit = Int.MAX_VALUE
     val startHeader = fitHeader(RelayCodec.header(snapshot))
     val headerOnly =
       relayStart {
@@ -69,7 +68,8 @@ internal class RelayDiffer(
       )
     val bare = headerOnly.toBuilder().addAllSettings(settings).build()
     // The newest entries that fit; the feed the proxy holds is exactly what is sent.
-    val encoded = RelayCodec.activity(snapshot.activity)
+    val feed = snapshot.activity.take(RelayCodec.MAX_FEED)
+    val encoded = RelayCodec.activity(feed)
     val kept =
       fitCount(
         encoded,
@@ -77,12 +77,12 @@ internal class RelayDiffer(
         maxMessageBytes - envelopeBytes - bare.serializedSize,
         RelayStart.ACTIVITY_FIELD_NUMBER,
       )
-    if (kept < encoded.size) feedLimit = kept
+    feedLimit = if (kept < encoded.size) kept else RelayCodec.MAX_FEED
     val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
     val updates = mutableListOf(update { this.start = start })
     updates += batches(rows)
     updates += update { end = Empty.getDefaultInstance() }
-    remember(snapshot.activity.take(kept), snapshot.activityChangeCount, rows.associate { it.path to normalized(it) })
+    remember(feed.take(kept), snapshot.activityChangeCount, rows.associate { it.path to normalized(it) })
     sentViews = viewsByKey(snapshot)
     return updates
   }
@@ -165,7 +165,7 @@ internal class RelayDiffer(
     sentViews = emptyMap()
     sentActivity = []
     sentChangeCount = 0L
-    feedLimit = Int.MAX_VALUE
+    feedLimit = RelayCodec.MAX_FEED
   }
 
   // What was sent, each row [compared] as normalized.

@@ -42,8 +42,8 @@ internal object RelayLimits {
   /** The scrape records kept for a path, as many as the agent sends. */
   const val HISTORY = RelayCodec.MAX_HISTORY
 
-  /** The activity feed's entries. */
-  const val FEED = 1_000
+  /** The activity feed's entries, as many as the agent sends. */
+  const val FEED = RelayCodec.MAX_FEED
 
   /** The settings groups. */
   const val SETTINGS_GROUPS = 50
