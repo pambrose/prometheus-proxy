@@ -14,6 +14,14 @@ All notable changes to this project are documented in this file.
 - Fix a flaky `ProxyHttpConfigTest` case, "the call log should log a scrape and another request at DEBUG": Ktor's
   client closed each connection as it read the response, which could cancel the call before its line was written, so
   the requests send `Connection: close`
+- Lean 4 proofs, in `specs/lean`, for every input: that the matcher for `proxy.auth` path globs follows the glob rules,
+  in at most (path length + 1) × (glob length + 1) steps; that a dashboard's client address is the peer's or one a chain
+  of listed proxies vouches for, and a trusted range holds only its block; that the relayed dashboard's messages hold
+  every row and each fits, in the fewest messages; that the proxy's copy of a relayed activity feed is the agent's, and
+  no change of it is refused, while the feed holds at most 1,000 entries; that the path map's waiting index stays exact
+  and each identity is charged what its waiting lists hold; and that a login sends a browser only to a page of the site.
+  `make lean-checks` checks them, and `make all-tests` and `make release` run it, so a release needs elan installed;
+  `LeanModelTest` fails when a Kotlin function and a model's copy of it differ
 
 ### Dependencies
 

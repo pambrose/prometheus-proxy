@@ -1,6 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
-        lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
+        lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
+        zizmor codescene \
         container-tests scaling-tests load-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
@@ -84,18 +85,18 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 	website/prometheus-proxy/docs/nginx-demo.md website/prometheus-proxy/docs/kubernetes-demo.md \
 	website/prometheus-proxy/docs/ktor-demo.md website/prometheus-proxy/docs/spring-boot-demo.md \
 	website/prometheus-proxy/docs/plain-kotlin-demo.md
-# The CI jobs that must have passed for the release commit, as workflow-file/job-name, separated by semicolons since
-# job names can hold spaces. make release itself runs only the tests (all-tests, which takes in the container suite and
-# the full TLA+ checks) and the distro build, so these are what cover the coverage floors, the alerting rules, the Helm
-# charts and their install into kind, the docs site build, what a Maven build that embeds the agent gets from the POM
-# about to be published (consumer-check), and the image and workflow scans; ci.yml/tla and the container suite are here
-# too, so a commit CI failed them on stops first. The site builds are here because make release ends by deploying the
-# site, so a commit whose site doesn't build stops before anything is published: ci.yml/docs-site builds the site as
-# a pull request does, and docs.yml/build builds it and the KDocs as the deploy that make gh-docs starts does. The
-# workflow file tells apart jobs with the same name, such as ci.yml's and docs.yml's build. Renaming one of these jobs,
-# or adding a check a release should wait for, means updating this list (CiHygieneTest checks each is a job a workflow
-# runs). security.yml/codeql is out while security.yml skips it, until a CodeQL release reads Kotlin 2.5; it comes back
-# with that codeql-action bump.
+# The CI jobs that must have passed for the release commit, as workflow-file/job-name, separated by semicolons since job
+# names can hold spaces. make release itself runs only the tests (all-tests, which takes in the container suite, the
+# full TLA+ checks, and the Lean proofs) and the distro build, so these are what cover the coverage floors, the alerting
+# rules, the Helm charts and their install into kind, the docs site build, what a Maven build that embeds the agent gets
+# from the POM about to be published (consumer-check), and the image and workflow scans; ci.yml/tla and the container
+# suite are here too, so a commit CI failed them on stops first. The site builds are here because make release ends by
+# deploying the site, so a commit whose site doesn't build stops before anything is published: ci.yml/docs-site builds
+# the site as a pull request does, and docs.yml/build builds it and the KDocs as the deploy that make gh-docs starts
+# does. The workflow file tells apart jobs with the same name, such as ci.yml's and docs.yml's build. Renaming one of
+# these jobs, or adding a check a release should wait for, means updating this list (CiHygieneTest checks each is a job
+# a workflow runs). security.yml/codeql is out while security.yml skips it, until a CodeQL release reads Kotlin 2.5; it
+# comes back with that codeql-action bump.
 RELEASE_REQUIRED_JOBS := ci.yml/build;ci.yml/tla;ci.yml/rules;ci.yml/helm;ci.yml/docs-site;ci.yml/consumer-check;\
 	docs.yml/build;container-tests.yml/container-tests;container-tests.yml/helm-smoke;\
 	security.yml/image-scan (proxy);security.yml/image-scan (agent);zizmor.yml/code-scanning
@@ -363,6 +364,17 @@ tla-checks: _tla-tools  ## Model-check the TLA+ specs in specs/tla with their qu
 tla-checks-full: tla-checks  ## The quick TLA+ checks and the slower reconnect config (see specs/tla/README.md)
 	$(TLC) -metadir $(CURDIR)/build/tla/ProxyRegistryReconnect -config ProxyRegistryReconnect.cfg ProxyRegistry.tla
 
+# Lean 4 proofs (specs/lean), which all-tests, and so make release, checks. Lake, which elan installs, is taken from the
+# PATH or, for an elan installed without changing the PATH, from ~/.elan/bin, and looked up only when a recipe asks; it
+# fetches the toolchain specs/lean/lean-toolchain pins the first time it runs. The build's files go in specs/lean/.lake,
+# git-ignored.
+LAKE = $(or $(shell command -v lake 2>/dev/null),$(wildcard $(HOME)/.elan/bin/lake))
+
+lean-checks:  ## Check the Lean proofs in specs/lean (needs elan; see specs/lean/README.md)
+	@test -n "$(LAKE)" || { echo "Error: lake not found; install elan (https://github.com/leanprover/elan)," \
+		"which fetches the Lean toolchain specs/lean/lean-toolchain pins" >&2; exit 1; }
+	cd specs/lean && $(LAKE) build
+
 # Each demo's Prometheus config is checked as the demo's Prometheus sees it, with the rule files the demo mounts where
 # its rule_files glob looks, so promtool also checks the demo's alerting rules and that the config loads them. The
 # nginx, Kubernetes, Spring Boot, and plain Kotlin demos' have no rules. etc/promtool/alerts-test.yml unit-tests
@@ -457,7 +469,7 @@ container-tests:  ## Run the Testcontainers tests, building the fat JARs first (
 	echo "Using DOCKER_HOST=$$DOCKER_HOST"; \
 	DOCKER_HOST="$$DOCKER_HOST" RUN_CONTAINER_TESTS=true $(GRADLE) test --tests "io.prometheus.containers.*"
 
-all-tests: tests lincheck-tests container-tests tla-checks-full ## Run the full suite: all tests, Lincheck, the container tests, and the full TLA+ checks
+all-tests: tests lincheck-tests container-tests tla-checks-full lean-checks ## Run the full suite: all tests, Lincheck, the container tests, the full TLA+ checks, and the Lean proofs
 
 # Runs CI's jobs one after another on the working tree, uncommitted changes included. A failed job doesn't stop the
 # rest, as in CI, where they run in parallel; the failed ones are listed at the end. The Codecov upload is left out, and
@@ -790,7 +802,8 @@ docker-verify: _require-version  ## Check both published VERSION images carry ev
 # day it runs (_check-changelogs), and every file step 2 bumps must name VERSION and no longer the previous release
 # where step 2 bumps it (_check-version-files). Every CI check passing isn't enough, since with [skip ci] or a disabled
 # workflow a lone third-party check can be the whole list: each RELEASE_REQUIRED_JOBS job must also have run for HEAD
-# and passed. And every demo's NEEDS_RELEASE_AFTER must be below VERSION (_check-demos-pull-release).
+# and passed. And every demo's NEEDS_RELEASE_AFTER must be below VERSION (_check-demos-pull-release). Docker and elan
+# are checked here, before the tests, since all-tests needs both and would otherwise fail only after its longest runs.
 release-check: _require-version _check-gpg-env _check-maven-central-env _check-demos-pull-release  ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
@@ -810,6 +823,8 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 		|| { echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; }
 	@docker info >/dev/null 2>&1 \
 		|| { echo "ERROR: Docker isn't running; the container tests and docker-push need it" >&2; exit 1; }
+	@test -n "$(LAKE)" \
+		|| { echo "ERROR: lake isn't installed; all-tests runs make lean-checks, which needs elan" >&2; exit 1; }
 	@runs=$$(gh api "repos/{owner}/{repo}/commits/$$(git rev-parse HEAD)/check-runs" --paginate \
 		--jq '.check_runs[] | "\(.status) \(.conclusion) \(.name)"') \
 		|| { echo "ERROR: could not read HEAD's CI checks from GitHub; is gh logged in?" >&2; exit 1; }; \

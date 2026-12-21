@@ -1,0 +1,432 @@
+import GlobMatch.Model
+
+/-!
+# The matcher is correct, and finishes in (|text| + 1)·(|glob| + 1) passes
+
+Two theorems about the model of `AgentAuthManager.globMatches`:
+
+* `globMatches_iff`: it returns true exactly when the glob matches the text by the rules of `GlobMatch.Spec`, for every
+  glob and text, not only the short ones `AgentAuthManagerTest` compares with the regex it replaced.
+* `run_finishes`: its loop's body runs at most (|text| + 1)·(|glob| + 1) times, so its work is linear in the path for a
+  given glob, where the regex's backtracking took about 9 seconds for `*_*_*_*_metrics` on a 512-character path
+  (October #22).
+
+The argument the KDoc gives is the invariant `Inv`: once the loop has passed a `*`, nothing before it needs another
+look, since the glob matches the text exactly when the glob from its last `*` matches the text from where that star's
+run ends (`starEnd`). A backtrack gives that star one more character, and the characters between the star and `g` have
+matched the text's between `starEnd` and `t` one for one, with no `*` among them (`LitAt`). For the step count,
+`starEnd` never falls and each backtrack raises it, and between backtracks `g` only rises (`measure`).
+-/
+
+namespace GlobMatch
+
+section Lemmas
+
+variable {G T : List Char}
+
+theorem drop_of_getElem? {l : List Char} {i : Nat} {x : Char} (h : l[i]? = some x) :
+    l.drop i = x :: l.drop (i + 1) := by
+  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
+  exact List.drop_eq_getElem_cons hi
+
+theorem lt_of_getElem? {l : List Char} {i : Nat} {x : Char} (h : l[i]? = some x) : i < l.length :=
+  (List.getElem?_eq_some_iff.mp h).1
+
+/-- The glob's `len` characters from `a` match the text's from `b` one for one, and none of them is a `*`. -/
+def LitAt (G T : List Char) (a b len : Nat) : Prop :=
+  ∀ i < len, ∃ p c, G[a + i]? = some p ∧ T[b + i]? = some c ∧ p ≠ '*' ∧ charMatches p c = true
+
+theorem LitAt.zero {a b : Nat} : LitAt G T a b 0 := fun i hi => absurd hi (Nat.not_lt_zero i)
+
+theorem LitAt.tail {a b len : Nat} (h : LitAt G T a b (len + 1)) : LitAt G T (a + 1) (b + 1) len := by
+  intro i hi
+  obtain ⟨p, c, hp, hc, hne, hm⟩ := h (i + 1) (by omega)
+  refine ⟨p, c, ?_, ?_, hne, hm⟩
+  · rw [show a + 1 + i = a + (i + 1) by omega]; exact hp
+  · rw [show b + 1 + i = b + (i + 1) by omega]; exact hc
+
+theorem LitAt.head {a b len : Nat} (h : LitAt G T a b (len + 1)) :
+    ∃ p c, G[a]? = some p ∧ T[b]? = some c ∧ p ≠ '*' ∧ charMatches p c = true := by
+  simpa using h 0 (by omega)
+
+theorem LitAt.snoc {a b len : Nat} {p c : Char} (h : LitAt G T a b len) (hp : G[a + len]? = some p)
+    (hc : T[b + len]? = some c) (hne : p ≠ '*') (hm : charMatches p c = true) : LitAt G T a b (len + 1) := by
+  intro i hi
+  by_cases hlt : i < len
+  · exact h i hlt
+  · obtain rfl : i = len := by omega
+    exact ⟨p, c, hp, hc, hne, hm⟩
+
+/-- A run of the glob with no `*` takes exactly as many of the text's characters. -/
+theorem glob_drop_lit {a b len : Nat} {w : List Char} (h : LitAt G T a b len) (hg : Glob (G.drop a) w) :
+    Glob (G.drop (a + len)) (w.drop len) := by
+  induction len generalizing a b w with
+  | zero => simpa using hg
+  | succ len ih =>
+    obtain ⟨p, c, hp, _, hne, _⟩ := h.head
+    rw [drop_of_getElem? hp, glob_char_iff hne] at hg
+    obtain ⟨c', w', rfl, _, hg⟩ := hg
+    rw [show a + (len + 1) = a + 1 + len by omega]
+    simpa using ih h.tail hg
+
+/-- A run of the glob that matched the text one for one leaves the rest of each to match. -/
+theorem glob_of_lit {a b len : Nat} (h : LitAt G T a b len) (hg : Glob (G.drop (a + len)) (T.drop (b + len))) :
+    Glob (G.drop a) (T.drop b) := by
+  induction len generalizing a b with
+  | zero => simpa using hg
+  | succ len ih =>
+    obtain ⟨p, c, hp, hc, hne, hm⟩ := h.head
+    rw [drop_of_getElem? hp, drop_of_getElem? hc]
+    refine .one hne hm (ih h.tail ?_)
+    rw [show a + 1 + len = a + (len + 1) by omega, show b + 1 + len = b + (len + 1) by omega]
+    exact hg
+
+/-- A `*` at glob index `g` that matches the text from `j` matches it from any earlier `i` too. -/
+theorem glob_star_drop {g i j : Nat} (hs : G[g]? = some '*') (hij : i ≤ j) (h : Glob (G.drop g) (T.drop j)) :
+    Glob (G.drop g) (T.drop i) := by
+  rw [drop_of_getElem? hs] at h ⊢
+  have e : T.drop i = (T.drop i).take (j - i) ++ T.drop j := by
+    conv => lhs; rw [← List.take_append_drop (j - i) (T.drop i)]
+    rw [List.drop_drop, show i + (j - i) = j by omega]
+  rw [e]
+  exact glob_star_absorb _ h
+
+/-- The attempt at `g` and `t` fails: the text has a character at `t`, and the glob has none at `g`, or one that isn't
+a `*` and doesn't match it. -/
+theorem attempt_fails {g t : Nat} {c : Char} (hc : T[t]? = some c)
+    (hg : G[g]? = none ∨ ∃ p, G[g]? = some p ∧ p ≠ '*' ∧ charMatches p c = false) :
+    ¬ Glob (G.drop g) (T.drop t) := by
+  rw [drop_of_getElem? hc]
+  rcases hg with hg | ⟨p, hp, hne, hm⟩
+  · rw [List.drop_eq_nil_of_le (List.getElem?_eq_none_iff.mp hg), glob_nil_left]
+    simp
+  · rw [drop_of_getElem? hp, glob_char_iff hne]
+    rintro ⟨c', t', he, hm', _⟩
+    simp only [List.cons.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    simp [hm] at hm'
+
+/-- Past a `*` at `st`: whatever the glob from the star matches from `starEnd`, the glob from `g` matches from `t` on,
+some characters later perhaps. -/
+theorem past_star_forward {st g t se : Nat} (hs : G[st]? = some '*') (ha : t + st + 1 = se + g) (hse : se ≤ t)
+    (hl : LitAt G T (st + 1) se (t - se)) (h : Glob (G.drop st) (T.drop se)) :
+    ∃ k, Glob (G.drop g) (T.drop (t + k)) := by
+  rw [drop_of_getElem? hs] at h
+  obtain ⟨k, hk⟩ := glob_star_elim h
+  have := glob_drop_lit hl hk
+  rw [List.drop_drop, List.drop_drop, show st + 1 + (t - se) = g by omega,
+    show se + (k + (t - se)) = t + k by omega] at this
+  exact ⟨k, this⟩
+
+/-- Past a `*` at `st`: when the glob from `g` matches the text from `t`, the glob from the star matches it from
+`starEnd`. -/
+theorem past_star_backward {st g t se : Nat} (hs : G[st]? = some '*') (ha : t + st + 1 = se + g) (hse : se ≤ t)
+    (hl : LitAt G T (st + 1) se (t - se)) (h : Glob (G.drop g) (T.drop t)) : Glob (G.drop st) (T.drop se) := by
+  have := glob_of_lit hl (by rw [show st + 1 + (t - se) = g by omega, show se + (t - se) = t by omega]; exact h)
+  rw [drop_of_getElem? hs]
+  exact .starNone this
+
+theorem skipStars_eq_length_iff {g : Nat} (hg : g ≤ G.length) :
+    skipStars G g = G.length ↔ (G.drop g).all (· == '*') = true := by
+  fun_induction skipStars G g with
+  | case1 g h _ ih =>
+    rw [ih (lt_of_getElem? h), drop_of_getElem? h]
+    simp
+  | case2 g h =>
+    cases hp : G[g]? with
+    | none =>
+      have := List.getElem?_eq_none_iff.mp hp
+      rw [List.drop_eq_nil_of_le this]
+      simp only [List.all_nil, iff_true]
+      omega
+    | some p =>
+      have hlt := lt_of_getElem? hp
+      have hne : p ≠ '*' := fun e => h (e ▸ hp)
+      rw [drop_of_getElem? hp]
+      simp [hne]
+      omega
+
+theorem finish_iff {g : Nat} (hg : g ≤ G.length) : finish G g = true ↔ Glob (G.drop g) [] := by
+  rw [finish, beq_iff_eq, skipStars_eq_length_iff hg, glob_nil_right]
+
+end Lemmas
+
+section Steps
+
+variable {G T : List Char}
+
+/-- Bounds on the loop's variables. -/
+structure Bounds (G T : List Char) (s : State) : Prop where
+  g_le : s.g ≤ G.length
+  starEnd_le : s.starEnd ≤ s.t
+  t_le : s.t ≤ T.length
+  star_lt : ∀ st, s.star = some st → st < s.g
+
+/-- What every pass of the loop's body lowers: `starEnd` never falls and each backtrack raises it, and between
+backtracks `g` only rises. -/
+def measure (G T : List Char) (s : State) : Nat :=
+  (T.length - s.starEnd) * (G.length + 1) + (G.length - s.g)
+
+theorem Bounds.init : Bounds G T State.init := ⟨by simp [State.init], Nat.le_refl _, by simp [State.init], by
+  simp [State.init]⟩
+
+theorem backtrack_bounds {s s' : State} (hb : Bounds G T s) (ht : s.t < T.length) (hs : backtrack s = .next s') :
+    Bounds G T s' ∧ measure G T s' < measure G T s := by
+  obtain ⟨g, t, star, se⟩ := s
+  obtain ⟨hg, hse, htl, hst⟩ := hb
+  cases star with
+  | none => simp [backtrack] at hs
+  | some st =>
+    simp only [backtrack, Step.next.injEq] at hs
+    subst hs
+    have := hst st rfl
+    simp only at hg hse htl this ht
+    refine ⟨⟨by simp; omega, by simp, by simp; omega, by simp⟩, ?_⟩
+    simp only [measure]
+    have e : T.length - se = (T.length - (se + 1)) + 1 := by omega
+    rw [e, Nat.succ_mul]
+    omega
+
+theorem step_bounds {s s' : State} {c : Char} (hb : Bounds G T s) (hc : T[s.t]? = some c)
+    (hs : step G s c = .next s') : Bounds G T s' ∧ measure G T s' < measure G T s := by
+  have ht := lt_of_getElem? hc
+  unfold step at hs
+  split at hs
+  · exact backtrack_bounds hb ht hs
+  · rename_i p hp
+    have hgl := lt_of_getElem? hp
+    split at hs
+    · simp only [Step.next.injEq] at hs
+      subst hs
+      obtain ⟨g, t, star, se⟩ := s
+      obtain ⟨hg, hse, htl, hst⟩ := hb
+      simp only at hg hse htl hst hgl ht
+      refine ⟨⟨by simp; omega, by simp, by simp; omega, by simp⟩, ?_⟩
+      simp only [measure]
+      have : (T.length - t) * (G.length + 1) ≤ (T.length - se) * (G.length + 1) :=
+        Nat.mul_le_mul_right _ (by omega)
+      omega
+    · split at hs
+      · simp only [Step.next.injEq] at hs
+        subst hs
+        obtain ⟨g, t, star, se⟩ := s
+        obtain ⟨hg, hse, htl, hst⟩ := hb
+        simp only at hg hse htl hst hgl ht
+        refine ⟨⟨by simp; omega, by simp; omega, by simp; omega, ?_⟩, ?_⟩
+        · intro st hst'
+          have := hst st hst'
+          simp only
+          omega
+        · simp only [measure]
+          omega
+      · exact backtrack_bounds hb ht hs
+
+theorem run_isSome {fuel : Nat} {s : State} (hb : Bounds G T s) (hf : measure G T s < fuel) :
+    (run G T fuel s).isSome := by
+  induction fuel generalizing s with
+  | zero => omega
+  | succ fuel ih =>
+    unfold run
+    split
+    · rfl
+    · rename_i c hc
+      split
+      · rename_i s' hs
+        obtain ⟨hb', hlt⟩ := step_bounds hb hc hs
+        exact ih hb' (by omega)
+      · rfl
+
+/-- The loop's body runs at most (|text| + 1)·(|glob| + 1) times: given that many tests of its condition, the loop
+always ends, with an answer. -/
+theorem run_finishes (G T : List Char) : (run G T (fuel G T) State.init).isSome := by
+  apply run_isSome Bounds.init
+  simp only [measure, fuel, State.init, Nat.sub_zero, Nat.succ_mul]
+  omega
+
+/-- The loop invariant: before any `*`, the glob matches the text exactly when the glob from `g` matches the text from
+`t`; past a `*` at `st`, exactly when the glob from that star matches the text from `starEnd`, and the glob's characters
+between the star and `g` have matched the text's between `starEnd` and `t` one for one. -/
+def Inv (G T : List Char) (s : State) : Prop :=
+  Bounds G T s ∧
+    match s.star with
+    | none => (Glob G T ↔ Glob (G.drop s.g) (T.drop s.t))
+    | some st =>
+      G[st]? = some '*' ∧ s.t + st + 1 = s.starEnd + s.g ∧ LitAt G T (st + 1) s.starEnd (s.t - s.starEnd) ∧
+        (Glob G T ↔ Glob (G.drop st) (T.drop s.starEnd))
+
+theorem Inv.init : Inv G T State.init := ⟨Bounds.init, by simp [State.init]⟩
+
+theorem backtrack_inv {s s' : State} {c : Char} (hi : Inv G T s) (hc : T[s.t]? = some c)
+    (hf : ¬ Glob (G.drop s.g) (T.drop s.t)) (hs : backtrack s = .next s') : Inv G T s' := by
+  have hb' := (backtrack_bounds hi.1 (lt_of_getElem? hc) hs).1
+  obtain ⟨g, t, star, se⟩ := s
+  obtain ⟨hb, hinv⟩ := hi
+  cases star with
+  | none => simp [backtrack] at hs
+  | some st =>
+    simp only [backtrack, Step.next.injEq] at hs
+    subst hs
+    obtain ⟨hstar, ha, hl, hiff⟩ := hinv
+    have hse := hb.starEnd_le
+    have ht := lt_of_getElem? hc
+    simp only at hse ht ha hl hiff hf
+    dsimp only [Inv]
+    refine ⟨hb', hstar, by omega, by simpa using LitAt.zero, ?_⟩
+    rw [hiff]
+    obtain ⟨d, hd⟩ : ∃ d, T[se]? = some d := ⟨T[se], List.getElem?_eq_getElem (by omega)⟩
+    rw [drop_of_getElem? hstar, drop_of_getElem? hd, glob_star_iff]
+    constructor
+    · rintro (h | ⟨c', t', he, h⟩)
+      · exfalso
+        apply hf
+        rw [← drop_of_getElem? hd] at h
+        have := glob_drop_lit hl h
+        rwa [List.drop_drop, show st + 1 + (t - se) = g by omega, show se + (t - se) = t by omega] at this
+      · simp only [List.cons.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact h
+    · intro h
+      exact .inr ⟨d, _, rfl, h⟩
+
+theorem step_inv {s s' : State} {c : Char} (hi : Inv G T s) (hc : T[s.t]? = some c) (hs : step G s c = .next s') :
+    Inv G T s' := by
+  have hb' := (step_bounds hi.1 hc hs).1
+  unfold step at hs
+  split at hs
+  · exact backtrack_inv hi hc (attempt_fails hc (.inl (by assumption))) hs
+  · rename_i p hp
+    split at hs
+    · -- A `*`: the loop passes it, and the glob from it must match the text from t.
+      rename_i hstar
+      subst hstar
+      simp only [Step.next.injEq] at hs
+      subst hs
+      obtain ⟨g, t, star, se⟩ := s
+      obtain ⟨hb, hinv⟩ := hi
+      have hse := hb.starEnd_le
+      simp only at hp hse
+      dsimp only [Inv]
+      refine ⟨hb', hp, by omega, by simpa using LitAt.zero, ?_⟩
+      cases star with
+      | none => exact hinv
+      | some st =>
+        obtain ⟨hs, ha, hl, hiff⟩ := hinv
+        simp only at ha hl hiff
+        rw [hiff]
+        constructor
+        · intro h
+          obtain ⟨k, hk⟩ := past_star_forward hs ha hse hl h
+          exact glob_star_drop hp (by omega) hk
+        · exact past_star_backward hs ha hse hl
+    · split at hs
+      · -- A character that matches: both move on.
+        rename_i hne hm
+        simp only [Step.next.injEq] at hs
+        subst hs
+        obtain ⟨g, t, star, se⟩ := s
+        obtain ⟨hb, hinv⟩ := hi
+        have hse := hb.starEnd_le
+        simp only at hp hc hse
+        dsimp only [Inv]
+        refine ⟨hb', ?_⟩
+        cases star with
+        | none =>
+          simp only at hinv ⊢
+          rw [hinv, drop_of_getElem? hp, drop_of_getElem? hc, glob_char_iff hne]
+          constructor
+          · rintro ⟨c', t', he, _, h⟩
+            simp only [List.cons.injEq] at he
+            obtain ⟨rfl, rfl⟩ := he
+            exact h
+          · intro h
+            exact ⟨c, _, rfl, hm, h⟩
+        | some st =>
+          obtain ⟨hs, ha, hl, hiff⟩ := hinv
+          simp only at ha hl hiff ⊢
+          refine ⟨hs, by omega, ?_, hiff⟩
+          rw [show t + 1 - se = t - se + 1 by omega]
+          exact hl.snoc (by rw [show st + 1 + (t - se) = g by omega]; exact hp)
+            (by rw [show se + (t - se) = t by omega]; exact hc) hne hm
+      · -- A character that doesn't match: back to the last `*`.
+        rename_i hne hm
+        exact backtrack_inv hi hc (attempt_fails hc (.inr ⟨p, hp, hne, by simpa using hm⟩)) hs
+
+theorem step_fail {s : State} {c : Char} (hi : Inv G T s) (hc : T[s.t]? = some c) (hs : step G s c = .fail) :
+    ¬ Glob G T := by
+  obtain ⟨g, t, star, se⟩ := s
+  obtain ⟨hb, hinv⟩ := hi
+  cases star with
+  | some st =>
+    exfalso
+    simp only [step, backtrack] at hs
+    split at hs <;> (try split at hs) <;> (try split at hs) <;> simp_all
+  | none =>
+    simp only at hinv hc
+    rw [hinv]
+    apply attempt_fails hc
+    simp only [step, backtrack] at hs
+    split at hs
+    · left; assumption
+    · rename_i p hp
+      split at hs
+      · simp at hs
+      · split at hs
+        · simp at hs
+        · rename_i hne hm
+          exact .inr ⟨p, hp, hne, by simpa using hm⟩
+
+theorem exit_sound {s : State} (hi : Inv G T s) (hc : T[s.t]? = none) : (finish G s.g = true ↔ Glob G T) := by
+  obtain ⟨g, t, star, se⟩ := s
+  obtain ⟨hb, hinv⟩ := hi
+  have hgl := hb.g_le
+  have htl := hb.t_le
+  have hse := hb.starEnd_le
+  simp only at hc hgl htl hse
+  have htn : t = T.length := by have := List.getElem?_eq_none_iff.mp hc; omega
+  rw [finish_iff hgl]
+  cases star with
+  | none =>
+    simp only at hinv
+    rw [hinv, htn, List.drop_length]
+  | some st =>
+    obtain ⟨hs, ha, hl, hiff⟩ := hinv
+    simp only at ha hl hiff
+    rw [hiff]
+    constructor
+    · intro h
+      exact past_star_backward hs ha hse hl (by rw [htn, List.drop_length]; exact h)
+    · intro h
+      obtain ⟨k, hk⟩ := past_star_forward hs ha hse hl h
+      rwa [List.drop_eq_nil_of_le (as := T) (i := t + k) (by omega)] at hk
+
+theorem run_sound {fuel : Nat} {s : State} {b : Bool} (hi : Inv G T s) (hr : run G T fuel s = some b) :
+    (b = true ↔ Glob G T) := by
+  induction fuel generalizing s with
+  | zero => simp [run] at hr
+  | succ fuel ih =>
+    unfold run at hr
+    split at hr
+    · rename_i hc
+      simp only [Option.some.injEq] at hr
+      subst hr
+      exact exit_sound hi hc
+    · rename_i c hc
+      split at hr
+      · rename_i s' hs
+        exact ih (step_inv hi hc hs) hr
+      · rename_i hs
+        simp only [Option.some.injEq] at hr
+        subst hr
+        simp only [Bool.false_eq_true, false_iff]
+        exact step_fail hi hc hs
+
+end Steps
+
+/-- The matcher returns true exactly when the glob matches the text. -/
+theorem globMatches_iff (glob text : String) : globMatches glob text = true ↔ Glob glob.toList text.toList := by
+  unfold globMatches
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (run_finishes glob.toList text.toList)
+  rw [hb, Option.getD_some]
+  exact run_sound Inv.init hb
+
+end GlobMatch

@@ -181,9 +181,10 @@ internal class AgentAuthManager private constructor(
      *
      * Two pointers, not a regex. On a mismatch the glob backs up to just after its last `*`, which takes one more
      * character of the text, and nothing before that star is revisited: the star can absorb whatever an earlier one
-     * did. So the work is at most the text's length times the glob's. The regex this replaced (`*` as `.*`)
-     * backtracked through every placement of every star, so `*_*_*_*_metrics` took about 9 seconds on a 512-character
-     * path it didn't match (October #22).
+     * did. So its loop runs at most (the text's length + 1) × (the glob's length + 1) times. `specs/lean` proves that
+     * bound, and that the matcher follows the rules above for every glob and text. The regex this replaced (`*` as
+     * `.*`) backtracked through every placement of every star, so `*_*_*_*_metrics` took about 9 seconds on a
+     * 512-character path it didn't match (October #22).
      */
     internal fun globMatches(
       glob: String,
