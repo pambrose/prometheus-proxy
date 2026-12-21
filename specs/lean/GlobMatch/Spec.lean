@@ -11,28 +11,35 @@ The lemmas after the rules are the facts about them that the proof uses.
 
 namespace GlobMatch
 
-/-- Whether glob character `p`, when it isn't a `*`, matches text character `c`: Kotlin's
+section Over
+
+variable {α : Type} [DecidableEq α] {star quest : α}
+
+/-- Whether glob character `p`, when it isn't the star, matches text character `c`: Kotlin's
 `glob[g] == '?' || glob[g] == text[t]`. -/
-def charMatches (p c : Char) : Bool := p == '?' || p == c
+def charMatchesOver (quest : α) (p c : α) : Bool := p == quest || p == c
 
-/-- `Glob g t`: glob `g` matches all of text `t`. -/
-inductive Glob : List Char → List Char → Prop
+/-- `GlobOver star quest g t`: glob `g` matches all of text `t`, over any alphabet with a star and a question mark:
+`Glob` below over characters, and `PathGlobs`' over UTF-16 code units. -/
+inductive GlobOver (star quest : α) : List α → List α → Prop
   /-- The empty glob matches the empty text. -/
-  | nil : Glob [] []
+  | nil : GlobOver star quest [] []
   /-- A `*` matches the empty run. -/
-  | starNone {g t} : Glob g t → Glob ('*' :: g) t
+  | starNone {g t} : GlobOver star quest g t → GlobOver star quest (star :: g) t
   /-- A `*` takes one more character. -/
-  | starMore {g t c} : Glob ('*' :: g) t → Glob ('*' :: g) (c :: t)
+  | starMore {g t c} : GlobOver star quest (star :: g) t → GlobOver star quest (star :: g) (c :: t)
   /-- Any other character matches one of the text's: itself, or any for a `?`. -/
-  | one {p g c t} : p ≠ '*' → charMatches p c = true → Glob g t → Glob (p :: g) (c :: t)
+  | one {p g c t} : p ≠ star → charMatchesOver quest p c = true → GlobOver star quest g t →
+      GlobOver star quest (p :: g) (c :: t)
 
-theorem glob_nil_left {t : List Char} : Glob [] t ↔ t = [] := by
+theorem glob_nil_left {t : List α} : GlobOver star quest [] t ↔ t = [] := by
   constructor
   · intro h; cases h; rfl
   · rintro rfl; exact .nil
 
-theorem glob_star_iff {g t : List Char} :
-    Glob ('*' :: g) t ↔ Glob g t ∨ ∃ c t', t = c :: t' ∧ Glob ('*' :: g) t' := by
+theorem glob_star_iff {g t : List α} :
+    GlobOver star quest (star :: g) t ↔
+      GlobOver star quest g t ∨ ∃ c t', t = c :: t' ∧ GlobOver star quest (star :: g) t' := by
   constructor
   · intro h
     cases h with
@@ -43,8 +50,9 @@ theorem glob_star_iff {g t : List Char} :
     · exact .starNone h
     · exact .starMore h
 
-theorem glob_char_iff {p : Char} {g t : List Char} (hp : p ≠ '*') :
-    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatches p c = true ∧ Glob g t' := by
+theorem glob_char_iff {p : α} {g t : List α} (hp : p ≠ star) :
+    GlobOver star quest (p :: g) t ↔
+      ∃ c t', t = c :: t' ∧ charMatchesOver quest p c = true ∧ GlobOver star quest g t' := by
   constructor
   · intro h
     cases h with
@@ -54,10 +62,18 @@ theorem glob_char_iff {p : Char} {g t : List Char} (hp : p ≠ '*') :
   · rintro ⟨c, t', rfl, hm, h⟩
     exact .one hp hm h
 
+end Over
+
+/-- Whether glob character `p`, when it isn't a `*`, matches text character `c`. -/
+scoped notation "charMatches" => charMatchesOver '?'
+
+/-- `Glob g t`: glob `g` matches all of text `t`. -/
+scoped notation "Glob" => GlobOver '*' '?'
+
 /-- The empty text is matched by a glob of stars alone. -/
 theorem glob_nil_right {g : List Char} : Glob g [] ↔ g.all (· == '*') = true := by
   induction g with
-  | nil => simp [Glob.nil]
+  | nil => simp [GlobOver.nil]
   | cons p g ih =>
     by_cases hp : p = '*'
     · subst hp

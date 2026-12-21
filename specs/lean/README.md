@@ -1,6 +1,6 @@
 # Lean proofs
 
-Lean 4 proofs that six of the proxy's and agent's functions do what their KDocs say for every input. The TLA+ specs
+Lean 4 proofs that nine of the proxy's and agent's functions do what their KDocs say for every input. The TLA+ specs
 beside them, in `specs/tla`, model-check the proxy's and agent's concurrency in small configurations; these prove
 functions that hold no lock, or that run under one, for all inputs.
 
@@ -102,13 +102,76 @@ The browser is a model of how the WHATWG URL Standard resolves a `Location` agai
 trims C0 controls and spaces from either end, removes tabs and newlines, reads a scheme, reads `//`, or `\` in place of
 either `/`, as another host, and resolves `.` and `..` segments, percent-encoded ones included.
 
+### `MergeTexts`: a consolidated path's merged body
+
+`ScrapeDispatch.mergeContentTexts` joins the bodies of a consolidated path's agents into one. An OpenMetrics body ends
+with an `# EOF` line, which may appear only once, at the end, and has no empty line.
+
+- **`endsWithEofLine_iff`**: a body ends with an `# EOF` line exactly when its last line is `# EOF`, as
+  `Exposition.endsWithEofLine`, which `holdsAnything` and the scrape-now summary ask too, finds it. The merge once
+  looked for the end with `endsWith("# EOF")`, so a body whose last line only ended in `# EOF`, as a text-format
+  `# HELP` line can, lost that text, and the merged text-format body ended with `# EOF`.
+- **`merge_spec`**, **`keep_spec`**, **`keep_prefix`**: no text is lost. The merge of two bodies or more is what it
+  keeps of each, the empty ones left out, joined by newlines, then one `# EOF` line exactly when some body's last line,
+  without its whitespace at its end, is `# EOF`. What it keeps of a body is the body's start: the body without its
+  whitespace at its end, and without that final `# EOF` line and the whitespace before it.
+- **`merge_eofLast`**: when no body has an `# EOF` line but its last, the merge has none but its last.
+- **`merge_noEmptyLine`**: when no body has an empty line before the whitespace at its end, the merge adds none.
+- **`merge_one`**, **`merge_none`**: a single body comes back as it is, and bodies that are all empty give an empty one.
+
+`merge_eofLast` counts a line `# EOF ` as an `# EOF` line, since the merge trims it to one when it comes just before a
+body's last. The model takes Kotlin's `Char.isWhitespace` as any test that holds of a newline and not of `F`.
+
+### `PathGlobs`: the path patterns an auth identity loads
+
+`AgentAuthManager.pathGlobs` loads an identity's path patterns (`proxy.auth`'s `paths`) and fails startup on one that
+no path the proxy accepts can match, which would leave the identity's agents refused every path the rest didn't match
+(December 16 review, #10). A path the proxy accepts is one `ProxyPathManager.formRejection` lets through: its key isn't
+blank and `AgentValues.pathProblem` finds nothing in it to refuse. The model leaves out the size limits and the paths
+the proxy serves itself, as `pathGlobs` does.
+
+- **`pathGlob_refused`**: a pattern it refuses matches no path the proxy accepts. A blank pattern matches only the blank
+  path, and any other it refuses for what `pathProblem` finds once each `?` is an `x`, which every path it matches has
+  too: the character, the separator, or the dot segment is the pattern's own.
+- **`pathGlob_loaded`**: a pattern it loads is its key, and matches a path the proxy accepts: its key with an `x` for
+  each `?`, after a slash.
+- **`pathGlob_loads_iff`** and **`pathGlobs_ok_iff`**: so a pattern loads exactly when a path the proxy accepts matches
+  it. `pathGlobs` gives every pattern's key exactly when each one loads, and fails otherwise.
+
+This model reads text as UTF-16 code units, as Kotlin does, and decodes code points as `String.codePointAt` does
+(`Model.lean` says why). The patterns match by `GlobMatch`'s glob rules (`GlobOver`), over code units. The JVM's
+character classes are any tests for which `Classes.Facts` holds, as it does in Java.
+
+### `KeyedThrottle`: the throttle on lines a caller can cause
+
+`KeyedThrottle` lets each key pass once an `interval`, and `maxPassesPerInterval` keys, all together, a window: the
+window opens at the first pass after the last one ended, and ends at the first call that reads the clock an `interval`
+or more after it opened. `warnThrottled` asks it before every WARN a caller could cause on each call it makes
+(December 4 audit, #12).
+
+- **`window_passes`** and **`window_within`**: at most `maxPassesPerInterval` passes are counted in each window, each
+  by a call that began less than an interval after the window opened, at a mark no earlier.
+- **`span_passes`**: at most `2 · maxPassesPerInterval - 1` passes are made in any span of one interval, however the
+  windows fall, since the windows are fixed, not sliding: one can end with its passes just before its interval is up,
+  and the next open with as many at once. **`span_attained`**: at `forWarnings`' settings, a run makes 39 in one
+  minute, 19 at its 59th second and 20 at its 60th.
+- **`key_spaced`**: a key's two passes with no `forget` or eviction of it between are an interval or more apart.
+- **`capped_once`** and **`capped_full`**: the cap refuses first (`Admission.CAPPED`) at most one call a window, and
+  only once the window holds all its passes; **`passes_unless_full`**: a call whose key's interval is over passes
+  unless its window holds them all.
+
+The model takes each call's three reads of the clock in order, and the map's eviction of its eldest key, and `forget`,
+as dropping any key at any time, which the theorems hold of all the same (`Model.lean` and `Proof.lean` say more).
+
 ## Files
 
-Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`), with:
+Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`, and PathGlobs'
+GlobMatch's glob rules), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it follows.
-- `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against.
+- `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against, and
+  `PathGlobs`' too.
 - `<Name>.lean`: the library's root, which pins the theorems' axioms.
 
 ## Keeping the Models in Step
@@ -121,6 +184,7 @@ CI) fails when a copy isn't the function as its source has it, or a model holds 
 functions therefore needs its copy updated, the model brought in line with it, and `make lean-checks` run until the
 proof checks again.
 
-Kotlin indexes a `String` by UTF-16 code unit and the models read text as a `List Char` of code points. The models'
-characters, `*`, `?`, `/`, `\`, `%`, `.`, and the controls and whitespace `safeNext` refuses, are all in the Basic
-Multilingual Plane, one code unit each, so the theorems hold of the Kotlin over its code units as they do of the models.
+Kotlin indexes a `String` by UTF-16 code unit, and all the models but `PathGlobs`' read text as a `List Char` of code
+points. Their characters, `*`, `?`, `/`, `\`, `%`, `.`, `# EOF`'s, and the controls and whitespace `safeNext` refuses,
+are all in the Basic Multilingual Plane, one code unit each, so the theorems hold of the Kotlin over its code units as
+they do of the models. `PathGlobs` reads code units, since what it proves turns on them.

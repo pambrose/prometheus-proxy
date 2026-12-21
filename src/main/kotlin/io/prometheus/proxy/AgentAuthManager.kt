@@ -158,12 +158,13 @@ internal class AgentAuthManager private constructor(
 
     // [entry]'s path patterns, each without one leading slash, as a path loses one before its patterns see it: a
     // pattern written as agent paths are, "/team_a_*", loaded without a word and matched no path, so it refused every
-    // path the identity registered. A pattern that can't match any path the proxy accepts fails startup, as an agent's
-    // configured path the proxy would refuse does: a blank one, "" or "/", which only a blank path matches, and the
-    // proxy refuses those; and one whose characters or form the proxy refuses in every path it could match
-    // (AgentValues.pathProblem), a slash left in it, whitespace, or '#', say, but for '?', the glob's own wildcard.
-    // Either kind left the identity's agents refused every path the rest didn't match, with no word at startup of why
-    // (December 16 review, #10).
+    // path the identity registered. A pattern that can't match any path whose characters and form the proxy accepts
+    // fails startup, as an agent's configured path the proxy would refuse does: a blank one, "" or "/", which only a
+    // blank path matches, and the proxy refuses those; and one whose characters or form the proxy refuses in every path
+    // it could match (AgentValues.pathProblem), a slash left in it, whitespace, or '#', say, but for '?', the glob's
+    // own wildcard. Either kind left the identity's agents refused every path the rest didn't match, with no word at
+    // startup of why (December 16 review, #10). A pattern that matches only paths past maxPathLength, or the proxy's
+    // own, still loads. specs/lean proves the check refuses exactly the patterns no path of an accepted form matches.
     private fun pathGlobs(entry: AuthEntry): List<String> =
       entry.paths.map { glob ->
         val key = glob.removePrefix("/")

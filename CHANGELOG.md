@@ -11,6 +11,10 @@ All notable changes to this project are documented in this file.
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again
+- A consolidated path's merged response keeps a body's last line that only ends in `# EOF`, such as a HELP text: the
+  merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response with
+  an `# EOF` line. Only a last line that is `# EOF` alone ends a body now, for the merge, the choice of the format it
+  serves, and Scrape now's summary, which listed `# EOF` for such a body
 
 ### Build & Tooling
 
@@ -25,9 +29,12 @@ All notable changes to this project are documented in this file.
   of listed proxies vouches for, and a trusted range holds only its block; that the relayed dashboard's messages hold
   every row and each fits, in the fewest messages; that the proxy's copy of a relayed activity feed is the agent's, and
   no change of it is refused; that the path map's waiting index stays exact and each identity is charged what its
-  waiting lists hold; and that a login sends a browser only to a page of the site. `make lean-checks` checks them, and
-  `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
-  function and a model's copy of it differ
+  waiting lists hold; that a login sends a browser only to a page of the site; that a consolidated path's merged
+  response loses no text and keeps at most one `# EOF` line, at its end; that the startup check of `proxy.auth` path
+  patterns refuses exactly those no path the proxy accepts can match; and that the warnings throttle passes at most its
+  cap's keys a window, and twice that, less one, within any minute. `make lean-checks` checks them, and `make all-tests`
+  and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin function and a
+  model's copy of it differ
 
 ### Dependencies
 
