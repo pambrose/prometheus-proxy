@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file.
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is
+- Fix a flaky `ProxyHttpConfigTest` case, "the call log should log a scrape and another request at DEBUG": Ktor's
+  client closed each connection as it read the response, which could cancel the call before its line was written, so
+  the requests send `Connection: close`
 
 ### Dependencies
 

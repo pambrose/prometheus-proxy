@@ -380,8 +380,10 @@ class ProxyHttpConfigTest : StringSpec() {
 
     // The scrape server's call log: Ktor's CallLogging, with the proxy's filter and format, installed outside test mode
     // only while proxy.http.requestLoggingEnabled is on. A scrape and an unknown path are each logged once, at DEBUG,
-    // as getFormattedLog formats it; CallLogging writes a call's line once its response is sent, which can be after the
-    // client has read it.
+    // as getFormattedLog formats it. CallLogging writes a call's line once its response is sent, which can be after the
+    // client has read it, and HttpRequestLifecycle cancels a call whose client has closed the connection by then, so
+    // the line is never written. Ktor's client closes each connection as it reads the response, which lost a line now
+    // and then in CI, so the requests send Connection: close (rawStatusLine), after which CIO stops watching for one.
     "the call log should log a scrape and another request at DEBUG, as getFormattedLog formats them" {
       val proxy = createTestProxy(["-Dproxy.http.requestLoggingEnabled=true"])
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
@@ -392,14 +394,15 @@ class ProxyHttpConfigTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        fun isRequestLine(event: ILoggingEvent) = "GET - /" in event.formattedMessage
+        // Only the two requests' lines: the readiness probe's can be written late too
+        val requested = ["GET - /metrics - ", "GET - /unknown - "]
+
+        fun isRequestLine(event: ILoggingEvent) = requested.any { it in event.formattedMessage }
         val logged =
           watchLogs(CALL_LOGGER, LogbackLevel.DEBUG) { events ->
-            newHttpClient().use { client ->
-              client.get("http://localhost:$port/metrics").status shouldBe HttpStatusCode.OK
-              client.get("http://localhost:$port/unknown").status shouldBe HttpStatusCode.NotFound
-            }
-            eventually(5.seconds) { events.count(::isRequestLine) shouldBe 2 }
+            rawStatusLine(port, "/metrics") shouldBe "HTTP/1.1 200 OK"
+            rawStatusLine(port, "/unknown") shouldBe "HTTP/1.1 404 Not Found"
+            eventually(5.seconds) { events().count(::isRequestLine) shouldBe 2 }
           }.filter(::isRequestLine)
 
         logged.map { it.level } shouldBe [LogbackLevel.DEBUG, LogbackLevel.DEBUG]
