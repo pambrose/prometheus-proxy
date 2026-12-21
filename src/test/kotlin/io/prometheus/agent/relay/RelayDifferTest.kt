@@ -229,6 +229,33 @@ class RelayDifferTest : StringSpec() {
       }
     }
 
+    // An agent whose activityLogSize was past what the proxy keeps sent its whole feed, of which the proxy kept the
+    // newest entries, so a change whose run of the last feed began past those was refused, ending the stream.
+    "a feed longer than the proxy keeps should be sent as its newest entries, and every change of it taken" {
+      fun line(n: Int) = AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "line $n")
+      val longest = RelayCodec.MAX_FEED + 500
+      val feed = (longest downTo 1).map(::line)
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), 100)
+      val full = differ.full(snapshot(activity = feed, changeCount = 1))
+      full.first().start.activityCount shouldBe RelayCodec.MAX_FEED
+      copy.feed(full)
+
+      // A new line, and each of the 1,100 lines before it counted again, so the run of the last feed the change keeps
+      // starts at its 1,100th entry.
+      val refolded = RelayCodec.MAX_FEED + 100
+      val next =
+        ([line(longest + 1)] + feed.take(refolded).map { it.copy(count = 2) } + feed.drop(refolded)).take(longest)
+      val change = differ.changes(snapshot(activity = next, changeCount = 2))
+      change.single().change.activity.run {
+        headCount shouldBe RelayCodec.MAX_FEED
+        tailFrom shouldBe -1
+      }
+      copy.feed(change)
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail to it.count } shouldContainExactly
+        next.take(RelayCodec.MAX_FEED).map { it.detail to it.count }
+    }
+
     "removing more paths than a change can name should send a full state" {
       val limit = 4_096
       val names = (1..400).map { "path-number-$it" }

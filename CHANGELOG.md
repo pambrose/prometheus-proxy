@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps. With
+  `agent.dashboard.activityLogSize` above 1,000, it sent the whole feed, and the proxy refused a change whose kept run
+  of the feed began past its 1,000th entry, which only a broken agent's feed could make, ending the relay's stream until
+  the agent sent its whole state again
+
 ### Build & Tooling
 
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
@@ -18,10 +25,10 @@ All notable changes to this project are documented in this file.
   in at most (path length + 1) × (glob length + 1) steps; that a dashboard's client address is the peer's or one a chain
   of listed proxies vouches for, and a trusted range holds only its block; that the relayed dashboard's messages hold
   every row and each fits, in the fewest messages; that the proxy's copy of a relayed activity feed is the agent's, and
-  no change of it is refused, while the feed holds at most 1,000 entries; that the path map's waiting index stays exact
-  and each identity is charged what its waiting lists hold; and that a login sends a browser only to a page of the site.
-  `make lean-checks` checks them, and `make all-tests` and `make release` run it, so a release needs elan installed;
-  `LeanModelTest` fails when a Kotlin function and a model's copy of it differ
+  no change of it is refused; that the path map's waiting index stays exact and each identity is charged what its
+  waiting lists hold; and that a login sends a browser only to a page of the site. `make lean-checks` checks them, and
+  `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
+  function and a model's copy of it differ
 
 ### Dependencies
 

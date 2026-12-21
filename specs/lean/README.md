@@ -70,11 +70,10 @@ feed last sent that it keeps; `RelayCopy` applies them on the proxy.
   the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
   as the proxy's budgets have room for, all of it when they have room for that many entries.
 
-Both assume a feed no longer than the proxy keeps (`RelayLimits.FEED`, 1,000 entries); `agent.dashboard.activityLogSize`
-is 500 by default but may be set higher. Past that, a change whose run starts past the proxy's last entry is refused,
-as the model's last case shows, and the stream opens again with a full state. The model reuses `RelayBatches`'
-`fitCount`, takes an entry the proxy holds as the agent's entry it came from, and leaves the byte budgets and the
-copy's room to any number.
+Neither needs a bound on the agent's feed: the agent sends at most its newest `RelayCodec.MAX_FEED` entries, as many as
+the proxy keeps (`RelayLimits.FEED`), so the feed limit it sends within never passes what the proxy keeps
+(`changes_limit`). The model reuses `RelayBatches`' `fitCount`, takes an entry the proxy holds as the agent's entry it
+came from, and leaves the byte budgets and the copy's room to any number.
 
 ### `PathEntries`: the proxy's path map
 
