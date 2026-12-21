@@ -640,12 +640,13 @@ glob rules say, in at most (|text| + 1)·(|glob| + 1) steps), `TrustedProxies.cl
 or one a chain of listed proxies vouches for, and a range holds only its block), `RelayDiffer`'s `fitCount` and
 `batches` (every row in a message that fits, in the fewest messages), the relayed activity feed
 (`RelayDiffer.activityChange` and `RelayCopy`'s `takeFeed`: the proxy's feed is the agent's as it last sent it, and no
-change is refused), `PathEntries.store` (the waiting index stays exact, and each identity is charged what its lists
-hold), and `DashboardServer.safeNext` (a login sends a browser only to a page of the site). Each model,
-`<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each function it models, which `LeanModelTest`
-fails on when it isn't the source's, so a change to one of them needs the copy, the model, and the proof brought along:
-run `make lean-checks`, which needs elan (it installs the toolchain `specs/lean/lean-toolchain` pins) and which `make
-all-tests`, and so `make release`, runs, but CI doesn't. `specs/lean/README.md` has the details.
+change is refused for its feed), `PathEntries.store` (the waiting index stays exact, and each identity is charged what
+its lists hold), and `DashboardServer.safeNext` (a login sends a browser only to a page of the site). Each model,
+`<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each function it models and of each callee
+whose work it builds in, which `LeanModelTest` fails on when it isn't the source's, so a change to one of them needs the
+copy, the model, and the proof brought along: run `make lean-checks`, which needs elan (it installs the toolchain
+`specs/lean/lean-toolchain` pins) and which `make all-tests`, and so `make release`, runs, but CI doesn't.
+`specs/lean/README.md` has the details.
 
 What embedders get from Maven Central is checked by a Maven build, not a Gradle one: `make consumer-check` (CI's `consumer-check` job, which `RELEASE_REQUIRED_JOBS` lists) publishes to the local Maven repository at a throwaway `-consumer-check-SNAPSHOT` version and builds `etc/consumer-check` against it. It fails unless the website's embedded-agent examples compile, Maven resolves Jackson, every netty-tcnative native, Netty, protobuf, and every Prometheus Java client module at the catalog's versions, no Logback resolves (for the agent alone, or with the Ktor plugin or the Spring Boot starter), and no jar carries a `logback.xml`; it resolves and compiles the examples as a project that depends only on the agent. So a type a public class exposes goes in `api(...)`, a pin an embedder needs is declared directly (Maven ignores a dependency's BOM imports, and a classifier jar is its own artifact), a resource only the fat JARs need goes in `src/shadow/resources`, as `logback.xml` does, and a dependency only they need in `standaloneRuntimeOnly`, as Logback does, which `Utils.setLogLevel` reaches only through `LogbackLevels`, once it has found Logback on the classpath. The fat JARs' launchers (`ProxyLauncher`, `AgentLauncher`) install the java.util.logging bridge (`routeJulToSlf4j`), so gRPC's lines reach Logback; an embedded agent never does, its app's java.util.logging being the app's.
 

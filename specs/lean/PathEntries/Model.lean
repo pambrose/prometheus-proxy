@@ -8,10 +8,13 @@ what it charged whatever changes the list.
 
 The model takes an entry, `AgentContextInfo`, as a value with an identity and a waiting list, each waiter as its
 agentId, and a list's charge, `PathFootprint.waiting(path, count)`, as a function of the path and the list's length.
-`PathBytes` is a count for each identity, of which the model keeps the part the lists add; its other charges, the
-paths' registrations, don't change while `PathEntries`' caller holds it. Kotlin's `===`, which `store` asks of the
-waiting lists, is any test that holds only of equal lists. `withinBudget`'s `fits`, which asks the path budgets, is any
-test, given the map as it is. A Kotlin set is a list without repeats, read only for what it holds.
+`PathBytes` is a count for each identity, of which the model keeps the part the lists add; its other charges, the paths'
+registrations, don't change while `PathEntries`' caller holds it. `add` and `release` change the count through
+`IdentityBytes.change`, which drops a count that falls to zero or below, and the model takes them as exact, which they
+are: neither what the lists charge an identity (`charged_nonneg`) nor what its registrations do falls below zero.
+Kotlin's `===`, which `store` asks of the waiting lists, is any test that holds only of equal lists. `withinBudget`'s
+`fits`, which asks the path budgets, is any test, given the map as it is. A Kotlin set is a list without repeats, read
+only for what it holds.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/PathEntries.kt touch
@@ -101,6 +104,34 @@ private fun adjust(
     delta > 0 -> pathBytes.add(identity, delta)
     delta < 0 -> pathBytes.release(identity, -delta)
   }
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathBytes.kt add
+fun add(
+  identity: String,
+  bytes: Long,
+): Unit = synchronized(this) { change(identity, bytes) }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/IdentityBytes.kt release
+fun release(
+  identity: String,
+  bytes: Long,
+): Unit = synchronized(this) { change(identity, -bytes) }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/IdentityBytes.kt change
+protected fun change(
+  identity: String,
+  delta: Long,
+) {
+  if (delta == 0L)
+    return
+  val identityHeld = (byIdentity[identity] ?: 0L) + delta
+  if (identityHeld > 0) byIdentity[identity] = identityHeld else byIdentity.remove(identity)
+  total += delta
+  changed(identity, identityHeld, delta)
 }
 -/
 
