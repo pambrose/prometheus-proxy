@@ -17,8 +17,7 @@ run ends (`starEnd`). A backtrack gives that star one more character, and the ch
 matched the text's between `starEnd` and `t` one for one, with no `*` among them (`LitAt`). For the step count,
 `starEnd` never falls and each backtrack raises it, and between backtracks `g` only rises (`measure`).
 
-Both hold over any alphabet, `star` and `quest` being its `*` and `?` (`globMatchesOver_iff`), since the proof looks at a
-character only to ask whether it's one of the two; `PathGlobs` runs them over UTF-16 code units.
+Both hold over any alphabet, `star` and `quest` being its `*` and `?` (`globMatchesOver_iff`), as `Model.lean` says.
 -/
 
 namespace GlobMatch
@@ -27,9 +26,6 @@ variable {α : Type} [DecidableEq α] {star quest : α}
 
 /-- `Glob g t`: glob `g` matches all of text `t`. -/
 local notation "Glob" => GlobOver star quest
-
-/-- Whether glob character `p`, when it isn't a `*`, matches text character `c`. -/
-local notation "charMatches" => charMatchesOver quest
 
 section Lemmas
 
@@ -60,11 +56,11 @@ theorem LitAt.tail {a b len : Nat} (h : LitAt star quest G T a b (len + 1)) :
   · rw [show b + 1 + i = b + (i + 1) by omega]; exact hc
 
 theorem LitAt.head {a b len : Nat} (h : LitAt star quest G T a b (len + 1)) :
-    ∃ p c, G[a]? = some p ∧ T[b]? = some c ∧ p ≠ star ∧ charMatches p c = true := by
+    ∃ p c, G[a]? = some p ∧ T[b]? = some c ∧ p ≠ star ∧ charMatchesOver quest p c = true := by
   simpa using h 0 (by omega)
 
 theorem LitAt.snoc {a b len : Nat} {p c : α} (h : LitAt star quest G T a b len) (hp : G[a + len]? = some p)
-    (hc : T[b + len]? = some c) (hne : p ≠ star) (hm : charMatches p c = true) :
+    (hc : T[b + len]? = some c) (hne : p ≠ star) (hm : charMatchesOver quest p c = true) :
     LitAt star quest G T a b (len + 1) := by
   intro i hi
   by_cases hlt : i < len
@@ -109,7 +105,7 @@ theorem glob_star_drop {g i j : Nat} (hs : G[g]? = some star) (hij : i ≤ j) (h
 /-- The attempt at `g` and `t` fails: the text has a character at `t`, and the glob has none at `g`, or one that isn't
 a `*` and doesn't match it. -/
 theorem attempt_fails {g t : Nat} {c : α} (hc : T[t]? = some c)
-    (hg : G[g]? = none ∨ ∃ p, G[g]? = some p ∧ p ≠ star ∧ charMatches p c = false) :
+    (hg : G[g]? = none ∨ ∃ p, G[g]? = some p ∧ p ≠ star ∧ charMatchesOver quest p c = false) :
     ¬ Glob (G.drop g) (T.drop t) := by
   rw [drop_of_getElem? hc]
   rcases hg with hg | ⟨p, hp, hne, hm⟩
@@ -260,17 +256,17 @@ theorem run_finishes (G T : List α) : (run star quest G T (fuel G T) State.init
   simp only [measure, fuel, State.init, Nat.sub_zero, Nat.succ_mul]
   omega
 
+variable (star quest) in
 /-- The loop invariant: before any `*`, the glob matches the text exactly when the glob from `g` matches the text from
 `t`; past a `*` at `st`, exactly when the glob from that star matches the text from `starEnd`, and the glob's characters
 between the star and `g` have matched the text's between `starEnd` and `t` one for one. -/
-def Inv (star quest : α) (G T : List α) (s : State) : Prop :=
+def Inv (G T : List α) (s : State) : Prop :=
   Bounds G T s ∧
     match s.star with
-    | none => (GlobOver star quest G T ↔ GlobOver star quest (G.drop s.g) (T.drop s.t))
+    | none => (Glob G T ↔ Glob (G.drop s.g) (T.drop s.t))
     | some st =>
-      G[st]? = some star ∧ s.t + st + 1 = s.starEnd + s.g ∧
-        LitAt star quest G T (st + 1) s.starEnd (s.t - s.starEnd) ∧
-        (GlobOver star quest G T ↔ GlobOver star quest (G.drop st) (T.drop s.starEnd))
+      G[st]? = some star ∧ s.t + st + 1 = s.starEnd + s.g ∧ LitAt star quest G T (st + 1) s.starEnd (s.t - s.starEnd) ∧
+        (Glob G T ↔ Glob (G.drop st) (T.drop s.starEnd))
 
 theorem Inv.init : Inv star quest G T State.init := ⟨Bounds.init, by simp [State.init]⟩
 
@@ -444,13 +440,13 @@ end Steps
 /-- The matcher, over any alphabet, returns true exactly when the glob matches the text. -/
 theorem globMatchesOver_iff (glob text : List α) : globMatchesOver star quest glob text = true ↔ Glob glob text := by
   unfold globMatchesOver
-  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (run_finishes (star := star) (quest := quest) glob text)
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp (run_finishes glob text)
   rw [hb, Option.getD_some]
   exact run_sound Inv.init hb
 
-/-- The matcher returns true exactly when the glob matches the text. -/
-theorem globMatches_iff (glob text : String) :
-    globMatches glob text = true ↔ GlobOver '*' '?' glob.toList text.toList :=
+/-- The matcher, over code units as Kotlin runs it, returns true exactly when the glob matches the text. -/
+theorem globMatches_iff (glob text : Text) :
+    globMatches glob text = true ↔ GlobOver Units.star Units.quest glob text :=
   globMatchesOver_iff _ _
 
 end GlobMatch

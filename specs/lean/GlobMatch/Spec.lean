@@ -11,16 +11,13 @@ The lemmas after the rules are the facts about them that the proof uses.
 
 namespace GlobMatch
 
-section Over
-
 variable {α : Type} [DecidableEq α] {star quest : α}
 
 /-- Whether glob character `p`, when it isn't the star, matches text character `c`: Kotlin's
 `glob[g] == '?' || glob[g] == text[t]`. -/
 def charMatchesOver (quest : α) (p c : α) : Bool := p == quest || p == c
 
-/-- `GlobOver star quest g t`: glob `g` matches all of text `t`, over any alphabet with a star and a question mark:
-`GlobMatch.globMatches`' characters, and `PathGlobs`' UTF-16 code units. -/
+/-- `GlobOver star quest g t`: glob `g` matches all of text `t`, over any alphabet with a star and a question mark. -/
 inductive GlobOver (star quest : α) : List α → List α → Prop
   /-- The empty glob matches the empty text. -/
   | nil : GlobOver star quest [] []
@@ -34,9 +31,6 @@ inductive GlobOver (star quest : α) : List α → List α → Prop
 
 /-- `Glob g t`: glob `g` matches all of text `t`. -/
 local notation "Glob" => GlobOver star quest
-
-/-- Whether glob character `p`, when it isn't a `*`, matches text character `c`. -/
-local notation "charMatches" => charMatchesOver quest
 
 theorem glob_nil_left {t : List α} : Glob [] t ↔ t = [] := by
   constructor
@@ -56,7 +50,7 @@ theorem glob_star_iff {g t : List α} :
     · exact .starMore h
 
 theorem glob_char_iff {p : α} {g t : List α} (hp : p ≠ star) :
-    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatches p c = true ∧ Glob g t' := by
+    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatchesOver quest p c = true ∧ Glob g t' := by
   constructor
   · intro h
     cases h with
@@ -98,7 +92,5 @@ theorem glob_star_elim {g t : List α} (h : Glob (star :: g) t) : ∃ k, Glob g 
     · cases he
       obtain ⟨k, hk⟩ := ih h
       exact ⟨k + 1, hk⟩
-
-end Over
 
 end GlobMatch
