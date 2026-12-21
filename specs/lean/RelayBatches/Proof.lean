@@ -25,6 +25,12 @@ theorem total_cons {size : β → Nat} {r : β} {a : List β} : total size (r ::
 
 theorem total_nil {size : β → Nat} : total size [] = 0 := rfl
 
+theorem total_take_le {size : β → Nat} {l : List β} {n : Nat} : total size (l.take n) ≤ total size l := by
+  have := congrArg (total size) (List.take_append_drop n l); rw [total_append] at this; omega
+
+theorem total_drop_le {size : β → Nat} {l : List β} {n : Nat} : total size (l.drop n) ≤ total size l := by
+  have := congrArg (total size) (List.take_append_drop n l); rw [total_append] at this; omega
+
 /-! ## `fitCount` -/
 
 theorem take_succ_sum {sizes : List Nat} {k : Nat} (hk : k < sizes.length) :
@@ -34,8 +40,7 @@ theorem take_succ_sum {sizes : List Nat} {k : Nat} (hk : k < sizes.length) :
 
 theorem fitLoop_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ sizes.length) :
     ∀ d count used, upTo - count = d → count ≤ upTo → used = (sizes.take count).sum → used ≤ budget →
-      count ≤ fitLoop sizes upTo budget used count ∧ fitLoop sizes upTo budget used count ≤ upTo ∧
-        (sizes.take (fitLoop sizes upTo budget used count)).sum ≤ budget ∧
+      fitLoop sizes upTo budget used count ≤ upTo ∧ (sizes.take (fitLoop sizes upTo budget used count)).sum ≤ budget ∧
         (fitLoop sizes upTo budget used count = upTo ∨
           budget < (sizes.take (fitLoop sizes upTo budget used count + 1)).sum) := by
   intro d
@@ -46,7 +51,7 @@ theorem fitLoop_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ size
     subst this
     rw [fitLoop]
     simp only [Nat.lt_irrefl, ↓reduceIte]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> simp_all
+    refine ⟨?_, ?_, ?_⟩ <;> simp_all
   | succ d ih =>
     intro count used hd hc hu hb
     have hlt : count < upTo := by omega
@@ -54,26 +59,17 @@ theorem fitLoop_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ size
     rw [fitLoop]
     simp only [hlt, ↓reduceIte]
     split
-    · rename_i hover
-      exact ⟨Nat.le_refl _, Nat.le_of_lt hlt, hu ▸ hb, .inr (by omega)⟩
-    · rename_i hfit
-      obtain ⟨h1, h2, h3, h4⟩ :=
-        ih (count + 1) (used + sizes.getD count 0) (by omega) (by omega) (by omega) (by omega)
-      exact ⟨by omega, h2, h3, h4⟩
+    · exact ⟨Nat.le_of_lt hlt, hu ▸ hb, .inr (by omega)⟩
+    · exact ih (count + 1) (used + sizes.getD count 0) (by omega) (by omega) (by omega) (by omega)
 
 /-- `fitCount` takes entries while they fit, up to `upTo`: those it takes fit, and the next one wouldn't. -/
 theorem fitCount_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ sizes.length) :
     fitCount sizes upTo budget ≤ upTo ∧ (sizes.take (fitCount sizes upTo budget)).sum ≤ budget ∧
-      (fitCount sizes upTo budget = upTo ∨ budget < (sizes.take (fitCount sizes upTo budget + 1)).sum) := by
-  obtain ⟨-, h⟩ := fitLoop_spec hup (upTo - 0) 0 0 rfl (Nat.zero_le _) (by simp) (Nat.zero_le _)
-  exact h
+      (fitCount sizes upTo budget = upTo ∨ budget < (sizes.take (fitCount sizes upTo budget + 1)).sum) :=
+  fitLoop_spec hup (upTo - 0) 0 0 rfl (Nat.zero_le _) (by simp) (Nat.zero_le _)
 
 theorem take_sum_mono {sizes : List Nat} {j k : Nat} (h : j ≤ k) : (sizes.take j).sum ≤ (sizes.take k).sum := by
-  have : sizes.take j = (sizes.take k).take j := by rw [List.take_take, Nat.min_eq_left h]
-  rw [this]
-  conv => rhs; rw [← List.take_append_drop j (sizes.take k)]
-  rw [List.sum_append]
-  exact Nat.le_add_right _ _
+  simpa [total, List.take_take, Nat.min_eq_left h] using total_take_le (size := id) (l := sizes.take k) (n := j)
 
 /-- No longer run of the first `upTo` entries fits: `fitCount` is the most that do. -/
 theorem fitCount_greatest {sizes : List Nat} {upTo budget k : Nat} (hup : upTo ≤ sizes.length) (hk : k ≤ upTo)
@@ -123,9 +119,7 @@ theorem go_flatten {rows : List β} :
   | cons row rest ih =>
     intro batch used
     simp only [go]
-    split
-    · simp [ih]
-    · simp [ih]
+    split <;> simp [ih]
 
 theorem go_nonempty {rows : List β} : ∀ batch used, ∀ b ∈ go envelope max size batch used rows, b ≠ [] := by
   induction rows with
@@ -248,31 +242,22 @@ theorem batches_fit {rows : List β} (hrow : ∀ r ∈ rows, envelope + size r �
   rw [batches_eq_go]
   exact go_fit hrow [] envelope (by simp [total]) (fun h => absurd rfl h)
 
+theorem batches_isFull (rows : List β) : Full envelope max size (batches envelope max size rows) := by
+  rw [batches_eq_go]
+  exact go_full [] envelope (by simp [total])
+
 /-- Each message but the last is as full as `max` allows: the next one's first row would have taken it past. -/
 theorem batches_full (rows : List β) :
     ∀ i (hi : i + 1 < (batches envelope max size rows).length), ∃ r cs,
       (batches envelope max size rows)[i + 1] = r :: cs ∧
-        max < envelope + total size (batches envelope max size rows)[i] + size r := by
-  apply Full.getElem
-  rw [batches_eq_go]
-  exact go_full [] envelope (by simp [total])
-
+        max < envelope + total size (batches envelope max size rows)[i] + size r :=
+  (batches_isFull rows).getElem
 
 /-! ## No split uses fewer messages -/
 
 /-- Messages that each hold a row and fit in `max`. -/
 def Fits (envelope max : Nat) (size : β → Nat) (parts : List (List β)) : Prop :=
   ∀ p ∈ parts, p ≠ [] ∧ envelope + total size p ≤ max
-
-theorem total_take_le {l : List β} {n : Nat} : total size (l.take n) ≤ total size l := by
-  conv => rhs; rw [← List.take_append_drop n l]
-  rw [total_append]
-  exact Nat.le_add_right _ _
-
-theorem total_drop_le {l : List β} {n : Nat} : total size (l.drop n) ≤ total size l := by
-  conv => rhs; rw [← List.take_append_drop n l]
-  rw [total_append]
-  exact Nat.le_add_left _ _
 
 /-- What's left of rows split into messages that fit, past any number of them, splits into as many messages or
 fewer. -/
@@ -344,9 +329,7 @@ theorem greedy_fewest {G : List (List β)} (hfull : Full envelope max size G) (h
 
 /-- No split of the rows into messages that each fit uses fewer than `batches` does. -/
 theorem batches_fewest {rows : List β} {parts : List (List β)} (hflat : parts.flatten = rows)
-    (hfits : Fits envelope max size parts) : (batches envelope max size rows).length ≤ parts.length := by
-  refine greedy_fewest ?_ (batches_nonempty rows) parts (by rw [hflat, batches_flatten]) hfits
-  rw [batches_eq_go]
-  exact go_full [] envelope (by simp [total])
+    (hfits : Fits envelope max size parts) : (batches envelope max size rows).length ≤ parts.length :=
+  greedy_fewest (batches_isFull rows) (batches_nonempty rows) parts (by rw [hflat, batches_flatten]) hfits
 
 end RelayBatches

@@ -104,7 +104,7 @@ either `/`, as another host, and resolves `.` and `..` segments, percent-encoded
 
 ## Files
 
-Each proof is a library of its own, `<Name>/`, with:
+Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it models.

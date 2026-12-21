@@ -84,15 +84,6 @@ def isPlainPath (isWhitespace : Char → Bool) (path : Text) : Bool :=
   let shaped := path.length ≤ maxNextLength && startsWith path ['/'] && !startsWith path ['/', '/']
   shaped && path.all fun c => !(c == '\\' || isISOControl c || isWhitespace c)
 
-/-- `s.split(c)`, where `sep` holds of `c`: every piece between two separators, the empty ones too. -/
-def splitOn (sep : Char → Bool) : Text → List Text
-  | [] => [[]]
-  | c :: rest =>
-    if sep c then [] :: splitOn sep rest
-    else match splitOn sep rest with
-      | s :: ss => (c :: s) :: ss
-      | [] => [[c]]
-
 /-- `segment.replace("%2e", ".", ignoreCase = true)` -/
 def replaceDots : Text → Text
   | '%' :: '2' :: c :: rest =>
@@ -106,7 +97,7 @@ def isDotSegment (segment : Text) : Bool :=
 
 def isDashboardPage (pagePath routeBase : Text) : Bool :=
   let underBase := routeBase.isEmpty || pagePath == routeBase || startsWith pagePath (routeBase ++ ['/'])
-  underBase && pagePath != routeBase ++ "/login".toList && !(splitOn (· == '/') pagePath).any isDotSegment
+  underBase && pagePath != routeBase ++ "/login".toList && !(pagePath.splitOn '/').any isDotSegment
 
 def isReturnable (pagePath routeBase : Text) (outsidePages : List Text) : Bool :=
   outsidePages.contains pagePath || isDashboardPage pagePath routeBase
@@ -164,11 +155,6 @@ def resolve (out : List Text) : List Text → List Text
     else if isSingleDot segment then resolve out rest
     else resolve (out ++ [segment]) rest
 
-def joinSlash : List Text → Text
-  | [] => []
-  | [s] => s
-  | s :: ss => s ++ '/' :: joinSlash ss
-
 /-- The path part of what follows a URL's first `/`: up to its query or fragment. -/
 def pathPart (rest : Text) : Text := rest.takeWhile fun c => c != '?' && c != '#'
 
@@ -190,7 +176,8 @@ def navigate (input : Text) : Landing :=
       if isSlash a then
         match rest with
         | b :: _ =>
-          if isSlash b then .offSite else .page ('/' :: joinSlash (resolve [] (splitOn isSlash (pathPart rest))))
+          if isSlash b then .offSite
+          else .page ('/' :: ['/'].intercalate (resolve [] ((pathPart rest).splitOnP isSlash)))
         | [] => .page ['/']
       else .relative
     | [] => .relative
