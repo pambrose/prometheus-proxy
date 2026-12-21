@@ -6,8 +6,8 @@ import PathEntries.Model
 * `Inv.store`: from a map whose index is exact, each agent's set holding the paths whose lists name it and no set
   empty, and whose identities are charged what their lists' footprints add up to, a `store` leaves a map of which all
   of that holds.
-* `run_inv`: so does any run of stores from the empty map, and so `charged_nonneg`: a release never takes an identity
-  below what its other charges hold.
+* `run_from_empty`: so does any run of stores from the empty map, and so `charged_nonneg`: a release never takes an
+  identity below what its other charges hold.
 * `forgetWaiter_inv`: `forgetWaiter` takes the agent off every list, changes only the entries of the paths its set
   held, and leaves the index and the charges exact.
 * `withinBudget_spec`: a list the path budgets have no room for keeps its newest waiters, as many as they have room
@@ -97,11 +97,7 @@ theorem addWaiter_waits {w : A → Option (List κ)} {agent : A} {path : κ} (b 
   · simp [WaitsIn, hb]
 
 theorem nodup_insert {l : List κ} {a : κ} (h : l.Nodup) : (l.insert a).Nodup := by
-  unfold List.insert
-  split
-  · exact h
-  · rename_i ha
-    exact List.nodup_cons.mpr ⟨by simpa using ha, h⟩
+  by_cases ha : a ∈ l <;> simp [ha, h, List.nodup_cons]
 
 theorem addWaiter_noEmpty {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) :
     NoEmptyIn (addWaiter w agent path) := by
@@ -160,7 +156,6 @@ theorem addAll_spec {path : κ} (agentId : W → A) :
       · exact .inl (.inl h)
       · exact .inl (.inr ⟨hb, hp⟩)
       · exact .inr ⟨hp, hb⟩
-
 
 /-! ## `store` -/
 
@@ -256,17 +251,8 @@ theorem store_not_waits {s : State κ A I E} {path : κ} {info : Option E} {a : 
 /-! ## The charges -/
 
 theorem adjust_apply (c : I → Int) (k : I) (d : Int) (j : I) : adjust c k d j = c j + if j = k then d else 0 := by
-  unfold adjust
-  by_cases hj : j = k
-  · subst hj
-    by_cases h1 : d > 0
-    · simp [h1]
-    · by_cases h2 : d < 0
-      · simp [h1, h2]
-      · simp [h1, h2]; omega
-  · by_cases h1 : d > 0
-    · simp [h1, hj]
-    · by_cases h2 : d < 0 <;> simp [h1, h2, hj]
+  unfold adjust set
+  by_cases hj : j = k <;> split <;> (try split) <;> simp [hj] <;> omega
 
 /-- What `path`'s list charges `i`: its footprint, when it's an entry of `i`'s. -/
 def contribOf (env : Env κ A I W E) (path : κ) (entry : Option E) (i : I) : Int :=
@@ -362,14 +348,29 @@ theorem held_store {s : State κ A I E} {path : κ} {info : Option E} {ps : List
 
 /-! ## The invariant -/
 
-/-- The map as `PathEntries` keeps it: every set exact and none empty, every entry's path among `ps`, and each
-identity charged what its lists' footprints add up to. -/
-structure Inv (env : Env κ A I W E) (ps : List κ) (s : State κ A I E) : Prop where
-  indexed : ∀ a, IndexedAt env s a
-  noEmpty : NoEmptyIn s.waited
+/-- The charges exact: every entry's path among `ps`, and each identity charged what its lists' footprints add up
+to. -/
+structure Charged (env : Env κ A I W E) (ps : List κ) (s : State κ A I E) : Prop where
   nodup : ps.Nodup
   covers : ∀ p e, s.entries p = some e → p ∈ ps
   balanced : ∀ i, s.charged i = held env s ps i
+
+theorem Charged.store {s : State κ A I E} {ps : List κ} {path : κ} {info : Option E} (h : Charged env ps s)
+    (hp : path ∈ ps) : Charged env ps (store env fits s path info).1 where
+  nodup := h.nodup
+  covers p e he := by
+    rw [store_entries] at he
+    by_cases hpp : p = path
+    · exact hpp ▸ hp
+    · rw [set_other hpp] at he
+      exact h.covers p e he
+  balanced i := by rw [store_charged, held_store h.nodup hp, h.balanced i]
+
+/-- The map as `PathEntries` keeps it: every set exact and none empty, and the charges exact. -/
+structure Inv (env : Env κ A I W E) (ps : List κ) (s : State κ A I E) : Prop where
+  indexed : ∀ a, IndexedAt env s a
+  noEmpty : NoEmptyIn s.waited
+  charged : Charged env ps s
 
 omit [DecidableEq κ] [DecidableEq A] in
 theorem Inv.empty {ps : List κ} (hnd : ps.Nodup) : Inv env ps (State.empty : State κ A I E) where
@@ -377,43 +378,17 @@ theorem Inv.empty {ps : List κ} (hnd : ps.Nodup) : Inv env ps (State.empty : St
     intro a p
     simp [WaitsIn, Lists, namesOf, State.empty]
   noEmpty := by intro a qs h; simp [State.empty] at h
-  nodup := hnd
-  covers := by intro p e h; simp [State.empty] at h
-  balanced := by
-    intro i
-    simp only [held, State.empty, contribOf]
-    clear hnd
-    induction ps with
-    | nil => rfl
-    | cons q qs ih => simp only [List.map_cons, List.sum_cons]; omega
-
-theorem charges_store {s : State κ A I E} {ps : List κ} {path : κ} {info : Option E} (hnd : ps.Nodup)
-    (hcov : ∀ p e, s.entries p = some e → p ∈ ps) (hbal : ∀ i, s.charged i = held env s ps i)
-    (hp : path ∈ ps) :
-    (∀ p e, (store env fits s path info).1.entries p = some e → p ∈ ps) ∧
-      ∀ i, (store env fits s path info).1.charged i = held env (store env fits s path info).1 ps i := by
-  refine ⟨fun p e he => ?_, fun i => ?_⟩
-  · rw [store_entries] at he
-    by_cases hpp : p = path
-    · exact hpp ▸ hp
-    · rw [set_other hpp] at he
-      exact hcov p e he
-  · rw [store_charged, held_store hnd hp, hbal i]
-
-theorem Inv.charges {s : State κ A I E} {ps : List κ} {path : κ} {info : Option E} (h : Inv env ps s)
-    (hp : path ∈ ps) :
-    (∀ p e, (store env fits s path info).1.entries p = some e → p ∈ ps) ∧
-      ∀ i, (store env fits s path info).1.charged i = held env (store env fits s path info).1 ps i :=
-  charges_store h.nodup h.covers h.balanced hp
+  charged :=
+    { nodup := hnd
+      covers := by intro p e h; simp [State.empty] at h
+      balanced := by intro i; simp [held, State.empty, contribOf, List.map_const', List.sum_replicate_int] }
 
 /-- A store to one of the paths keeps the map as `PathEntries` keeps it. -/
 theorem Inv.store {s : State κ A I E} {ps : List κ} {path : κ} {info : Option E} (h : Inv env ps s)
     (hp : path ∈ ps) : Inv env ps (store env fits s path info).1 where
   indexed a := store_indexedAt h.noEmpty (h.indexed a)
   noEmpty := store_noEmpty h.noEmpty
-  nodup := h.nodup
-  covers := (h.charges hp).1
-  balanced := (h.charges hp).2
+  charged := h.charged.store hp
 
 /-- Stores, one after another. -/
 def run (env : Env κ A I W E) (fits : Fits κ A I E) (s : State κ A I E) (ops : List (κ × Option E)) :
@@ -454,9 +429,8 @@ omit [DecidableEq κ] [DecidableEq A] in
 /-- So the lists never charge an identity less than nothing: every release gives back what a charge added, and
 `IdentityBytes.change`, which drops a count that falls to zero or below, never drops one the lists still hold. -/
 theorem charged_nonneg {s : State κ A I E} {ps : List κ} (h : Inv env ps s) (i : I) : 0 ≤ s.charged i := by
-  rw [h.balanced i]
+  rw [h.charged.balanced i]
   exact held_nonneg s ps i
-
 
 /-! ## `forgetWaiter` -/
 
@@ -519,9 +493,7 @@ structure Pending (env : Env κ A I W E) (ps : List κ) (orig : State κ A I E) 
   others : ∀ b, b ≠ agent → IndexedAt env s b
   gone : ∀ p, ¬WaitsIn s.waited agent p
   noEmpty : NoEmptyIn s.waited
-  nodup : ps.Nodup
-  covers : ∀ p e, s.entries p = some e → p ∈ ps
-  balanced : ∀ i, s.charged i = held env s ps i
+  charged : Charged env ps s
   pending : ∀ p, Lists env s agent p → p ∈ rest
   changed : ∀ p, s.entries p ≠ orig.entries p → p ∈ paths
   sub : ∀ p ∈ rest, p ∈ paths
@@ -537,16 +509,12 @@ theorem Pending.step {ps : List κ} {orig s : State κ A I E} {agent : A} {paths
     · simp [Lists, namesOf, he] at hq
     · exact hq'
   | some e =>
-    have hp : path ∈ ps := h.covers path e he
-    obtain ⟨hcov, hbal⟩ := charges_store (fits := fits) (info := some (withoutWaiter env e agent)) h.nodup h.covers
-      h.balanced hp
+    have hp : path ∈ ps := h.charged.covers path e he
     refine
       { others := fun b hb => store_indexedAt h.noEmpty (h.others b hb)
         gone := store_not_waits h.noEmpty h.gone (not_names_forgotten s path e agent)
         noEmpty := store_noEmpty h.noEmpty
-        nodup := h.nodup
-        covers := hcov
-        balanced := hbal
+        charged := h.charged.store hp
         pending := fun q hq => ?_
         changed := fun q hq => ?_
         sub := fun q hq => h.sub q (by simp [hq]) }
@@ -583,9 +551,7 @@ theorem Pending.done {ps : List κ} {orig s : State κ A I E} {agent : A} {paths
       exact ⟨fun hw => absurd hw (h.gone p), fun hl => absurd (h.pending p hl) (List.not_mem_nil)⟩
     · exact h.others b hb
   noEmpty := h.noEmpty
-  nodup := h.nodup
-  covers := h.covers
-  balanced := h.balanced
+  charged := h.charged
 
 /-- `forgetWaiter` takes `agent` off every list, changes only the entries of the paths its set held, and leaves the
 map as `PathEntries` keeps it. -/
@@ -612,9 +578,7 @@ theorem forgetWaiter_inv {s : State κ A I E} {ps : List κ} (h : Inv env ps s) 
           by_cases hb : b = agent
           · subst hb; simp at hqs
           · simp only [set_other hb] at hqs; exact h.noEmpty b qs hqs
-        nodup := h.nodup
-        covers := h.covers
-        balanced := h.balanced
+        charged := { h.charged with }
         pending := fun p hp => by
           obtain ⟨qs, hqs, hpq⟩ := (h.indexed agent p).mpr hp
           rw [hw] at hqs
@@ -629,27 +593,25 @@ theorem forgetWaiter_inv {s : State κ A I E} {ps : List κ} (h : Inv env ps s) 
       simp [Lists, namesOf, he, ha]
     exact absurd (hf.pending p this) List.not_mem_nil
 
-
 /-! ## `withinBudget` -/
 
 /-- The first of `n - 1` down to 1 that `f` holds of is the largest below `n` that it does. -/
 theorem find_downTo (f : Nat → Bool) (n : Nat) :
     let c := ((List.range' 1 (n - 1)).reverse.find? f).getD 0
-    c < n ∨ n = 0 ∧ c = 0 → (0 < c → f c = true) ∧ ∀ k, c < k → k < n → f k = false := by
-  intro c _
+    c ≤ n ∧ (0 < c → f c = true) ∧ ∀ k, c < k → k < n → f k = false := by
+  intro c
   cases hf : (List.range' 1 (n - 1)).reverse.find? f with
   | none =>
     have hc : c = 0 := by simp [c, hf]
     rw [List.find?_eq_none] at hf
-    refine ⟨fun h => absurd hc (Nat.ne_of_gt h), fun k hk hkn => ?_⟩
+    refine ⟨by omega, fun h => absurd hc (Nat.ne_of_gt h), fun k hk hkn => ?_⟩
     have := hf k (List.mem_reverse.mpr (List.mem_range'_1.mpr ⟨by omega, by omega⟩))
     simpa using this
   | some b =>
     have hc : c = b := by simp [c, hf]
     obtain ⟨hb, as, bs, hl, has⟩ := List.find?_eq_some_iff_append.mp hf
-    have hmem : b ∈ (List.range' 1 (n - 1)).reverse := by rw [hl]; simp
-    have hbr := List.mem_range'_1.mp (List.mem_reverse.mp hmem)
-    refine ⟨fun _ => hc ▸ hb, fun k hk hkn => ?_⟩
+    have hbr := List.mem_range'_1.mp (List.mem_reverse.mp (List.mem_of_find?_eq_some hf))
+    refine ⟨by omega, fun _ => hc ▸ hb, fun k hk hkn => ?_⟩
     rw [hc] at hk
     have hpw : List.Pairwise (fun x y => x > y) (as ++ b :: bs) := by
       rw [← hl, List.pairwise_reverse]
@@ -678,21 +640,8 @@ theorem withinBudget_spec (f : Nat → Bool) (info : E) :
   · rename_i h
     exact ⟨_, Nat.le_refl _, by simp, rfl, fun _ => h, fun k hk hkn => absurd hkn (Nat.not_le.mpr hk)⟩
   · rename_i h
-    have hlt : ((List.range' 1 ((env.waiting info).length - 1)).reverse.find? f).getD 0 <
-        (env.waiting info).length ∨
-        (env.waiting info).length = 0 ∧
-          ((List.range' 1 ((env.waiting info).length - 1)).reverse.find? f).getD 0 = 0 := by
-      cases hf : (List.range' 1 ((env.waiting info).length - 1)).reverse.find? f with
-      | none => by_cases hn : (env.waiting info).length = 0 <;> simp [hn] <;> omega
-      | some b =>
-        obtain ⟨-, as, bs, hl, -⟩ := List.find?_eq_some_iff_append.mp hf
-        have hmem : b ∈ (List.range' 1 ((env.waiting info).length - 1)).reverse := by rw [hl]; simp
-        have := List.mem_range'_1.mp (List.mem_reverse.mp hmem)
-        left
-        simp only [Option.getD_some]
-        omega
-    obtain ⟨hpos, hmax⟩ := find_downTo f (env.waiting info).length hlt
-    refine ⟨_, by omega, by rw [env.waiting_withWaiting], env.identity_withWaiting _ _, hpos, fun k hk hkn => ?_⟩
+    obtain ⟨hle, hpos, hmax⟩ := find_downTo f (env.waiting info).length
+    refine ⟨_, hle, by rw [env.waiting_withWaiting], env.identity_withWaiting _ _, hpos, fun k hk hkn => ?_⟩
     by_cases hkn' : k = (env.waiting info).length
     · subst hkn'; simpa using h
     · exact hmax k hk (by omega)

@@ -20,14 +20,19 @@ open RelayBatches (fitCount)
 
 variable {α : Type} [DecidableEq α]
 
+omit [DecidableEq α] in
+/-- What a change sends, given the feed `d` last sent: a feed whole, with no run, or its new lines over a run of the
+feed last sent, which starts inside it and is as long as the change says. -/
+def Sends (d : Differ α) (ch : Change α) (sent : List α) : Prop :=
+  (ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
+    (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
+      ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
+      sent = ch.head ++ (d.sent.drop ch.tailFrom.toNat).take ch.tailCount)
+
 theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List α} {alone budget : Nat}
     {ch : Change α} {sent : List α} {lim : Nat}
     (h : activityChange size d snapshot alone budget = (some (ch, sent), lim)) :
-    sent.length ≤ (snapshot.take d.limit).length ∧
-      ((ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
-        (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
-          ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
-          sent = ch.head ++ (d.sent.drop ch.tailFrom.toNat).take ch.tailCount)) := by
+    sent.length ≤ (snapshot.take d.limit).length ∧ Sends d ch sent := by
   unfold activityChange at h
   extract_lets feed headSize tailFrom rest keepsTail natural fits encoded sentHead limit at h
   by_cases hbudget : fitCount (encoded.map size) sentHead budget < sentHead
@@ -45,11 +50,11 @@ theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List
     have htf : tailFrom = if h : headSize < feed.length then (d.sent.idxOf feed[headSize] : Int) else -1 := rfl
     have hhs : headSize = feed.findIdx (· ∈ d.sent) := rfl
     show _ ≤ feed.length ∧ _
-    dsimp only
+    dsimp only [Sends]
     cases hf : fits with
     | false =>
       simp only [hf, Bool.false_eq_true, ↓reduceIte, Bool.false_and] at henc hsh htail ⊢
-      refine ⟨by rw [List.length_take]; exact Nat.min_le_right _ _, .inl ⟨htail, by simp [htail], by rw [henc]⟩⟩
+      refine ⟨List.length_take_le' _ _, .inl ⟨htail, by simp [htail], by rw [henc]⟩⟩
     | true =>
       simp only [hf, ↓reduceIte, Bool.true_and] at henc hsh htail ⊢
       cases hk : keepsTail with
@@ -83,7 +88,6 @@ theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List
           omega
         · simp only [hge, ↓reduceIte]
           rw [← hrun, henc, hsh, hnat, List.take_take, Nat.min_self, hrest, List.take_append_drop]
-
 
 theorem activityChange_limit (size : α → Nat) (d : Differ α) (snapshot : List α) (alone budget : Nat) :
     (activityChange size d snapshot alone budget).2 ≤ d.limit := by
@@ -145,15 +149,12 @@ theorem start_roundTrip (cap : Nat) (size : α → Nat) (snapshot : List α) (bu
   exact ⟨⟨trivial, List.take_prefix _ _⟩, fun _ => List.take_of_length_le (by omega)⟩
 
 omit [DecidableEq α] in
-/-- A run of `l` past `start` that the copy holds, up to `count` of them, is the start of the agent's run there. -/
-theorem held_run {sent held : List α} (h : held <+: sent) (t count : Nat) :
+/-- Of a run of `count` entries from `t`, a copy holding the start of `sent` holds the start of `sent`'s. -/
+theorem held_run {sent held : List α} (h : held <+: sent) (t : Nat) {count : Nat} (hc : 0 < count) :
     (held.drop (min t held.length)).take (keptTail (held.length - min t held.length) count) <+:
-      (sent.drop t).take count ∨ count = 0 := by
-  by_cases hc : count = 0
-  · exact .inr hc
-  left
+      (sent.drop t).take count := by
   have hk : keptTail (held.length - min t held.length) count = min (held.length - min t held.length) count := by
-    simp [keptTail, Nat.pos_of_ne_zero hc]
+    simp [keptTail, hc]
   rw [hk]
   by_cases ht : t ≤ held.length
   · rw [Nat.min_eq_left ht]
@@ -168,24 +169,17 @@ theorem held_run {sent held : List α} (h : held <+: sent) (t count : Nat) :
 omit [DecidableEq α] in
 theorem takeFeed_roundTrip {cap room : Nat} {d : Differ α} {c : Copy α} (hrt : RoundTrip d c) {ch : Change α}
     {sent : List α} (lim : Nat) (hlen : sent.length ≤ cap)
-    (hspec : (ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
-      (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
-        ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
-        sent = ch.head ++ (d.sent.drop ch.tailFrom.toNat).take ch.tailCount)) :
+    (hspec : Sends d ch sent) :
     ¬ch.tailFrom > c.sentFeed ∧ RoundTrip ⟨sent, lim⟩ (takeFeed cap c ch room) ∧
       (c.activity = d.sent → cap ≤ room → (takeFeed cap c ch room).activity = sent) := by
   obtain ⟨hsf, hpre⟩ := hrt
   rcases hspec with ⟨htf, htc, rfl⟩ | ⟨hge, hlt, hpos, htcle, rfl⟩
   · have hhead : ch.head.take cap = ch.head := List.take_of_length_le hlen
-    refine ⟨by omega, ?_, ?_⟩
-    · simp only [RoundTrip, takeFeed, holdFeedChange, holdFeed, hhead, htf, htc, keptTail]
-      simp only [Int.reduceNeg, ge_iff_le, Int.reduceLE, ↓reduceIte, Nat.add_zero, Nat.lt_irrefl,
-        Int.reduceLT, Nat.sub_self, List.take_zero, List.append_nil, hhead]
-      exact ⟨Nat.min_eq_left hlen, List.take_prefix _ _⟩
-    · intro _ hroom
-      simp only [takeFeed, holdFeedChange, holdFeed, hhead, htf, htc, keptTail, Int.reduceNeg, Int.reduceLT,
-        ↓reduceIte, Nat.lt_irrefl, Nat.add_zero, Nat.sub_self, List.take_zero, List.append_nil]
-      exact List.take_of_length_le (by omega)
+    have hT : takeFeed cap c ch room = ⟨ch.head.take room, min ch.head.length cap⟩ := by
+      simp [takeFeed, holdFeedChange, holdFeed, hhead, htf, htc, keptTail]
+    refine ⟨by omega, ?_, fun _ hroom => ?_⟩ <;> simp only [RoundTrip, hT]
+    · exact ⟨Nat.min_eq_left hlen, List.take_prefix _ _⟩
+    · exact List.take_of_length_le (by omega)
   · have hcast : (ch.tailFrom.toNat : Int) = ch.tailFrom := Int.toNat_of_nonneg hge
     have hnneg : ¬ch.tailFrom < 0 := by omega
     have hheadlen : ch.head.length ≤ cap := by simp at hlen; omega
@@ -203,7 +197,7 @@ theorem takeFeed_roundTrip {cap room : Nat} {d : Differ α} {c : Copy α} (hrt :
     · simp only [takeFeed, holdFeedChange, holdFeed, hhead, hnneg, ↓reduceIte]
       refine (List.take_prefix _ _).trans ((List.take_prefix _ _).trans ?_)
       rw [Nat.add_sub_cancel_left, List.prefix_append_right_inj]
-      exact (held_run hpre ch.tailFrom.toNat ch.tailCount).resolve_right (by omega)
+      exact held_run hpre ch.tailFrom.toNat hpos
     · intro hexact hroom
       simp only [takeFeed, holdFeedChange, holdFeed, hhead, hnneg, ↓reduceIte, hexact, Nat.add_sub_cancel_left]
       have hmin : min ch.tailFrom.toNat d.sent.length = ch.tailFrom.toNat := Nat.min_eq_left (by omega)
@@ -211,7 +205,6 @@ theorem takeFeed_roundTrip {cap room : Nat} {d : Differ α} {c : Copy α} (hrt :
         simp only [keptTail, hpos, ↓reduceIte]
         omega
       rw [hmin, hkept, List.take_of_length_le hlen, List.take_of_length_le (by omega)]
-
 
 /-! ## A run of changes -/
 

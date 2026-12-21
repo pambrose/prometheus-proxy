@@ -1,4 +1,3 @@
-import RelayBatches.Model
 import RelayBatches.Proof
 
 /-! The theorems rest on Lean's standard axioms alone, or fewer, as `GlobMatch.lean` says of its own. -/

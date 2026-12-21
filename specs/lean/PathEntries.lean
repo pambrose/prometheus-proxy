@@ -1,4 +1,3 @@
-import PathEntries.Model
 import PathEntries.Proof
 
 /-! The theorems rest on Lean's standard axioms alone, or fewer, as `GlobMatch.lean` says of its own. -/

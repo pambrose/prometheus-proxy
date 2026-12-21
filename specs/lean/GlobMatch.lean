@@ -1,5 +1,3 @@
-import GlobMatch.Spec
-import GlobMatch.Model
 import GlobMatch.Proof
 
 /-!

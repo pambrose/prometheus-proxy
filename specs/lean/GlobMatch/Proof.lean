@@ -167,8 +167,7 @@ backtracks `g` only rises. -/
 def measure (G T : List Char) (s : State) : Nat :=
   (T.length - s.starEnd) * (G.length + 1) + (G.length - s.g)
 
-theorem Bounds.init : Bounds G T State.init := ⟨by simp [State.init], Nat.le_refl _, by simp [State.init], by
-  simp [State.init]⟩
+theorem Bounds.init : Bounds G T State.init := by constructor <;> simp [State.init]
 
 theorem backtrack_bounds {s s' : State} (hb : Bounds G T s) (ht : s.t < T.length) (hs : backtrack s = .next s') :
     Bounds G T s' ∧ measure G T s' < measure G T s := by

@@ -49,7 +49,9 @@ theorem walk_spec {hops : List String} {c : Option α} {a : α} (h : walk e c ho
         cases h
         exact ⟨0, by simp, by simp [hb], fun j hj => absurd hj (Nat.not_lt_zero j), .inl (by simpa using ht)⟩
 
-theorem forwardedClient_spec {forwardedFor : List String} {a : α} (h : forwardedClient e forwardedFor = some a) :
+/-- The hop the address comes from is the first that isn't a listed proxy's, or the leftmost: every hop to its right
+is a listed proxy's. -/
+theorem clientAddress_furthest {forwardedFor : List String} {a : α} (h : forwardedClient e forwardedFor = some a) :
     ∃ k < (e.hops forwardedFor).length, ((e.hops forwardedFor)[k]?.bind e.hopAddress) = some a ∧
       TrustedUpTo e (e.hops forwardedFor) k ∧ (e.trusted a = false ∨ k + 1 = (e.hops forwardedFor).length) := by
   rcases walk_spec h with ⟨_, h⟩ | h
@@ -72,16 +74,9 @@ theorem clientAddress_vouched {peer r : String} {forwardedFor : List String}
       | none => simp [hf] at h; exact .inl h.symm
       | some a =>
         simp only [hf, Option.map_some, Option.getD_some] at h
-        obtain ⟨k, -, hka, hup, -⟩ := forwardedClient_spec hf
+        obtain ⟨k, -, hka, hup, -⟩ := clientAddress_furthest hf
         exact .inr ⟨hpeer, k, a, hka, h.symm, hup⟩
     · exact .inl h.symm
-
-/-- The hop the address comes from is the first that isn't a listed proxy's, or the leftmost. -/
-theorem clientAddress_furthest {forwardedFor : List String} {a : α} (h : forwardedClient e forwardedFor = some a) :
-    ∃ k < (e.hops forwardedFor).length, ((e.hops forwardedFor)[k]?.bind e.hopAddress) = some a ∧
-      (e.trusted a = false ∨ k + 1 = (e.hops forwardedFor).length) := by
-  obtain ⟨k, hk, hka, -, hend⟩ := forwardedClient_spec h
-  exact ⟨k, hk, hka, hend⟩
 
 /-- `maskedByte`'s bits: those of the byte at positions `8 - kept` to 7, its `kept` most significant. -/
 theorem testBit_maskedByte {b kept t : Nat} :

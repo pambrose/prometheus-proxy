@@ -1,4 +1,3 @@
-import TrustedProxies.Model
 import TrustedProxies.Proof
 
 /-! The theorems rest on Lean's standard axioms alone, as `GlobMatch.lean` says of its own. -/

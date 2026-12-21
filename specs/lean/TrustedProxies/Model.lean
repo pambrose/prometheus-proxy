@@ -128,7 +128,6 @@ def contains (network : List Nat) (prefixLength : Nat) (address : List Nat) : Bo
 /-- Bit `i` of an address, counted from the first byte's most significant bit. -/
 def bit (bytes : List Nat) (i : Nat) : Bool := (bytes.getD (i / 8) 0).testBit (7 - i % 8)
 
-
 /-! Cases from `TrustedProxiesTest`, over a stand-in for the JVM: the addresses below are IP addresses, a port after a
 colon is dropped, and the proxies are those in 10.0.0.0/8. -/
 
