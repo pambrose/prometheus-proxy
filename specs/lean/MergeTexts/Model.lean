@@ -8,7 +8,8 @@ left, and ends the whole with one `# EOF` line when any body ended with one.
 
 It once found a body's end with `endsWith("# EOF")` and took it off with `removeSuffix`, so a body whose last line only
 ended in `# EOF`, as a text-format `# HELP` line can, lost that text, and the merge ended a text-format body with
-`# EOF`. `endsWithEofLine` and `withoutEofLine` now look at the last line whole.
+`# EOF`. `Exposition.endsWithEofLine`, which the scrape-now summary and `holdsAnything` read too, and
+`withoutEofLine` now look at the last line whole.
 
 The model is over lists of characters, where Kotlin's strings are UTF-16: the only characters the code compares are
 `\n` and those of `# EOF`, all in the Basic Multilingual Plane, one code unit each, so `dropLast(EOF_MARKER.length)`
@@ -25,7 +26,7 @@ internal fun mergeContentTexts(results: List<ScrapeRequestResponse>): String {
   if (nonEmpty.size == 1) return nonEmpty[0].contentText
 
   val trimmed = nonEmpty.map { it.contentText.trimEnd() }
-  val hasEof = trimmed.any { it.endsWithEofLine() }
+  val hasEof = trimmed.any { Exposition.endsWithEofLine(it) }
   // A body that is "# EOF" alone, from an empty registry or a filter that dropped every family, or whitespace alone,
   // is empty here, and joining it would leave a blank line, which OpenMetrics forbids (November 26 #7).
   val stripped = trimmed.map { it.withoutEofLine().trimEnd() }.filter { it.isNotEmpty() }
@@ -38,12 +39,19 @@ internal fun mergeContentTexts(results: List<ScrapeRequestResponse>): String {
 }
 -/
 
-/- kotlin: src/main/kotlin/io/prometheus/proxy/ScrapeDispatch.kt String.endsWithEofLine
-private fun String.endsWithEofLine(): Boolean = this == Exposition.EOF_MARKER || endsWith("\n${Exposition.EOF_MARKER}")
+/- kotlin: src/main/kotlin/io/prometheus/common/Exposition.kt endsWithEofLine
+fun endsWithEofLine(
+  text: String,
+  end: Int = text.length,
+): Boolean {
+  val start = end - EOF_MARKER.length
+  return text.startsWith(EOF_MARKER, start) && (start == 0 || text[start - 1] == '\n')
+}
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ScrapeDispatch.kt String.withoutEofLine
-private fun String.withoutEofLine(): String = if (endsWithEofLine()) dropLast(Exposition.EOF_MARKER.length) else this
+private fun String.withoutEofLine(): String =
+  if (Exposition.endsWithEofLine(this)) dropLast(Exposition.EOF_MARKER.length) else this
 -/
 
 namespace MergeTexts
@@ -58,7 +66,11 @@ def eof : Text := "# EOF".toList
 /-- `s.trimEnd()`, `ws` being `Char.isWhitespace` -/
 def trimEnd (ws : Char → Bool) (s : Text) : Text := (s.reverse.dropWhile ws).reverse
 
-def endsWithEofLine (s : Text) : Bool := s == eof || ('\n' :: eof).isSuffixOf s
+/-- `Exposition.endsWithEofLine`, `e` being `end`, at most the text's length. Kotlin's `start` is negative where `e` is
+less than the marker's length, and Java's `startsWith(prefix, start)` is then false. -/
+def endsWithEofLine (s : Text) (e : Nat := s.length) : Bool :=
+  let start := e - eof.length
+  decide (eof.length ≤ e) && eof.isPrefixOf (s.drop start) && (start == 0 || s[start - 1]? == some '\n')
 
 /-- Kotlin's `dropLast(n)` is `take(length - n)`. -/
 def withoutEofLine (s : Text) : Text := if endsWithEofLine s then s.take (s.length - eof.length) else s
@@ -70,7 +82,7 @@ def mergeContentTexts (ws : Char → Bool) (results : List Text) : Text :=
   else if nonEmpty.length == 1 then nonEmpty.headD []
   else
     let trimmed := nonEmpty.map (trimEnd ws)
-    let hasEof := trimmed.any endsWithEofLine
+    let hasEof := trimmed.any (endsWithEofLine ·)
     let stripped := (trimmed.map fun t => trimEnd ws (withoutEofLine t)).filter (!·.isEmpty)
     let joined := ['\n'].intercalate stripped
     if !hasEof then joined
@@ -109,6 +121,12 @@ def merged (bodies : List String) : String := String.ofList (mergeContentTexts k
 #guard merged ["metric_a 1.0\n# HELP metric_b Jobs that read # EOF\n", "metric_c 2.0\n"] ==
   "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\nmetric_c 2.0"
 #guard merged ["metric_a 1.0\r\n# EOF\r\n", "metric_b 2.0\n# EOF\n"] == "metric_a 1.0\nmetric_b 2.0\n# EOF"
+
+/-! `endsWithEofLine` up to an `end`, as the scrape-now summary and `holdsAnything` call it, before the whitespace. -/
+
+#guard endsWithEofLine "a\n# EOF\n".toList 7
+#guard !endsWithEofLine "a# EOF\n".toList 6
+#guard !endsWithEofLine "EOF".toList
 
 /-! The whitespace before a body's last `# EOF` line goes with it, the end of the line before it included, so a line
 `# EOF ` before it is left as `# EOF`: `merge_eofLast` counts such a line as an `# EOF` line, as the merge does a body's

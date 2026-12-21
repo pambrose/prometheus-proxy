@@ -62,6 +62,12 @@ class ScrapeSummaryTest : StringSpec() {
       }
     }
 
+    // A text-format HELP line may end in the marker's characters, which don't make it OpenMetrics' end.
+    "a last line that only ends in # EOF should not be counted as the end marker" {
+      ScrapeSummary.of("jobs", [ok("jobs 1\n# HELP jobs_read Jobs that read # EOF\n")]).hasEof.shouldBeFalse()
+      ScrapeSummary.of("jobs", [ok("jobs 1\n  # EOF\n")]).hasEof.shouldBeFalse()
+    }
+
     // Prometheus 3 writes a name outside the legacy character set quoted. Cut at its first space, both names below read
     // as `"a`, one family.
     "a quoted family name should be counted whole, as the agent's metric filter reads it" {

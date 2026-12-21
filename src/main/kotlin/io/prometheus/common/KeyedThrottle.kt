@@ -33,7 +33,7 @@ import kotlin.time.TimeSource
  * @param interval how long after a key passes before it may pass again
  * @param maxKeys the most keys remembered at once
  * @param timeSource where the times come from; injectable so tests move time instead of sleeping
- * @param maxPassesPerInterval the most keys that pass within one interval, all together; unlimited by default
+ * @param maxPassesPerInterval the most keys that pass in a window, all together; unlimited by default
  */
 internal class KeyedThrottle<K : Any>(
   private val interval: Duration,
@@ -47,7 +47,7 @@ internal class KeyedThrottle<K : Any>(
     require(maxPassesPerInterval > 0) { "maxPassesPerInterval must be positive: $maxPassesPerInterval" }
   }
 
-  // When the interval maxPassesPerInterval counts within began, how many keys have passed in it, and whether the cap
+  // When the window maxPassesPerInterval counts within opened, how many keys have passed in it, and whether the cap
   // has refused one in it yet. Guarded by lastPassed's monitor.
   private var windowStart: TimeMark? = null
   private var windowPasses = 0
@@ -111,10 +111,10 @@ internal class KeyedThrottle<K : Any>(
     /** It passes. */
     PASSED,
 
-    /** It doesn't: its own interval isn't over, or the cap refused another before it in this interval. */
+    /** It doesn't: its own interval isn't over, or the cap refused another before it in this window. */
     REFUSED,
 
-    /** It doesn't, as the first key the cap refused in this interval. */
+    /** It doesn't, as the first key the cap refused in this window. */
     CAPPED,
   }
 
@@ -122,9 +122,10 @@ internal class KeyedThrottle<K : Any>(
     private const val INITIAL_CAPACITY = 16
     private const val LOAD_FACTOR = 0.75f
 
-    // How many keys a warnings throttle remembers, and how many lines it lets through a minute, all keys together
+    // How many keys a warnings throttle remembers, and how many lines it lets through a window of a minute, all keys
+    // together
     private const val MAX_WARNED_KEYS = 1_000
-    private const val MAX_WARNINGS_PER_MINUTE = 20
+    private const val MAX_WARNINGS_PER_WINDOW = 20
 
     /**
      * The throttle for a log line a caller can cause on every call it makes, with [warnThrottled]: each key once a
@@ -132,14 +133,14 @@ internal class KeyedThrottle<K : Any>(
      * its key, its address or the path it names, can't earn fresh lines (December 4 audit, #12).
      */
     fun <K : Any> forWarnings(timeSource: TimeSource = TimeSource.Monotonic): KeyedThrottle<K> =
-      KeyedThrottle(1.minutes, MAX_WARNED_KEYS, timeSource, MAX_WARNINGS_PER_MINUTE)
+      KeyedThrottle(1.minutes, MAX_WARNED_KEYS, timeSource, MAX_WARNINGS_PER_WINDOW)
   }
 }
 
 /**
  * Logs [message] at [level], WARN unless given, when [key] passes [throttle], and otherwise at DEBUG, for a line anyone
  * who can reach a port could have logged on every call they make (December 4 audit, #12). The first line the
- * throttle's cap refuses in an interval is logged at [level] too, saying that more such lines go to DEBUG, so a flood
+ * throttle's cap refuses in a window is logged at [level] too, saying that more such lines go to DEBUG, so a flood
  * can't hide another caller's lines unsaid. What it counts, such as a metric, it counts whatever the throttle says.
  */
 internal fun <K : Any> KLogger.warnThrottled(
@@ -155,5 +156,5 @@ internal fun <K : Any> KLogger.warnThrottled(
   }
 }
 
-// What warnThrottled adds to the first line a throttle's cap refuses in an interval.
+// What warnThrottled adds to the first line a throttle's cap refuses in a window.
 private const val CAPPED_NOTE = "(more such lines than the log takes this minute: the rest go to DEBUG)"

@@ -12,8 +12,9 @@ All notable changes to this project are documented in this file.
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again
 - A consolidated path's merged response keeps a body's last line that only ends in `# EOF`, such as a HELP text: the
-  merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response
-  with an `# EOF` line. Only a last line that is `# EOF` alone ends a body now
+  merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response with
+  an `# EOF` line. Only a last line that is `# EOF` alone ends a body now, for the merge, the choice of the format it
+  serves, and Scrape now's summary, which listed `# EOF` for such a body
 
 ### Build & Tooling
 

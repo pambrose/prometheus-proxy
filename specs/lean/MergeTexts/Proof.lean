@@ -36,9 +36,7 @@ theorem lines_ne_nil (s : Text) : lines s ≠ [] := List.splitOn_ne_nil _ _
 
 theorem eof_eq : eof = ['#', ' ', 'E', 'O', 'F'] := rfl
 
-theorem nl_not_mem_eof : '\n' ∉ eof := by decide
-
-theorem lines_eof : lines eof = [eof] := lines_of_not_mem nl_not_mem_eof
+theorem lines_eof : lines eof = [eof] := lines_of_not_mem (by decide)
 
 /-- A text has no newline, or a last one. -/
 theorem last_newline : ∀ s : Text, '\n' ∉ s ∨ ∃ p q, s = p ++ '\n' :: q ∧ '\n' ∉ q
@@ -87,12 +85,35 @@ theorem lines_intercalate : ∀ {xs : List Text}, xs ≠ [] → lines (['\n'].in
 
 /-! ## `endsWithEofLine` -/
 
+/-- At a text's end, `Exposition.endsWithEofLine` finds `# EOF` alone or after a newline. -/
+theorem endsWithEofLine_suffix (s : Text) : endsWithEofLine s = true ↔ s = eof ∨ '\n' :: eof <:+ s := by
+  constructor
+  · intro h
+    simp only [endsWithEofLine, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq,
+      List.isPrefixOf_iff_prefix] at h
+    obtain ⟨⟨hle, hp⟩, hn⟩ := h
+    have hd : s.drop (s.length - eof.length) = eof := (hp.eq_of_length (by simp; omega)).symm
+    have hs := List.take_append_drop (s.length - eof.length) s
+    rw [hd] at hs
+    by_cases h0 : s.length - eof.length = 0
+    · rw [h0, List.take_zero, List.nil_append] at hs
+      exact .inl hs.symm
+    · have hc : s[s.length - eof.length - 1]? = some '\n' := by simpa [h0] using hn
+      refine .inr ⟨s.take (s.length - eof.length - 1), ?_⟩
+      rw [show s.length - eof.length = s.length - eof.length - 1 + 1 by omega, List.take_add_one, hc] at hs
+      simpa using hs
+  · rintro (rfl | ⟨p, rfl⟩)
+    · decide
+    · simp [endsWithEofLine, eof_eq]
+
+theorem eof_cases {t : Text} (h : endsWithEofLine t = true) : t = eof ∨ ∃ p, t = p ++ '\n' :: eof :=
+  ((endsWithEofLine_suffix t).mp h).imp id fun ⟨p, hp⟩ => ⟨p, hp.symm⟩
+
 /-- **The fix.** A text ends with an `# EOF` line exactly when its last line is `# EOF`. -/
 theorem endsWithEofLine_iff (s : Text) : endsWithEofLine s = true ↔ (lines s).getLast? = some eof := by
   constructor
   · intro h
-    simp only [endsWithEofLine, Bool.or_eq_true, beq_iff_eq, List.isSuffixOf_iff_suffix] at h
-    rcases h with rfl | ⟨p, rfl⟩
+    rcases eof_cases h with rfl | ⟨p, rfl⟩
     · simp [lines_eof]
     · simp [lines_append_nl, lines_eof]
   · intro h
@@ -100,30 +121,21 @@ theorem endsWithEofLine_iff (s : Text) : endsWithEofLine s = true ↔ (lines s).
     have hs := List.intercalate_splitOn (xs := s) '\n'
     change ['\n'].intercalate (lines s) = s at hs
     rw [hinit] at hs
-    simp only [endsWithEofLine, Bool.or_eq_true, beq_iff_eq, List.isSuffixOf_iff_suffix]
+    rw [endsWithEofLine_suffix]
     by_cases hi : init = []
     · subst hi; simp at hs; exact .inl hs.symm
     · rw [intercalate_append_single _ _ hi] at hs
       exact .inr ⟨_, hs⟩
 
-theorem eof_cases {t : Text} (h : endsWithEofLine t = true) : t = eof ∨ ∃ p, t = p ++ '\n' :: eof := by
-  simp only [endsWithEofLine, Bool.or_eq_true, beq_iff_eq, List.isSuffixOf_iff_suffix] at h
-  rcases h with h | ⟨p, rfl⟩
-  · exact .inl h
-  · exact .inr ⟨p, rfl⟩
-
 theorem withoutEofLine_eof : withoutEofLine eof = [] := by decide
 
 theorem withoutEofLine_line (p : Text) : withoutEofLine (p ++ '\n' :: eof) = p ++ ['\n'] := by
-  have : endsWithEofLine (p ++ '\n' :: eof) = true := by
-    simp [endsWithEofLine, List.isSuffixOf_iff_suffix]
+  have : endsWithEofLine (p ++ '\n' :: eof) = true := (endsWithEofLine_suffix _).mpr (.inr ⟨p, rfl⟩)
   simp only [withoutEofLine, this, ↓reduceIte]
   rw [show p ++ '\n' :: eof = (p ++ ['\n']) ++ eof by simp]
   exact List.take_left' (by simp; omega)
 
 /-! ## `trimEnd` -/
-
-theorem trimEnd_nil : trimEnd ws [] = [] := rfl
 
 /-- A text is its trimmed text, then whitespace. -/
 theorem trimEnd_append_ws (s : Text) : ∃ u, s = trimEnd ws s ++ u ∧ ∀ c ∈ u, ws c = true := by
@@ -305,10 +317,8 @@ theorem merge_spec (results : List Text) (h2 : 2 ≤ (results.filter (!·.isEmpt
     mergeContentTexts ws results =
       ['\n'].intercalate ((results.map (keep ws)).filter (!·.isEmpty) ++
         if ∃ b ∈ results, (lines (trimEnd ws b)).getLast? = some eof then [eof] else []) := by
-  have hne : (results.filter (!·.isEmpty)).isEmpty = false := by
-    cases hf : results.filter (!·.isEmpty) with
-    | nil => rw [hf] at h2; simp at h2
-    | cons => rfl
+  have hne : (results.filter (!·.isEmpty)).isEmpty = false :=
+    List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_length_pos (by omega))
   have hn1 : ((results.filter (!·.isEmpty)).length == 1) = false := by
     simp only [beq_eq_false_iff_ne]; omega
   have hstripped : (((results.filter (!·.isEmpty)).map (trimEnd ws)).map
@@ -325,7 +335,7 @@ theorem merge_spec (results : List Text) (h2 : 2 ≤ (results.filter (!·.isEmpt
     · rintro ⟨b, hb, h⟩
       refine ⟨_, ⟨b, ⟨hb, ?_⟩, rfl⟩, (endsWithEofLine_iff _).mpr h⟩
       cases b with
-      | nil => simp [trimEnd_nil, lines, eof_eq] at h
+      | nil => simp [trimEnd, lines, eof_eq] at h
       | cons => rfl
   simp only [mergeContentTexts, hne, hn1, hstripped, hhas]
   generalize (results.map (keep ws)).filter (!·.isEmpty) = kept

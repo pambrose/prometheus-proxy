@@ -1,3 +1,5 @@
+import GlobMatch.Spec
+
 /-!
 # The path patterns an auth identity loads
 
@@ -329,22 +331,9 @@ def pathGlobs (j : Classes) (globs : List Text) : Except Problem (List Text) := 
 
 /-! ## What a pattern matches -/
 
-/-- Whether pattern unit `p`, when it isn't a `*`, matches text unit `c`: Kotlin's
-`glob[g] == '?' || glob[g] == text[t]`. -/
-def charMatches (p c : UInt16) : Bool := p == quest || p == c
-
-/-- `Glob g t`: pattern `g` matches all of text `t`, by `GlobMatch.Glob`'s four rules, over code units: the empty
-pattern matches the empty text, a `*` matches any run of units, the empty run included, and any other unit matches one
-of the text's, itself, or any for a `?`. -/
-inductive Glob : Text → Text → Prop
-  /-- The empty pattern matches the empty text. -/
-  | nil : Glob [] []
-  /-- A `*` matches the empty run. -/
-  | starNone {g t} : Glob g t → Glob (star :: g) t
-  /-- A `*` takes one more unit. -/
-  | starMore {g t c} : Glob (star :: g) t → Glob (star :: g) (c :: t)
-  /-- Any other unit matches one of the text's: itself, or any for a `?`. -/
-  | one {p g c t} : p ≠ star → charMatches p c = true → Glob g t → Glob (p :: g) (c :: t)
+/-- `Glob g t`: pattern `g` matches all of text `t`, by `GlobMatch.GlobOver`'s four rules, the ones `GlobMatch`
+proves the matcher follows, over code units. -/
+scoped notation "Glob" => GlobMatch.GlobOver star quest
 
 /-! Cases from `AgentAuthManagerTest`, over Java's character classes as far as these reach. -/
 
@@ -363,38 +352,28 @@ def utf16 (s : String) : Text :=
     if c.toNat < 0x10000 then [c.toNat.toUInt16]
     else [(0xD800 + (c.toNat - 0x10000) / 0x400).toUInt16, (0xDC00 + (c.toNat - 0x10000) % 0x400).toUInt16]
 
-def refusal (glob : Text) : Option Problem :=
-  match pathGlob jvm glob with
-  | .error p => some p
-  | .ok _ => none
-
-def loaded (glob : Text) : Option Text :=
-  match pathGlob jvm glob with
-  | .error _ => none
-  | .ok key => some key
-
-#guard refusal (utf16 "") == some .blank
-#guard refusal (utf16 "/") == some .blank
-#guard refusal (utf16 "team a_*") == some (.character 0x20 false)
-#guard refusal (utf16 "team_a#*") == some (.character 0x23 false)
-#guard refusal (utf16 "team_a\r\n*") == some (.character 0x0D false)
-#guard refusal (utf16 "team_a" ++ [0x202E] ++ utf16 "*") == some (.character 0x202E true)
+#guard pathGlob jvm (utf16 "") matches .error .blank
+#guard pathGlob jvm (utf16 "/") matches .error .blank
+#guard pathGlob jvm (utf16 "team a_*") matches .error (.character 0x20 false)
+#guard pathGlob jvm (utf16 "team_a#*") matches .error (.character 0x23 false)
+#guard pathGlob jvm (utf16 "team_a\r\n*") matches .error (.character 0x0D false)
+#guard pathGlob jvm (utf16 "team_a" ++ [0x202E] ++ utf16 "*") matches .error (.character 0x202E true)
 -- U+E0001, a format character outside the Basic Multilingual Plane, is two units, refused as one code point
-#guard refusal (utf16 "team_a" ++ [0xDB40, 0xDC01] ++ utf16 "*") == some (.character 0xE0001 true)
-#guard refusal (utf16 "//team_a_*") == some .separator
-#guard refusal (utf16 "team_a/*") == some .separator
-#guard refusal (utf16 "/team_a/metrics") == some .separator
-#guard refusal (utf16 "team%2F*") == some .separator
-#guard refusal (utf16 "..;*") == some .dotSegment
-#guard refusal (utf16 "%2E%2e") == some .dotSegment
-#guard loaded (utf16 "/team_a_*") == some (utf16 "team_a_*")
-#guard loaded (utf16 "team_a_?") == some (utf16 "team_a_?")
-#guard loaded (utf16 "?") == some (utf16 "?")
-#guard loaded (utf16 ".*") == some (utf16 ".*")
-#guard loaded (utf16 ".?") == some (utf16 ".?")
+#guard pathGlob jvm (utf16 "team_a" ++ [0xDB40, 0xDC01] ++ utf16 "*") matches .error (.character 0xE0001 true)
+#guard pathGlob jvm (utf16 "//team_a_*") matches .error .separator
+#guard pathGlob jvm (utf16 "team_a/*") matches .error .separator
+#guard pathGlob jvm (utf16 "/team_a/metrics") matches .error .separator
+#guard pathGlob jvm (utf16 "team%2F*") matches .error .separator
+#guard pathGlob jvm (utf16 "..;*") matches .error .dotSegment
+#guard pathGlob jvm (utf16 "%2E%2e") matches .error .dotSegment
+#guard (pathGlob jvm (utf16 "/team_a_*")).toOption == some (utf16 "team_a_*")
+#guard (pathGlob jvm (utf16 "team_a_?")).toOption == some (utf16 "team_a_?")
+#guard (pathGlob jvm (utf16 "?")).toOption == some (utf16 "?")
+#guard (pathGlob jvm (utf16 ".*")).toOption == some (utf16 ".*")
+#guard (pathGlob jvm (utf16 ".?")).toOption == some (utf16 ".?")
 -- A `?` before a low surrogate takes one unit: `x` and the surrogate alone, which no class holds of, make a path the
 -- proxy accepts, though a high surrogate in the `?`'s place would make U+E0001, a format character.
-#guard loaded [quest, 0xDC01] == some [quest, 0xDC01]
+#guard (pathGlob jvm [quest, 0xDC01]).toOption == some [quest, 0xDC01]
 #guard accepts jvm (ex :: [0xDC01]) && !accepts jvm [0xDB40, 0xDC01]
 #guard !accepts jvm (utf16 "/") && !accepts jvm (utf16 "/ ") && accepts jvm (utf16 "/metrics")
 #guard pathGlobs jvm [utf16 "/ok_*", utf16 "team a"] |>.toOption |>.isNone

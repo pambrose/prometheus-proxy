@@ -1046,8 +1046,9 @@ class ScrapeDispatchTest : StringSpec() {
     }
 
     // holdsAnything is asked of each body on every scrape, so it reads the body in place rather than trimming a copy of
-    // it, and must still say what the trimmed copy would: whether anything but whitespace and a trailing # EOF is left.
-    "holdsAnything should be whether a body holds more than whitespace and a trailing # EOF" {
+    // it, and must still say what the trimmed copy would: whether anything but whitespace and a last # EOF line is
+    // left.
+    "holdsAnything should be whether a body holds more than whitespace and a last # EOF line" {
       fun holds(body: String) =
         ScrapeRequestResponse(
           statusCode = HttpStatusCode.OK,
@@ -1067,6 +1068,9 @@ class ScrapeDispatchTest : StringSpec() {
           "a 1" to true,
           "a 1\n# EOF\n" to true,
           "a 1# EOF" to true,
+          // An indented # EOF is no end, so the merge keeps it.
+          "  # EOF" to true,
+          "# HELP a Jobs that read # EOF" to true,
           "# EOF\n# EOF" to true,
           "# EOF\na 1" to true,
           "\u00a0a\u00a0" to true,
@@ -1075,8 +1079,8 @@ class ScrapeDispatchTest : StringSpec() {
       bodies.forEach { (body, expected) ->
         withClue(body) {
           holds(body) shouldBe expected
-          // What the merge, which trims a copy, would leave.
-          holds(body) shouldBe body.trimEnd().removeSuffix("# EOF").isNotBlank()
+          // What the merge, which trims a copy and takes off a last line of # EOF alone, would leave.
+          holds(body) shouldBe body.trimEnd().replace(Regex("(^|\n)# EOF$"), "").isNotBlank()
         }
       }
     }
@@ -1357,20 +1361,8 @@ class ScrapeDispatchTest : StringSpec() {
     // Only a line that is "# EOF" alone ends an OpenMetrics body. A text-format body whose last line only ended in it,
     // as a HELP text can, lost that text to the merge, which then ended the text-format body with an "# EOF".
     "mergeContentTexts should keep a last line that only ends in # EOF" {
-      val results = [
-        ScrapeRequestResponse(
-          statusCode = HttpStatusCode.OK,
-          updateMsg = "success",
-          contentText = "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\n",
-          fetchDuration = 10.milliseconds,
-        ),
-        ScrapeRequestResponse(
-          statusCode = HttpStatusCode.OK,
-          updateMsg = "success",
-          contentText = "metric_c 2.0\n",
-          fetchDuration = 10.milliseconds,
-        ),
-      ]
+      val text = ContentType.Text.Plain
+      val results = [ok(text, "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\n"), ok(text, "metric_c 2.0\n")]
 
       ScrapeDispatch.mergeContentTexts(results) shouldBe
         "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\nmetric_c 2.0"
@@ -1378,20 +1370,7 @@ class ScrapeDispatchTest : StringSpec() {
 
     // An OpenMetrics body's "# EOF" line ends it after a CRLF as after a LF.
     "mergeContentTexts should strip an # EOF line that follows a CRLF" {
-      val results = [
-        ScrapeRequestResponse(
-          statusCode = HttpStatusCode.OK,
-          updateMsg = "success",
-          contentText = "metric_a 1.0\r\n# EOF\r\n",
-          fetchDuration = 10.milliseconds,
-        ),
-        ScrapeRequestResponse(
-          statusCode = HttpStatusCode.OK,
-          updateMsg = "success",
-          contentText = "metric_b 2.0\n# EOF\n",
-          fetchDuration = 10.milliseconds,
-        ),
-      ]
+      val results = [ok(openMetrics, "metric_a 1.0\r\n# EOF\r\n"), ok(openMetrics, "metric_b 2.0\n# EOF\n")]
 
       ScrapeDispatch.mergeContentTexts(results) shouldBe "metric_a 1.0\nmetric_b 2.0\n# EOF"
     }

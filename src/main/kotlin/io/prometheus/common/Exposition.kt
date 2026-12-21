@@ -30,6 +30,20 @@ internal object Exposition {
       .let { it.isEmpty() || it == "text/plain" || it == "application/openmetrics-text" }
 
   /**
+   * Whether the last line of text[0, [end]) is [EOF_MARKER] alone, as OpenMetrics ends a body, rather than a line that
+   * only ends in it, as a text-format HELP line may. Read in place, since a body may be several MB. The merge of a
+   * consolidated path's bodies, `ScrapeRequestResponse.holdsAnything`, and the scrape-now summary all ask it, so they
+   * agree on which bodies end with the marker.
+   */
+  fun endsWithEofLine(
+    text: String,
+    end: Int = text.length,
+  ): Boolean {
+    val start = end - EOF_MARKER.length
+    return text.startsWith(EOF_MARKER, start) && (start == 0 || text[start - 1] == '\n')
+  }
+
+  /**
    * The index of the first non-blank character in text[[start], [end]), or [end] when the range is blank, without
    * materializing the range. The text format allows blanks before a line's first token.
    */

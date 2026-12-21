@@ -17,35 +17,9 @@ Every theorem takes Java's character classes as `Classes.Facts` has them.
 
 namespace PathGlobs
 
+open GlobMatch (glob_nil_left glob_star_iff glob_char_iff charMatchesOver)
+
 /-! ## What a pattern matches -/
-
-theorem glob_nil_left {t : Text} : Glob [] t ↔ t = [] := by
-  constructor
-  · intro h; cases h; rfl
-  · rintro rfl; exact .nil
-
-theorem glob_star_iff {g t : Text} :
-    Glob (star :: g) t ↔ Glob g t ∨ ∃ c t', t = c :: t' ∧ Glob (star :: g) t' := by
-  constructor
-  · intro h
-    cases h with
-    | starNone h => exact .inl h
-    | starMore h => exact .inr ⟨_, _, rfl, h⟩
-    | one hp => exact absurd rfl hp
-  · rintro (h | ⟨c, t', rfl, h⟩)
-    · exact .starNone h
-    · exact .starMore h
-
-theorem glob_char_iff {p : UInt16} {g t : Text} (hp : p ≠ star) :
-    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatches p c = true ∧ Glob g t' := by
-  constructor
-  · intro h
-    cases h with
-    | starNone => exact absurd rfl hp
-    | starMore => exact absurd rfl hp
-    | one _ hm h => exact ⟨_, _, rfl, hm, h⟩
-  · rintro ⟨c, t', rfl, hm, h⟩
-    exact .one hp hm h
 
 /-- What a pattern made of two parts matches is a text of two parts, each matched by its own. -/
 theorem glob_append {a b t : Text} (h : Glob (a ++ b) t) : ∃ t₁ t₂, t = t₁ ++ t₂ ∧ Glob a t₁ ∧ Glob b t₂ := by
@@ -74,8 +48,6 @@ theorem glob_append {a b t : Text} (h : Glob (a ++ b) t) : ∃ t₁ t₂, t = t�
 /-- A unit that is neither `*` nor `?` matches only itself. -/
 def Literal (l : Text) : Prop := ∀ p ∈ l, p ≠ star ∧ p ≠ quest
 
-instance (l : Text) : Decidable (Literal l) := inferInstanceAs (Decidable (∀ p ∈ l, p ≠ star ∧ p ≠ quest))
-
 /-- What a pattern starting with literal units matches starts with them. -/
 theorem glob_literal {l b t : Text} (hl : Literal l) (h : Glob (l ++ b) t) : ∃ t', t = l ++ t' ∧ Glob b t' := by
   induction l generalizing t with
@@ -84,7 +56,7 @@ theorem glob_literal {l b t : Text} (hl : Literal l) (h : Glob (l ++ b) t) : ∃
     have hp := hl p (List.mem_cons_self ..)
     obtain ⟨c, t', rfl, hm, h⟩ := (glob_char_iff hp.1).mp h
     have hc : c = p := by
-      simp only [charMatches, Bool.or_eq_true, beq_iff_eq] at hm
+      simp only [charMatchesOver, Bool.or_eq_true, beq_iff_eq] at hm
       exact (hm.resolve_left hp.2).symm
     obtain ⟨t'', he, h'⟩ := ih (fun q hq => hl q (List.mem_cons_of_mem _ hq)) h
     exact ⟨t'', by rw [hc, he]; rfl, h'⟩
@@ -108,7 +80,7 @@ theorem glob_replaceQuestions (g : Text) : Glob g (replaceQuestions g) := by
       rw [this]
       exact .starMore (.starNone ih)
     · refine .one hs ?_ ih
-      by_cases hq : p = quest <;> simp [charMatches, hq]
+      by_cases hq : p = quest <;> simp [charMatchesOver, hq]
 
 /-! ## Code points -/
 
@@ -249,13 +221,6 @@ theorem quest_not_mem (key : Text) : quest ∉ replaceQuestions key := by
   intro c _
   by_cases hc : c = quest <;> simp [hc] <;> decide
 
-theorem mem_of_replaceQuestions {key : Text} {c : UInt16} (h : c ∈ replaceQuestions key) (hc : c ≠ ex) : c ∈ key := by
-  simp only [replaceQuestions, List.mem_map] at h
-  obtain ⟨v, hv, rfl⟩ := h
-  by_cases hq : v = quest
-  · simp [hq] at hc
-  · simpa [hq] using hv
-
 /-- Units with no `x` among them stand in a pattern as they stand in it with an `x` for each `?`. -/
 theorem eq_of_replaceQuestions {l m : Text} (h : replaceQuestions l = m) (hm : ex ∉ m) : l = m := by
   induction l generalizing m with
@@ -381,13 +346,8 @@ theorem substringBefore_replaceQuestions (key : Text) :
 
 theorem takeWhile_semi {d t : Text} (hd : semi ∉ d) (ht : t = [] ∨ ∃ t', t = semi :: t') :
     substringBefore semi (d ++ t) = d := by
-  induction d with
-  | nil => rcases ht with rfl | ⟨t', rfl⟩ <;> simp [substringBefore]
-  | cons c d ih =>
-    simp only [List.mem_cons, not_or] at hd
-    simp only [substringBefore, List.cons_append, List.takeWhile_cons, bne_iff_ne, ne_eq, Ne.symm hd.1,
-      not_false_eq_true, ↓reduceIte, List.cons.injEq, true_and] at ih ⊢
-    exact ih hd.2
+  rw [substringBefore, List.takeWhile_append_of_pos fun c hc => by simpa using ne_of_mem_of_not_mem hc hd]
+  rcases ht with rfl | ⟨t', rfl⟩ <;> simp
 
 /-! ## A pattern no path the proxy accepts matches -/
 
@@ -415,27 +375,19 @@ theorem character_reaches {j : Classes} (hj : j.Facts) {key t : Text} (hm : Glob
 /-- A separator, in the pattern with an `x` for each `?`, is in every text the pattern matches. -/
 theorem separator_reaches {key t : Text} (hm : Glob key t) (h : hasSeparator (replaceQuestions key) = true) :
     hasSeparator t = true := by
-  have encoded : ∀ {digit lower upper : UInt16}, Literal [pct, digit, lower] → Literal [pct, digit, upper] →
-      ex ∉ [pct, digit, lower] → ex ∉ [pct, digit, upper] →
+  have encoded : ∀ {digit lower upper : UInt16},
+      (∀ c, c = lower ∨ c = upper → Literal [pct, digit, c] ∧ ex ∉ [pct, digit, c]) →
       containsEncoded digit lower upper (replaceQuestions key) = true → containsEncoded digit lower upper t = true := by
-    intro digit lower upper hl₁ hl₂ hx₁ hx₂ h
+    intro digit lower upper hl h
     obtain ⟨a, b, c, hc, he⟩ := containsEncoded_iff.mp h
-    rcases hc with rfl | rfl
-    · obtain ⟨a, b, rfl⟩ := reaches hm hl₁ hx₁ ⟨a, b, he⟩
-      exact containsEncoded_iff.mpr ⟨a, b, _, .inl rfl, rfl⟩
-    · obtain ⟨a, b, rfl⟩ := reaches hm hl₂ hx₂ ⟨a, b, he⟩
-      exact containsEncoded_iff.mpr ⟨a, b, _, .inr rfl, rfl⟩
+    obtain ⟨a, b, rfl⟩ := reaches hm (hl c hc).1 (hl c hc).2 ⟨a, b, he⟩
+    exact containsEncoded_iff.mpr ⟨a, b, c, hc, rfl⟩
   simp only [hasSeparator, Bool.or_eq_true, List.contains_iff_mem] at h ⊢
-  have hl : ∀ {u : UInt16}, u ≠ star → u ≠ quest → Literal [u] := fun hs hq => by simp [Literal, hs, hq]
   rcases h with ((h | h) | h) | h
-  · exact .inl (.inl (.inl (reaches_mem hm (hl (by simp [slash, star]) (by simp [slash, quest]))
-      (by simp [slash, ex]) h)))
-  · exact .inl (.inl (.inr (reaches_mem hm (hl (by simp [backslash, star]) (by simp [backslash, quest]))
-      (by simp [backslash, ex]) h)))
-  · exact .inl (.inr (encoded (by simp [Literal, pct, two, star, quest]) (by simp [Literal, pct, two, star, quest])
-      (by simp [ex, pct, two]) (by simp [ex, pct, two]) h))
-  · exact .inr (encoded (by simp [Literal, pct, five, star, quest]) (by simp [Literal, pct, five, star, quest])
-      (by simp [ex, pct, five]) (by simp [ex, pct, five]) h)
+  · exact .inl (.inl (.inl (reaches_mem hm (by simp [Literal, slash, star, quest]) (by decide) h)))
+  · exact .inl (.inl (.inr (reaches_mem hm (by simp [Literal, backslash, star, quest]) (by decide) h)))
+  · exact .inl (.inr (encoded (by rintro c (rfl | rfl) <;> simp [Literal, pct, two, star, quest, ex]) h))
+  · exact .inr (encoded (by rintro c (rfl | rfl) <;> simp [Literal, pct, five, star, quest, ex]) h)
 
 /-- A dot segment, in the pattern with an `x` for each `?`, is every matched text's, before its first `;`. -/
 theorem dotSegment_reaches {key t : Text} (hm : Glob key t)
@@ -459,7 +411,7 @@ theorem dotSegment_reaches {key t : Text} (hm : Glob key t)
         simpa [hr] using this
       subst hsemi
       obtain ⟨c, t'', rfl, hc, -⟩ := (glob_char_iff (by decide)).mp hrest
-      simp only [charMatches, Bool.or_eq_true, beq_iff_eq] at hc
+      simp only [charMatchesOver, Bool.or_eq_true, beq_iff_eq] at hc
       rcases hc with hc | rfl
       · exact absurd hc (by decide)
       · exact .inr ⟨t'', rfl⟩
@@ -529,21 +481,14 @@ theorem pathGlob_loaded {j : Classes} (hj : j.Facts) {glob key : Text} (h : path
     have hchar := (Option.or_eq_none_iff.mp heq).1
     rw [pathCharacterProblem_eq_none] at hchar
     have hblank : isBlank j (replaceQuestions (removePrefix glob)) = false := by
-      have hall : ∀ c ∈ replaceQuestions (removePrefix glob), j.isKotlinWhitespace c = false := by
-        intro c hc
-        cases hw : j.isKotlinWhitespace c with
-        | false => rfl
-        | true =>
-          have hun : isUnusableInPath j c.toNat = true := by
-            simp only [Classes.isKotlinWhitespace, Bool.or_eq_true] at hw
-            rcases hw with hw | hw <;> simp [isUnusableInPath, hw]
-          have := hchar _ (unit_mem_codePoints hc (not_surrogate hj hun).1 (not_surrogate hj hun).2)
-          rw [hun] at this; contradiction
-      cases hr : replaceQuestions (removePrefix glob) with
-      | nil => simp [replaceQuestions, List.isEmpty_iff] at hr hk; exact absurd hr hk
-      | cons c rest =>
-        rw [hr] at hall
-        simp [isBlank, hall c (by simp)]
+      obtain ⟨c, hc⟩ := List.exists_mem_of_ne_nil (replaceQuestions (removePrefix glob))
+        (by simpa [replaceQuestions, List.isEmpty_iff] using hk)
+      refine List.all_eq_false.mpr ⟨c, hc, fun hw => ?_⟩
+      have hun : isUnusableInPath j c.toNat = true := by
+        simp only [Classes.isKotlinWhitespace, Bool.or_eq_true] at hw
+        rcases hw with hw | hw <;> simp [isUnusableInPath, hw]
+      have := hchar _ (unit_mem_codePoints hc (not_surrogate hj hun).1 (not_surrogate hj hun).2)
+      rw [hun] at this; contradiction
     simp [accepts, formRejection, pathKey_slash, hblank, heq]
 
 /-- A pattern loads exactly when a path the proxy accepts matches it. -/
@@ -566,39 +511,24 @@ theorem pathGlobs_ok_iff {j : Classes} (hj : j.Facts) {globs keys : List Text} :
   induction globs generalizing keys with
   | nil =>
     simp only [pathGlobs, List.mapM_nil, List.map_nil, List.not_mem_nil, false_implies, implies_true, and_true]
-    constructor
-    · intro h; cases h; rfl
-    · rintro rfl; rfl
+    exact ⟨fun h => by cases h; rfl, fun h => h ▸ rfl⟩
   | cons glob globs ih =>
     have hcons : pathGlobs j (glob :: globs) =
         (pathGlob j glob).bind fun key => (pathGlobs j globs).bind fun keys => .ok (key :: keys) := by
       rw [pathGlobs, List.mapM_cons]; rfl
+    have hload := pathGlob_loads_iff hj (glob := glob)
     rw [hcons]
     cases hg : pathGlob j glob with
-    | error p =>
-      simp only [Except.bind, reduceCtorEq, false_iff]
-      rintro ⟨-, hall⟩
-      obtain ⟨key, hk⟩ := (pathGlob_loads_iff hj).mpr (hall glob (List.mem_cons_self ..))
-      rw [hk] at hg; cases hg
+    | error p => simp_all [Except.bind]
     | ok key =>
-      have hkey := (pathGlob_loaded hj hg).1
-      have hglob := (pathGlob_loads_iff hj).mp ⟨key, hg⟩
+      obtain rfl := (pathGlob_loaded hj hg).1
       cases hgs : pathGlobs j globs with
       | error p =>
-        simp only [Except.bind, reduceCtorEq, false_iff]
-        rintro ⟨-, hall⟩
-        have := (ih (keys := globs.map removePrefix)).mpr ⟨rfl, fun g hg => hall g (List.mem_cons_of_mem _ hg)⟩
-        rw [hgs] at this; cases this
+        have := (ih (keys := globs.map removePrefix)).mpr
+        simp_all [Except.bind]
       | ok rest =>
-        have ⟨hrest, hall⟩ := (ih (keys := rest)).mp hgs
-        simp only [Except.bind, Except.ok.injEq]
-        constructor
-        · rintro rfl
-          refine ⟨by simp [hkey, hrest], fun g hg => ?_⟩
-          rcases List.mem_cons.mp hg with rfl | hg
-          · exact hglob
-          · exact hall g hg
-        · rintro ⟨rfl, -⟩
-          simp [hkey, hrest]
+        obtain ⟨rfl, hall⟩ := (ih (keys := rest)).mp hgs
+        simp only [Except.bind, Except.ok.injEq, List.mem_cons, forall_eq_or_imp]
+        exact ⟨fun h => ⟨h.symm, hload.mp ⟨_, hg⟩, hall⟩, fun h => h.1.symm⟩
 
 end PathGlobs

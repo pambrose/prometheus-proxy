@@ -208,6 +208,37 @@ theorem Inv.rolled {s : State K} {rs : List (Record K)} {c t1 : Nat} (h : Inv cf
 
 /-! ## A step keeps it -/
 
+/-- A record in the open window, or in none when none is open, keeps `old`. -/
+theorem Inv.old_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {r : Record K}
+    (hwin : r.window = s.windowStart) :
+    ∀ r' ∈ rs ++ [r], ∀ w, r'.window = some w → s.windowStart ≠ some w → w + cfg.interval ≤ s.windowStart.getD c := by
+  intro r' hr' w hw hne
+  rcases List.mem_append.mp hr' with hr' | hr'
+  · exact h.old r' hr' w hw hne
+  · rw [List.mem_singleton.mp hr', hwin] at hw
+    exact absurd hw hne
+
+/-- A record that isn't a pass keeps `keyed`. -/
+theorem Inv.keyed_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {r : Record K}
+    (hres : r.result ≠ some .passed) :
+    ∀ k pre r0 post, rs ++ [r] = pre ++ r0 :: post → r0.passes k → (∀ r' ∈ post, r'.event ≠ .drop k) →
+      ∃ m, s.lastPassed k = some m ∧ r0.event.mark ≤ m := by
+  intro k pre r0 post hsplit hpass hpost
+  rcases split_snoc hsplit with ⟨rfl, rfl, rfl⟩ | ⟨post', rfl, hrs⟩
+  · exact absurd hpass.1 hres
+  · exact h.keyed k pre r0 post' hrs hpass fun r' hr' => hpost r' (by simp [hr'])
+
+/-- A record of no drop of `k` keeps the pass `k` is remembered from. -/
+theorem Inv.last_pass_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {k : K} {m : Nat}
+    (hm : s.lastPassed k = some m) {r : Record K} (hr : r.event ≠ .drop k) :
+    ∃ pre r0 post, rs ++ [r] = pre ++ r0 :: post ∧ r0.passes k ∧ r0.event.mark = m ∧
+      ∀ r' ∈ post, r'.event ≠ .drop k := by
+  obtain ⟨pre, r0, post, hrs, hpass, hmark, hpost⟩ := h.last_pass k m hm
+  refine ⟨pre, r0, post ++ [r], by simp [hrs], hpass, hmark, fun r' hr' => ?_⟩
+  rcases List.mem_append.mp hr' with hr' | hr'
+  · exact hpost r' hr'
+  · rw [List.mem_singleton.mp hr']; exact hr
+
 /-- A call refused leaves the state as it was. -/
 theorem Inv.refused {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {r : Record K}
     (hres : r.result = some .refused) (hwin : r.window = s.windowStart) (hcall : ∀ k, r.event ≠ .drop k) :
@@ -223,33 +254,22 @@ theorem Inv.refused {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg 
     marks_le := by rw [hm]; exact h.marks_le
     last_le := h.last_le
     current := by intro w hw; rw [hp, hcp]; exact h.current w hw
-    old := by
-      intro r' hr' w hw hne
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact h.old r' hr' w hw hne
-      · simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact absurd (hwin ▸ hw) hne
+    old := h.old_snoc hwin
     passes_cap := by intro w; rw [hp]; exact h.passes_cap w
     capped_once := by intro w; rw [hcp]; exact h.capped_once w
     recent_closed := by rw [hm]; exact h.recent_closed
     recent_open := by rw [hm]; exact h.recent_open
     spans := by rw [hm]; exact h.spans
-    keyed := by
-      intro k pre r0 post hsplit hpass hpost
-      rcases split_snoc hsplit with ⟨rfl, rfl, rfl⟩ | ⟨post', rfl, hrs⟩
-      · exact absurd hpass.1 (by simp [hres])
-      · exact h.keyed k pre r0 post' hrs hpass fun r' hr' => hpost r' (by simp [hr'])
-    last_pass := by
-      intro k m hm'
-      obtain ⟨pre, r0, post, hrs, hpass, hmark, hpost⟩ := h.last_pass k m hm'
-      refine ⟨pre, r0, post ++ [r], by simp [hrs], hpass, hmark, ?_⟩
-      intro r' hr'
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact hpost r' hr'
-      · simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact hcall k }
+    keyed := h.keyed_snoc (by simp [hres])
+    last_pass := fun k _ hm' => h.last_pass_snoc hm' (hcall k) }
+
+/-- A window that has all its passes is open, and the run counted them all in it. -/
+theorem Inv.full {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c)
+    (hp : ¬s.windowPasses < cfg.maxPasses) : ∃ w, s.windowStart = some w ∧ passesIn w rs = cfg.maxPasses := by
+  have hN : s.windowPasses = cfg.maxPasses := by have := h.passes_le; omega
+  cases hs : s.windowStart with
+  | none => have := h.start_none.mp hs; have := cfg.maxPasses_pos; omega
+  | some w => exact ⟨w, rfl, by rw [(h.current w hs).1, hN]⟩
 
 /-- The cap's first refusal in a window marks the window capped. -/
 theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {r : Record K}
@@ -257,10 +277,7 @@ theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s
     (hwin : r.window = s.windowStart) (hcall : ∀ k, r.event ≠ .drop k) :
     Inv cfg { s with windowCapped := true } (rs ++ [r]) c := by
   have hN : s.windowPasses = cfg.maxPasses := by have := h.passes_le; omega
-  obtain ⟨ws, hws⟩ : ∃ ws, s.windowStart = some ws := by
-    cases hs : s.windowStart with
-    | none => have := h.start_none.mp hs; have := cfg.maxPasses_pos; omega
-    | some ws => exact ⟨ws, rfl⟩
+  obtain ⟨ws, hws, -⟩ := h.full hfull
   have hm : marks (rs ++ [r]) = marks rs := by simp [marks_single, hres]
   have hp : ∀ w, passesIn w (rs ++ [r]) = passesIn w rs := by simp [hres]
   have hcp : ∀ w, cappedIn w (rs ++ [r]) = cappedIn w rs + if w = ws then 1 else 0 := by
@@ -283,13 +300,7 @@ theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s
       cases hw
       rw [hp, hcp]
       simp [hcur.1, hcur.2]
-    old := by
-      intro r' hr' w hw hne
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact h.old r' hr' w hw hne
-      · simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact absurd (hwin ▸ hw) hne
+    old := h.old_snoc hwin
     passes_cap := by intro w; rw [hp]; exact h.passes_cap w
     capped_once := by
       intro w
@@ -300,30 +311,9 @@ theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s
     recent_closed := by intro hn; simp only at hn; rw [hws] at hn; cases hn
     recent_open := by rw [hm]; exact h.recent_open
     spans := by rw [hm]; exact h.spans
-    keyed := by
-      intro k pre r0 post hsplit hpass hpost
-      rcases split_snoc hsplit with ⟨rfl, rfl, rfl⟩ | ⟨post', rfl, hrs⟩
-      · exact absurd hpass.1 (by simp [hres])
-      · exact h.keyed k pre r0 post' hrs hpass fun r' hr' => hpost r' (by simp [hr'])
-    last_pass := by
-      intro k m hm'
-      obtain ⟨pre, r0, post, hrs, hpass, hmark, hpost⟩ := h.last_pass k m hm'
-      refine ⟨pre, r0, post ++ [r], by simp [hrs], hpass, hmark, ?_⟩
-      intro r' hr'
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact hpost r' hr'
-      · simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact hcall k }
+    keyed := h.keyed_snoc (by simp [hres])
+    last_pass := fun k _ hm' => h.last_pass_snoc hm' (hcall k) }
 
-
-/-- A window that has all its passes is open, and the run counted them all in it. -/
-theorem Inv.full {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c)
-    (hp : ¬s.windowPasses < cfg.maxPasses) : ∃ w, s.windowStart = some w ∧ passesIn w rs = cfg.maxPasses := by
-  have hN : s.windowPasses = cfg.maxPasses := by have := h.passes_le; omega
-  cases hs : s.windowStart with
-  | none => have := h.start_none.mp hs; have := cfg.maxPasses_pos; omega
-  | some w => exact ⟨w, rfl, by rw [(h.current w hs).1, hN]⟩
 
 variable [DecidableEq K]
 
@@ -340,9 +330,6 @@ def choose (cfg : Config) (s : State K) (key : K) (t2 t3 : Nat) : State K × Adm
   else if s.windowPasses < cfg.maxPasses then (passState s key t3, .passed)
   else if s.windowCapped then (s, .refused)
   else ({ s with windowCapped := true }, .capped)
-
-theorem admit_eq (s : State K) (key : K) (t1 t2 t3 : Nat) :
-    admit cfg s key t1 t2 t3 = choose cfg (roll cfg s t1) key t2 t3 := rfl
 
 theorem step_call (s : State K) (k : K) (t1 t2 t3 : Nat) :
     step cfg s (.call k t1 t2 t3) =
@@ -516,15 +503,7 @@ theorem Inv.pass {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s r
         subst hk'
         exact ⟨rs, _, [], rfl, by simp [Record.passes, Event.key], by simp [Event.mark], by simp⟩
       · simp only [passState, set_other hk] at hk'
-        obtain ⟨pre, r0, post, hrs, hpass, hmark, hpost⟩ := h.last_pass k' m hk'
-        refine ⟨pre, r0, post ++ [⟨.call k t1 t2 c, some .passed, (passState s k c).windowStart⟩], by simp [hrs],
-          hpass, hmark, ?_⟩
-        intro r' hr'
-        rcases List.mem_append.mp hr' with hr' | hr'
-        · exact hpost r' hr'
-        · simp only [List.mem_singleton] at hr'
-          subst hr'
-          simp }
+        exact h.last_pass_snoc hk' (by simp) }
 
 /-- A key dropped from the map. -/
 theorem Inv.drop {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) (k : K) :
@@ -544,13 +523,7 @@ theorem Inv.drop {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s r
       · subst hk; simp [forget] at hk'
       · simp only [forget, set_other hk] at hk'; exact h.last_le k' m hk'
     current := by intro w hw; rw [hp, hcp]; exact h.current w hw
-    old := by
-      intro r' hr' w hw hne
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact h.old r' hr' w hw hne
-      · simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact absurd hw hne
+    old := h.old_snoc rfl
     passes_cap := by intro w; rw [hp]; exact h.passes_cap w
     capped_once := by intro w; rw [hcp]; exact h.capped_once w
     recent_closed := by rw [hm]; exact h.recent_closed
@@ -569,14 +542,7 @@ theorem Inv.drop {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s r
       by_cases hk : k' = k
       · subst hk; simp [forget] at hk'
       · simp only [forget, set_other hk] at hk'
-        obtain ⟨pre, r0, post, hrs, hpass, hmark, hpost⟩ := h.last_pass k' m hk'
-        refine ⟨pre, r0, post ++ [⟨.drop k, none, s.windowStart⟩], by simp [hrs], hpass, hmark, ?_⟩
-        intro r' hr'
-        rcases List.mem_append.mp hr' with hr' | hr'
-        · exact hpost r' hr'
-        · simp only [List.mem_singleton] at hr'
-          subst hr'
-          simpa using fun h => hk h.symm }
+        exact h.last_pass_snoc hk' (by simpa using fun h => hk h.symm) }
 
 /-- What `choose` does, by the branch of its `when` it takes. -/
 theorem choose_cases (s : State K) (k : K) (t2 t3 : Nat) :
@@ -656,16 +622,13 @@ theorem step_window {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg 
     rw [step_call] at hres hwin
     simp only [Event.mark, Event.first]
     rcases choose_cases (cfg := cfg) (roll cfg s t1) k t2 t3 with ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ <;>
-      rw [hc] at hres hwin
-    · simp at hres
-    · simp only [passState] at hwin
-      split at hwin
-      · cases hwin
-        have := cfg.interval_pos
-        omega
-      · exact ⟨Nat.le_trans (h0.start_le w hwin) (Nat.le_trans he.2.1 he.2.2), roll_start hwin⟩
-    · simp at hres
-    · simp at hres
+      rw [hc] at hres hwin <;> try simp at hres
+    simp only [passState] at hwin
+    split at hwin
+    · cases hwin
+      have := cfg.interval_pos
+      omega
+    · exact ⟨Nat.le_trans (h0.start_le w hwin) (Nat.le_trans he.2.1 he.2.2), roll_start hwin⟩
 
 /-- Each pass counted in a window was made by a call that began less than an interval after the window opened, at a
 mark no earlier than its opening. -/
@@ -693,12 +656,10 @@ theorem step_key {s : State K} {c : Nat} {e : Event K}
     subst hk
     rw [step_call] at hpass
     simp only [Event.mark]
-    rcases choose_cases (cfg := cfg) (roll cfg s t1) k' t2 t3 with ⟨hc, -⟩ | ⟨hc, hgap, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩
-    · rw [hc] at hpass; exact absurd hpass.1 (by simp)
-    · have := hgap m (by rw [roll_lastPassed]; exact hm)
-      omega
-    · rw [hc] at hpass; exact absurd hpass.1 (by simp)
-    · rw [hc] at hpass; exact absurd hpass.1 (by simp)
+    rcases choose_cases (cfg := cfg) (roll cfg s t1) k' t2 t3 with ⟨hc, -⟩ | ⟨hc, hgap, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ <;>
+      rw [hc] at hpass <;> try simp [Record.passes] at hpass
+    have := hgap m (by rw [roll_lastPassed]; exact hm)
+    omega
 
 /-- A key's two passes with no drop of it between are an interval or more apart. -/
 theorem key_spaced {s : State K} {rs : List (Record K)} {c : Nat} (h : Reach cfg s rs c)
@@ -726,11 +687,9 @@ theorem step_capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg 
     simp only [Event.inOrder, decide_eq_true_eq] at he
     have h0 := h.rolled he.1
     rw [step_call] at hres ⊢
-    rcases choose_cases (cfg := cfg) (roll cfg s t1) k t2 t3 with ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, hp, -⟩
-    · rw [hc] at hres; simp at hres
-    · rw [hc] at hres; simp at hres
-    · rw [hc] at hres; simp at hres
-    · rw [hc]; exact h0.full hp
+    rcases choose_cases (cfg := cfg) (roll cfg s t1) k t2 t3 with ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, -⟩ | ⟨hc, hp, -⟩ <;>
+      rw [hc] at hres ⊢ <;> try simp at hres
+    exact h0.full hp
 
 /-- The cap refuses a call first only once its window holds all its passes. -/
 theorem capped_full {s : State K} {rs : List (Record K)} {c : Nat} (h : Reach cfg s rs c)
@@ -758,8 +717,7 @@ theorem passes_unless_full {s : State K} {rs : List (Record K)} {c : Nat} (h : R
     have := hover pre r post hrs hpass hpost
     omega
   · rw [hc]; simp
-  · rw [hc]; exact Or.inr (h0.full hp)
-  · rw [hc]; exact Or.inr (h0.full hp)
+  all_goals rw [hc]; exact Or.inr (h0.full hp)
 
 /-! ## The span bound is attained -/
 

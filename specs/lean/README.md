@@ -107,7 +107,8 @@ either `/`, as another host, and resolves `.` and `..` segments, percent-encoded
 `ScrapeDispatch.mergeContentTexts` joins the bodies of a consolidated path's agents into one. An OpenMetrics body ends
 with an `# EOF` line, which may appear only once, at the end, and has no empty line.
 
-- **`endsWithEofLine_iff`**: a body ends with an `# EOF` line exactly when its last line is `# EOF`. The merge once
+- **`endsWithEofLine_iff`**: a body ends with an `# EOF` line exactly when its last line is `# EOF`, as
+  `Exposition.endsWithEofLine`, which `holdsAnything` and the scrape-now summary ask too, finds it. The merge once
   looked for the end with `endsWith("# EOF")`, so a body whose last line only ended in `# EOF`, as a text-format
   `# HELP` line can, lost that text, and the merged text-format body ended with `# EOF`.
 - **`merge_spec`**, **`keep_spec`**, **`keep_prefix`**: no text is lost. The merge of two bodies or more is what it
@@ -118,10 +119,8 @@ with an `# EOF` line, which may appear only once, at the end, and has no empty l
 - **`merge_noEmptyLine`**: when no body has an empty line before the whitespace at its end, the merge adds none.
 - **`merge_one`**, **`merge_none`**: a single body comes back as it is, and bodies that are all empty give an empty one.
 
-`merge_eofLast` counts a line as `# EOF` with whitespace at its end too, as the merge counts a body's last line: the
-whitespace before a body's last `# EOF` line goes with it, the end of the line before it included, so a line `# EOF `
-just before it becomes `# EOF`. The model takes Kotlin's `Char.isWhitespace` as any test that holds of a newline and
-not of `F`.
+`merge_eofLast` counts a line `# EOF ` as an `# EOF` line, since the merge trims it to one when it comes just before a
+body's last. The model takes Kotlin's `Char.isWhitespace` as any test that holds of a newline and not of `F`.
 
 ### `PathGlobs`: the path patterns an auth identity loads
 
@@ -132,21 +131,16 @@ blank and `AgentValues.pathProblem` finds nothing in it to refuse. The model lea
 the proxy serves itself, as `pathGlobs` does.
 
 - **`pathGlob_refused`**: a pattern it refuses matches no path the proxy accepts. A blank pattern matches only the blank
-  path. Any other pattern it refuses for what `pathProblem` finds once each `?` is an `x`, and every path it matches has
-  that too:
-  - a character no path may hold is the pattern's own, since a path may hold `*` and `x`;
-  - a separator, encoded or not, is the pattern's own units, in a row;
-  - a dot segment is the pattern's own start, with no `*` or `?` in it, and it ends the pattern or comes before a `;`.
+  path, and any other it refuses for what `pathProblem` finds once each `?` is an `x`, which every path it matches has
+  too: the character, the separator, or the dot segment is the pattern's own.
 - **`pathGlob_loaded`**: a pattern it loads is its key, and matches a path the proxy accepts: its key with an `x` for
   each `?`, after a slash.
 - **`pathGlob_loads_iff`** and **`pathGlobs_ok_iff`**: so a pattern loads exactly when a path the proxy accepts matches
   it. `pathGlobs` gives every pattern's key exactly when each one loads, and fails otherwise.
 
-This model reads text as UTF-16 code units, as Kotlin does. A `?` matches one unit, while `pathCharacterProblem` decodes
-code points as `String.codePointAt` does, a high surrogate followed by a low one as one code point. It refuses some
-characters outside the Basic Multilingual Plane, such as U+E0001, a format character. The JVM's character classes are
-any tests for which `Classes.Facts` holds, as it does in Java: `x` and `*` are in none of them, and nor is any surrogate
-code point. The patterns match by `GlobMatch`'s rules, over code units.
+This model reads text as UTF-16 code units, as Kotlin does, and decodes code points as `String.codePointAt` does
+(`Model.lean` says why). The patterns match by `GlobMatch`'s glob rules (`GlobOver`), over code units. The JVM's
+character classes are any tests for which `Classes.Facts` holds, as it does in Java.
 
 ### `KeyedThrottle`: the throttle on lines a caller can cause
 
@@ -160,26 +154,24 @@ or more after it opened. `warnThrottled` asks it before every WARN a caller coul
 - **`span_passes`**: at most `2 · maxPassesPerInterval - 1` passes are made in any span of one interval, however the
   windows fall, since the windows are fixed, not sliding: one can end with its passes just before its interval is up,
   and the next open with as many at once. **`span_attained`**: at `forWarnings`' settings, a run makes 39 in one
-  minute, 19 at its 59th second and 20 at its 60th, as the KDoc now says, where it once read as 20.
+  minute, 19 at its 59th second and 20 at its 60th.
 - **`key_spaced`**: a key's two passes with no `forget` or eviction of it between are an interval or more apart.
 - **`capped_once`** and **`capped_full`**: the cap refuses first (`Admission.CAPPED`) at most one call a window, and
   only once the window holds all its passes; **`passes_unless_full`**: a call whose key's interval is over passes
   unless its window holds them all.
 
-The model takes a time as a number and each call's three reads of the clock, for the window, the key, and the pass's
-mark, in order, as the monitor and the monotonic `TimeSource` give them. It takes the map's eviction of its eldest key,
-and `forget`, as dropping any key at any time, which the theorems hold of all the same. The proof keeps one invariant
-over every run (`Inv`); for the span bound, the passes less than an interval before a pass are among the open window's
-and all but the first of the one before it, since that one made its passes no later than the open one opened, and
-those before it opened an interval or more before.
+The model takes each call's three reads of the clock in order, and the map's eviction of its eldest key, and `forget`,
+as dropping any key at any time, which the theorems hold of all the same (`Model.lean` and `Proof.lean` say more).
 
 ## Files
 
-Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`), with:
+Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`, and PathGlobs'
+GlobMatch's glob rules), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it follows.
-- `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against.
+- `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against, and
+  `PathGlobs`' too.
 - `<Name>.lean`: the library's root, which pins the theorems' axioms.
 
 ## Keeping the Models in Step

@@ -53,6 +53,28 @@ class ExpositionTest : StringSpec() {
       Exposition.firstNonBlank("", 0, 0) shouldBe 0
     }
 
+    // ==================== endsWithEofLine ====================
+
+    "endsWithEofLine should be whether the last line is # EOF alone" {
+      Exposition.endsWithEofLine("# EOF").shouldBeTrue()
+      Exposition.endsWithEofLine("up 1\n# EOF").shouldBeTrue()
+      Exposition.endsWithEofLine("up 1\r\n# EOF").shouldBeTrue()
+      Exposition.endsWithEofLine("").shouldBeFalse()
+      Exposition.endsWithEofLine("EOF").shouldBeFalse()
+      Exposition.endsWithEofLine("up 1\n# EOF\n").shouldBeFalse()
+      Exposition.endsWithEofLine("up 1\n  # EOF").shouldBeFalse()
+      // A HELP text may end in the marker's characters, which don't end the body.
+      Exposition.endsWithEofLine("# HELP jobs Jobs that read # EOF").shouldBeFalse()
+    }
+
+    "endsWithEofLine should look only before its end" {
+      val text = "up 1\n# EOF\n  "
+
+      Exposition.endsWithEofLine(text, 10).shouldBeTrue()
+      Exposition.endsWithEofLine(text, 9).shouldBeFalse()
+      Exposition.endsWithEofLine(text, 3).shouldBeFalse()
+    }
+
     // ==================== commentFamily ====================
 
     "HELP, TYPE, and UNIT lines should open the family they name" {

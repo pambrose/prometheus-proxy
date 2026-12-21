@@ -819,14 +819,14 @@ Five support helpers also live here (not test classes themselves):
   the bodies a merge leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape request
   carries its `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization
   header sent without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; `holdsAnything` says,
-  reading a body in place, what trimming a copy of it would; and `mergeResponseResults` and `mergeContentTexts` pick the
-  merged status and content type, the format served the first OK body's that holds anything, merge only the bodies in
-  the format served, keep one `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated
-  path gets a forward span under the scrape's, carried in its own request, a forward that timed out or found its agent
-  gone ends as an error tagged with how, a scrape without a trace gets none and sends none, and a forward span shows the
-  agent's name cut and escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't parse,
-  or a body past `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats at
-  DEBUG, and never at ERROR
+  reading a body in place, what trimming a copy of it and taking off a last `# EOF` line would; and
+  `mergeResponseResults` and `mergeContentTexts` pick the merged status and content type, the format served the first OK
+  body's that holds anything, merge only the bodies in the format served, keep one `# EOF` at the end, and add no blank
+  line for a failed agent; each agent of a consolidated path gets a forward span under the scrape's, carried in its own
+  request, a forward that timed out or found its agent gone ends as an error tagged with how, a scrape without a trace
+  gets none and sends none, and a forward span shows the agent's name cut and escaped; and a result the proxy can't
+  serve as sent, a status, a content type that doesn't parse, or a body past `maxUnzippedContentSizeMBytes`, is warned
+  of once a minute for each kind and path, the repeats at DEBUG, and never at ERROR
 - **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access;
   a live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not
   a repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path
@@ -1217,11 +1217,12 @@ Five support helpers also live here (not test classes themselves):
   still the frame's first tag, when the page already shows the table, as the Paths view's push does, while the Agents
   view's carries its regions whatever it is told
 - **ScrapeSummaryTest** (`dashboard/`) — a scrape-now's summary: status, outcome, time, size, content type, families,
-  samples, and `# EOF`; families and samples counted as the agent's metric filter reads them: a quoted name whole, a
-  tab after the keyword, a HELP or UNIT line with no TYPE, an indented comment, and lines split at line feeds alone; an
-  OpenMetrics body counted and a protobuf one not, and said not to be text (`isText`); a consolidated path's agents
-  merged as Prometheus sees them; a failure's reason cut and escaped; a long body cut at its last line break, or short
-  of a surrogate pair with none; and control characters escaped but for line breaks, tabs, and carriage returns
+  samples, and `# EOF`, a last line that only ends in it, or is indented, not counted; families and samples counted as
+  the agent's metric filter reads them: a quoted name whole, a tab after the keyword, a HELP or UNIT line with no TYPE,
+  an indented comment, and lines split at line feeds alone; an OpenMetrics body counted and a protobuf one not, and said
+  not to be text (`isText`); a consolidated path's agents merged as Prometheus sees them; a failure's reason cut and
+  escaped; a long body cut at its last line break, or short of a surrogate pair with none; and control characters
+  escaped but for line breaks, tabs, and carriage returns
 - **ScrapeNowTest** (`dashboard/`) — scrape-now with its scrape stood in for: the summary and the activity feed's line
   naming the browser; a path not registered, without an agent, or on a proxy not running refused, and one with a slash
   left after its leading one refused as not registered, never scraped; a path at most once a cooldown; at most a few
@@ -1578,11 +1579,12 @@ Three support helpers also live here (not test classes themselves):
   config's value stays, and keeps every other variable's empty or blank value
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
-  nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,
-  TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all, and on
-  nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with `#`;
-  `familyComment` gives a TYPE line's type with its family, and a HELP or UNIT line's none; and `unquote` unescapes a
-  backslash, a quote, and a line feed, and returns null for a quote its range doesn't close
+  nothing else; `firstNonBlank` finds a line's first token within its range; `endsWithEofLine` finds a last line of
+  `# EOF` alone, before its end, and not one that only ends in it or is indented; `commentFamily` opens a family on a
+  HELP, TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all,
+  and on nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with
+  `#`; `familyComment` gives a TYPE line's type with its family, and a HELP or UNIT line's none; and `unquote` unescapes
+  a backslash, a quote, and a line feed, and returns null for a quote its range doesn't close
 - **JulToSlf4jTest** — the bridge the fat JARs' launchers install from java.util.logging, which gRPC logs through,
   to SLF4J (`routeJulToSlf4j`): a java.util.logging record reaches Logback at its level, in place of the console
   handler a JVM starts with, and a second call installs no second bridge

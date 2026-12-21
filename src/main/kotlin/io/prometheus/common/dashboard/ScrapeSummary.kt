@@ -116,11 +116,8 @@ internal data class ScrapeSummary(
     }
 
     // Whether the body's last line is the OpenMetrics end marker, without copying a body of several MB to trim it.
-    private fun endsWithEof(text: String): Boolean {
-      val end = text.indexOfLast { !it.isWhitespace() } + 1
-      val marker = Exposition.EOF_MARKER
-      return end >= marker.length && text.regionMatches(end - marker.length, marker, 0, marker.length)
-    }
+    private fun endsWithEof(text: String): Boolean =
+      Exposition.endsWithEofLine(text, text.indexOfLast { !it.isWhitespace() } + 1)
   }
 }
 
