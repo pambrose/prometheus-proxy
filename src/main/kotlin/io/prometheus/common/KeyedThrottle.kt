@@ -18,10 +18,14 @@ import kotlin.time.TimeSource
  * ordered by when each was last asked about, and forgets the least recent once a new key would pass the cap. A key it
  * has forgotten passes again as a new one would, so the cap should exceed the keys expected within an [interval].
  *
- * Bounded however many keys pass, too: at most [maxPassesPerInterval] keys, all together, pass within one [interval],
+ * Bounded however many keys pass, too: at most [maxPassesPerInterval] keys, all together, pass in each window, which
+ * opens at the first pass after the last window ended and ends at the first call an [interval] or more after it opened,
  * so a caller who picks a fresh key for every call, such as a client rotating through IPv6 addresses, still passes only
- * that many times (December 4 audit, #12). A key refused for the cap passes later, once a new interval starts. The
- * first key the cap refuses in an interval is told apart ([Admission.CAPPED]), so a caller can say the rest go unsaid.
+ * that many times a window (December 4 audit, #12). The windows are fixed, not sliding: one can end with its passes
+ * just before its [interval] is up and the next open with as many at once, so up to twice [maxPassesPerInterval], less
+ * one, pass within one [interval]; `specs/lean` proves both bounds. A key refused for the cap passes later, once a new
+ * window opens. The first key the cap refuses in a window is told apart ([Admission.CAPPED]), so a caller can say the
+ * rest go unsaid.
  *
  * Thread-safe. Every access takes the throttle's own monitor, which is a leaf: nothing else is called while it is held,
  * so a caller holding another lock may call [tryAcquire].
@@ -124,8 +128,8 @@ internal class KeyedThrottle<K : Any>(
 
     /**
      * The throttle for a log line a caller can cause on every call it makes, with [warnThrottled]: each key once a
-     * minute, and twenty keys a minute in all, so a caller who changes its key, its address or the path it names,
-     * can't earn fresh lines (December 4 audit, #12).
+     * minute, and twenty keys in all a window of a minute, 39 at most within any one minute, so a caller who changes
+     * its key, its address or the path it names, can't earn fresh lines (December 4 audit, #12).
      */
     fun <K : Any> forWarnings(timeSource: TimeSource = TimeSource.Monotonic): KeyedThrottle<K> =
       KeyedThrottle(1.minutes, MAX_WARNED_KEYS, timeSource, MAX_WARNINGS_PER_MINUTE)

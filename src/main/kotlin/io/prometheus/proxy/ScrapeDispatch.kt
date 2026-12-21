@@ -148,10 +148,10 @@ internal object ScrapeDispatch {
     if (nonEmpty.size == 1) return nonEmpty[0].contentText
 
     val trimmed = nonEmpty.map { it.contentText.trimEnd() }
-    val hasEof = trimmed.any { it.endsWith(Exposition.EOF_MARKER) }
+    val hasEof = trimmed.any { it.endsWithEofLine() }
     // A body that is "# EOF" alone, from an empty registry or a filter that dropped every family, or whitespace alone,
     // is empty here, and joining it would leave a blank line, which OpenMetrics forbids (November 26 #7).
-    val stripped = trimmed.map { it.removeSuffix(Exposition.EOF_MARKER).trimEnd() }.filter { it.isNotEmpty() }
+    val stripped = trimmed.map { it.withoutEofLine().trimEnd() }.filter { it.isNotEmpty() }
     val joined = stripped.joinToString("\n")
     return when {
       !hasEof -> joined
@@ -543,6 +543,13 @@ internal object ScrapeDispatch {
       }
   }
 }
+
+// Whether this body's last line is "# EOF" alone, as OpenMetrics ends one, for ScrapeDispatch.mergeContentTexts; a line
+// that only ends in it, as a HELP text may, is no end, and the merge once cut it off.
+private fun String.endsWithEofLine(): Boolean = this == Exposition.EOF_MARKER || endsWith("\n${Exposition.EOF_MARKER}")
+
+// This body without its last line when that line is "# EOF" alone.
+private fun String.withoutEofLine(): String = if (endsWithEofLine()) dropLast(Exposition.EOF_MARKER.length) else this
 
 /**
  * Who asked for a scrape, which the agent is told: Prometheus, through the scrape route, or someone at the dashboard,

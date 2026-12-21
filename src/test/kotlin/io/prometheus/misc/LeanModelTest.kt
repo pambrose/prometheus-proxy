@@ -109,6 +109,19 @@ class LeanModelTest : StringSpec() {
         |}
         """.trimMargin()
     }
+
+    "an extension function is copied by its receiver and name" {
+      val source =
+        """
+        |object Outer {
+        |  private fun String.trimmed(): String = trim()
+        |
+        |  private fun trimmed(): Int = 0
+        |}
+        """.trimMargin().lines()
+
+      functionText(source, "String.trimmed") shouldBe "private fun String.trimmed(): String = trim()"
+    }
   }
 
   private data class KotlinCopy(
@@ -121,9 +134,9 @@ class LeanModelTest : StringSpec() {
   companion object {
     private const val LEAN_DIR = "specs/lean"
 
-    // A copy's comment: its source file and function on the opening line, then the function, then `-/` on a line of
-    // its own.
-    private val COPY = Regex("""/- kotlin: (\S+) (\w+)\n(.*?)\n-/""", RegexOption.DOT_MATCHES_ALL)
+    // A copy's comment: its source file and function on the opening line, an extension function named with its
+    // receiver, as `String.trimmed`, then the function, then `-/` on a line of its own.
+    private val COPY = Regex("""/- kotlin: (\S+) ([\w.]+)\n(.*?)\n-/""", RegexOption.DOT_MATCHES_ALL)
 
     // The Lean files, leaving out Lake's build directory
     private fun leanFiles(): List<File> =

@@ -1354,6 +1354,48 @@ class ScrapeDispatchTest : StringSpec() {
       merged.trimEnd().endsWith("# EOF") shouldBe true
     }
 
+    // Only a line that is "# EOF" alone ends an OpenMetrics body. A text-format body whose last line only ended in it,
+    // as a HELP text can, lost that text to the merge, which then ended the text-format body with an "# EOF".
+    "mergeContentTexts should keep a last line that only ends in # EOF" {
+      val results = [
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\n",
+          fetchDuration = 10.milliseconds,
+        ),
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = "metric_c 2.0\n",
+          fetchDuration = 10.milliseconds,
+        ),
+      ]
+
+      ScrapeDispatch.mergeContentTexts(results) shouldBe
+        "metric_a 1.0\n# HELP metric_b Jobs that read # EOF\nmetric_c 2.0"
+    }
+
+    // An OpenMetrics body's "# EOF" line ends it after a CRLF as after a LF.
+    "mergeContentTexts should strip an # EOF line that follows a CRLF" {
+      val results = [
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = "metric_a 1.0\r\n# EOF\r\n",
+          fetchDuration = 10.milliseconds,
+        ),
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = "metric_b 2.0\n# EOF\n",
+          fetchDuration = 10.milliseconds,
+        ),
+      ]
+
+      ScrapeDispatch.mergeContentTexts(results) shouldBe "metric_a 1.0\nmetric_b 2.0\n# EOF"
+    }
+
     // ==================== Bug #14: Trailing Whitespace Inconsistency in mergeContentTexts ====================
 
     // Bug #14: When merging content from multiple agents, lines ending with "# EOF" had

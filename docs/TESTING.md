@@ -155,11 +155,12 @@ them out of `./gradlew test`, `make tests`, and the CI build, as it leaves out t
 `common/Load.kt`; see Load Tests below). `make lincheck-tests` runs them (`-PkotestTags=Lincheck`), and so do `make
 all-tests` and the manual **Lincheck** workflow in GitHub Actions; tag any new Lincheck spec the same way. The TLA+
 specs are not tests but models of the design, checked by `make tla-checks`, which CI runs on every pull request;
-`specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that six functions (the auth path glob matcher,
-the dashboards' client address, the relay's message packing and its activity feed, the path map's index and charges, and
-the login's return page) do what their KDocs say for every input, are checked by `make lean-checks`, which needs elan
-and which `make all-tests` runs but CI doesn't; `LeanModelTest` keeps each model's copies of the Kotlin in step with the
-source. `specs/lean/README.md` describes them.
+`specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that nine functions (the auth path glob matcher,
+the dashboards' client address, the relay's message packing and its activity feed, the path map's index and charges, the
+login's return page, a consolidated path's merge, the startup check of the auth path patterns, and the warnings
+throttle) do what their KDocs say for every input, are checked by `make lean-checks`, which needs elan and which `make
+all-tests` runs but CI doesn't; `LeanModelTest` keeps each model's copies of the Kotlin in step with the source.
+`specs/lean/README.md` describes them.
 
 Keep MockK out of the Lincheck specs. To mock a final class, MockK rewrites the bytecode of that class and its
 superclasses, `Object`'s methods included, for the rest of the JVM, and routes every `equals()` and exception
@@ -1968,9 +1969,10 @@ These support helpers also live here (not test classes themselves):
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, and those they call whose
-  work it builds in, each between `/- kotlin: <source> <function>` and `-/`, and each copy is the function as its source
-  has it, every overload of its name, from its `fun` line to the brace that closes it, or, for an expression body, to
-  its last line, so the proofs are of what the proxy and agent run; every model holds a copy
+  work it builds in, each between `/- kotlin: <source> <function>` and `-/`, an extension function named with its
+  receiver (`String.hasSeparator`), and each copy is the function as its source has it, every overload of its name, from
+  its `fun` line to the brace that closes it, or, for an expression body, to its last line, so the proofs are of what
+  the proxy and agent run; every model holds a copy
 - **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
   `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
   `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or
