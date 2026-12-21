@@ -643,13 +643,14 @@ or one a chain of listed proxies vouches for, and a range holds only its block),
 change is refused for its feed), `PathEntries.store` (the waiting index stays exact, and each identity is charged what
 its lists hold), `DashboardServer.safeNext` (a login sends a browser only to a page of the site),
 `ScrapeDispatch.mergeContentTexts` (a consolidated path's merge loses no text and ends with one `# EOF` line at most),
-`AgentAuthManager.pathGlobs` (it refuses a pattern exactly when no path of a form the proxy accepts matches it), and
-`KeyedThrottle.admit` (at most `maxPassesPerInterval` passes a window, and twice that, less one, within any interval).
-Each model, `<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each function it models and of
-each callee whose work it builds in, which `LeanModelTest` fails on when it isn't the source's, so a change to one of
-them needs the copy, the model, and the proof brought along: run `make lean-checks`, which needs elan (it installs the
-toolchain `specs/lean/lean-toolchain` pins) and which `make all-tests`, and so `make release`, runs, but CI doesn't.
-`specs/lean/README.md` has the details.
+`AgentAuthManager.pathGlobs` (it refuses a pattern exactly when no path of a form the proxy accepts matches it, and
+`AgentIdentity.isAuthorized`, running the matcher over UTF-16 code units, lets an identity register exactly what its
+patterns match), and `KeyedThrottle.admit` (at most `maxPassesPerInterval` passes a window, and twice that, less one,
+within any interval). Each model, `<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each
+function it models and of each callee whose work it builds in, which `LeanModelTest` fails on when it isn't the
+source's, so a change to one of them needs the copy, the model, and the proof brought along: run `make lean-checks`,
+which needs elan (it installs the toolchain `specs/lean/lean-toolchain` pins) and which `make all-tests`, and so
+`make release`, runs, but CI doesn't. `specs/lean/README.md` has the details.
 
 What embedders get from Maven Central is checked by a Maven build, not a Gradle one: `make consumer-check` (CI's `consumer-check` job, which `RELEASE_REQUIRED_JOBS` lists) publishes to the local Maven repository at a throwaway `-consumer-check-SNAPSHOT` version and builds `etc/consumer-check` against it. It fails unless the website's embedded-agent examples compile, Maven resolves Jackson, every netty-tcnative native, Netty, protobuf, and every Prometheus Java client module at the catalog's versions, no Logback resolves (for the agent alone, or with the Ktor plugin or the Spring Boot starter), and no jar carries a `logback.xml`; it resolves and compiles the examples as a project that depends only on the agent. So a type a public class exposes goes in `api(...)`, a pin an embedder needs is declared directly (Maven ignores a dependency's BOM imports, and a classifier jar is its own artifact), a resource only the fat JARs need goes in `src/shadow/resources`, as `logback.xml` does, and a dependency only they need in `standaloneRuntimeOnly`, as Logback does, which `Utils.setLogLevel` reaches only through `LogbackLevels`, once it has found Logback on the classpath. The fat JARs' launchers (`ProxyLauncher`, `AgentLauncher`) install the java.util.logging bridge (`routeJulToSlf4j`), so gRPC's lines reach Logback; an embedded agent never does, its app's java.util.logging being the app's.
 

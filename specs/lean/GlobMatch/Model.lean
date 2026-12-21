@@ -7,9 +7,9 @@ import GlobMatch.Spec
 same order, and the same last loop over the glob's trailing stars. Kotlin's copy is below, as the source has it;
 `LeanModelTest` fails when the two differ, so a change to the Kotlin needs this model, and then the proof, to follow it.
 
-Kotlin indexes a `String` by UTF-16 code unit and Lean's `String.toList` gives code points, but neither the model nor
-the proof looks at what a character is beyond whether it's a `*` or a `?`, so the theorems hold of the Kotlin over its
-code units as they do here over a `List Char`.
+The model and the proof take the alphabet, and its star and question mark, as parameters, since neither looks at what a
+character is beyond whether it's one of those two. `globMatches` below runs the model over Lean's `Char`s, code points,
+and `PathGlobs.globMatches` over UTF-16 code units, as Kotlin indexes a `String`.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/AgentAuthManager.kt globMatches
@@ -78,45 +78,54 @@ def backtrack (s : State) : Step :=
   | some star => .next { s with g := star + 1, t := s.starEnd + 1, starEnd := s.starEnd + 1 }
   | none => .fail
 
+section Over
+
+variable {α : Type} [DecidableEq α]
+
 /-- One pass of the loop's body, `c` being `text[t]`. `glob[s.g]?` is `none` where Kotlin's `g < glob.length` is
 false. -/
-def step (glob : List Char) (s : State) (c : Char) : Step :=
+def step (star quest : α) (glob : List α) (s : State) (c : α) : Step :=
   match glob[s.g]? with
   | none => backtrack s
   | some p =>
-    if p = '*' then .next { s with star := some s.g, g := s.g + 1, starEnd := s.t }
-    else if charMatches p c then .next { s with g := s.g + 1, t := s.t + 1 }
+    if p = star then .next { s with star := some s.g, g := s.g + 1, starEnd := s.t }
+    else if charMatchesOver quest p c then .next { s with g := s.g + 1, t := s.t + 1 }
     else backtrack s
 
 /-- The last loop: the glob index past the stars from `g` on. -/
-def skipStars (glob : List Char) (g : Nat) : Nat :=
-  if h : glob[g]? = some '*' then
+def skipStars (star : α) (glob : List α) (g : Nat) : Nat :=
+  if h : glob[g]? = some star then
     have : g < glob.length := (List.getElem?_eq_some_iff.mp h).1
-    skipStars glob (g + 1)
+    skipStars star glob (g + 1)
   else g
 termination_by glob.length - g
 
 /-- What the function returns once the text is used up. -/
-def finish (glob : List Char) (g : Nat) : Bool := skipStars glob g == glob.length
+def finish (star : α) (glob : List α) (g : Nat) : Bool := skipStars star glob g == glob.length
 
 /-- The `while (t < text.length)` loop, given `fuel` tests of its condition: `none` when that isn't enough, which
 `Proof.run_finishes` shows never happens with `fuel glob text`. -/
-def run (glob text : List Char) : Nat → State → Option Bool
+def run (star quest : α) (glob text : List α) : Nat → State → Option Bool
   | 0, _ => none
   | fuel + 1, s =>
     match text[s.t]? with
-    | none => some (finish glob s.g)
+    | none => some (finish star glob s.g)
     | some c =>
-      match step glob s c with
-      | .next s' => run glob text fuel s'
+      match step star quest glob s c with
+      | .next s' => run star quest glob text fuel s'
       | .fail => some false
 
 /-- Enough tests of the loop's condition for any glob and text: `Proof.run_finishes`. -/
-def fuel (glob text : List Char) : Nat := (text.length + 1) * (glob.length + 1)
+def fuel (glob text : List α) : Nat := (text.length + 1) * (glob.length + 1)
+
+/-- The matcher over any alphabet, with `star` and `quest` its `*` and `?`. -/
+def globMatchesOver (star quest : α) (glob text : List α) : Bool :=
+  (run star quest glob text (fuel glob text) State.init).getD false
+
+end Over
 
 /-- The model of `AgentAuthManager.globMatches`. -/
-def globMatches (glob text : String) : Bool :=
-  (run glob.toList text.toList (fuel glob.toList text.toList) State.init).getD false
+def globMatches (glob text : String) : Bool := globMatchesOver '*' '?' glob.toList text.toList
 
 -- Cases `AgentAuthManagerTest` names, run on the model.
 #guard globMatches "team_a_*" "team_a_metrics"

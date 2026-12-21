@@ -31,10 +31,10 @@ All notable changes to this project are documented in this file.
   no change of it is refused; that the path map's waiting index stays exact and each identity is charged what its
   waiting lists hold; that a login sends a browser only to a page of the site; that a consolidated path's merged
   response loses no text and keeps at most one `# EOF` line, at its end; that the startup check of `proxy.auth` path
-  patterns refuses exactly those no path the proxy accepts can match; and that the warnings throttle passes at most its
-  cap's keys a window, and twice that, less one, within any minute. `make lean-checks` checks them, and `make all-tests`
-  and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin function and a
-  model's copy of it differ
+  patterns refuses exactly those no path the proxy accepts can match, and an identity may register exactly the paths its
+  patterns match; and that the warnings throttle passes at most its cap's keys a window, and twice that, less one,
+  within any minute. `make lean-checks` checks them, and `make all-tests` and `make release` run it, so a release needs
+  elan installed; `LeanModelTest` fails when a Kotlin function and a model's copy of it differ
 
 ### Dependencies
 

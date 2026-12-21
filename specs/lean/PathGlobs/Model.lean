@@ -1,4 +1,4 @@
-import GlobMatch.Spec
+import GlobMatch.Model
 
 /-!
 # The path patterns an auth identity loads
@@ -25,8 +25,9 @@ Character.isSpaceChar(ch)` on the JVM. Kotlin's `contains("%2f", ignoreCase = tr
 of `f`, and likewise for `%5c` and `%2e`: the only characters whose case Kotlin folds to `f`'s, `c`'s, or `e`'s are
 each letter's own two.
 
-The patterns match by `GlobMatch`'s rules (`Glob` below), over code units, as `AgentAuthManager.globMatches` compares
-them, which `GlobMatch` proves it follows: its proof looks at a character only to ask whether it's `*` or `?`.
+The patterns match by `GlobMatch`'s rules (`Glob` below), over code units. `AgentIdentity.isAuthorized` compares a
+path's key with each pattern `pathGlobs` loaded through `AgentAuthManager.globMatches`, whose model `GlobMatch` gives,
+and proves, over any alphabet; `globMatches` below runs it over code units, as Kotlin does.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/AgentAuthManager.kt pathGlobs
@@ -335,6 +336,14 @@ def pathGlobs (j : Classes) (globs : List Text) : Except Problem (List Text) := 
 proves the matcher follows, over code units. -/
 scoped notation "Glob" => GlobMatch.GlobOver star quest
 
+/-- `AgentAuthManager.globMatches` as Kotlin runs it, over code units: `GlobMatch`'s model, with `*` and `?` as units -/
+def globMatches (glob text : Text) : Bool := GlobMatch.globMatchesOver star quest glob text
+
+/-- `AgentIdentity.isAuthorized`, given the keys `pathGlobs` loaded -/
+def isAuthorized (keys : List Text) (path : Text) : Bool :=
+  let key := removePrefix path
+  keys.isEmpty || keys.any (globMatches · key)
+
 /-! Cases from `AgentAuthManagerTest`, over Java's character classes as far as these reach. -/
 
 def jvm : Classes where
@@ -378,5 +387,10 @@ def utf16 (s : String) : Text :=
 #guard !accepts jvm (utf16 "/") && !accepts jvm (utf16 "/ ") && accepts jvm (utf16 "/metrics")
 #guard pathGlobs jvm [utf16 "/ok_*", utf16 "team a"] |>.toOption |>.isNone
 #guard (pathGlobs jvm [utf16 "/ok_*", utf16 "metrics"]).toOption == some [utf16 "ok_*", utf16 "metrics"]
+#guard isAuthorized [] (utf16 "/anything")
+#guard isAuthorized [utf16 "team_a_*"] (utf16 "/team_a_metrics")
+#guard !isAuthorized [utf16 "team_a_*"] (utf16 "/team_b_metrics")
+#guard isAuthorized [utf16 "team_a_*", utf16 "metrics"] (utf16 "metrics")
+#guard !isAuthorized [utf16 "team_?"] (utf16 "/team_ab")
 
 end PathGlobs

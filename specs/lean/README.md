@@ -25,6 +25,10 @@ under a minute once the toolchain is installed. `make all-tests` runs them, and 
   linearly with the path. The regex the matcher replaced backtracked through every placement of every star and took
   about 9 seconds for `*_*_*_*_metrics` on a 512-character path (October #22).
 
+The model and the proof take the alphabet and its `*` and `?` as parameters (`globMatchesOver_iff`), since neither looks
+at a character beyond asking whether it's one of the two: `globMatches_iff` runs them over Lean's characters, and
+`PathGlobs` over UTF-16 code units, as Kotlin indexes a `String`.
+
 The proof follows the argument in the function's KDoc. Once the loop passes a `*`, nothing before it needs another
 look: the glob matches the text exactly when the glob from its last `*` matches the text from where that star's run
 ends (`starEnd`), and the characters between the star and `g` have matched the text's between `starEnd` and `t` one for
@@ -137,6 +141,10 @@ the proxy serves itself, as `pathGlobs` does.
   each `?`, after a slash.
 - **`pathGlob_loads_iff`** and **`pathGlobs_ok_iff`**: so a pattern loads exactly when a path the proxy accepts matches
   it. `pathGlobs` gives every pattern's key exactly when each one loads, and fails otherwise.
+- **`globMatches_iff`**, **`isAuthorized_iff`**, and **`pathGlobs_ok_iff_matches`**: end to end, `GlobMatch`'s matcher,
+  run over code units, follows the glob rules, so `AgentIdentity.isAuthorized` lets an identity register a path exactly
+  when it has no patterns or one of them matches the path's key, and `pathGlobs` loads an identity's patterns exactly
+  when the matcher matches each key it loads with a path the proxy accepts.
 
 This model reads text as UTF-16 code units, as Kotlin does, and decodes code points as `String.codePointAt` does
 (`Model.lean` says why). The patterns match by `GlobMatch`'s glob rules (`GlobOver`), over code units. The JVM's
@@ -166,7 +174,7 @@ as dropping any key at any time, which the theorems hold of all the same (`Model
 ## Files
 
 Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`, and PathGlobs'
-GlobMatch's glob rules), with:
+GlobMatch's glob rules, matcher, and proof), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it follows.
@@ -187,4 +195,5 @@ proof checks again.
 Kotlin indexes a `String` by UTF-16 code unit, and all the models but `PathGlobs`' read text as a `List Char` of code
 points. Their characters, `*`, `?`, `/`, `\`, `%`, `.`, `# EOF`'s, and the controls and whitespace `safeNext` refuses,
 are all in the Basic Multilingual Plane, one code unit each, so the theorems hold of the Kotlin over its code units as
-they do of the models. `PathGlobs` reads code units, since what it proves turns on them.
+they do of the models. `PathGlobs` reads code units, since what it proves turns on them, and runs `GlobMatch`'s matcher
+over them.
