@@ -1967,10 +1967,10 @@ These support helpers also live here (not test classes themselves):
   CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
-- **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, each between `/- kotlin:
-  <source> <function>` and `-/`, and each copy is the function as its source has it, every overload of its name, from
-  its `fun` line to the brace that closes it, or, for an expression body, to its last line, so the proofs are of what
-  the proxy and agent run; every model holds a copy
+- **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, and those they call whose
+  work it builds in, each between `/- kotlin: <source> <function>` and `-/`, and each copy is the function as its source
+  has it, every overload of its name, from its `fun` line to the brace that closes it, or, for an expression body, to
+  its last line, so the proofs are of what the proxy and agent run; every model holds a copy
 - **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
   `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
   `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or

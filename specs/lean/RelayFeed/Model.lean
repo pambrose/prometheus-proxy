@@ -16,6 +16,13 @@ removed paths, and the settings set, are any numbers. `holdFeed` keeps as many o
 room for, which the model takes as any number. `RelayCodec.MAX_FEED`, the most `full` sends, and `RelayLimits.FEED`, the
 most the proxy keeps, are `cap`. The feed's change count, which `feedChange` compares, is whether the feed changed; the
 head too large for a change, which sends a full state, is any test.
+
+It copies too the functions whose work it builds in: `remember`, which makes the feed sent the one the next change is
+compared with; `RelayCodec.activity`, which encodes each entry, and `heldActivityOf`, which holds one for each of the
+first `RelayLimits.FEED`; `applyPart`, which hands a full state's start to `start` and a change to `change`; `end`,
+which shows the state the start built; and `takeChange`, which takes a change's feed, which only `holdFeed` writes. It
+leaves out `apply`'s refusal of an update past `RelayCodec.MAX_MESSAGE_BYTES`, which the agent keeps its messages
+within, so the refusals it follows are the feed's own.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt full
@@ -141,6 +148,49 @@ private fun activityChange(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt remember
+private fun remember(
+  feed: List<AgentActivityEntry>,
+  changeCount: Long,
+  compared: Map<String, RelayPath>,
+) {
+  sentPaths = compared
+  sentActivity = feed
+  sentChangeCount = changeCount
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayCodec.kt activity
+fun activity(entries: List<AgentActivityEntry>): List<RelayActivityEntry> =
+  entries.map { entry ->
+    relayActivityEntry {
+      atMillis = entry.at.toEpochMilliseconds()
+      kind = entry.kind.name
+      paths.addAll(entry.paths.map(::cut))
+      count = entry.count
+      detail = cut(entry.detail)
+      group = cut(entry.group)
+      pathCount = entry.pathCount
+    }
+  }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt applyPart
+private fun applyPart(update: DashboardUpdate): Boolean =
+  when (update.updateOneOfCase) {
+    DashboardUpdate.UpdateOneOfCase.START -> start(update.start)
+
+    DashboardUpdate.UpdateOneOfCase.PATHS -> paths(update.paths)
+
+    DashboardUpdate.UpdateOneOfCase.END -> end()
+
+    DashboardUpdate.UpdateOneOfCase.CHANGE -> change(update.change)
+
+    // A reply to a Scrape now, or no update, which others read.
+    else -> true
+  }
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt start
 private fun start(start: RelayStart): Boolean {
   if (!start.hasHeader()) return false
@@ -160,6 +210,16 @@ private fun start(start: RelayStart): Boolean {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt end
+private fun end(): Boolean {
+  val state = building ?: return false
+  building = null
+  current = state
+  publish(state)
+  return true
+}
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt change
 private fun change(change: RelayChange): Boolean {
   val state = current
@@ -169,6 +229,23 @@ private fun change(change: RelayChange): Boolean {
   if (feed != null && feed.tailFrom > state.sentFeed) return false
   if (takeChange(state, change, feed)) publish(state)
   return true
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt takeChange
+private fun takeChange(
+  state: State,
+  change: RelayChange,
+  feed: RelayActivityChange?,
+): Boolean {
+  var removed = false
+  for (path in change.removedPathsList) {
+    if (state.remove(path)) removed = true
+  }
+  val rowCut = takeHeader(state, change)
+  feed?.also { takeFeed(state, it, rowCut) }
+  val held = put(state, change.pathsList, rowCut)
+  return removed || held || change.hasHeader() || feed != null
 }
 -/
 
@@ -235,6 +312,25 @@ fun holdFeed(
       else -> null
     }
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayDecoder.kt heldActivityOf
+fun heldActivityOf(
+  protos: List<RelayActivityEntry>,
+  cut: RelayCut,
+): List<RelayActivityEntry> =
+  protos.take(RelayLimits.FEED).map {
+    // A fresh message, never the agent's, so a field this proxy doesn't know can't be held.
+    RelayActivityEntry.newBuilder()
+      .setAtMillis(cut.instant(it.atMillis).toEpochMilliseconds())
+      .setKind(cut.field(it.kind))
+      .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::path))
+      .setCount(it.count)
+      .setDetail(cut.text(it.detail))
+      .setGroup(cut.field(it.group))
+      .setPathCount(it.pathCount)
+      .build()
+  }
 -/
 
 namespace RelayFeed

@@ -6,9 +6,9 @@ import RelayFeed.Model
 
 * `activityChange_spec`: a change sends either a feed whole, from its start, with no run, or its new lines over a run
   of the feed last sent, which starts inside that feed and is as long as the change says.
-* `relay_roundTrip`: from the full state a stream opens with, through any updates, the proxy refuses no change, and
-  the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
-  as the proxy's budgets have room for, all of it when they have room for that many entries.
+* `relay_roundTrip`: from the full state a stream opens with, through any updates, the proxy refuses no change for its
+  feed, and the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of
+  its start as the proxy's budgets have room for, all of it when they have room for that many entries.
 
 Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
 `RelayLimits.FEED` (`full_limit`, `changes_limit`).
@@ -284,7 +284,7 @@ theorem run_roundTrip {size : α → Nat} {cap : Nat} :
     simp only [run, step, hc', Option.map_some, Option.bind_some]
     exact hrun
 
-/-- From the full state a stream opens with, through any updates, the proxy refuses no change, and its feed is the
+/-- From the full state a stream opens with, through any updates, the proxy refuses no change for its feed, which is the
 agent's as the agent last sent it: as long, and as much of its start as its budgets have room for; all of it when they
 have room for that many entries. -/
 theorem relay_roundTrip (size : α → Nat) (cap : Nat) (snapshot : List α) (budget room : Nat)

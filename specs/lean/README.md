@@ -66,9 +66,9 @@ feed last sent that it keeps; `RelayCopy` applies them on the proxy.
 
 - **`activityChange_spec`**: a change sends a feed whole, from its start, or its new lines over a run that starts inside
   the feed last sent and is as long as the change says.
-- **`relay_roundTrip`**: from the full state a stream opens with, through any updates, the proxy refuses no change, and
-  the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much of its start
-  as the proxy's budgets have room for, all of it when they have room for that many entries.
+- **`relay_roundTrip`**: from the full state a stream opens with, through any updates, the proxy refuses no change for
+  its feed, and the feed it holds is the agent's as the agent last sent it: as long as the proxy counts it, and as much
+  of its start as the proxy's budgets have room for, all of it when they have room for that many entries.
 
 Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
 `RelayLimits.FEED` (`full_limit`, `changes_limit`). The model reuses `RelayBatches`' `fitCount`, takes an entry the
@@ -107,17 +107,19 @@ either `/`, as another host, and resolves `.` and `..` segments, percent-encoded
 Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
-  function it models.
+  function it follows.
 - `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against.
 - `<Name>.lean`: the library's root, which pins the theorems' axioms.
 
 ## Keeping the Models in Step
 
 What's proven is the model, so it's only as good as its likeness to the Kotlin. Each `Model.lean` holds a copy of every
-function it models between `/- kotlin: <source> <function>` and `-/`, and `LeanModelTest` (in `unitTest`, so in CI)
-fails when a copy isn't the function as its source has it, or a model holds no copy. A change to one of those functions
-therefore needs its copy updated, the model brought in line with it, and `make lean-checks` run until the proof checks
-again.
+function it models between `/- kotlin: <source> <function>` and `-/`, and of each function those call whose work the
+model builds in, as `RelayFeed`'s does of `heldActivityOf`; a function whose result the model takes as any value, a
+budget, a size, or a test, needs none, since the theorems hold whatever it gives. `LeanModelTest` (in `unitTest`, so in
+CI) fails when a copy isn't the function as its source has it, or a model holds no copy. A change to one of those
+functions therefore needs its copy updated, the model brought in line with it, and `make lean-checks` run until the
+proof checks again.
 
 Kotlin indexes a `String` by UTF-16 code unit and the models read text as a `List Char` of code points. The models'
 characters, `*`, `?`, `/`, `\`, `%`, `.`, and the controls and whitespace `safeNext` refuses, are all in the Basic
