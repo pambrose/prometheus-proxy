@@ -1,3 +1,4 @@
+import GlobMatch.Proof
 import PathGlobs.Model
 
 /-!
@@ -11,6 +12,9 @@ import PathGlobs.Model
   `?`, after a slash.
 * `pathGlob_loads_iff` and `pathGlobs_ok_iff`: so a pattern loads exactly when a path the proxy accepts matches it, and
   `pathGlobs` loads every pattern's key exactly when each does, and fails otherwise.
+* `isAuthorized_iff` and `pathGlobs_ok_iff_matches`: end to end, with `GlobMatch.globMatches_iff`, `isAuthorized` lets
+  an identity register a path exactly when it has no patterns or one of them matches the path's key, and `pathGlobs`
+  loads an identity's patterns exactly when the matcher matches each key it loads with a path the proxy accepts.
 
 Every theorem takes Java's character classes as `Classes.Facts` has them.
 -/
@@ -530,5 +534,20 @@ theorem pathGlobs_ok_iff {j : Classes} (hj : j.Facts) {globs keys : List Text} :
         obtain ⟨rfl, hall⟩ := (ih (keys := rest)).mp hgs
         simp only [Except.bind, Except.ok.injEq, List.mem_cons, forall_eq_or_imp]
         exact ⟨fun h => ⟨h.symm, hload.mp ⟨_, hg⟩, hall⟩, fun h => h.1.symm⟩
+
+/-! ## The matcher, end to end -/
+
+/-- An identity may register a path exactly when it has no patterns, or one of them matches the path's key. -/
+theorem isAuthorized_iff (keys : List Text) (path : Text) :
+    isAuthorized keys path = true ↔ keys = [] ∨ ∃ key ∈ keys, Glob key (pathKey path) := by
+  simp [isAuthorized, pathKey, GlobMatch.globMatches_iff]
+
+/-- `pathGlobs` loads an identity's patterns exactly when the proxy's matcher matches each key it loads with a path the
+proxy accepts, so each lets the identity register such a path. -/
+theorem pathGlobs_ok_iff_matches {j : Classes} (hj : j.Facts) {globs keys : List Text} :
+    pathGlobs j globs = .ok keys ↔
+      keys = globs.map removePrefix ∧
+        ∀ key ∈ keys, ∃ path, accepts j path = true ∧ globMatches key (pathKey path) = true := by
+  simp +contextual [pathGlobs_ok_iff hj, GlobMatch.globMatches_iff]
 
 end PathGlobs

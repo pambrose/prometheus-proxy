@@ -1,4 +1,4 @@
-import GlobMatch.Spec
+import GlobMatch.Model
 
 /-!
 # The path patterns an auth identity loads
@@ -14,19 +14,20 @@ slash, isn't blank, and `AgentValues.pathProblem` finds no character or form in 
 `formRejection`'s size limits and the paths the proxy serves itself, as `pathGlobs` does, so a pattern that matches only
 paths too long, or only the favicon's, still loads.
 
-Unlike the other models, which read text as code points, this one reads it as Kotlin does, as UTF-16 code units, since
-it's about what a code unit means: a glob's `?` matches one unit, while `pathCharacterProblem` decodes code points,
-taking a high surrogate followed by a low one as one, as `String.codePointAt` does, and refuses some outside the Basic
-Multilingual Plane, such as U+E0001, a format character. The JVM's character classes, `Character.isWhitespace`,
-`isSpaceChar`, and `getType`'s `FORMAT`, are any tests of a code point (`Classes`) for which the facts in
-`Classes.Facts` hold, as they do in Java; `Character.isISOControl` is modeled as Java defines it. Kotlin's
-`Char.isWhitespace`, which `String.isBlank` asks of each unit, is `Character.isWhitespace(ch) ||
-Character.isSpaceChar(ch)` on the JVM. Kotlin's `contains("%2f", ignoreCase = true)` matches `%`, `2`, and either case
-of `f`, and likewise for `%5c` and `%2e`: the only characters whose case Kotlin folds to `f`'s, `c`'s, or `e`'s are
-each letter's own two.
+Like `GlobMatch`'s model, whose `Text` it shares, and unlike the others, which read text as code points, this one reads
+it as Kotlin does, as UTF-16 code units, since it's about what a code unit means: a glob's `?` matches one unit, while
+`pathCharacterProblem` decodes code points, taking a high surrogate followed by a low one as one, as
+`String.codePointAt` does, and refuses some outside the Basic Multilingual Plane, such as U+E0001, a format character.
+The JVM's character classes, `Character.isWhitespace`, `isSpaceChar`, and `getType`'s `FORMAT`, are any tests of a code
+point (`Classes`) for which the facts in `Classes.Facts` hold, as they do in Java; `Character.isISOControl` is modeled
+as Java defines it. Kotlin's `Char.isWhitespace`, which `String.isBlank` asks of each unit, is
+`Character.isWhitespace(ch) || Character.isSpaceChar(ch)` on the JVM. Kotlin's `contains("%2f", ignoreCase = true)`
+matches `%`, `2`, and either case of `f`, and likewise for `%5c` and `%2e`: the only characters whose case Kotlin folds
+to `f`'s, `c`'s, or `e`'s are each letter's own two.
 
-The patterns match by `GlobMatch`'s rules (`Glob` below), over code units, as `AgentAuthManager.globMatches` compares
-them, which `GlobMatch` proves it follows: its proof looks at a character only to ask whether it's `*` or `?`.
+The patterns match by `GlobMatch`'s rules (`Glob` below), over code units. `AgentIdentity.isAuthorized` compares a
+path's key with each pattern `pathGlobs` loaded through `AgentAuthManager.globMatches`, whose model and proof
+`GlobMatch` gives.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/AgentAuthManager.kt pathGlobs
@@ -149,15 +150,11 @@ fun isDotSegment(segment: String) = segment.replace("%2e", ".", ignoreCase = tru
 
 namespace PathGlobs
 
-/-- A Kotlin `String`, as its UTF-16 code units -/
-abbrev Text := List UInt16
+export GlobMatch (Text globMatches utf16)
+export GlobMatch.Units (star quest)
 
 /-! ## The characters the code names -/
 
-/-- `*` -/
-def star : UInt16 := 0x2A
-/-- `?` -/
-def quest : UInt16 := 0x3F
 /-- `x`, which `pathGlobs` puts in each `?`'s place -/
 def ex : UInt16 := 0x78
 /-- `/` -/
@@ -335,6 +332,11 @@ def pathGlobs (j : Classes) (globs : List Text) : Except Problem (List Text) := 
 proves the matcher follows, over code units. -/
 scoped notation "Glob" => GlobMatch.GlobOver star quest
 
+/-- `AgentIdentity.isAuthorized`, given the keys `pathGlobs` loaded -/
+def isAuthorized (keys : List Text) (path : Text) : Bool :=
+  let key := removePrefix path
+  keys.isEmpty || keys.any (globMatches · key)
+
 /-! Cases from `AgentAuthManagerTest`, over Java's character classes as far as these reach. -/
 
 def jvm : Classes where
@@ -345,12 +347,6 @@ def jvm : Classes where
     char == 0x2028 || char == 0x2029 || char == 0x202F || char == 0x205F || char == 0x3000
   isFormat char := char == 0xAD || (0x200B ≤ char && char ≤ 0x200F) || (0x202A ≤ char && char ≤ 0x202E) ||
     (0x2060 ≤ char && char ≤ 0x2064) || char == 0xFEFF || (0x1D173 ≤ char && char ≤ 0x1D17A) || char == 0xE0001
-
-/-- A Lean string as Kotlin holds it, in UTF-16 -/
-def utf16 (s : String) : Text :=
-  s.toList.flatMap fun c =>
-    if c.toNat < 0x10000 then [c.toNat.toUInt16]
-    else [(0xD800 + (c.toNat - 0x10000) / 0x400).toUInt16, (0xDC00 + (c.toNat - 0x10000) % 0x400).toUInt16]
 
 #guard pathGlob jvm (utf16 "") matches .error .blank
 #guard pathGlob jvm (utf16 "/") matches .error .blank
@@ -378,5 +374,10 @@ def utf16 (s : String) : Text :=
 #guard !accepts jvm (utf16 "/") && !accepts jvm (utf16 "/ ") && accepts jvm (utf16 "/metrics")
 #guard pathGlobs jvm [utf16 "/ok_*", utf16 "team a"] |>.toOption |>.isNone
 #guard (pathGlobs jvm [utf16 "/ok_*", utf16 "metrics"]).toOption == some [utf16 "ok_*", utf16 "metrics"]
+#guard isAuthorized [] (utf16 "/anything")
+#guard isAuthorized [utf16 "team_a_*"] (utf16 "/team_a_metrics")
+#guard !isAuthorized [utf16 "team_a_*"] (utf16 "/team_b_metrics")
+#guard isAuthorized [utf16 "team_a_*", utf16 "metrics"] (utf16 "metrics")
+#guard !isAuthorized [utf16 "team_?"] (utf16 "/team_ab")
 
 end PathGlobs

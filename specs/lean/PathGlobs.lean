@@ -17,3 +17,11 @@ import PathGlobs.Proof
 /-- info: 'PathGlobs.pathGlobs_ok_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms PathGlobs.pathGlobs_ok_iff
+
+/-- info: 'PathGlobs.isAuthorized_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms PathGlobs.isAuthorized_iff
+
+/-- info: 'PathGlobs.pathGlobs_ok_iff_matches' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms PathGlobs.pathGlobs_ok_iff_matches
