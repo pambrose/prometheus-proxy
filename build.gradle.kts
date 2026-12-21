@@ -574,6 +574,8 @@ fun Project.checkedFiles(): FileCollection =
     fileTree("bin"),
     fileTree("logback"),
     fileTree("src/shadow/resources"),
+    // The Lean models, whose copies of the Kotlin they model LeanModelTest checks, but not Lake's build files
+    fileTree("specs/lean") { exclude(".lake/**") },
     // The sources' text, which some specs scan, comments and KDoc included, the docs site's snippet files beside the
     // test sources, which nothing compiles, and the subprojects', whose specs and port constants are checked too.
     fileTree("src/main/kotlin"),

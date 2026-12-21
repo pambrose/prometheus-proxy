@@ -54,10 +54,10 @@ properties; `config/config.conf`; the publishing-release skill
 (`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code and test reviews); the docs site's
 pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
-and `src/shadow/resources`; and the text of the sources, main and test, both subprojects'
-included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but
-not the harness specs. A spec that reads a file outside those needs it added there; `ReleaseCheckTest` fails on a file
-`make release-check` reads that isn't.
+and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources,
+main and test, both subprojects' included, and of the docs site's snippet files beside the test sources. An edit to
+any of them reruns `unitTest`, but not the harness specs. A spec that reads a file outside those needs it added there;
+`ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
 ### Test Environment
 
@@ -88,13 +88,14 @@ make js-tests         # Run the dashboards' scripts in jsdom with node's test ru
                       #   runs it too; needs npm)
 make tla-checks       # Model-check the TLA+ specs in specs/tla with their quick configs, as CI does
 make tla-checks-full  # The quick TLA+ checks plus the slower reconnect config
+make lean-checks      # Check the Lean proofs in specs/lean (needs elan; not run by CI)
 make container-tests  # Full Testcontainers end-to-end suite (needs Docker)
 make scaling-tests    # Parameter-driven scaling container test only (needs Docker)
 make load-tests       # The load harness, which proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|
                       #   large; see Load Tests below; not run by CI or `make all-tests`)
 make all-tests        # Full suite: `make tests` + `make lincheck-tests` + `make container-tests` +
-                      #   `make tla-checks-full` (container-tests already includes ContainersScalingTest's
-                      #   default table)
+                      #   `make tla-checks-full` + `make lean-checks` (container-tests already includes
+                      #   ContainersScalingTest's default table)
 make consumer-check   # Publish to the local Maven repository at a throwaway -consumer-check-SNAPSHOT
                       #   version, then build etc/consumer-check, a Maven project that embeds the agent
                       #   (see below); needs mvn
@@ -148,13 +149,17 @@ need Docker, so a plain `make tests` / `./gradlew check` registers each spec as 
 `make container-tests` to run the whole suite on its own, `make scaling-tests` for just the scaling spec, or
 `make all-tests` to run everything in one shot.
 
-The Lincheck specs (`*LincheckTest`) explore thread interleavings and together take several minutes, so they carry
-the Kotest `Lincheck` tag (`common/Lincheck.kt`), and the `Test` task's default tag expression, `!Lincheck & !Load`,
-leaves them out of `./gradlew test`, `make tests`, and the CI build, as it leaves out the load harness (`Load`, in
-`common/Load.kt`; see Load Tests below). `make lincheck-tests` runs them
-(`-PkotestTags=Lincheck`), and so do `make all-tests` and the manual **Lincheck** workflow in GitHub Actions; tag any
-new Lincheck spec the same way. The TLA+ specs are not tests but models of the design, checked by `make tla-checks`,
-which CI runs on every pull request; `specs/tla/README.md` describes them.
+The Lincheck specs (`*LincheckTest`) explore thread interleavings and together take several minutes, so they carry the
+Kotest `Lincheck` tag (`common/Lincheck.kt`), and the `Test` task's default tag expression, `!Lincheck & !Load`, leaves
+them out of `./gradlew test`, `make tests`, and the CI build, as it leaves out the load harness (`Load`, in
+`common/Load.kt`; see Load Tests below). `make lincheck-tests` runs them (`-PkotestTags=Lincheck`), and so do `make
+all-tests` and the manual **Lincheck** workflow in GitHub Actions; tag any new Lincheck spec the same way. The TLA+
+specs are not tests but models of the design, checked by `make tla-checks`, which CI runs on every pull request;
+`specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that six functions (the auth path glob matcher,
+the dashboards' client address, the relay's message packing and its activity feed, the path map's index and charges, and
+the login's return page) do what their KDocs say for every input, are checked by `make lean-checks`, which needs elan
+and which `make all-tests` runs but CI doesn't; `LeanModelTest` keeps each model's copies of the Kotlin in step with the
+source. `specs/lean/README.md` describes them.
 
 Keep MockK out of the Lincheck specs. To mock a final class, MockK rewrites the bytecode of that class and its
 superclasses, `Object`'s methods included, for the rest of the JVM, and routes every `equals()` and exception
@@ -1962,6 +1967,10 @@ These support helpers also live here (not test classes themselves):
   CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
+- **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, each between `/- kotlin:
+  <source> <function>` and `-/`, and each copy is the function as its source has it, every overload of its name, from
+  its `fun` line to the brace that closes it, or, for an expression body, to its last line, so the proofs are of what
+  the proxy and agent run; every model holds a copy
 - **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
   `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
   `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or

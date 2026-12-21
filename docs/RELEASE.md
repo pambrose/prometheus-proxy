@@ -27,16 +27,16 @@ Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps
   images instead of building the proxy and agent from source (step 2);
 - the version isn't a pre-release, its tag (if one exists) points at this commit, and none of the agent, the Spring
   Boot starter, and the Ktor plugin is already on Maven Central at it, nor the images on Docker Hub;
-- the GPG setup and Maven Central credentials `publish-maven-central` needs are in place (step 6), and Docker is
-  running.
+- the GPG setup and Maven Central credentials `publish-maven-central` needs are in place (step 6), Docker is
+  running, and elan is installed, for the Lean proofs `make all-tests` checks.
 
-It then runs `make all-tests` (every test, Lincheck, the container suite, and `make tla-checks-full`, the full TLA+
-checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks whether to go
-on, asks for the release key's passphrase (step 6), publishes to Maven Central and Docker Hub, checks the published
-images with `make docker-verify`, tags the commit as the version and pushes the tag with `make release-tag`, creates
-the GitHub release on the tag with the JARs and their signed checksums (`make github-release`, step 7), fast-forwards
-`master` to the release with `make release-promote`, and deploys the docs site from it with `make gh-docs`. The tag and
-the GitHub release come first because the site's
+It then runs `make all-tests` (every test, Lincheck, the container suite, `make tla-checks-full`, the full TLA+
+checks, whose slower reconnect config CI runs only when `specs/tla/` changes, and `make lean-checks`, the Lean proofs,
+which CI doesn't run) and `make distro`, asks whether to go on, asks for the release key's passphrase (step 6),
+publishes to Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as
+the version and pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs and their
+signed checksums (`make github-release`, step 7), fast-forwards `master` to the release with `make release-promote`, and
+deploys the docs site from it with `make gh-docs`. The tag and the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
 the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
 still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
@@ -117,7 +117,7 @@ merged to `master`, `make gh-docs` deploys it.
    dates them again first.
 
 4) Verify everything passes before merging: `make tests` (or `make all-tests` to also run Lincheck, the
-   Docker-based container suite, and the full TLA+ checks).
+   Docker-based container suite, the full TLA+ checks, and the Lean proofs).
 
 5) Build the standalone fat jars: `make distro`. This produces `build/libs/prometheus-agent.jar` and
    `build/libs/prometheus-proxy.jar`.

@@ -1,0 +1,24 @@
+name = "proofs"
+defaultTargets = ["GlobMatch", "TrustedProxies", "RelayBatches", "RelayFeed", "PathEntries", "SafeNext"]
+
+# A warning fails the build, so a proof left as `sorry`, which Lean only warns about, can't pass.
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "GlobMatch"
+
+[[lean_lib]]
+name = "TrustedProxies"
+
+[[lean_lib]]
+name = "RelayBatches"
+
+[[lean_lib]]
+name = "RelayFeed"
+
+[[lean_lib]]
+name = "PathEntries"
+
+[[lean_lib]]
+name = "SafeNext"
