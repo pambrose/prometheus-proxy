@@ -135,8 +135,8 @@ class LeanModelTest : StringSpec() {
     private const val LEAN_DIR = "specs/lean"
 
     // A copy's comment: its source file and function on the opening line, an extension function named with its
-    // receiver, as `String.trimmed`, then the function, then `-/` on a line of its own.
-    private val COPY = Regex("""/- kotlin: (\S+) ([\w.]+)\n(.*?)\n-/""", RegexOption.DOT_MATCHES_ALL)
+    // receiver, as `List<Regex>.matchesEither`, then the function, then `-/` on a line of its own.
+    private val COPY = Regex("""/- kotlin: (\S+) ([^\n]+)\n(.*?)\n-/""", RegexOption.DOT_MATCHES_ALL)
 
     // The Lean files, leaving out Lake's build directory
     private fun leanFiles(): List<File> =

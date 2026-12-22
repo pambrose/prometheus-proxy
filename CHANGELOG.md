@@ -37,9 +37,11 @@ All notable changes to this project are documented in this file.
   patterns refuses exactly those no path the proxy accepts can match, and an identity may register exactly the paths its
   patterns match; that the warnings throttle passes at most its cap's keys a window, and twice that, less one, within any
   minute; that the dashboards' login limit lets at most its number of wrong logins through in any minute, taken one at a
-  time and known addresses' aside, and never refuses an address that logged in of late for others' wrong ones; and that
-  a relayed dashboard's path rows are the agent's, or its page says some are missing. `make lean-checks` checks them,
-  and `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
+  time and known addresses' aside, and never refuses an address that logged in of late for others' wrong ones; that a
+  relayed dashboard's path rows are the agent's, or its page says some are missing; that a metric filter keeps whole
+  lines, in order, and a family's lines together; and that the proxy's path counts and what registrations charge the
+  path budgets match its path map, whatever registers, unregisters, or disconnects. `make lean-checks` checks them, and
+  `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
   function and a model's copy of it differ
 
 ### Dependencies

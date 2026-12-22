@@ -207,15 +207,58 @@ model holds a copy, leaves a row's path as it is. The model uses `RelayBatches`'
 decoding, what else `fitRow` cuts, and the footprints as any functions, and the budgets' decisions as any answers, so it
 says nothing of how much memory a copy holds.
 
+### `MetricFilter`: dropping metric families
+
+`MetricFilter.filterText` drops metric families from a scrape by name (`agent.filters`), holding a family's comment
+lines until its `TYPE` line, or another line, decides whether the family is kept.
+
+- **`filterText_spec`**: the text it gives is the text's lines that the rules in `MetricFilter/Spec.lean` keep, whole
+  and in order, and its count is of the lines they drop. The rules look ahead for a family's type and hold nothing, so
+  what the filter holds is never lost, repeated, or out of place. **`linesOf_flatten`** and **`keeps_length`**: a text's
+  lines joined are the text, and each has one verdict.
+- **`family_together`**: a family goes whole. The comment that opens it, its other comments, and the samples that belong
+  to it share one verdict, that of its name and of the type its `TYPE` line gives, when that comes before any sample;
+  blank lines and comments of no family, such as `# EOF`, are kept. **`belongsToFamily_iff`**: a sample belongs when its
+  name is the family's, or the family's and one of the suffixes.
+- **`keepFamily_eitherName`**: a counter, or an info family, is judged alike by the name the Prometheus text format
+  gives it and the one OpenMetrics does, when the length limit takes the longer.
+- **`filterText_size`**: the text it gives encodes to no more bytes than the text did, so `bytesSaved` is never negative.
+
+The model takes what reads a comment's family and type, and a sample's name, as any functions, and the patterns as any
+tests of a name, so it says nothing of how a line is parsed or a regex matches.
+
+### `PathLedger`: what each identity's paths are counted for
+
+`ProxyPathManager` counts the paths each agent and each auth identity serve, and what each identity's paths hold,
+against `proxy.internal`'s path limits and budgets. It changes the counts with each change to its path map rather than
+scanning it, which it has got wrong before (December 16 review, #1, #7, and #8).
+
+- **`reach_inv`**: after any registrations, unregistrations, and disconnects, refused ones included, an agent's count is
+  the number of paths it serves. An identity's count and bytes are what the agents counted against it add up to, with
+  what its waiting lists and metric series hold, and the total is every identity's bytes.
+- **`Exact.count_eq`**: so nothing `countPaths` gives back is more than is counted, and no count is ever clamped at zero,
+  which would leave the total, which isn't clamped, out of step.
+- **`sweep_inv`**: a disconnect leaves the agent on no path. **`nothing_left`**: with no path left, and no list or series,
+  every count and charge is zero.
+- **`register_within`**: a registration the budgets let through leaves its identity, where one has a budget of its own,
+  and every identity together, within them: what `PathBudget.rejection` was asked of is what is then charged, less what
+  the registration takes off the path.
+
+The model takes as any values the agents a registration finds gone or stale, what it holds, and the refusals other than
+the budgets' and those for a consolidation mismatch or a gone agent. The waiting lists, which `PathEntries` proves exact,
+and the metric series are changes to an identity's bytes between operations that never take back more than they added.
+So `register_within` leaves out the list the registration then stores, which `PathEntries` cuts to fit, and a series
+recorded between the budgets' check and the charge, since a series is recorded without the path map's lock.
+
 ## Files
 
-Each proof is a library of its own, `<Name>/` (RelayFeed's and RelayRows' use RelayBatches', and PathGlobs'
-GlobMatch's glob rules, matcher, and proof), with:
+Each proof is a library of its own, `<Name>/` (RelayFeed's and RelayRows' use RelayBatches', PathGlobs' GlobMatch's
+glob rules, matcher, and proof, and PathLedger's PathEntries' lemmas on maps and sums), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it follows.
 - `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against, and
-  `PathGlobs`' too.
+  `PathGlobs`' too, and `MetricFilter/Spec.lean` the rules the filter's is against.
 - `<Name>.lean`: the library's root, which pins the theorems' axioms.
 
 ## Keeping the Models in Step

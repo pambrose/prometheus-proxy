@@ -11,7 +11,7 @@ agentId, and a list's charge, `PathFootprint.waiting(path, count)`, as a functio
 `PathBytes` is a count for each identity, of which the model keeps the part the lists add; its other charges, the paths'
 registrations, don't change while `PathEntries`' caller holds it. `add` and `release` change the count through
 `IdentityBytes.change`, which drops a count that falls to zero or below, and the model takes them as exact, which they
-are: neither what the lists charge an identity (`charged_nonneg`) nor what its registrations do falls below zero.
+are: neither what the lists charge an identity (`charged_nonneg`) nor what its registrations do (`PathLedger`) falls below zero.
 Kotlin's `===`, which `store` asks of the waiting lists, is any test that holds only of equal lists. `withinBudget`'s
 `fits`, which asks the path budgets, is any test, given the map as it is. A Kotlin set is a list without repeats, read
 only for what it holds.
