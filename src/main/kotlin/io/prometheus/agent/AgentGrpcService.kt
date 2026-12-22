@@ -2,6 +2,7 @@ package io.prometheus.agent
 
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
+import io.prometheus.common.rootCause
 import io.prometheus.common.shownSummary
 import io.prometheus.common.summary
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -264,6 +265,11 @@ internal class AgentGrpcService(
   /** How the agent reaches its proxy: plaintext, TLS, or mutual TLS, as its connect log lines say it. */
   val tlsDescription: String get() = tlsContext.desc()
 
+  // The connect log lines' account of how the agent reaches its current endpoint: its TLS, and the HTTP proxy it goes
+  // through, whose refusal of the tunnel reads as the endpoint's failure otherwise.
+  private val transportDesc: String
+    get() = tlsDescription + options.httpProxies[currentEndpoint]?.let { " through the HTTP proxy at $it" }.orEmpty()
+
   val agentHostName: String get() = currentEndpoint.host
   val agentPort: Int get() = currentEndpoint.port
 
@@ -448,6 +454,9 @@ internal class AgentGrpcService(
           if (agent.isZipkinEnabled)
             intercept(tracingInterceptor)
 
+          // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
+          options.httpProxies[endpoint]?.also { proxyDetector(it) }
+
           if (options.keepAliveTimeSecs > -1L)
             keepAliveTime(options.keepAliveTimeSecs, SECONDS)
 
@@ -491,9 +500,9 @@ internal class AgentGrpcService(
       channel.resetConnectBackoff()
     return runCatchingNonFatal {
       if (connectFailures.containsKey(proxyHost))
-        logger.debug { "Connecting to proxy at $proxyHost using ${tlsContext.desc()} again..." }
+        logger.debug { "Connecting to proxy at $proxyHost using $transportDesc again..." }
       else
-        logger.info { "Connecting to proxy at $proxyHost using ${tlsContext.desc()}..." }
+        logger.info { "Connecting to proxy at $proxyHost using $transportDesc..." }
       // The agent keeps the agentId the proxy assigns only once AssignedAgentId takes it, as AgentClientInterceptor
       // does the header's (December 16 #28).
       if (options.transportFilterDisabled)
@@ -503,7 +512,7 @@ internal class AgentGrpcService(
         unaryStub().connectAgent(EMPTY_INSTANCE)
 
       // The endpoint's failure stays until the proxy registers the agent and its paths (see registrationSucceeded).
-      logger.info { "Connected to proxy at $proxyHost using ${tlsContext.desc()}" }
+      logger.info { "Connected to proxy at $proxyHost using $transportDesc" }
       agent.activityLog?.record(AgentActivityKind.CONNECTED, detail = proxyHost, group = proxyHost)
       true
     }.getOrElse { e ->
@@ -556,7 +565,7 @@ internal class AgentGrpcService(
     failure: String = failureKey(e),
     attempt: AgentActivityLog.Hold? = null,
   ) {
-    val latest = ShownFailure.of(e)
+    val latest = ShownFailure.of(shownFailureOf(e))
     lastConnectFailed = true
     val last = connectFailures[proxyHost]
     // The activity feed is told of a failure when it is new or changes, as the log's WARN is, and again once a connect
@@ -578,6 +587,11 @@ internal class AgentGrpcService(
     connectFailures[proxyHost] = LoggedFailure(failure, loggedAt, latest, connects)
   }
 
+  // What a failed connect's line and the dashboard say of [e]. gRPC describes any connection it can't open as an "io
+  // exception", with why in its cause, so through an HTTP proxy that's the cause: that the HTTP proxy refused the
+  // tunnel, and its status, such as 407 without a login it takes, or that it can't be reached.
+  private fun shownFailureOf(e: Throwable): Throwable = if (currentEndpoint in options.httpProxies) e.rootCause else e
+
   // Logs a failed connect to [proxyHost], as [failure], the [last] one logged before it, if any, and returns when one
   // was last logged above DEBUG. The first failure, and a change, at WARN with the stack trace for diagnosis, unless
   // it's the proxy's refusal, its answer; a repeat at DEBUG, and at WARN again, without the stack trace, once the last
@@ -592,7 +606,7 @@ internal class AgentGrpcService(
     news: Boolean,
   ): TimeMark {
     val message =
-      "Cannot connect to proxy at $proxyHost using ${tlsContext.desc()} - ${e.shownSummary}"
+      "Cannot connect to proxy at $proxyHost using $transportDesc - ${shownFailureOf(e).shownSummary}"
     val refused = Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED
     val refusal =
       if (refused)

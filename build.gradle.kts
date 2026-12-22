@@ -512,6 +512,10 @@ fun Project.configureTestEnvironment() {
   val names =
     namesIn("common/EnvVars.kt", "^  ([A-Z][A-Z0-9_]+)(?:\\(.*\\))?,$")
       .zip(namesIn("agent/EnvironmentSetting.kt", "^  [A-Z]+\\(\"([A-Z_]+)\",")) { own, embedded -> own + embedded }
+      // Each read in capitals and in lower case, as other programs read them
+      .zip(namesIn("agent/HttpProxyVariable.kt", "^  ([A-Z_]+),$")) { read, shared ->
+        read + shared + shared.map { it.lowercase() }
+      }
 
   allprojects {
     tasks.withType<Test>().configureEach {

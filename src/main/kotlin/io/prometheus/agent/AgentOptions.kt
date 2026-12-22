@@ -39,6 +39,7 @@ import io.prometheus.common.EnvVars.TLS_ENABLED
 import io.prometheus.common.EnvVars.TRUST_ALL_X509_CERTIFICATES
 import io.prometheus.common.EnvVars.UNARY_DEADLINE_SECS
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
+import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.Utils.stripScheme
@@ -358,6 +359,26 @@ class AgentOptions internal constructor(
   var metricsProxyPath = ""
     private set
 
+  /**
+   * The HTTP proxy each of the Agent's proxy endpoints is reached through, by endpoint, without those dialed directly.
+   * Resolved from `agent.proxy.httpProxy` config → the `HTTPS_PROXY` env var, which other programs read too, so the
+   * config takes precedence over it (see [HttpConnectProxy.byEndpoint]).
+   */
+  internal var httpProxies: Map<HostPort, HttpConnectProxy> = emptyMap()
+    private set
+
+  /**
+   * The HTTP proxy and what named it, never its login, and the endpoints reached through it when it's not all of them;
+   * null when every endpoint is dialed directly. The JVM's own proxy settings aren't the Agent's, so it leaves them
+   * out.
+   */
+  internal val httpProxyDesc: String?
+    get() =
+      httpProxies.values.firstOrNull()?.let { httpProxy ->
+        val proxied = httpProxies.keys.map { it.spec }
+        if (proxied == proxyHostname.split(",")) "$httpProxy" else "$httpProxy for ${proxied.joinToString(", ")}"
+      }
+
   init {
     parseOptions(parseOnly)
   }
@@ -478,6 +499,8 @@ class AgentOptions internal constructor(
     val failoverSuffix =
       if (endpoints.size == 1) "" else " (${endpoints.size} failover endpoints, tried in order)"
     logger.info { "proxyHostname: $proxyHostname$failoverSuffix" }
+    httpProxies = HttpConnectProxy.byEndpoint(endpoints, proxy.httpProxy, System::getenv)
+    logger.info { "httpProxy: ${httpProxyDesc ?: "(none)"}" }
   }
 
   // The proxy path the agent serves its own metrics at, in-process, without a leading slash, as the proxy serves it,

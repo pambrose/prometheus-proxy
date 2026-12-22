@@ -81,4 +81,8 @@ internal val Throwable.shownSummary: String
  * [withMessagesShown] cuts it.
  */
 internal fun Throwable.shownRootCause(redact: (String) -> String = { it }): String =
-  causeChain().take(MAX_CAUSES).last().summary { shownMessage(redact(it)) }
+  rootCause.summary { shownMessage(redact(it)) }
+
+/** The last throwable of this one's cause chain, itself without a cause, the chain cut as [shownRootCause] cuts it. */
+internal val Throwable.rootCause: Throwable
+  get() = causeChain().take(MAX_CAUSES).last()
