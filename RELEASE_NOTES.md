@@ -30,7 +30,8 @@
 - **The agent says why it can't connect.** A proxy that's down, a certificate the agent doesn't trust, one that names
   another host, and a proxy without the TLS the agent expects each read `UNAVAILABLE: io exception` in the agent's log
   line and on its dashboard, with the cause only in the log's stack trace. Both now name the cause, and the docs site's
-  Troubleshooting page says what to do about each.
+  Troubleshooting page says what to do about each. When the cause changes, such as a proxy that comes back with a bad
+  certificate, the agent logs a warning at once, not up to 10 minutes later.
 
 ## 4.11.0
 

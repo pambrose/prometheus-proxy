@@ -158,8 +158,11 @@ The line the agent logs, `Cannot connect to proxy at <host:port> using …`, end
 | `Network closed for unknown reason` | Often the reverse: the proxy serves TLS, and the agent, `using plaintext`, has no TLS settings |
 | `unable to find valid certification path`, `No subject alternative … matching <host> found`, or `CERTIFICATE_REQUIRED` | One side refused the other's certificate, or the lack of one ([TLS Handshake Failures](#tls-handshake-failures)) |
 
-Through 4.11.0 it ends with gRPC's `UNAVAILABLE: io exception` for most of these, and the cause is in the stack trace
-under it.
+The agent logs the line as a warning when it first fails, when the cause changes, and every 10 minutes while it lasts.
+The tries in between, every few seconds, go to `DEBUG`.
+
+Through 4.11.0 the line ends with gRPC's `UNAVAILABLE: io exception` for most of these, with the cause in the stack
+trace under it, and a change from one of them to another isn't a new warning.
 
 ### Connection Refused / Timeouts on the gRPC Port
 

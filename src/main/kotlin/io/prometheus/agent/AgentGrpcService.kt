@@ -1,5 +1,6 @@
 package io.prometheus.agent
 
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.rootCause
@@ -230,9 +231,10 @@ internal class AgentGrpcService(
 
   // Each proxy endpoint's connect failure, until a connect to it succeeds, which is once the proxy has registered the
   // agent and its static paths (see registrationSucceeded): the failure logged at WARN last, as Utils.failureKey gives
-  // it, and when, and the latest one, for the agent's dashboard, which shows an agent that can't reach its proxy, as
-  // the proxy's never can. A proxy that stays down, or a dead primary in a failover list, logs its failure once and
-  // then at DEBUG (October #17), with a WARN again every CONNECT_FAILURE_REMINDER_INTERVAL while it lasts, since a
+  // it, with its causes and when, and the latest one, for the agent's dashboard, which shows an agent that can't reach
+  // its proxy, as the proxy's never can. A proxy that stays down, or a dead primary in a failover list, logs its
+  // failure once and then at DEBUG (October #17), with a WARN again when its cause changes, as when the proxy comes
+  // back with a certificate the agent refuses, and every CONNECT_FAILURE_REMINDER_INTERVAL while it lasts, since a
   // failure that won't clear by itself, such as a refused token, otherwise sat in the log's first lines. A refused
   // token logs at ERROR in place of each WARN, naming the setting, and again after a connect elsewhere. A proxy that
   // takes the connect call and then refuses the agent, or every static path of an agent without discovery, fails the
@@ -242,10 +244,21 @@ internal class AgentGrpcService(
   // [connects] is how many connects had succeeded when the activity feed was last told of the failure.
   private class LoggedFailure(
     val key: String,
-    val warnedAt: TimeMark,
+    val warned: Warned,
     val latest: ShownFailure,
     val connects: Int,
   )
+
+  // What the log has said of one failure above DEBUG: when it last did, and the [causes] it named since its last
+  // reminder. A cause is news once between two reminders, and MAX_WARNED_CAUSES of them at most, so a failure that goes
+  // back and forth between causes, as a proxy whose name has two addresses can, or whose cause's message differs every
+  // time, doesn't log a WARN on every retry.
+  private class Warned(
+    val at: TimeMark,
+    val causes: Set<String>,
+  ) {
+    fun isNews(cause: String): Boolean = cause !in causes && causes.size < MAX_WARNED_CAUSES
+  }
 
   /** The latest failure to connect to each proxy endpoint, by its `host:port`, until a connect to it succeeds. */
   val connectFailuresByEndpoint: Map<String, ShownFailure> get() = connectFailures.mapValues { it.value.latest }
@@ -542,9 +555,10 @@ internal class AgentGrpcService(
    * or a call failed. It is a failed connect, as one whose connect call fails, so a proxy that keeps refusing the agent
    * is logged, and in the activity feed, when it starts, when the reason changes, and not on every retry. [attempt]
    * holds the attempt's own lines in the feed, its connect and its paths', which are released with the failure when
-   * it's news and dropped when it isn't. Compared by [step] and gRPC status code, or class without one, since the
-   * proxy's refusal of the agent names the agent ID the connect gave it, which changes every attempt. Nothing, as the
-   * agent stops: its attempt was cut short, and its dashboard is stopping too (see isStopping).
+   * it's news and dropped when it isn't. Compared by [step], by gRPC status code, or class without one, and by the
+   * cause under it, but not by its own message: the proxy's refusal of the agent names the agent ID the connect gave
+   * it, which changes every attempt. Nothing, as the agent stops: its attempt was cut short, and its dashboard is
+   * stopping too (see isStopping).
    */
   fun registrationFailed(
     step: String,
@@ -557,9 +571,10 @@ internal class AgentGrpcService(
 
   // A failed connect to [proxyHost]: kept for the agent's dashboard, told to the activity feed when it's news, with the
   // [attempt]'s held lines, which are dropped when it isn't, and logged. Compared by [failure]: by default, gRPC status
-  // code, or class without one, since a deadline's description changes every attempt (November #9). Shown, there and in
-  // the log line, by its last cause: gRPC describes any connection it can't open as an "io exception", with why in its
-  // causes, such as a refused connection, a certificate the agent won't trust, or an HTTP proxy's 407.
+  // code, or class without one, since a deadline's description changes every attempt (November #9); and by its last
+  // cause (causeKey). Shown, there and in the log line, by that cause: gRPC describes any connection it can't open as
+  // an "io exception", with why in its causes, such as a refused connection, a certificate the agent won't trust, or an
+  // HTTP proxy's 407.
   private fun connectFailed(
     proxyHost: String,
     e: Throwable,
@@ -573,34 +588,45 @@ internal class AgentGrpcService(
     // has succeeded since, elsewhere, as when the agent fails back to a primary still down; its repeats would fill the
     // feed.
     val connects = successfulConnects.load()
-    val news = last?.key != failure || last.connects != connects
+    val warned = last?.takeIf { it.key == failure }?.warned
+    val cause = causeKey(e)
+    val news = warned == null || warned.isNews(cause) || last.connects != connects
     if (news) {
       attempt?.release()
       agent.activityLog?.record(
         AgentActivityKind.CONNECT_FAILED,
         detail = "$proxyHost: ${latest.message}",
-        group = "$proxyHost $failure",
+        group = "$proxyHost $failure $cause",
       )
     } else {
       attempt?.discard()
     }
-    val loggedAt = logConnectFailure(proxyHost, e, failure, last, news)
-    connectFailures[proxyHost] = LoggedFailure(failure, loggedAt, latest, connects)
+    val nowWarned = logConnectFailure(proxyHost, e, cause, warned, news)
+    connectFailures[proxyHost] = LoggedFailure(failure, nowWarned, latest, connects)
   }
 
-  // Logs a failed connect to [proxyHost], as [failure], the [last] one logged before it, if any, and returns when one
-  // was last logged above DEBUG. The first failure, and a change, at WARN with the stack trace for diagnosis, unless
-  // it's the proxy's refusal, its answer; a repeat at DEBUG, and at WARN again, without the stack trace, once the last
-  // WARN is CONNECT_FAILURE_REMINDER_INTERVAL old. A refused token is the agent's own setting, which won't fix itself
-  // unless the proxy's changes, so it's an ERROR that names the setting, in place of each WARN, without a stack trace,
-  // and again when it's [news] to the activity feed, as after a connect since.
+  // What tells one failed connect's cause from another's under the same gRPC status: its last cause's own status code,
+  // or class and message without one, since only the message tells an HTTP proxy's 407 from its 403, or one TLS alert
+  // from another. Blank for a failure with no cause under it, which its status code or class alone tells. Redacted and
+  // cut as a log line shows it, since the activity feed's group holds it, which goes to a proxy that shows the agent.
+  private fun causeKey(e: Throwable): String {
+    val cause = e.rootCause
+    return if (cause === e) "" else shownMessage(failureKey(cause, withMessage = true))
+  }
+
+  // Logs a failed connect to [proxyHost], for [cause], given what the log has [warned] of the same failure before, if
+  // anything, and returns what it has now. The first failure, and a change, of its cause too, at WARN with the stack
+  // trace for diagnosis, unless it's the proxy's refusal, its answer; a repeat at DEBUG, and at WARN again, without
+  // the stack trace, once the last WARN is CONNECT_FAILURE_REMINDER_INTERVAL old. A refused token is the agent's own
+  // setting, which won't fix itself unless the proxy's changes, so it's an ERROR that names the setting, in place of
+  // each WARN, without a stack trace, and again when it's [news] to the activity feed, as after a connect since.
   private fun logConnectFailure(
     proxyHost: String,
     e: Throwable,
-    failure: String,
-    last: LoggedFailure?,
+    cause: String,
+    warned: Warned?,
     news: Boolean,
-  ): TimeMark {
+  ): Warned {
     val message = "Cannot connect to proxy at $proxyHost using $transportDesc - ${e.shownRootCause()}"
     val refused = Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED
     val refusal =
@@ -609,19 +635,19 @@ internal class AgentGrpcService(
       else
         null
     return when {
-      last?.key != failure || (refusal != null && news) -> {
+      warned == null || warned.isNews(cause) || (refusal != null && news) -> {
         logAboveDebug(e, message, refusal, reminder = false)
-        timeSource.markNow()
+        Warned(timeSource.markNow(), warned?.causes.orEmpty() + cause)
       }
 
-      last.warnedAt.elapsedNow() >= CONNECT_FAILURE_REMINDER_INTERVAL -> {
+      warned.at.elapsedNow() >= CONNECT_FAILURE_REMINDER_INTERVAL -> {
         logAboveDebug(e, message, refusal, reminder = true)
-        timeSource.markNow()
+        Warned(timeSource.markNow(), [cause])
       }
 
       else -> {
         logger.debug { message }
-        last.warnedAt
+        warned
       }
     }
   }
@@ -1094,6 +1120,9 @@ internal class AgentGrpcService(
 
     // How often a connect failure that persists is logged at WARN again.
     private val CONNECT_FAILURE_REMINDER_INTERVAL = 10.minutes
+
+    // How many causes of one connect failure are logged at WARN between two of its reminders, at most.
+    private const val MAX_WARNED_CAUSES = 5
 
     /**
      * Why the proxy at [proxyHost] refused the agent with UNAUTHENTICATED, as [said], and the setting to check: the

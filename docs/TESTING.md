@@ -315,7 +315,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   one whose channel couldn't be built (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
   with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
   traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code (or class),
-  including against a port that accepts TCP but never answers HTTP/2; a connect the proxy refuses with
+  including against a port that accepts TCP but never answers HTTP/2, and one more when the cause under it changes, each
+  cause once and five at most every 10 minutes, though it goes back and forth or differs every time, and the cause in the
+  activity feed with no URL's password; a connect the proxy refuses with
   `RESOURCE_EXHAUSTED` is a failed connect, which the agent retries; each result is counted under its type (non-gzipped,
   gzipped, chunked, or dropped) through `Agent.updateScrapeResultCounter`; and for the activity feed, a connect
   recorded, and a failure only when it is new or changes, and failing over from the primary and back recorded, but
@@ -2294,7 +2296,8 @@ mechanism that the standard suite cannot reach:
   refused handshake at WARN, and the agent showing the alert it was sent; and the agent refusing the proxy's
   certificate, once trusting only the JVM's store, which lacks the test CA, and once dialing the proxy by a name its
   certificate doesn't give, each never connecting and logging the handshake's failure at WARN, in a line that says why,
-  as its dashboard does
+  as its dashboard does; and an agent whose proxy comes up later, with a certificate it refuses, logging the refused
+  connection and then the certificate at WARN, once each, though it tries every second
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64
   `-D` settings, and an embedded agent's as PEM text, set with the builder; a scrape crosses the channel one-way and
   with mutual TLS

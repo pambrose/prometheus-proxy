@@ -11,7 +11,9 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.collections.shouldExist
 import io.kotest.matchers.maps.shouldNotBeEmpty
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentGrpcService
@@ -87,6 +89,30 @@ class TlsMutualAuthRejectionTest : StringSpec() {
         agent.shouldRefuseTheProxy(WRONG_NAME_AGENT_PORT, "No subject alternative DNS name matching localhost")
       }
     }
+
+    // Both failures are gRPC's UNAVAILABLE, so the second was logged only at DEBUG. Each is logged at WARN once, though
+    // the agent tries every second, so neither's cause differs from one attempt to the next.
+    "an agent whose proxy comes up with a certificate it refuses logs that at WARN, after the proxy being down" {
+      PrometheusRegistry.defaultRegistry.clear()
+
+      withServices { stopAfter ->
+        val failures =
+          captureLogs<AgentGrpcService>(Level.DEBUG) {
+            val agent = tlsAgent(LATE_AGENT_PORT, "--trust", CA_CERT).also(stopAfter)
+            agent.awaitFailedConnects("Connection refused")
+            stopAfter(tlsProxy(LATE_HTTP_PORT, LATE_AGENT_PORT))
+            agent.awaitFailedConnects("No subject alternative DNS name matching localhost")
+            agent.awaitAnotherFailedConnect()
+          }.filter { "Cannot connect to proxy at localhost:$LATE_AGENT_PORT" in it.formattedMessage }
+
+        val warnings = failures.filter { it.level == Level.WARN }.map { it.formattedMessage }
+        withClue("The agent's failed connects: ${failures.map { "${it.level} ${it.formattedMessage}" }}") {
+          warnings.count { "Connection refused" in it } shouldBe 1
+          warnings.count { "No subject alternative DNS name matching localhost" in it } shouldBe 1
+          failures.last().level shouldBe Level.DEBUG
+        }
+      }
+    }
   }
 
   // A TLS proxy on [agentPort], presenting server1.pem, which the test CA signed for *.test.google.fr and a few other
@@ -129,6 +155,17 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     grpcService.connectFailuresByEndpoint.values.single().message shouldContain why
   }
 
+  // The agent's latest connect failed for [why], as its dashboard shows it.
+  private suspend fun Agent.awaitFailedConnects(why: String) {
+    eventually(20.seconds) { grpcService.connectFailuresByEndpoint.values.single().message shouldContain why }
+  }
+
+  // The agent has failed to connect once more: each attempt's failure is an object of its own.
+  private suspend fun Agent.awaitAnotherFailedConnect() {
+    val last = grpcService.connectFailuresByEndpoint.values.single()
+    eventually(20.seconds) { grpcService.connectFailuresByEndpoint.values.single() shouldNotBeSameInstanceAs last }
+  }
+
   // The class names and messages of the throwable logged with this event and each of its causes.
   private fun ILoggingEvent.causes(): List<String> =
     generateSequence(throwableProxy, IThrowableProxy::getCause).map { "${it.className}: ${it.message}" }.toList()
@@ -141,5 +178,7 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     private const val UNTRUSTED_AGENT_PORT = TestPorts.TLS_UNTRUSTED_AGENT_PORT
     private const val WRONG_NAME_HTTP_PORT = TestPorts.TLS_WRONG_NAME_HTTP_PORT
     private const val WRONG_NAME_AGENT_PORT = TestPorts.TLS_WRONG_NAME_AGENT_PORT
+    private const val LATE_HTTP_PORT = TestPorts.TLS_LATE_PROXY_HTTP_PORT
+    private const val LATE_AGENT_PORT = TestPorts.TLS_LATE_PROXY_AGENT_PORT
   }
 }

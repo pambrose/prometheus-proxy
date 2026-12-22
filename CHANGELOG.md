@@ -21,7 +21,8 @@ All notable changes to this project are documented in this file.
 - The agent's `Cannot connect to proxy` line, and its dashboard's Connection and Activity views, say why it can't
   connect, such as `Connection refused` or a certificate it doesn't trust, where most causes read
   `StatusException: UNAVAILABLE: io exception`. A log alert that matches `UNAVAILABLE` there has to match the line's
-  start instead
+  start instead. When the cause changes, such as a proxy that comes back with a bad certificate, the agent logs it at
+  WARN at once, where the repeat went to DEBUG for up to 10 minutes
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again
