@@ -85,6 +85,10 @@ object TestPorts {
   const val TLS_WRONG_NAME_HTTP_PORT = 11648
   const val TLS_WRONG_NAME_AGENT_PORT = 11649
 
+  // TlsMutualAuthRejectionTest: a TLS proxy that starts after its agent, which finds nothing listening until then
+  const val TLS_LATE_PROXY_HTTP_PORT = 11654
+  const val TLS_LATE_PROXY_AGENT_PORT = 11655
+
   // TlsNoMutualAuthTest and TlsWithMutualAuthTest: the proxy's gRPC port each runs its TLS channel on
   const val TLS_NO_MUTUAL_AUTH_AGENT_PORT = 9518
   const val TLS_MUTUAL_AUTH_AGENT_PORT = 9519

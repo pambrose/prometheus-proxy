@@ -6,6 +6,7 @@ import brave.Span
 import brave.Tracing
 import brave.handler.MutableSpan
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
 import com.google.protobuf.Empty
 import com.pambrose.common.concurrent.await
 import com.pambrose.common.dsl.GrpcDsl
@@ -96,6 +97,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.cert.CertificateException
@@ -199,6 +202,20 @@ class AgentGrpcServiceTest : StringSpec() {
     service.unaryDeadlineSecs = 0
     block(service, stub)
   }
+
+  // The log lines of a failed connect for each of [causes], in turn, which gRPC gives one status and description.
+  private suspend fun failedConnects(
+    service: AgentGrpcService,
+    stub: ProxyServiceGrpcKt.ProxyServiceCoroutineStub,
+    causes: List<Throwable>,
+  ): List<ILoggingEvent> =
+    captureLogs<AgentGrpcService>(Level.DEBUG) {
+      causes.forEach { cause ->
+        coEvery { stub.connectAgent(any(), any<Metadata>()) } throws
+          StatusException(Status.UNAVAILABLE.withDescription("io exception").withCause(cause))
+        service.connectAgent().shouldBeFalse()
+      }
+    }.filter { "Cannot connect to proxy" in it.formattedMessage }
 
   private suspend fun callProcessScrapeResults(
     service: AgentGrpcService,
@@ -426,6 +443,66 @@ class AgentGrpcServiceTest : StringSpec() {
         warnings[1].throwableProxy.shouldBeNull()
         warnings[1].formattedMessage shouldContain "still failing"
         events.count { it.level == Level.DEBUG && "Cannot connect to proxy" in it.formattedMessage } shouldBe 4
+      }
+    }
+
+    // gRPC gives a proxy that's down and a certificate the agent won't trust one status, so an agent whose proxy came
+    // back with a bad certificate logged the new cause only at DEBUG, for up to 10 minutes.
+    "a connect failure whose cause changes should log a WARN with its stack trace, and its repeats none" {
+      val log = AgentActivityLog(capacity = 20)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", activityLog = log) { service, mockStub ->
+        val failures = failedConnects(service, mockStub, [REFUSED, REFUSED, BAD_CERTIFICATE, BAD_CERTIFICATE])
+
+        failures.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN, Level.DEBUG]
+        failures[2].formattedMessage shouldContain "CertificateException: bad certificate"
+        failures[2].throwableProxy.shouldNotBeNull()
+      }
+
+      log.snapshot().entries.map { it.kind to it.detail } shouldBe
+        [
+          AgentActivityKind.CONNECT_FAILED to
+            "localhost:$PROXY_AGENT_PORT: CertificateException: bad certificate",
+          AgentActivityKind.CONNECT_FAILED to "localhost:$PROXY_AGENT_PORT: ConnectException: Connection refused",
+        ]
+    }
+
+    // The feed's lines are told apart by their failure's cause, and an agent shown on the proxy sends it that too.
+    "a failed connect's cause should be in the activity feed with no URL's password" {
+      val log = AgentActivityLog(capacity = 20)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", activityLog = log) { service, mockStub ->
+        failedConnects(service, mockStub, [IOException("no route through http://agent:s3cret@squid:3128")])
+      }
+
+      log.snapshot().entries.single().apply {
+        group shouldContain "no route through"
+        "$detail $group" shouldNotContain "s3cret"
+      }
+    }
+
+    // As with a proxy whose name has two addresses, one refusing and one timing out: warned of at each change, it was a
+    // WARN with a stack trace every few seconds.
+    "a connect failure that goes back and forth between causes should log each once every 10 minutes" {
+      val time = TestTimeSource()
+      withStubbedService("localhost:$PROXY_AGENT_PORT", timeSource = time) { service, mockStub ->
+        val backAndForth = [REFUSED, BAD_CERTIFICATE, REFUSED, BAD_CERTIFICATE]
+        val expected = [Level.WARN, Level.WARN, Level.DEBUG, Level.DEBUG]
+
+        failedConnects(service, mockStub, backAndForth).map { it.level } shouldBe expected
+        time += 10.minutes
+        failedConnects(service, mockStub, backAndForth).map { it.level } shouldBe expected
+      }
+    }
+
+    // A cause whose message differs each time, as one that gives a time or a port does, is a new cause each time.
+    "a connect failure whose cause is new every time should log five at most every 10 minutes" {
+      val time = TestTimeSource()
+      withStubbedService("localhost:$PROXY_AGENT_PORT", timeSource = time) { service, mockStub ->
+        val causes = (1..16).map { IOException("reset after ${it}ms") }.chunked(8)
+        val expected = List(5) { Level.WARN } + List(3) { Level.DEBUG }
+
+        failedConnects(service, mockStub, causes[0]).map { it.level } shouldBe expected
+        time += 10.minutes
+        failedConnects(service, mockStub, causes[1]).map { it.level } shouldBe expected
       }
     }
 
@@ -2799,6 +2876,10 @@ class AgentGrpcServiceTest : StringSpec() {
   private companion object {
     // createMockAgent's launch ID, the first label of every agent series.
     const val LAUNCH_ID = "launch-123"
+
+    // Two causes of a failed connect that gRPC gives one status, UNAVAILABLE
+    val REFUSED = ConnectException("Connection refused")
+    val BAD_CERTIFICATE = CertificateException("bad certificate")
 
     // Where the ERROR for a refused token says the token is set
     const val TOKEN_SETTINGS =
