@@ -176,12 +176,13 @@ curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
 
 After 10 wrong logins from one address within a minute, or 100 from all of them together, the dashboard refuses every
 login from that address, or from any, with a 429, the right password included. It refuses them until the oldest of
-those wrong logins is a minute old, so a guesser can't try passwords in parallel. An IPv6 address counts as its /64,
-since a client given one can take a fresh address from it for every guess. The limit on all of them together doesn't
-refuse an address that logged in rightly within the last week, so a guesser with many addresses can't lock out the
-people who use the dashboard, though each address keeps its own limit. Behind a reverse proxy, every login comes from
-the proxy's address, so the first limit is everyone's, and during an attack the real users wait out the minute too.
-List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
+those wrong logins is a minute old, which slows a guesser down. Logins sent at the same moment can pass a limit
+together, since each may be checked before the others are counted, so choose a long, random password all the same. An
+IPv6 address counts as its /64, since a client given one can take a fresh address from it for every guess. The limit on
+all of them together doesn't refuse an address that logged in rightly within the last week, so a guesser with many
+addresses can't lock out the people who use the dashboard, though each address keeps its own limit. Behind a reverse
+proxy, every login comes from the proxy's address, so the first limit is everyone's, and during an attack the real users
+wait out the minute too. List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
 [Client Addresses](dashboard-exposure.md#client-addresses).
 
 The proxy logs the username and that a password is set, never the password. It logs each sign-in on the login page,

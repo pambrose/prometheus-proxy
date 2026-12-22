@@ -7,7 +7,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
- * The dashboard's limit on wrong logins, so a guesser can't try passwords in parallel: at most [perAddress] within
+ * The dashboard's limit on wrong logins, which slows a guesser down: at most [perAddress] within
  * [window] from one address, and [overall] from every address together. Past the address's limit, every login from it
  * is refused, the right password included, until the oldest of its wrong logins is [window] old; past the overall one,
  * every login from an address that hasn't logged in rightly within [knownFor] is, so a guesser spreading over many
