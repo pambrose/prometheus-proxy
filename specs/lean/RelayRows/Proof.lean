@@ -1,5 +1,5 @@
 import RelayBatches.Proof
-import RelayRows.Model
+import RelayRows.Spec
 
 /-!
 # The proxy shows the agent's paths
@@ -65,21 +65,15 @@ theorem get_rows {rows : List R} : ∀ es : List (K × R),
   | nil => intro es; rfl
   | cons r rows ih => intro es; rw [List.foldl_cons, ih, over_cons]; congr 1; funext k; exact get_put
 
-theorem over_other {rows : List R} {k : K} : ∀ m : K → Option R, (∀ r ∈ rows, x.rowKey r ≠ k) →
-    over x m rows k = m k := by
-  induction rows with
-  | nil => intro m _; rfl
-  | cons r rows ih =>
-    intro m h
-    rw [over_cons, ih _ fun r hr => h r (by simp [hr])]
-    simp [Ne.symm (h r (by simp))]
-
 /-- A path none of the rows' views has keeps its entry. -/
 theorem over_gone (hx : x.Keyed) {vs : List V} {rows : List R} {k : K} (hr : ∀ r ∈ rows, r ∈ vs.map x.row)
-    (hk : ∀ v ∈ vs, x.viewKey v ≠ k) (m : K → Option R) : over x m rows k = m k :=
-  over_other m fun r h => by
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (hr r h)
-    rw [hx.row_key]; exact hk u hu
+    (hk : ∀ v ∈ vs, x.viewKey v ≠ k) (m : K → Option R) : over x m rows k = m k := by
+  induction rows generalizing m with
+  | nil => rfl
+  | cons r rows ih =>
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (hr r (by simp))
+    rw [over_cons, ih fun r h => hr r (by simp [h])]
+    simp [hx.row_key, Ne.symm (hk u hu)]
 
 theorem viewsByKey_mem {vs : List V} {k : K} {v : V} (h : get (viewsByKey x vs) k = some v) :
     v ∈ vs := by
@@ -89,9 +83,6 @@ theorem viewsByKey_mem {vs : List V} {k : K} {v : V} (h : get (viewsByKey x vs) 
   induction vs <;> grind [get_put]
 
 /-! ## What the agent takes as sent is its snapshot -/
-
-/-- The views have distinct keys. -/
-def Distinct (x : Codec K V R W C) (vs : List V) : Prop := (vs.map x.viewKey).Nodup
 
 structure Sent (x : Codec K V R W C) (d : Differ K V R) (vs : List V) : Prop where
   row : ∀ v ∈ vs, get d.sentPaths (x.viewKey v) = some (x.norm (x.row v))
@@ -255,9 +246,7 @@ theorem Holds.removeAll {removed : List K} : ∀ {s : State K W} {m : K → Opti
     intro s m h
     have ha : Holds x P (remove s a) fun k => if k = a then none else m k :=
       h.step (fun k he => by simp [remove, he]) (fun w hw => by simp [remove] at hw) (fun _ => .inl rfl) id h.whole
-    rw [show (fun k => if k ∈ a :: removed then none else m k) =
-      fun k => if k ∈ removed then none else if k = a then none else m k from by funext k; grind]
-    exact ih ha
+    grind
 
 theorem Holds.letGoOf {dropped : List K} : ∀ {s : State K W} {m : K → Option R}, Holds x P s m →
     (P → dropped = []) → Holds x P (letGoOf s dropped) m := by
@@ -287,13 +276,6 @@ theorem applyAll_append {us ws : List (Update K R)} : ∀ {c : Copy K W} {rooms 
     cases apply x c (rooms 0) u with
     | none => rfl
     | some c => simp only [Option.bind_some, ih, List.length_cons, Nat.add_assoc]
-
-/-- Room for every row, and none let go of. -/
-def Roomy (rooms : Nat → Room K C) : Prop := ∀ i, (∀ j, (rooms i).fits j = true) ∧ (rooms i).dropped = []
-
-/-- Room for every row of `vs`, whose paths the proxy takes. -/
-def Takes (x : Codec K V R W C) (rooms : Nat → Room K C) (vs : List V) : Prop :=
-  Roomy rooms ∧ ∀ v ∈ vs, x.keeps (x.viewKey v) = true
 
 /-- `paths` messages over a full state being built, or over the state shown. -/
 theorem apply_batches {parts : List (List R)} : ∀ {s : State K W} {m : K → Option R} {rooms : Nat → Room K C},
@@ -367,12 +349,6 @@ theorem changes_applied (hx : x.Keyed) {d : Differ K V R} {old : List V} {s : St
 
 /-! ## The round trip -/
 
-/-- What a copy shows of the agent's paths `vs`. -/
-structure Shows (x : Codec K V R W C) (s : State K W) (vs : List V) : Prop where
-  held : ∀ k w, s.held k = some w → x.keeps k = true ∧
-    ∃ v ∈ vs, x.viewKey v = k ∧ ∃ r cut, x.norm r = x.norm (x.row v) ∧ w = x.decode cut r
-  missing : ∀ v ∈ vs, s.held (x.viewKey v) = none → s.rowsCut = true
-
 theorem Holds.shows {s : State K W} {d : Differ K V R} {vs : List V} (h : Holds x P s (get d.sentPaths))
     (hs : Sent x d vs) : Shows x s vs := by
   refine ⟨fun k w hw => ?_, fun v hv hn => ?_⟩
@@ -383,13 +359,6 @@ theorem Holds.shows {s : State K W} {d : Differ K V R} {vs : List V} (h : Holds 
       exact ⟨hk, v, hv, rfl, r, cut, (Option.some.inj hm).symm, he⟩
     · rw [hs.gone k fun v hv' he => hv ⟨v, hv', he⟩] at hm; cases hm
   · exact (h.missing _ hn).resolve_left (by simp [hs.row v hv])
-
-/-- The agent's paths after its rounds: the last one's snapshot. -/
-def latest (first : List V) (rs : List (Round K V C)) : List V := rs.foldl (fun _ r => r.snapshot) first
-
-/-- Every row had room, and the proxy takes every path. -/
-def Whole (x : Codec K V R W C) (first : List V) (rooms : Nat → Room K C) (rs : List (Round K V C)) : Prop :=
-  Takes x rooms first ∧ ∀ r ∈ rs, Takes x r.rooms r.snapshot
 
 theorem rounds_applied (hx : x.Keyed) {rs : List (Round K V C)} (hrs : ∀ r ∈ rs, Distinct x r.snapshot)
     (hP : P → ∀ r ∈ rs, Takes x r.rooms r.snapshot) :

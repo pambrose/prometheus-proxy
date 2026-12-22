@@ -1,5 +1,5 @@
 import RelayBatches.Proof
-import RelayFeed.Model
+import RelayFeed.Spec
 
 /-!
 # The proxy's copy of the feed is the agent's
@@ -20,15 +20,6 @@ open RelayBatches (fitCount)
 
 variable {α : Type} [DecidableEq α]
 
-omit [DecidableEq α] in
-/-- What a change sends, given the feed `d` last sent: a feed whole, with no run, or its new lines over a run of the
-feed last sent, which starts inside it and is as long as the change says. -/
-def Sends (d : Differ α) (ch : Change α) (sent : List α) : Prop :=
-  (ch.tailFrom = -1 ∧ ch.tailCount = 0 ∧ sent = ch.head) ∨
-    (0 ≤ ch.tailFrom ∧ ch.tailFrom.toNat < d.sent.length ∧ 0 < ch.tailCount ∧
-      ch.tailCount ≤ d.sent.length - ch.tailFrom.toNat ∧
-      sent = ch.head ++ (d.sent.drop ch.tailFrom.toNat).take ch.tailCount)
-
 theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List α} {alone budget : Nat}
     {ch : Change α} {sent : List α} {lim : Nat}
     (h : activityChange size d snapshot alone budget = (some (ch, sent), lim)) :
@@ -43,10 +34,10 @@ theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List
     show _ ≤ feed.length ∧ _
     dsimp only [Sends]
     cases hf : fits with
-    | false => grind
+    | false => simp [tail, encoded, sentHead, hf]; omega
     | true =>
       cases hk : keepsTail with
-      | false => grind
+      | false => simp [tail, encoded, sentHead, natural, hf, hk]
       | true =>
         have ⟨hge, hrun⟩ : 0 ≤ tailFrom ∧ rest = (d.sent.drop tailFrom.toNat).take rest.length := by
           simpa [keepsTail] using hk
@@ -55,8 +46,6 @@ theorem activityChange_spec {size : α → Nat} {d : Differ α} {snapshot : List
           simp [tailFrom, Nat.not_lt.mpr hn] at hge
         have hin : feed[headSize] ∈ d.sent := by
           simpa using List.findIdx_getElem (p := (· ∈ d.sent)) (xs := feed) (w := hlt)
-        have htn : tailFrom.toNat = d.sent.idxOf feed[headSize] := by simp [tailFrom, hlt]
-        have hidx := List.idxOf_lt_length_iff.mpr hin
         have hlen := congrArg List.length hrun
         have hr : rest.length = feed.length - headSize := List.length_drop
         have ht : tail = tailFrom := by simp [tail, hf, hk]
@@ -70,7 +59,6 @@ theorem activityChange_limit (size : α → Nat) (d : Differ α) (snapshot : Lis
   unfold activityChange
   extract_lets feed headSize tailFrom rest keepsTail natural fits encoded sentHead limit
   have := (RelayBatches.fitCount_spec (sizes := feed.map size) (upTo := feed.length) (budget := alone) (by simp)).1
-  have : feed.length ≤ d.limit := List.length_take_le _ _
   grind
 
 omit [DecidableEq α] in

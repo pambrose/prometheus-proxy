@@ -98,21 +98,7 @@ theorem codePoints_append {a b : Text} (hb : ∀ c ∈ b.head?, isLow c = false)
 theorem mem_codePoints {s : Text} {char : Nat} (h : char ∈ codePoints s) :
     (∃ c ∈ s, char = c.toNat) ∨
       ∃ high low, [high, low] <:+: s ∧ isHigh high = true ∧ isLow low = true ∧ char = toCodePoint high low := by
-  fun_induction codePoints s with
-  | case1 high low rest hp ih =>
-    rcases List.mem_cons.mp h with rfl | h
-    · exact .inr ⟨high, low, ⟨[], rest, rfl⟩, by simp_all⟩
-    · rcases ih h with ⟨c, hc, rfl⟩ | ⟨h', l', hi, h⟩
-      · exact .inl ⟨c, by simp [hc], rfl⟩
-      · exact .inr ⟨h', l', List.infix_cons (List.infix_cons hi), h⟩
-  | case2 high low rest hp ih =>
-    rcases List.mem_cons.mp h with rfl | h
-    · exact .inl ⟨high, by simp, rfl⟩
-    · rcases ih h with ⟨c, hc, rfl⟩ | ⟨h', l', hi, h⟩
-      · exact .inl ⟨c, List.mem_cons_of_mem _ hc, rfl⟩
-      · exact .inr ⟨h', l', List.infix_cons hi, h⟩
-  | case3 c => simp_all
-  | case4 => simp at h
+  fun_induction codePoints s <;> grind [List.infix_cons_iff]
 
 /-- A unit that is no surrogate is a code point of every string it's in. -/
 theorem unit_mem_codePoints {s : Text} {c : UInt16} (hc : c ∈ s) (hh : isHigh c = false) (hl : isLow c = false) :
@@ -407,14 +393,8 @@ theorem pathGlobs_ok_iff {j : Classes} (hj : j.Facts) {globs keys : List Text} :
     | error p => simp_all [Except.bind]
     | ok key =>
       obtain rfl := (pathGlob_loaded hj hg).1
-      cases hgs : pathGlobs j globs with
-      | error p =>
-        have := (ih (keys := globs.map removePrefix)).mpr
-        simp_all [Except.bind]
-      | ok rest =>
-        obtain ⟨rfl, hall⟩ := ih.mp hgs
-        simp only [Except.bind, Except.ok.injEq, List.mem_cons, forall_eq_or_imp]
-        exact ⟨fun h => ⟨h.symm, ⟨_, hg⟩, hall⟩, fun h => h.1.symm⟩
+      have := @ih (globs.map removePrefix)
+      cases hgs : pathGlobs j globs <;> grind [Except.bind]
 
 /-! ## The matcher, end to end -/
 

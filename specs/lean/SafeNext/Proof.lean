@@ -1,4 +1,4 @@
-import SafeNext.Model
+import SafeNext.Spec
 
 /-!
 # A login sends the browser only to a page of the site
@@ -36,11 +36,7 @@ theorem prepare_plain {ws : Char → Bool} (hws : ws ' ' = true) {path : Text} (
   have hc : ∀ c ∈ path, c0OrSpace c = false := fun c hc => not_c0 hws (plain_chars h c hc)
   unfold prepare
   rw [dropWhile_of_all hc, dropWhile_of_all (by simpa using hc), List.reverse_reverse, List.filter_eq_self]
-  intro c hcp
-  have := hc c hcp
-  simp only [c0OrSpace, decide_eq_false_iff_not, Nat.not_le] at this
-  simp only [tabOrNewline, Bool.not_eq_true', Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-  refine ⟨⟨?_, ?_⟩, ?_⟩ <;> (rintro rfl; simp at this)
+  grind [c0OrSpace, tabOrNewline]
 
 theorem plain_shape {ws : Char → Bool} {path : Text} (h : isPlainPath ws path = true) :
     ∃ rest, path = '/' :: rest ∧ rest.head? ≠ some '/' := by
@@ -120,18 +116,13 @@ theorem navigate_page {ws : Char → Bool} (hws : ws ' ' = true) {path : Text} (
   rw [hnav]
   rw [hpath, pagePath_slash] at hdots ⊢
   have hsplit : (pathPart rest).splitOnP isSlash = (pathPart rest).splitOn '/' := splitOnP_congr fun c hc => by
-    have := (plain_chars h c (by rw [hpath]; exact List.mem_cons_of_mem _ ((List.takeWhile_sublist _).subset hc))).1
+    have := (plain_chars h c (by rw [hpath]; exact List.mem_cons_of_mem _ (List.takeWhile_subset _ hc))).1
     simp [isSlash, this]
   have hsegs : ∀ s ∈ (pathPart rest).splitOn '/', isSingleDot s = false ∧ isDoubleDot s = false := by
     intro s hs
     have hd : isDotSegment s = false := hdots s (by simp [List.splitOn_cons_eq_ite_modifyHead, hs])
     grind [dot_of_browser_dot]
   rw [hsplit, resolve_plain _ _ hsegs, List.nil_append, List.intercalate_splitOn]
-
-/-- A page of the dashboard at `routeBase`, but its login page. -/
-def DashboardPage (pagePath routeBase : Text) : Prop :=
-  (routeBase = [] ∨ pagePath = routeBase ∨ routeBase ++ ['/'] <+: pagePath) ∧
-    pagePath ≠ routeBase ++ "/login".toList
 
 /-- `safeNext` gives back `next` only when a browser would follow it to this site, to exactly its path before the query
 or fragment, which is one of the site's outside pages or a page of the dashboard but its login page; otherwise it gives

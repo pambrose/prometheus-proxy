@@ -85,11 +85,7 @@ def recent (c length m : Nat) : Bool := decide (c < m + length)
 /-- A split of a run with a record appended: at the new record, or within the run. -/
 theorem split_snoc {α : Type} {rs pre post : List α} {r r0 : α} (h : rs ++ [r] = pre ++ r0 :: post) :
     (post = [] ∧ pre = rs ∧ r0 = r) ∨ ∃ post', post = post' ++ [r] ∧ rs = pre ++ r0 :: post' := by
-  rcases List.eq_nil_or_concat post with rfl | ⟨post', b, rfl⟩
-  · exact .inl (by simpa [and_comm, eq_comm] using h)
-  · rw [List.concat_eq_append, ← List.cons_append, ← List.append_assoc] at h
-    obtain ⟨h1, h2⟩ := List.append_inj' h rfl
-    exact .inr ⟨post', by simp_all, h1⟩
+  rcases List.append_eq_append_iff.mp h with ⟨as, rfl, h⟩ | ⟨as, rfl, h⟩ <;> cases as <;> simp_all
 
 /-! ## What every run keeps -/
 
@@ -214,15 +210,17 @@ theorem Inv.old_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg
   · rw [List.mem_singleton.mp hr', hwin] at hw
     exact absurd hw hne
 
-/-- A record that isn't a pass keeps `keyed`. -/
+/-- A record that isn't a pass keeps `keyed`, for the keys remembered but one that the record drops. -/
 theorem Inv.keyed_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {r : Record K}
-    (hres : r.result ≠ some .passed) :
+    {last : K → Option Nat} (hres : r.result ≠ some .passed)
+    (hlast : ∀ k m, s.lastPassed k = some m → r.event ≠ .drop k → last k = some m) :
     ∀ k pre r0 post, rs ++ [r] = pre ++ r0 :: post → r0.passes k → (∀ r' ∈ post, r'.event ≠ .drop k) →
-      ∃ m, s.lastPassed k = some m ∧ r0.event.mark ≤ m := by
+      ∃ m, last k = some m ∧ r0.event.mark ≤ m := by
   intro k pre r0 post hsplit hpass hpost
   rcases split_snoc hsplit with ⟨rfl, rfl, rfl⟩ | ⟨post', rfl, hrs⟩
   · exact absurd hpass.1 hres
-  · exact h.keyed k pre r0 post' hrs hpass fun r' hr' => hpost r' (by simp [hr'])
+  · obtain ⟨m, hm, hle⟩ := h.keyed k pre r0 post' hrs hpass fun r' hr' => hpost r' (by simp [hr'])
+    exact ⟨m, hlast k m hm (hpost r (by simp)), hle⟩
 
 /-- A record of no drop of `k` keeps the pass `k` is remembered from. -/
 theorem Inv.last_pass_snoc {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s rs c) {k : K} {m : Nat}
@@ -245,11 +243,7 @@ theorem Inv.uncounted {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cf
   have hm : marks (rs ++ [r]) = marks rs := by simp [marks_single, hpass]
   have hp : ∀ w, passesIn w (rs ++ [r]) = passesIn w rs := by simp [hpass]
   have hc : ∀ w, cappedIn w (rs ++ [r]) = cappedIn w rs := by simp [hcap]
-  exact {
-    passes_le := h.passes_le
-    start_none := h.start_none
-    capped_full := h.capped_full
-    start_le := h.start_le
+  exact { h with
     marks_le := by rw [hm]; exact h.marks_le
     last_le := fun k m hk => h.last_le k m ((hlast k m).mp hk).1
     current := by intro w hw; rw [hp, hc]; exact h.current w hw
@@ -259,12 +253,7 @@ theorem Inv.uncounted {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cf
     recent_closed := by rw [hm]; exact h.recent_closed
     recent_open := by rw [hm]; exact h.recent_open
     spans := by rw [hm]; exact h.spans
-    keyed := by
-      intro k pre r0 post hsplit hr0 hpost
-      obtain ⟨m, hk, hle⟩ := h.keyed_snoc hpass k pre r0 post hsplit hr0 hpost
-      rcases split_snoc hsplit with ⟨rfl, rfl, rfl⟩ | ⟨post', rfl, -⟩
-      · exact absurd hr0.1 hpass
-      · exact ⟨m, (hlast k m).mpr ⟨hk, hpost r (by simp)⟩, hle⟩
+    keyed := h.keyed_snoc hpass fun k m hk hr => (hlast k m).mpr ⟨hk, hr⟩
     last_pass := fun k m hk => h.last_pass_snoc ((hlast k m).mp hk).1 ((hlast k m).mp hk).2 }
 
 /-- A call refused leaves the state as it was. -/
@@ -294,18 +283,10 @@ theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s
     simp [hres, hwin, hws, eq_comm]
   have hcur := h.current ws hws
   rw [hnot] at hcur
-  exact {
-    passes_le := h.passes_le
-    start_none := h.start_none
+  exact { h with
     capped_full := fun _ => hN
-    start_le := h.start_le
     marks_le := by rw [hm]; exact h.marks_le
-    last_le := h.last_le
-    current := by
-      rw [hws]
-      rintro w ⟨⟩
-      rw [hp, hcp]
-      simp [hcur.1, hcur.2]
+    current := by simp [hws, hp, hcp, hcur]
     old := h.old_snoc hwin
     passes_cap := by intro w; rw [hp]; exact h.passes_cap w
     capped_once := by
@@ -317,7 +298,7 @@ theorem Inv.capped {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s
     recent_closed := by simp [hws]
     recent_open := by rw [hm]; exact h.recent_open
     spans := by rw [hm]; exact h.spans
-    keyed := h.keyed_snoc (by simp [hres])
+    keyed := h.keyed_snoc (by simp [hres]) fun _ _ hk _ => hk
     last_pass := fun k _ hm' => h.last_pass_snoc hm' (hcall k) }
 
 variable [DecidableEq K]
@@ -371,7 +352,6 @@ theorem Inv.pass {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s r
     (hp : s.windowPasses < cfg.maxPasses) :
     Inv cfg (passState s k c) (rs ++ [⟨.call k t1 t2 c, some .passed, (passState s k c).windowStart⟩]) c := by
   have hI := cfg.interval_pos
-  have hN := cfg.maxPasses_pos
   have hcapped : s.windowCapped = false := by
     cases hc : s.windowCapped
     · rfl
@@ -425,11 +405,7 @@ theorem Inv.pass {s : State K} {rs : List (Record K)} {c : Nat} (h : Inv cfg s r
       by_cases hk : k' = k
       · subst hk; simp [passState] at hk'; omega
       · simp only [passState, set_other hk] at hk'; exact h.last_le k' m hk'
-    current := by
-      rw [hw']
-      rintro w ⟨⟩
-      rw [hpi, hci, hbefore.1, hbefore.2]
-      simp [passState, hcapped]
+    current := by rw [hw']; rintro w ⟨⟩; simp [hpi, hci, hbefore, passState, hcapped]
     old := by
       intro r hr w hw hne
       rcases List.mem_append.mp hr with hr' | hr'

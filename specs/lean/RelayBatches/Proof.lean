@@ -1,4 +1,4 @@
-import RelayBatches.Model
+import RelayBatches.Spec
 
 /-!
 # The relay's messages hold every row, and each fits
@@ -112,10 +112,7 @@ theorem go_fit {rows batch : List β} {used : Nat} (hrow : ∀ r ∈ rows, envel
   | case3 => simp_all [total_cons, total_nil]
   | case4 batch used row rest h ih =>
     refine ih (fun r hr => hrow r (by simp [hr])) (by simp [total_append, total_cons, total_nil]; omega) fun _ => ?_
-    have := hrow row (by simp)
-    by_cases hbatch : batch = []
-    · simp_all [total_nil]
-    · simp_all
+    by_cases hbatch : batch = [] <;> simp_all [total_nil]
 
 theorem go_head {rows batch : List β} {used : Nat} (hb : batch ≠ []) :
     ∃ more tail, go envelope max size batch used rows = (batch ++ more) :: tail := by
@@ -185,10 +182,6 @@ theorem batches_full (rows : List β) :
   (batches_isFull rows).getElem
 
 /-! ## No split uses fewer messages -/
-
-/-- Messages that each hold a row and fit in `max`. -/
-def Fits (envelope max : Nat) (size : β → Nat) (parts : List (List β)) : Prop :=
-  ∀ p ∈ parts, p ≠ [] ∧ envelope + total size p ≤ max
 
 /-- What's left of rows split into messages that fit, past any number of them, splits into as many messages or
 fewer. -/

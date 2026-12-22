@@ -1,13 +1,22 @@
 name = "proofs"
-defaultTargets = ["proofs"]
+defaultTargets = ["Proofs"]
 
 # A warning fails the build, so a proof left as `sorry`, which Lean only warns about, can't pass.
 [leanOptions]
 warningAsError = true
 
-# `<Name>.*` is each proof's root and every file under it, so none goes unbuilt for want of an import.
+# The proofs, which `Proofs.lean` imports
 [[lean_lib]]
-name = "proofs"
-globs = ["Axioms", "GlobMatch.*", "TrustedProxies.*", "RelayBatches.*", "RelayFeed.*", "PathEntries.*", "SafeNext.*",
-  "MergeTexts.*", "PathGlobs.*", "KeyedThrottle.*", "LoginLimiter.*", "RelayRows.*", "MetricFilter.*",
-  "PathLedger.*"]
+name = "models"
+roots = ["GlobMatch", "TrustedProxies", "RelayBatches", "RelayFeed", "PathEntries", "SafeNext", "MergeTexts",
+  "PathGlobs", "KeyedThrottle", "LoginLimiter", "RelayRows", "MetricFilter", "PathLedger"]
+
+# `Proofs.lean` checks every Lean file here, so a file added has it built again.
+[[input_dir]]
+name = "sources"
+path = "."
+filter.extension = ["lean", "md"]
+
+[[lean_lib]]
+name = "Proofs"
+needs = ["sources"]

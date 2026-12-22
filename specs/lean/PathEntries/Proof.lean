@@ -1,4 +1,4 @@
-import PathEntries.Model
+import PathEntries.Spec
 
 /-!
 # The path map's index and charges stay exact
@@ -30,13 +30,6 @@ theorem set_apply {α β : Type} [DecidableEq α] (f : α → β) (a : α) (b : 
 
 /-! ## The sets of `waited` -/
 
-/-- `agent`'s set holds `path`. -/
-def WaitsIn (waited : A → Option (List κ)) (agent : A) (path : κ) : Prop :=
-  ∃ ps, waited agent = some ps ∧ path ∈ ps
-
-/-- No set is empty, and none repeats a path. -/
-def NoEmptyIn (waited : A → Option (List κ)) : Prop := ∀ a ps, waited a = some ps → ps ≠ [] ∧ ps.Nodup
-
 theorem removeWaiter_waits {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) (b : A) (p : κ) :
     WaitsIn (removeWaiter w agent path) b p ↔ WaitsIn w b p ∧ ¬(b = agent ∧ p = path) := by
   unfold removeWaiter
@@ -52,13 +45,10 @@ theorem addWaiter_waits {w : A → Option (List κ)} {agent : A} {path : κ} (b 
   unfold addWaiter
   cases hw : w agent <;> grind [WaitsIn, set_apply]
 
-theorem nodup_insert {l : List κ} {a : κ} (h : l.Nodup) : (l.insert a).Nodup := by
-  by_cases ha : a ∈ l <;> simp [ha, h, List.nodup_cons]
-
 theorem addWaiter_noEmpty {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) :
     NoEmptyIn (addWaiter w agent path) := by
   unfold addWaiter
-  cases hw : w agent <;> grind [NoEmptyIn, set_apply, nodup_insert, List.mem_insert_self]
+  cases hw : w agent <;> grind [NoEmptyIn, set_apply, List.mem_insert_self]
 
 theorem removeAll_spec {path : κ} (agentId : W → A) (ws : List W) (w : A → Option (List κ)) (hn : NoEmptyIn w) :
     NoEmptyIn (ws.foldl (fun w waiter => removeWaiter w (agentId waiter) path) w) ∧
@@ -79,17 +69,6 @@ theorem addAll_spec {path : κ} (agentId : W → A) (ws : List W) (w : A → Opt
 /-! ## `store` -/
 
 variable {env : Env κ A I W E} {fits : Fits κ A I E}
-
-/-- The agentIds an entry's list names; none for no entry. -/
-def namesOf (env : Env κ A I W E) (entry : Option E) : List A := ((entry.map env.waiting).getD []).map env.agentId
-
-/-- `path`'s entry names `agent`. -/
-def Lists (env : Env κ A I W E) (s : State κ A I E) (agent : A) (path : κ) : Prop :=
-  agent ∈ namesOf env (s.entries path)
-
-/-- `agent`'s set holds exactly the paths whose lists name it. -/
-def IndexedAt (env : Env κ A I W E) (s : State κ A I E) (agent : A) : Prop :=
-  ∀ p, WaitsIn s.waited agent p ↔ Lists env s agent p
 
 theorem store_entries (s : State κ A I E) (path : κ) (info : Option E) :
     (store env fits s path info).1.entries = set s.entries path (store env fits s path info).2 := by
@@ -155,12 +134,6 @@ theorem adjust_apply (c : I → Int) (k : I) (d : Int) (j : I) : adjust c k d j 
   unfold adjust set
   by_cases hj : j = k <;> split <;> (try split) <;> simp [hj] <;> omega
 
-/-- What `path`'s list charges `i`: its footprint, when it's an entry of `i`'s. -/
-def contribOf (env : Env κ A I W E) (path : κ) (entry : Option E) (i : I) : Int :=
-  match entry with
-  | some e => if i = env.identity e then (env.cost path (env.waiting e).length : Int) else 0
-  | none => 0
-
 omit [DecidableEq κ] [DecidableEq A] in
 theorem charge_apply (c : I → Int) (path : κ) (old stored : Option E) (i : I) :
     charge env c path old stored i = c i + contribOf env path stored i - contribOf env path old i := by
@@ -184,10 +157,6 @@ theorem store_charged (s : State κ A I E) (path : κ) (info : Option E) (i : I)
   · cases ho : s.entries path <;> cases hs : (store env fits s path info).2 <;> simp_all [contribOf]
   · rw [hc, charge_apply]
 
-/-- What the lists of the paths `ps` charge `i`. -/
-def held (env : Env κ A I W E) (s : State κ A I E) (ps : List κ) (i : I) : Int :=
-  (ps.map fun p => contribOf env p (s.entries p) i).sum
-
 theorem sum_nonneg {α : Type} {f : α → Int} {l : List α} (h : ∀ x ∈ l, 0 ≤ f x) : 0 ≤ (l.map f).sum := by
   induction l <;> grind
 
@@ -197,28 +166,14 @@ theorem sum_change {f g : κ → Int} {x : κ} {ps : List κ} (hnd : ps.Nodup) (
   | nil => simp at hx
   | cons q qs ih =>
     have : x ∉ qs → qs.map g = qs.map f := fun hx => List.map_congr_left fun p hp => hfg p fun h => hx (h ▸ hp)
-    simp only [List.map_cons, List.sum_cons, List.nodup_cons, List.mem_cons] at *
     by_cases hqx : q = x <;> grind
 
-theorem held_store {s : State κ A I E} {path : κ} {info : Option E} {ps : List κ} (hnd : ps.Nodup)
-    (hp : path ∈ ps) (i : I) :
-    held env (store env fits s path info).1 ps i =
-      held env s ps i + contribOf env path (store env fits s path info).2 i -
-        contribOf env path (s.entries path) i := by
-  unfold held
-  rw [sum_change hnd hp]
-  · rw [store_entries, set_same]
-  · intro p hpp
-    rw [store_entries, set_other hpp]
+/-- What setting `x`'s entry changes of a sum over the entries -/
+theorem sum_set {β : Type} {f : κ → β → Int} {g : κ → β} {x : κ} {ps : List κ} (hnd : ps.Nodup) (hx : x ∈ ps)
+    (b : β) : (ps.map fun p => f p (set g x b p)).sum = (ps.map fun p => f p (g p)).sum + (f x b - f x (g x)) := by
+  rw [sum_change hnd hx fun p hp => by rw [set_other hp], set_same, Int.add_sub_assoc]
 
 /-! ## The invariant -/
-
-/-- The charges exact: every entry's path among `ps`, and each identity charged what its lists' footprints add up
-to. -/
-structure Charged (env : Env κ A I W E) (ps : List κ) (s : State κ A I E) : Prop where
-  nodup : ps.Nodup
-  covers : ∀ p e, s.entries p = some e → p ∈ ps
-  balanced : ∀ i, s.charged i = held env s ps i
 
 theorem Charged.store {s : State κ A I E} {ps : List κ} {path : κ} {info : Option E} (h : Charged env ps s)
     (hp : path ∈ ps) : Charged env ps (store env fits s path info).1 where
@@ -229,13 +184,9 @@ theorem Charged.store {s : State κ A I E} {ps : List κ} {path : κ} {info : Op
     · exact hpp ▸ hp
     · rw [set_other hpp] at he
       exact h.covers p e he
-  balanced i := by rw [store_charged, held_store h.nodup hp, h.balanced i]
-
-/-- The map as `PathEntries` keeps it: every set exact and none empty, and the charges exact. -/
-structure Inv (env : Env κ A I W E) (ps : List κ) (s : State κ A I E) : Prop where
-  indexed : ∀ a, IndexedAt env s a
-  noEmpty : NoEmptyIn s.waited
-  charged : Charged env ps s
+  balanced i := by
+    rw [store_charged, h.balanced i, held, held, store_entries,
+      sum_set (f := fun p e => contribOf env p e i) h.nodup hp, Int.add_sub_assoc]
 
 omit [DecidableEq κ] [DecidableEq A] in
 theorem Inv.empty {ps : List κ} (hnd : ps.Nodup) : Inv env ps (State.empty : State κ A I E) where
@@ -272,15 +223,11 @@ theorem run_from_empty {ps : List κ} (hnd : ps.Nodup) (ops : List (κ × Option
   run_inv ops _ hops (Inv.empty hnd)
 
 omit [DecidableEq κ] [DecidableEq A] in
-theorem held_nonneg (s : State κ A I E) (ps : List κ) (i : I) : 0 ≤ held env s ps i := by
-  exact sum_nonneg fun q _ => by unfold contribOf; grind
-
-omit [DecidableEq κ] [DecidableEq A] in
 /-- So the lists never charge an identity less than nothing: every release gives back what a charge added, and
 `IdentityBytes.change`, which drops a count that falls to zero or below, never drops one the lists still hold. -/
 theorem charged_nonneg {s : State κ A I E} {ps : List κ} (h : Inv env ps s) (i : I) : 0 ≤ s.charged i := by
   rw [h.charged.balanced i]
-  exact held_nonneg s ps i
+  exact sum_nonneg fun p _ => by unfold contribOf; grind
 
 /-! ## `forgetWaiter` -/
 
@@ -426,8 +373,9 @@ theorem find_downTo (f : Nat → Bool) (n : Nat) :
     cases n with
     | zero => simp; omega
     | succ n =>
-      simp only [Nat.add_sub_cancel, List.range'_1_concat, List.reverse_append] at ih ⊢
-      grind
+      simp only [Nat.add_sub_cancel, List.range'_1_concat, List.reverse_append, List.reverse_singleton,
+        List.singleton_append, List.find?_cons] at ih ⊢
+      split <;> grind
 
 omit [DecidableEq κ] [DecidableEq A] [DecidableEq I] in
 /-- `withinBudget` keeps the newest `c` of the list's waiters: all of them when they fit, or else the most of them

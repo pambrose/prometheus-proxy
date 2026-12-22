@@ -139,13 +139,9 @@ theorem trimEnd_append_of_ws (s : Text) {u : Text} (hu : ∀ c ∈ u, ws c = tru
     trimEnd ws (s ++ u) = trimEnd ws s := by
   rw [trimEnd, List.reverse_append, List.dropWhile_append_of_pos (by simpa using hu), ← trimEnd]
 
-theorem dropWhile_dropWhile (p : Char → Bool) (l : Text) : (l.dropWhile p).dropWhile p = l.dropWhile p := by
-  induction l with
-  | nil => rfl
-  | cons x l ih => by_cases h : p x <;> simp [h, ih]
-
 theorem trimEnd_trimEnd (s : Text) : trimEnd ws (trimEnd ws s) = trimEnd ws s := by
-  simp [trimEnd, dropWhile_dropWhile]
+  obtain ⟨u, hs, hu⟩ := trimEnd_append_ws (ws := ws) s
+  rw [← trimEnd_append_of_ws _ hu, ← hs]
 
 theorem trimEnd_eof (hF : ws 'F' = false) : trimEnd ws eof = eof := by
   simp [trimEnd, eof_eq, hF]

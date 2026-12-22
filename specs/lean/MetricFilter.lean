@@ -1,6 +1,0 @@
-import Axioms
-import MetricFilter.Proof
-
-open MetricFilter in
-#standard_axioms
-  filterText_spec linesOf_flatten keeps_length filterText_size family_together belongsToFamily_iff keepFamily_eitherName

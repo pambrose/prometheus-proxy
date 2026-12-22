@@ -139,12 +139,7 @@ theorem settle_inv {cfg : Config} {text : Text} {s : Pass} {start : Nat} (h : s.
 theorem settle_value {cfg : Config} {text : Text} {s : Pass} {lines : List Text}
     (h : ∀ f, s.family = some f → typeAhead f (lines.map (kindOf cfg)) = none) :
     (s.settle cfg text).value cfg text lines = s.value cfg text lines := by
-  unfold Pass.settle
-  split
-  · next f _ _ =>
-    cases hk : keepFamily cfg f none <;> by_cases h0 : s.heldLines = 0 <;>
-      simp_all [Pass.decide, Pass.value, Pass.opened, Pass.held, Nat.pos_iff_ne_zero]
-  · rfl
+  grind [Pass.settle, Pass.decide, Pass.value, Pass.opened, Pass.held]
 
 theorem value_settled {cfg : Config} {text : Text} {s : Pass} {lines : List Text}
     (hd : s.decided = true) (h0 : s.heldLines = 0) :
@@ -383,9 +378,7 @@ theorem belongsToFamily_iff (cfg : Config) (name family : Text) :
     have hs : ∀ s : Text, s.length = t.length ∧ s <+: t ↔ s = t :=
       fun s => ⟨fun h => h.2.eq_of_length h.1, by rintro rfl; simp⟩
     by_cases ht : t = [] <;> simp [ht, hs]
-  · have h1 : name ≠ family := by rintro rfl; exact hp (List.prefix_refl _)
-    have h2 : ∀ s, name ≠ family ++ s := by rintro s rfl; exact hp (List.prefix_append ..)
-    simp [hp, h1, h2]
+  · grind
 
 theorem matchesEither_comm (patterns : List (Text → Bool)) (a b : Text) :
     matchesEither patterns a (some b) = matchesEither patterns b (some a) := by
