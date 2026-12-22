@@ -316,8 +316,7 @@ which `make up` created. The token crosses only inside TLS, and is no longer eno
   from `agent-tls`, the CA that signed the proxy's certificate: it trusts the proxy, but has no client certificate.
   The proxy's `tls.caFile` has it ask every agent for one, so it ends the handshake with a `certificate_required`
   alert before it reads any gRPC call, the token's included. The agent logs `Cannot connect to proxy ... using TLS (no
-  mutual auth) - StatusException: UNAVAILABLE: ssl exception`, caused by `TLSV1_ALERT_CERTIFICATE_REQUIRED`, and tries
-  again every 3 seconds.
+  mutual auth)`, ending with that alert, `TLSV1_ALERT_CERTIFICATE_REQUIRED`, and tries again every 3 seconds.
 - The proxy dashboard still lists one agent, the chart's, and its Activity view shows nothing of `agent-without-cert`:
   the proxy refused a TLS connection, and never saw an agent. The chart's agent, which mounts all of `agent-tls`, logs
   `Connected to proxy at ... using TLS with mutual auth` (`make logs`).

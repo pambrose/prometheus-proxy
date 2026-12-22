@@ -21,13 +21,18 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   the same token on both sides, `AGENT_TOKEN` (`--agent_token`) on the proxy and the agent, or the token of the agent's
   `proxy.auth` identity. An embedded agent's comes from `token()`, or `PROMETHEUS_AGENT_TOKEN` through
   `fromEnvironment()`; an `AGENT_TOKEN` in the app's environment takes precedence over it.
-- **Connection refused, or timeouts:** the agent can't reach the proxy's agent port, 50051 unless `--agent_port` set
-  another. Check the host the agent dials, and that the port is published or open in the firewall.
+- **`Cannot connect to proxy at <host:port>`:** the line ends with why, one of the next three. Through 4.11.0 it often
+  ends with `UNAVAILABLE: io exception` instead, and the last `Caused by:` under it says why.
+- **`Connection refused`, `UnknownHostException`, or a timeout, `DEADLINE_EXCEEDED`:** the agent can't reach the proxy's
+  agent port, 50051 unless `--agent_port` set another. Check the host the agent dials, and that the port is published or
+  open in the firewall.
 - **`through the HTTP proxy at …` with a 407 or 403:** the HTTP proxy the agent goes out through, `HTTPS_PROXY`'s or
   `agent.proxy.httpProxy`'s, wants a login in its URL (407), or doesn't tunnel to that port (403), often any but 443.
-- **A TLS handshake fails:** the agent needs the CA that signed the proxy's certificate, and the certificate must carry
-  the host name the agent dials, or the agent sets `tls.overrideAuthority`, as an embedded agent's
-  `PROMETHEUS_PROXY_AUTHORITY` does. With mutual TLS, the agent presents a certificate the proxy trusts too.
+- **A TLS handshake fails:** the agent needs the CA that signed the proxy's certificate
+  (`unable to find valid certification path`), and the certificate must carry the host name the agent dials
+  (`No subject alternative … matching <host> found`), or the agent sets `tls.overrideAuthority`, as an embedded agent's
+  `PROMETHEUS_PROXY_AUTHORITY` does. With mutual TLS, the agent presents a certificate the proxy trusts too
+  (`CERTIFICATE_REQUIRED`). `not an SSL/TLS record` means the agent has TLS settings and the proxy has none.
 - **`Multi-segment path not supported`, or `Invalid path`:** the path has a `/` or `\` inside it, either
   percent-encoded or not, or whitespace, a control character, an invisible formatting character, `?`, or `#`, or it is
   `.` or `..`, perhaps followed by `;` parameters. Use one segment, such as `my_app_metrics`.

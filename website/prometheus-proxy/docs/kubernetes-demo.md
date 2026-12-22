@@ -375,9 +375,8 @@ certificate. The proxy's `tls.caFile` has it ask every agent for one, so it ends
 ``` { .text .pp-output title="./demo.sh agent-without-cert" }
 Starting agent-without-cert in pp-target: the agent's image, config, and token, and the CA from agent-tls, but no client certificate
 $ kubectl --context kind-pp-target apply -f -   # the Pod, from agent_without_cert_pod
-What agent-without-cert logged, its first try to connect, and why it failed:
-01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception
-  Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
+What agent-without-cert logged of its first try to connect, which ends with why it failed:
+18:15:56.681 WARN  [AgentGrpcService.kt:641] - Cannot connect to proxy at 172.20.0.2:32628 using TLS (no mutual auth) - OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
 ```
 
 The agent tries again every 3 seconds. The proxy dashboard still lists one agent, the chart's, and its Activity view

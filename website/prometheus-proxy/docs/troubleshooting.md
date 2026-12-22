@@ -149,6 +149,18 @@ show there, not only in the agent's log. Turn it on with the agent's `--dashboar
 `8095` by default: a [relayed agent dashboard](screens-page.md#agent-screens) comes only through the connection that's
 failing. Turning it on restarts the agent, but an agent that can't connect serves no path to interrupt.
 
+The line the agent logs, `Cannot connect to proxy at <host:port> using …`, ends with the same error, which says why:
+
+| The line ends with | Cause and fix |
+|:--|:--|
+| `Connection refused`, `UnknownHostException`, or `DEADLINE_EXCEEDED` | The agent can't reach the proxy ([Connection Refused / Timeouts on the gRPC Port](#connection-refused-timeouts-on-the-grpc-port)) |
+| `not an SSL/TLS record` | The agent has TLS settings and the proxy has none: give the proxy a certificate, or take the agent's settings out |
+| `Network closed for unknown reason` | Often the reverse: the proxy serves TLS, and the agent, `using plaintext`, has no TLS settings |
+| `unable to find valid certification path`, `No subject alternative … matching <host> found`, or `CERTIFICATE_REQUIRED` | One side refused the other's certificate, or the lack of one ([TLS Handshake Failures](#tls-handshake-failures)) |
+
+Through 4.11.0 it ends with gRPC's `UNAVAILABLE: io exception` for most of these, and the cause is in the stack trace
+under it.
+
 ### Connection Refused / Timeouts on the gRPC Port
 
 - Check that the agent's proxy address (`--proxy`, `PROXY_HOSTNAME`, or `agent.proxy.hostname`, with a port when it
@@ -379,12 +391,13 @@ paths from the other's config, or stop it.
 ## TLS Handshake Failures
 
 - **Untrusted certificate**: the side validating the certificate needs the CA that signed it in its
-  `trustCertCollectionFilePath`.
+  `trustCertCollectionFilePath`. The agent logs `unable to find valid certification path to requested target`.
 - **Host name not in the certificate**: the certificate's SAN must match the host name the agent dials, or the agent
-  must set `tls.overrideAuthority` to a name it does carry, as the test fixtures set `foo.test.google.fr`.
+  must set `tls.overrideAuthority` to a name it does carry, as the test fixtures set `foo.test.google.fr`. The agent
+  logs `No subject alternative … matching <host> found`.
 - **Mutual TLS**: the **agent** must also present a certificate and key, with `certChainFilePath` and
   `privateKeyFilePath`, and the proxy must trust the CA that signed it. The proxy rejects an agent configured for
-  server-only TLS.
+  server-only TLS, which logs the alert it's sent, `TLSV1_ALERT_CERTIFICATE_REQUIRED`.
 - For HTTPS **scrape targets** signed by a private CA, point the agent at
   `--https_truststore` rather than disabling validation with `--trust_all_x509`.
 

@@ -312,8 +312,8 @@ startup rather than surfacing later as a connection error.
 
     The agent builds one TLS context and one authority override for the whole list, so its trust
     collection must hold every proxy's CA, and an `overrideAuthority` must be a name every proxy's
-    certificate carries; otherwise the handshake fails with an opaque error rather than a clear
-    configuration error.
+    certificate carries. Otherwise the agent starts, and its handshake with that proxy fails
+    ([TLS Handshake Failures](../troubleshooting.md#tls-handshake-failures)).
 
 See [High Availability](../production.md#high-availability) for the Prometheus side: in particular, scrape an HA pair
 with `static_config`, never `http_sd_config`.

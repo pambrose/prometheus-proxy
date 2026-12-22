@@ -296,8 +296,11 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   follows. `HttpProxyVariable` holds the two shared variables, not `EnvVars`: they rank below the config, are read in
   either case, and an unusable `HTTPS_PROXY` is ignored with a WARN, since it's set for the whole machine, where a bad
   setting fails startup. Each proxy is a gRPC `ProxyDetector` set on the endpoint's channel, whose login goes in no log
-  line, message, or `toString()`. A failed connect through one shows its root cause (`shownFailureOf`), as gRPC's own
-  message is only `io exception`. A target's scrapes never go through it.
+  line, message, or `toString()`. A target's scrapes never go through it.
+- **Failed connects**: the agent's log line, its dashboard's Connection view, and its activity feed name a failed
+  connect by its last cause (`rootCause`, `shownRootCause`), with an HTTP proxy or without, since gRPC's own message for
+  most of them is only `io exception`; the WARN's stack trace has the whole chain. Whether a failure is news still
+  goes by its gRPC status code (`failureKey`), not the cause shown.
 - **JVM Errors**: an agent's connection tasks, response streams, heartbeat, discovery tick, and per-path calls catch
   failures with `runCatchingNonFatal` (`common/NonFatal.kt`), which rethrows a JVM `Error` as well as a
   `CancellationException`, so an `OutOfMemoryError` fails the connection and `Agent.handleConnectionFailure` stops the

@@ -3,7 +3,7 @@ package io.prometheus.agent
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.rootCause
-import io.prometheus.common.shownSummary
+import io.prometheus.common.shownRootCause
 import io.prometheus.common.summary
 import kotlin.concurrent.atomics.AtomicBoolean
 import com.pambrose.common.delegate.AtomicDelegates.atomicBoolean
@@ -557,14 +557,16 @@ internal class AgentGrpcService(
 
   // A failed connect to [proxyHost]: kept for the agent's dashboard, told to the activity feed when it's news, with the
   // [attempt]'s held lines, which are dropped when it isn't, and logged. Compared by [failure]: by default, gRPC status
-  // code, or class without one, since a deadline's description changes every attempt (November #9).
+  // code, or class without one, since a deadline's description changes every attempt (November #9). Shown, there and in
+  // the log line, by its last cause: gRPC describes any connection it can't open as an "io exception", with why in its
+  // causes, such as a refused connection, a certificate the agent won't trust, or an HTTP proxy's 407.
   private fun connectFailed(
     proxyHost: String,
     e: Throwable,
     failure: String = failureKey(e),
     attempt: AgentActivityLog.Hold? = null,
   ) {
-    val latest = ShownFailure.of(shownFailureOf(e))
+    val latest = ShownFailure.of(e.rootCause)
     lastConnectFailed = true
     val last = connectFailures[proxyHost]
     // The activity feed is told of a failure when it is new or changes, as the log's WARN is, and again once a connect
@@ -586,11 +588,6 @@ internal class AgentGrpcService(
     connectFailures[proxyHost] = LoggedFailure(failure, loggedAt, latest, connects)
   }
 
-  // What a failed connect's line and the dashboard say of [e]. gRPC describes any connection it can't open as an "io
-  // exception", with why in its cause, so through an HTTP proxy that's the cause: that the HTTP proxy refused the
-  // tunnel, and its status, such as 407 without a login it takes, or that it can't be reached.
-  private fun shownFailureOf(e: Throwable): Throwable = if (currentEndpoint in options.httpProxies) e.rootCause else e
-
   // Logs a failed connect to [proxyHost], as [failure], the [last] one logged before it, if any, and returns when one
   // was last logged above DEBUG. The first failure, and a change, at WARN with the stack trace for diagnosis, unless
   // it's the proxy's refusal, its answer; a repeat at DEBUG, and at WARN again, without the stack trace, once the last
@@ -604,8 +601,7 @@ internal class AgentGrpcService(
     last: LoggedFailure?,
     news: Boolean,
   ): TimeMark {
-    val message =
-      "Cannot connect to proxy at $proxyHost using $transportDesc - ${shownFailureOf(e).shownSummary}"
+    val message = "Cannot connect to proxy at $proxyHost using $transportDesc - ${e.shownRootCause()}"
     val refused = Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED
     val refusal =
       if (refused)

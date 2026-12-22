@@ -11,6 +11,10 @@
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
   Prometheus Proxy: many tunnel to port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host
   to `NO_PROXY` before you upgrade it. An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+- **The agent's `Cannot connect to proxy` line ends differently.** It gives the cause, such as
+  `ConnectException: Connection refused`, in place of gRPC's status, most often
+  `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
+  of the line.
 
 ### New Features
 
@@ -20,6 +24,13 @@
   the URL if it takes one. The agent logs the HTTP proxy it goes through as it starts, and when it can't connect, why: a
   407 for a missing login, or a 403 for a port the HTTP proxy doesn't tunnel to. Only the connection to the Prometheus
   Proxy goes through it; the agent scrapes its targets directly.
+
+### Bug Fixes
+
+- **The agent says why it can't connect.** A proxy that's down, a certificate the agent doesn't trust, one that names
+  another host, and a proxy without the TLS the agent expects each read `UNAVAILABLE: io exception` in the agent's log
+  line and on its dashboard, with the cause only in the log's stack trace. Both now name the cause, and the docs site's
+  Troubleshooting page says what to do about each.
 
 ## 4.11.0
 
