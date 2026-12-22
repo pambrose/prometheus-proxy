@@ -50,10 +50,11 @@ theorem Tracks.later {window limit c c' : Nat} {history marks : List Nat} (h : T
   exact ⟨h.sorted, fun m hm => Nat.le_trans (h.past m hm) hc, h.short, pre, he,
     hp.imp_right fun hp m hm => Nat.le_trans (hp m hm) hc⟩
 
-/-- `prune` drops a run of marks from the front, each a window old at `hi`, and stops at one that wasn't at `lo`. -/
+/-- `prune` drops a run of marks from the front, each made by `lo` a window old at `hi`, and stops at one that wasn't at
+`lo`. -/
 theorem prune_split {window lo hi : Nat} (marks : List Nat) {clock : Nat → Nat}
-    (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) (hw : 0 < window) :
-    ∃ old, marks = old ++ prune window clock marks ∧ (∀ m ∈ old, m + window ≤ hi) ∧
+    (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) :
+    ∃ old, marks = old ++ prune window clock marks ∧ (∀ m ∈ old, m ≤ lo → m + window ≤ hi) ∧
       ∀ m ∈ (prune window clock marks).head?, lo < m + window := by
   induction marks generalizing clock with
   | nil => exact ⟨[], by simp [prune]⟩
@@ -63,10 +64,10 @@ theorem prune_split {window lo hi : Nat} (marks : List Nat) {clock : Nat → Nat
     · obtain ⟨old, he, ho, hh⟩ := ih (clock := fun i => clock (i + 1)) fun i => hr (i + 1)
       refine ⟨m :: old, ?_, ?_, ?_⟩
       · simp only [prune, ite_eq_left h, List.cons_append]; rw [← he]
-      · intro x hx
+      · intro x hx hle
         rcases List.mem_cons.mp hx with rfl | hx
         · omega
-        · exact ho x hx
+        · exact ho x hx hle
       · simpa only [prune, ite_eq_left h] using hh
     · refine ⟨[], by simp [prune, h], by simp, ?_⟩
       simp only [prune, ite_eq_right h, List.head?_cons, Option.mem_some_iff]
@@ -74,11 +75,13 @@ theorem prune_split {window lo hi : Nat} (marks : List Nat) {clock : Nat → Nat
       omega
 
 theorem Tracks.prune {window limit c lo hi : Nat} {history marks : List Nat} {clock : Nat → Nat}
-    (h : Tracks window limit c history marks) (hw : 0 < window) (hc : c ≤ lo)
+    (h : Tracks window limit c history marks) (hc : c ≤ lo)
     (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) : Tracks window limit hi history (prune window clock marks) := by
   have hlh : lo ≤ hi := Nat.le_trans (hr 0).1 (hr 0).2
   obtain ⟨pre, he, hp⟩ := h.split
-  obtain ⟨old, ho, hold, -⟩ := prune_split marks hr hw
+  obtain ⟨old, ho, hold, -⟩ := prune_split marks hr
+  have hold : ∀ m ∈ old, m + window ≤ hi := fun m hm =>
+    hold m hm (Nat.le_trans (h.past m (by rw [he, ho]; simp [hm])) hc)
   have hlen := congrArg List.length ho
   rw [List.length_append] at hlen
   have hs := h.short
@@ -115,10 +118,10 @@ theorem Tracks.recent_lt {window limit c : Nat} {history marks : List Nat} (h : 
 
 /-- A list just pruned holds only marks within the window as the call began. -/
 theorem Tracks.recent_ge {window limit c lo hi : Nat} {history marks : List Nat} {clock : Nat → Nat}
-    (h : Tracks window limit c history marks) (hw : 0 < window) (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) :
+    (h : Tracks window limit c history marks) (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) :
     (LoginLimiter.prune window clock marks).length ≤ recent window lo history := by
   obtain ⟨pre, he, -⟩ := h.split
-  obtain ⟨old, ho, -, hh⟩ := prune_split marks hr hw
+  obtain ⟨old, ho, -, hh⟩ := prune_split marks hr
   have hso := h.sorted
   rw [he, ho] at hso
   have hs := (List.pairwise_append.mp (List.pairwise_append.mp hso).2.1).2.1
@@ -141,11 +144,11 @@ theorem Tracks.recent_ge {window limit c lo hi : Nat} {history marks : List Nat}
   omega
 
 theorem Tracks.add {window limit c lo hi : Nat} {history marks : List Nat} {clock : Nat → Nat}
-    (h : Tracks window limit c history marks) (hw : 0 < window) (hc : c ≤ lo)
+    (h : Tracks window limit c history marks) (hc : c ≤ lo)
     (hr : ∀ i, lo ≤ clock i ∧ clock i ≤ hi) :
     Tracks window limit hi (history ++ [lo]) (add window clock marks lo limit).1 := by
   have hlh : lo ≤ hi := Nat.le_trans (hr 0).1 (hr 0).2
-  have h' := h.prune hw hc hr
+  have h' := h.prune hc hr
   obtain ⟨pre, he, hp⟩ := h'.split
   have hs := h'.short
   simp only [LoginLimiter.add]
@@ -177,29 +180,29 @@ structure Inv (cfg : Config) (s : State K) (log : List (Entry K)) (c : Nat) : Pr
 
 theorem Reads.le (r : Reads) : r.lo ≤ r.hi := Nat.le_trans r.known_in.1 r.known_in.2
 
-theorem Inv.check {s : State K} {log : List (Entry K)} {c : Nat} (h : Inv cfg s log c) (hw : 0 < cfg.window) (key : K)
+theorem Inv.check {s : State K} {log : List (Entry K)} {c : Nat} (h : Inv cfg s log c) (key : K)
     (r : Reads) (hc : c ≤ r.lo) : Inv cfg (isBlocked cfg s key r).1 log r.hi := by
   have hle := Nat.le_trans hc r.le
   have ha : ∀ k, Tracks cfg.window cfg.perAddress r.hi (wrongsOf k log)
       (set s.byAddress key (prune cfg.window r.address (s.byAddress key)) k) := by
     intro k
     by_cases hk : k = key
-    · subst hk; rw [set_same]; exact (h.address k).prune hw hc r.address_in
+    · subst hk; rw [set_same]; exact (h.address k).prune hc r.address_in
     · rw [set_other hk]; exact (h.address k).later hle
   simp only [isBlocked]
   split
   · exact ⟨h.all.later hle, ha, h.known⟩
-  · exact ⟨h.all.prune hw hc r.overall_in, ha, h.known⟩
+  · exact ⟨h.all.prune hc r.overall_in, ha, h.known⟩
 
-theorem reach_inv {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Reach cfg s log c) :
+theorem reach_inv {s : State K} {log : List (Entry K)} {c : Nat} (h : Reach cfg s log c) :
     Inv cfg s log c := by
   induction h with
   | init => exact ⟨.nil, fun _ => .nil, fun _ => rfl⟩
-  | check key r _ hc ih => exact ih.check hw key r hc
+  | check key r _ hc ih => exact ih.check key r hc
   | wrong key r spared _ hc ih =>
-    refine ⟨by simpa [recordFailure, wrongs] using ih.all.add hw hc r.overall_in, fun k => ?_, fun k => ?_⟩
+    refine ⟨by simpa [recordFailure, wrongs] using ih.all.add hc r.overall_in, fun k => ?_, fun k => ?_⟩
     · by_cases hk : k = key
-      · subst hk; simpa [recordFailure, wrongsOf] using (ih.address k).add hw hc r.address_in
+      · subst hk; simpa [recordFailure, wrongsOf] using (ih.address k).add hc r.address_in
       · simpa [recordFailure, wrongsOf, set_other hk, hk] using (ih.address k).later (Nat.le_trans hc r.le)
     · simpa [recordFailure, lastRight] using ih.known k
   | right key now _ hc ih =>
@@ -223,40 +226,40 @@ theorem reach_inv {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.w
 
 /-- A login let through finds fewer than `perAddress` wrong logins of its address, less than a window old as the check
 ends, and fewer than `overall` in all, unless its address is known. -/
-theorem allowed_under {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Reach cfg s log c)
+theorem allowed_under {s : State K} {log : List (Entry K)} {c : Nat} (h : Reach cfg s log c)
     {key : K} {r : Reads} (hc : c ≤ r.lo) (ha : (isBlocked cfg s key r).2 = false) :
     recent cfg.window r.hi (wrongsOf key log) < cfg.perAddress ∧
       (knownLate cfg key log r.known = true ∨ recent cfg.window r.hi (wrongs log) < cfg.overall) := by
-  have hi := reach_inv hw h
+  have hi := reach_inv h
   simp only [isBlocked, hi.known key] at ha
   split at ha
   · cases ha
   · rename_i hf
-    refine ⟨((hi.address key).prune hw hc r.address_in).recent_lt (by simpa [isFull] using hf), ?_⟩
+    refine ⟨((hi.address key).prune hc r.address_in).recent_lt (by simpa [isFull] using hf), ?_⟩
     simp only [Bool.and_eq_false_iff, Bool.not_eq_false'] at ha
     exact ha.symm.imp_right fun ha =>
-      (hi.all.prune hw hc r.overall_in).recent_lt (by simpa [isFull] using ha)
+      (hi.all.prune hc r.overall_in).recent_lt (by simpa [isFull] using ha)
 
 /-- A login is refused only when its address has made `perAddress` wrong logins less than a window old as the check
 began, or every address `overall` and its own isn't known. -/
-theorem refused_over {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Reach cfg s log c)
+theorem refused_over {s : State K} {log : List (Entry K)} {c : Nat} (h : Reach cfg s log c)
     {key : K} {r : Reads} (hb : (isBlocked cfg s key r).2 = true) :
     cfg.perAddress ≤ recent cfg.window r.lo (wrongsOf key log) ∨
       cfg.overall ≤ recent cfg.window r.lo (wrongs log) ∧ knownLate cfg key log r.known = false := by
-  have hi := reach_inv hw h
+  have hi := reach_inv h
   simp only [isBlocked, hi.known key] at hb
   split at hb
   · rename_i hf
-    exact .inl (Nat.le_trans (by simpa [isFull] using hf) ((hi.address key).recent_ge hw r.address_in))
+    exact .inl (Nat.le_trans (by simpa [isFull] using hf) ((hi.address key).recent_ge r.address_in))
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb
-    exact .inr ⟨Nat.le_trans (by simpa [isFull] using hb.1) (hi.all.recent_ge hw r.overall_in), hb.2⟩
+    exact .inr ⟨Nat.le_trans (by simpa [isFull] using hb.1) (hi.all.recent_ge r.overall_in), hb.2⟩
 
 /-- An address that logged in rightly of late, short of its own limit, is let in, whatever the others have done. -/
-theorem known_let_in {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Reach cfg s log c)
+theorem known_let_in {s : State K} {log : List (Entry K)} {c : Nat} (h : Reach cfg s log c)
     {key : K} {r : Reads} (hk : knownLate cfg key log r.known = true)
     (hu : recent cfg.window r.lo (wrongsOf key log) < cfg.perAddress) : (isBlocked cfg s key r).2 = false := by
   refine Bool.eq_false_iff.mpr fun hb => ?_
-  rcases refused_over hw h hb with h | ⟨-, h⟩
+  rcases refused_over h hb with h | ⟨-, h⟩
   · omega
   · rw [hk] at h; cases h
 
@@ -271,14 +274,14 @@ theorem Logins.reach {s : State K} {log : List (Entry K)} {c : Nat} (h : Logins 
   | dropMarks key _ ih => exact .dropMarks key ih
   | dropKnown key _ ih => exact .dropKnown key ih
 
-/-- Marks in a span that a time still in it, or before it, is no earlier than are all less than a window old then. -/
+/-- Before a span ends, every mark in it is less than a window old. -/
 theorem inSpan_le_recent {window t now : Nat} (marks : List Nat) (hn : now < t + window) :
     inSpan window t marks ≤ recent window now marks := by
   refine List.countP_mono_left fun m _ hm => ?_
   simp only [decide_eq_true_eq] at hm ⊢
   omega
 
-/-- One more mark leaves a span's count within a limit that the marks a window old before it are under. -/
+/-- A span's count stays within the limit when a mark is added while fewer than the limit are recent. -/
 theorem inSpan_snoc {window t now mark limit : Nat} {marks : List Nat} (hs : inSpan window t marks ≤ limit)
     (hr : recent window now marks < limit) (hn : now ≤ mark) : inSpan window t (marks ++ [mark]) ≤ limit := by
   have := inSpan_le_recent (window := window) (t := t) (now := now) marks
@@ -289,15 +292,12 @@ theorem inSpan_snoc {window t now mark limit : Nat} {marks : List Nat} (hs : inS
 
 omit [DecidableEq K] in
 theorem unspared_le (p : Nat → Bool) (log : List (Entry K)) : (unspared log).countP p ≤ (wrongs log).countP p := by
-  induction log with
-  | nil => simp [unspared, wrongs]
-  | cons e es ih =>
-    simp only [unspared, wrongs] at ih ⊢
-    rcases e with ⟨k, m, _ | _⟩ | _ | _ | _ <;> simp [List.countP_cons] <;> omega
+  rw [unspared, wrongs, List.countP_filterMap, List.countP_filterMap]
+  exact List.countP_mono_left fun e _ => by rcases e with ⟨_, _, _ | _⟩ | _ | _ | _ <;> simp
 
 /-- At most `overall` wrong logins are let through in any span of one window, `[t, t + window)`, but for those of
 addresses that had logged in rightly within `knownFor`. -/
-theorem span_overall {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Logins cfg s log c)
+theorem span_overall {s : State K} {log : List (Entry K)} {c : Nat} (h : Logins cfg s log c)
     (t : Nat) : inSpan cfg.window t (unspared log) ≤ cfg.overall := by
   induction h with
   | init => simp [unspared, inSpan]
@@ -306,14 +306,14 @@ theorem span_overall {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cf
     cases hk : knownLate cfg key log r.known with
     | true => simpa [unspared] using ih
     | false =>
-      have hu := (allowed_under hw hl.reach hc ha).2.resolve_left (by simp [hk])
+      have hu := (allowed_under hl.reach hc ha).2.resolve_left (by simp [hk])
       have hu := Nat.lt_of_le_of_lt (unspared_le (fun m => decide (r.hi < m + cfg.window)) log) hu
       simpa [unspared] using inSpan_snoc ih hu hr
   | right _ _ _ _ _ _ _ ih | dropMarks _ _ ih | dropKnown _ _ ih => simpa [unspared] using ih
 
 /-- At most `perAddress` wrong logins of one address are let through in any span of one window, since its entry was last
 dropped. -/
-theorem span_address {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cfg.window) (h : Logins cfg s log c)
+theorem span_address {s : State K} {log : List (Entry K)} {c : Nat} (h : Logins cfg s log c)
     (key : K) (t : Nat) : inSpan cfg.window t (wrongsOf key log) ≤ cfg.perAddress := by
   induction h with
   | init => simp [wrongsOf, inSpan]
@@ -321,7 +321,7 @@ theorem span_address {s : State K} {log : List (Entry K)} {c : Nat} (hw : 0 < cf
   | @wrong s log c k r r' hl hc ha hr ih =>
     by_cases hk : key = k
     · subst hk
-      simpa [wrongsOf] using inSpan_snoc ih (allowed_under hw hl.reach hc ha).1 hr
+      simpa [wrongsOf] using inSpan_snoc ih (allowed_under hl.reach hc ha).1 hr
     · simpa [wrongsOf, hk] using ih
   | right _ _ _ _ _ _ _ ih | dropKnown _ _ ih => simpa [wrongsOf] using ih
   | dropMarks k _ ih =>

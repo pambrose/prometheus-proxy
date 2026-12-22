@@ -7,8 +7,8 @@ import RelayRows.Model
 `relay_rows`: from the full state a stream opens with, through any rounds of changes, whatever the budgets decide, the
 proxy refuses no update for its rows, and once each round's updates are in:
 
-* a row it holds is one the agent has, as its row is now but for a retry's countdown (`Codec.norm`), decoded with some
-  message's cut, and none is held of a path the agent no longer has (`Shows.held`);
+* a row it holds is one the agent has, as its row is now but for a retry's countdown (`Codec.norm`), decoded with
+  some cut, and none is held of a path the agent no longer has (`Shows.held`);
 * a path of the agent's it doesn't hold leaves the copy marked as shown in part (`Shows.missing`);
 * and it isn't marked so when every row had room and the proxy takes every path, so it then shows them all.
 
@@ -86,10 +86,17 @@ theorem over_other {rows : List R} {k : K} : ∀ m : K → Option R, (∀ r ∈ 
     rw [over_cons, ih _ fun r hr => h r (by simp [hr])]
     simp [Ne.symm (h r (by simp))]
 
+/-- A path none of the rows' views has keeps its entry. -/
+theorem over_gone (hx : x.Keyed) {vs : List V} {rows : List R} {k : K} (hr : ∀ r ∈ rows, r ∈ vs.map x.row)
+    (hk : ∀ v ∈ vs, x.viewKey v ≠ k) (m : K → Option R) : over x m rows k = m k :=
+  over_other m fun r h => by
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (hr r h)
+    rw [hx.row_key]; exact hk u hu
+
 theorem viewsByKey_mem {vs : List V} {k : K} {v : V} (h : get (viewsByKey x vs) k = some v) :
-    v ∈ vs ∧ x.viewKey v = k := by
+    v ∈ vs := by
   suffices ∀ es : List (K × V), get (vs.foldl (fun es v => put es (x.viewKey v) v) es) k = some v →
-      get es k = some v ∨ v ∈ vs ∧ x.viewKey v = k from (this [] h).resolve_left (by simp [get])
+      get es k = some v ∨ v ∈ vs from (this [] h).resolve_left (by simp [get])
   clear h
   induction vs with
   | nil => intro es h; exact .inl h
@@ -98,9 +105,9 @@ theorem viewsByKey_mem {vs : List V} {k : K} {v : V} (h : get (viewsByKey x vs) 
     rcases ih _ h with h | h
     · rw [get_put] at h
       split at h
-      · rename_i hk; cases h; exact .inr ⟨by simp, hk.symm⟩
+      · cases h; exact .inr (by simp)
       · exact .inl h
-    · exact .inr ⟨by simp [h.1], h.2⟩
+    · exact .inr (by simp [h])
 
 /-! ## What the agent takes as sent is its snapshot -/
 
@@ -110,7 +117,7 @@ def Distinct (x : Codec K V R W C) (vs : List V) : Prop := (vs.map x.viewKey).No
 structure Sent (x : Codec K V R W C) (d : Differ K V R) (vs : List V) : Prop where
   row : ∀ v ∈ vs, get d.sentPaths (x.viewKey v) = some (x.norm (x.row v))
   gone : ∀ k, (∀ v ∈ vs, x.viewKey v ≠ k) → get d.sentPaths k = none
-  view : ∀ k v, get d.sentViews k = some v → v ∈ vs ∧ x.viewKey v = k
+  view : ∀ k v, get d.sentViews k = some v → v ∈ vs
 
 theorem over_views (hx : x.Keyed) {vs : List V} {v : V} (hv : v ∈ vs) (hd : Distinct x vs) :
     ∀ m : K → Option R, over x m (vs.map x.row) (x.viewKey v) = some (x.norm (x.row v)) := by
@@ -121,23 +128,16 @@ theorem over_views (hx : x.Keyed) {vs : List V} {v : V} (hv : v ∈ vs) (hd : Di
     obtain ⟨hw, hd⟩ := List.nodup_cons.mp hd
     rw [List.map_cons, over_cons]
     rcases List.mem_cons.mp hv with rfl | hv
-    · rw [over_other]
-      · simp [hx.row_key]
-      · intro r hr he
-        obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hr
-        rw [hx.row_key] at he
-        exact hw (he ▸ List.mem_map_of_mem hu)
+    · rw [over_gone hx (fun _ h => h) fun u hu he => hw (List.mem_map.mpr ⟨u, hu, he⟩)]
+      simp [hx.row_key]
     · exact ih hv hd _
 
 theorem full_sent (hx : x.Keyed) {vs : List V} (hd : Distinct x vs) : Sent x (full x z vs).1 vs := by
   refine ⟨fun v hv => ?_, fun k hk => ?_, fun k v h => viewsByKey_mem h⟩
   · simp only [full, get_rows]; exact over_views hx hv hd _
   · simp only [full, get_rows]
-    rw [over_other]
-    · rfl
-    · intro r hr
-      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hr
-      rw [hx.row_key]; exact hk u hu
+    rw [over_gone hx (fun _ h => h) hk]
+    rfl
 
 /-- A view's turn: its row put in `now`, and sent unless it's the one last sent. -/
 theorem changedRow_spec (hx : x.Keyed) {d : Differ K V R} {old : List V} (hs : Sent x d old) (now : List (K × R))
@@ -149,7 +149,7 @@ theorem changedRow_spec (hx : x.Keyed) {d : Differ K V R} {old : List V} (hs : S
   split
   · rename_i sent hsent hview
     have := hs.view _ _ (of_decide_eq_true hview)
-    have hr := hs.row v this.1
+    have hr := hs.row v this
     rw [hsent] at hr
     cases hr
     exact ⟨rfl, .inr ⟨rfl, hsent⟩⟩
@@ -160,7 +160,7 @@ theorem changedRow_spec (hx : x.Keyed) {d : Differ K V R} {old : List V} (hs : S
     · exact .inl (by simp [h])
 
 theorem changedRows_mem (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs : Sent x d old) :
-    ∀ now, ∀ r ∈ (changedRows x d now vs).2, ∃ v ∈ vs, r = x.row v := by
+    ∀ now, ∀ r ∈ (changedRows x d now vs).2, r ∈ vs.map x.row := by
   induction vs with
   | nil => intro now r hr; cases hr
   | cons w vs ih =>
@@ -168,9 +168,9 @@ theorem changedRows_mem (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs 
     simp only [changedRows, List.mem_append, Option.mem_toList] at hr
     rcases hr with hr | hr
     · rcases (changedRow_spec hx hs now w).2 with h | h
-      · rw [h] at hr; cases hr; exact ⟨w, by simp, rfl⟩
+      · rw [h] at hr; cases hr; simp
       · rw [h.1] at hr; cases hr
-    · obtain ⟨v, hv, he⟩ := ih _ r hr; exact ⟨v, by simp [hv], he⟩
+    · exact List.mem_cons_of_mem _ (ih _ r hr)
 
 theorem changedRows_other (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs : Sent x d old) {k : K}
     (hk : ∀ v ∈ vs, x.viewKey v ≠ k) : ∀ now, get (changedRows x d now vs).1 k = get now k := by
@@ -196,13 +196,10 @@ theorem changedRows_view (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs
     simp only [changedRows, over_append]
     rcases List.mem_cons.mp hv with rfl | hv
     · refine ⟨by rw [changedRows_other hx hs hkeys, hrow.1, get_put, ite_eq_left rfl], fun m hm => ?_⟩
-      rw [over_other]
-      · rcases hrow.2 with h | h
-        · rw [h]; simp [over, hx.row_key]
-        · rw [h.1]; simpa [over, hm] using h.2
-      · intro r hr
-        obtain ⟨u, hu, rfl⟩ := changedRows_mem hx hs _ r hr
-        rw [hx.row_key]; exact hkeys u hu
+      rw [over_gone hx (changedRows_mem hx hs _) hkeys]
+      rcases hrow.2 with h | h
+      · rw [h]; simp [over, hx.row_key]
+      · rw [h.1]; simpa [over, hm] using h.2
     · refine ⟨(ih hd hv _).1, fun m hm => (ih hd hv _).2 _ ?_⟩
       rcases hrow.2 with h | h
       · rw [h, ← hm]; simp [over, hx.row_key, hkeys v hv]
@@ -221,17 +218,12 @@ theorem changed_adds_up (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs 
     exact h.2 _ (by simp [h.1])
   · have hk : ∀ v ∈ vs, x.viewKey v ≠ k := fun v hv he => hk ⟨v, hv, he⟩
     have hnow := changedRows_other hx hs hk []
-    rw [over_other]
-    · rw [hnow]
-      cases hg : get d.sentPaths k with
-      | none => simp [get]
-      | some b =>
-        have := get_mem hg
-        rw [ite_eq_left (List.mem_filter.mpr ⟨this, by simp [hnow, get]⟩)]
-        rfl
-    · intro r hr
-      obtain ⟨u, hu, rfl⟩ := changedRows_mem hx hs _ r hr
-      rw [hx.row_key]; exact hk u hu
+    rw [over_gone hx (changedRows_mem hx hs _) hk, hnow]
+    cases hg : get d.sentPaths k with
+    | none => simp [get]
+    | some b =>
+      rw [ite_eq_left (List.mem_filter.mpr ⟨get_mem hg, by simp [hnow, get]⟩)]
+      rfl
 
 /-! ## The copy stands for what was sent
 
@@ -240,7 +232,7 @@ proxy takes. -/
 
 structure Holds (x : Codec K V R W C) (P : Prop) (s : State K W) (m : K → Option R) : Prop where
   held : ∀ k w, s.held k = some w →
-    x.keeps k = true ∧ ∃ r cut, m k = some (x.norm r) ∧ x.rowKey r = k ∧ w = x.decode cut r
+    x.keeps k = true ∧ ∃ r cut, m k = some (x.norm r) ∧ w = x.decode cut r
   missing : ∀ k, s.held k = none → m k = none ∨ s.rowsCut = true
   whole : P → s.rowsCut = false
 
@@ -248,6 +240,19 @@ variable {P : Prop}
 
 theorem Holds.empty : Holds x P .empty fun _ => none :=
   ⟨fun _ _ h => by simp [State.empty] at h, fun _ _ => .inl rfl, fun _ => rfl⟩
+
+/-- A step that changes only path `a`. -/
+theorem Holds.step {s s' : State K W} {m : K → Option R} {a : K} {b : Option R} (h : Holds x P s m)
+    (ho : ∀ k, k ≠ a → s'.held k = s.held k)
+    (ha : ∀ w, s'.held a = some w → x.keeps a = true ∧ ∃ r cut, b = some (x.norm r) ∧ w = x.decode cut r)
+    (hn : s'.held a = none → b = none ∨ s'.rowsCut = true)
+    (hc : s.rowsCut = true → s'.rowsCut = true) (hw : P → s'.rowsCut = false) :
+    Holds x P s' fun k => if k = a then b else m k := by
+  refine ⟨fun k w hk => ?_, fun k hk => ?_, hw⟩ <;> by_cases he : k = a
+  · subst he; simpa using ha w hk
+  · simpa [he] using h.held k w (ho k he ▸ hk)
+  · subst he; simpa using hn hk
+  · simpa [he] using (h.missing k (ho k he ▸ hk)).imp_right hc
 
 theorem Holds.putRow {s : State K W} {m : K → Option R} (h : Holds x P s m) (cut : C) (r : R) (fits : Bool)
     (hP : P → fits = true ∧ x.keeps (x.rowKey r) = true) :
@@ -257,34 +262,17 @@ theorem Holds.putRow {s : State K W} {m : K → Option R} (h : Holds x P s m) (c
   · simp only [hk, ite_true, hold]
     split
     · rename_i hsame
-      refine ⟨fun k w hw => ?_, fun k hn => ?_, h.whole⟩
-      · by_cases he : k = x.rowKey r
-        · subst he; rw [hsame] at hw; cases hw
-          exact ⟨hk, r, cut, by simp, rfl, rfl⟩
-        · simpa [he] using h.held k w hw
-      · by_cases he : k = x.rowKey r
-        · subst he; rw [hsame] at hn; cases hn
-        · simpa [he] using h.missing k hn
+      exact h.step (fun _ _ => rfl) (fun w hw => ⟨hk, r, cut, rfl, Option.some.inj (hw.symm.trans hsame)⟩)
+        (fun hn => by rw [hsame] at hn; cases hn) id h.whole
     · split
-      · refine ⟨fun k w hw => ?_, fun k hn => ?_, h.whole⟩
-        · by_cases he : k = x.rowKey r
-          · subst he; simp only [ite_true, Option.some.injEq] at hw
-            exact ⟨hk, r, cut, by simp, rfl, hw.symm⟩
-          · simp only [ite_eq_right he] at hw ⊢; exact h.held k w hw
-        · by_cases he : k = x.rowKey r
-          · simp [he] at hn
-          · simp only [ite_eq_right he] at hn ⊢; exact h.missing k hn
+      · exact h.step (fun k he => by simp [he])
+          (fun w hw => ⟨hk, r, cut, rfl, by simpa using hw.symm⟩) (fun hn => by simp at hn) id h.whole
       · rename_i hf
-        refine ⟨fun k w hw => ?_, fun _ _ => .inr rfl, fun p => absurd (hP p).1 hf⟩
-        by_cases he : k = x.rowKey r
-        · simp [remove, he] at hw
-        · simp only [remove, ite_eq_right he] at hw ⊢; exact h.held k w hw
+        exact h.step (fun k he => by simp [remove, he]) (fun w hw => by simp [remove] at hw) (fun _ => .inr rfl)
+          (fun _ => rfl) fun p => absurd (hP p).1 hf
   · simp only [hk]
-    refine ⟨fun k w hw => ?_, fun _ _ => .inr rfl, fun p => absurd (hP p).2 hk⟩
-    have := h.held k w hw
-    by_cases he : k = x.rowKey r
-    · exact absurd (he ▸ this.1) hk
-    · simpa [he] using this
+    exact h.step (fun _ _ => rfl) (fun w hw => absurd (h.held _ w hw).1 hk) (fun _ => .inr rfl) (fun _ => rfl)
+      fun p => absurd (hP p).2 hk
 
 theorem Holds.putRows {cut : C} {rows : List R} : ∀ {s : State K W} {m : K → Option R} {fits : Nat → Bool},
     Holds x P s m → (P → (∀ i, fits i = true) ∧ ∀ r ∈ rows, x.keeps (x.rowKey r) = true) →
@@ -302,12 +290,8 @@ theorem Holds.removeAll {removed : List K} : ∀ {s : State K W} {m : K → Opti
   | nil => intro s m h; simpa using h
   | cons a removed ih =>
     intro s m h
-    have ha : Holds x P (remove s a) fun k => if k = a then none else m k := by
-      refine ⟨fun k w hw => ?_, fun k hn => ?_, h.whole⟩ <;> by_cases he : k = a
-      · simp [remove, he] at hw
-      · simp only [remove, ite_eq_right he] at hw ⊢; exact h.held k w hw
-      · simp [he]
-      · simp only [remove, ite_eq_right he] at hn ⊢; exact h.missing k hn
+    have ha : Holds x P (remove s a) fun k => if k = a then none else m k :=
+      h.step (fun k he => by simp [remove, he]) (fun w hw => by simp [remove] at hw) (fun _ => .inl rfl) id h.whole
     have he : (fun k => if k ∈ a :: removed then none else m k) =
         fun k => if k ∈ removed then none else if k = a then none else m k := by
       funext k; by_cases he : k = a <;> simp [he]
@@ -346,6 +330,10 @@ theorem applyAll_append {us ws : List (Update K R)} : ∀ {c : Copy K W} {rooms 
 /-- Room for every row, and none let go of. -/
 def Roomy (rooms : Nat → Room K C) : Prop := ∀ i, (∀ j, (rooms i).fits j = true) ∧ (rooms i).dropped = []
 
+/-- Room for every row of `vs`, whose paths the proxy takes. -/
+def Takes (x : Codec K V R W C) (rooms : Nat → Room K C) (vs : List V) : Prop :=
+  Roomy rooms ∧ ∀ v ∈ vs, x.keeps (x.viewKey v) = true
+
 /-- `paths` messages over a full state being built, or over the state shown. -/
 theorem apply_batches {parts : List (List R)} : ∀ {s : State K W} {m : K → Option R} {rooms : Nat → Room K C},
     Holds x P s m → (P → Roomy rooms ∧ ∀ r ∈ parts.flatten, x.keeps (x.rowKey r) = true) →
@@ -367,7 +355,7 @@ theorem apply_batches {parts : List (List R)} : ∀ {s : State K W} {m : K → O
 
 /-- A full state, whatever the copy held. -/
 theorem full_applied (hx : x.Keyed) {vs : List V} {rooms : Nat → Room K C} (c : Copy K W)
-    (hP : P → Roomy rooms ∧ ∀ v ∈ vs, x.keeps (x.viewKey v) = true) :
+    (hP : P → Takes x rooms vs) :
     ∃ s, applyAll x c rooms (full x z vs).2 = some ⟨none, some s⟩ ∧
       Holds x P s (get (full x z vs).1.sentPaths) := by
   obtain ⟨s, cur, ha, hs⟩ := (apply_batches
@@ -386,7 +374,7 @@ theorem full_applied (hx : x.Keyed) {vs : List V} {rooms : Nat → Room K C} (c 
 /-- A round of changes. -/
 theorem changes_applied (hx : x.Keyed) {d : Differ K V R} {old : List V} {s : State K W} {r : Round K V C}
     (hd : Distinct x r.snapshot) (hsent : Sent x d old) (hs : Holds x P s (get d.sentPaths))
-    (hP : P → Roomy r.rooms ∧ ∀ v ∈ r.snapshot, x.keeps (x.viewKey v) = true) :
+    (hP : P → Takes x r.rooms r.snapshot) :
     ∃ s', applyAll x ⟨none, some s⟩ r.rooms (changes x z d r.snapshot r.fitting r.tooLarge).2 =
         some ⟨none, some s'⟩ ∧
       Holds x P s' (get (changes x z d r.snapshot r.fitting r.tooLarge).1.sentPaths) ∧
@@ -398,7 +386,7 @@ theorem changes_applied (hx : x.Keyed) {d : Differ K V R} {old : List V} {s : St
   · have hsum := changed_adds_up hx hsent hd
     have hkeeps : P → ∀ r' ∈ (changedRows x d [] r.snapshot).2, x.keeps (x.rowKey r') = true := by
       intro p r' hr'
-      obtain ⟨v, hv, rfl⟩ := changedRows_mem hx hsent _ r' hr'
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp (changedRows_mem hx hsent _ r' hr')
       rw [hx.row_key]; exact (hP p).2 v hv
     have h1 := ((hs.removeAll (removed := (d.sentPaths.map (·.1)).filter
         fun k => (get (changedRows x d [] r.snapshot).1 k).isNone)).letGoOf
@@ -427,7 +415,7 @@ structure Shows (x : Codec K V R W C) (s : State K W) (vs : List V) : Prop where
 theorem Holds.shows {s : State K W} {d : Differ K V R} {vs : List V} (h : Holds x P s (get d.sentPaths))
     (hs : Sent x d vs) : Shows x s vs := by
   refine ⟨fun k w hw => ?_, fun v hv hn => ?_⟩
-  · obtain ⟨hk, r, cut, hm, -, he⟩ := h.held k w hw
+  · obtain ⟨hk, r, cut, hm, he⟩ := h.held k w hw
     by_cases hv : ∃ v ∈ vs, x.viewKey v = k
     · obtain ⟨v, hv, rfl⟩ := hv
       rw [hs.row v hv] at hm
@@ -440,11 +428,10 @@ def latest (first : List V) (rs : List (Round K V C)) : List V := rs.foldl (fun 
 
 /-- Every row had room, and the proxy takes every path. -/
 def Whole (x : Codec K V R W C) (first : List V) (rooms : Nat → Room K C) (rs : List (Round K V C)) : Prop :=
-  (Roomy rooms ∧ ∀ v ∈ first, x.keeps (x.viewKey v) = true) ∧
-    ∀ r ∈ rs, Roomy r.rooms ∧ ∀ v ∈ r.snapshot, x.keeps (x.viewKey v) = true
+  Takes x rooms first ∧ ∀ r ∈ rs, Takes x r.rooms r.snapshot
 
 theorem rounds_applied (hx : x.Keyed) {rs : List (Round K V C)} (hrs : ∀ r ∈ rs, Distinct x r.snapshot)
-    (hP : P → ∀ r ∈ rs, Roomy r.rooms ∧ ∀ v ∈ r.snapshot, x.keeps (x.viewKey v) = true) :
+    (hP : P → ∀ r ∈ rs, Takes x r.rooms r.snapshot) :
     ∀ {d : Differ K V R} {s : State K W} {vs : List V}, Sent x d vs → Holds x P s (get d.sentPaths) →
       ∃ d' s', rounds x z (d, ⟨none, some s⟩) rs = some (d', ⟨none, some s'⟩) ∧ Shows x s' (latest vs rs) ∧
         (P → s'.rowsCut = false) := by

@@ -32,12 +32,12 @@ All notable changes to this project are documented in this file.
   waiting lists hold; that a login sends a browser only to a page of the site; that a consolidated path's merged
   response loses no text and keeps at most one `# EOF` line, at its end; that the startup check of `proxy.auth` path
   patterns refuses exactly those no path the proxy accepts can match, and an identity may register exactly the paths its
-  patterns match; that the warnings throttle passes at most its cap's keys a window, and twice that, less one, within
-  any minute; that the dashboards' login limit lets at most its number of wrong logins through in any minute, taken one
-  at a time, and never refuses an address that logged in of late for others' wrong ones; and that a relayed dashboard's
-  path rows are the agent's, or its page says some are missing. `make lean-checks` checks them, and `make all-tests` and
-  `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin function and a model's
-  copy of it differ
+  patterns match; that the warnings throttle passes at most its cap's keys a window, and twice that, less one, within any
+  minute; that the dashboards' login limit lets at most its number of wrong logins through in any minute, taken one at a
+  time and known addresses' aside, and never refuses an address that logged in of late for others' wrong ones; and that
+  a relayed dashboard's path rows are the agent's, or its page says some are missing. `make lean-checks` checks them,
+  and `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
+  function and a model's copy of it differ
 
 ### Dependencies
 

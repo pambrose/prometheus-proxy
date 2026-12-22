@@ -13,7 +13,7 @@ import kotlin.time.TimeSource
  * every login from an address that hasn't logged in rightly within [knownFor] is, so a guesser spreading over many
  * addresses can't lock out the users who logged in before, nor the scripts whose Basic login is right on every request.
  * A login is checked and its result recorded in two calls, so those under way at once are all checked against the same
- * count: they can pass a limit by as many as the server's threads run together, never more.
+ * count: they can pass a limit together.
  *
  * An address is the one [DashboardServer.clientAddress] gives, and an IPv6 address is counted by its /64, which one
  * client can hold whole ([TrustedProxies.clientKey]). Behind a reverse proxy that isn't listed in `trustedProxies`,

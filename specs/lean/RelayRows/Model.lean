@@ -13,7 +13,7 @@ The model follows the rows alone; the feed, and a change refused for it, is `Rel
 the proxy holds it are values of any types, and a `Codec` is the functions between them: `row` is `fitRow` of
 `RelayCodec.path`, `norm` is `normalized`, `keeps` is `RelayCut.keepsPath`, and `decode` is the rest of
 `RelayDecoder.pathOf`. The theorems ask of it only that a row is known by its view's key (`RelayCodec.pathKey`), which
-neither `fitRow` nor `normalized` changes (`Codec.Keyed`).
+`fitRow` doesn't change (`Codec.Keyed`).
 
 What the budgets decide is any answer (`Room`), for each message: which of its rows fit, which held rows a header that
 grew lets go of, whether a full state being built takes the shown one's room, and the cut its rows are decoded with,
@@ -128,6 +128,35 @@ private fun remember(
   sentPaths = compared
   sentActivity = feed
   sentChangeCount = changeCount
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt fitRow
+private fun fitRow(row: RelayPath): RelayPath {
+  val limit = maxMessageBytes - envelopeBytes - ROW_SLACK_BYTES
+  if (row.serializedSize <= limit) return row
+  val b = row.toBuilder()
+
+  fun excess() = b.build().serializedSize - limit
+  val history = b.historyList
+  val keepHistory = kept(history, excess(), RelayPath.HISTORY_FIELD_NUMBER)
+  b.clearHistory().addAllHistory(history.take(keepHistory))
+  if (excess() > 0 && b.hasFilter()) {
+    val allow = b.filter.allowList
+    val keepAllow = keptStrings(allow, excess(), RelayFilter.ALLOW_FIELD_NUMBER)
+    b.filterBuilder.clearAllow().addAllAllow(allow.take(keepAllow))
+    val deny = b.filter.denyList
+    if (excess() > 0) {
+      val keepDeny = keptStrings(deny, excess(), RelayFilter.DENY_FIELD_NUMBER)
+      b.filterBuilder.clearDeny().addAllDeny(deny.take(keepDeny))
+    }
+  }
+  if (excess() > 0) {
+    b.url = AgentValues.truncate(b.url, SHORT_FIELD_CHARS)
+    b.labels = AgentValues.truncate(b.labels, SHORT_FIELD_CHARS)
+    b.name = AgentValues.truncate(b.name, SHORT_FIELD_CHARS)
+  }
+  return b.build()
 }
 -/
 
@@ -382,10 +411,9 @@ structure Codec (K V R W C : Type) where
 
 variable {K V R W C : Type} [DecidableEq K] [DecidableEq V] [DecidableEq R] [DecidableEq W]
 
-/-- A row is known by its view's key, as compared and as sent. -/
+/-- A row is known by its view's key. -/
 structure Codec.Keyed (x : Codec K V R W C) : Prop where
   row_key : ∀ v, x.rowKey (x.row v) = x.viewKey v
-  norm_key : ∀ r, x.rowKey (x.norm r) = x.rowKey r
 
 /-! ## The agent -/
 
