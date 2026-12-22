@@ -15,6 +15,9 @@ All notable changes to this project are documented in this file.
   merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response with
   an `# EOF` line. Only a last line that is `# EOF` alone ends a body now, for the merge, the choice of the format it
   serves, and Scrape now's summary, which listed `# EOF` for such a body
+- The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
+  its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
+  result budgets
 
 ### Build & Tooling
 

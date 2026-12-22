@@ -1804,6 +1804,8 @@ These support helpers also live here (not test classes themselves):
   passes: on runBlocking's one thread, the wait suspends, the arrival runs while the thread is held, and the thread
   stays held past the timeout, so the wait's resumption and its timeout meet without a race, and a wait that takes an
   element and is then cancelled by its timeout loses it every time
+- **ReachableAfterGc** — `reachableAfterGc(refs)`, how many weakly held objects something still holds once the garbage
+  collector has had its chances, for the specs that check a stream lets go of what it has read
 - **Lincheck** — the Kotest tag every `*LincheckTest` carries, which the default test run excludes
 
 ### Unit Tests — Misc (`misc/`)
