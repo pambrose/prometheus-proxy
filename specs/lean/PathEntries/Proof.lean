@@ -25,6 +25,9 @@ variable {κ A I W E : Type} [DecidableEq κ] [DecidableEq A] [DecidableEq I]
     set f a b x = f x := by
   simp [set, h]
 
+theorem set_apply {α β : Type} [DecidableEq α] (f : α → β) (a : α) (b : β) (x : α) :
+    set f a b x = if x = a then b else f x := rfl
+
 /-! ## The sets of `waited` -/
 
 /-- `agent`'s set holds `path`. -/
@@ -37,125 +40,41 @@ def NoEmptyIn (waited : A → Option (List κ)) : Prop := ∀ a ps, waited a = s
 theorem removeWaiter_waits {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) (b : A) (p : κ) :
     WaitsIn (removeWaiter w agent path) b p ↔ WaitsIn w b p ∧ ¬(b = agent ∧ p = path) := by
   unfold removeWaiter
-  cases hw : w agent with
-  | none =>
-    simp only
-    constructor
-    · rintro h
-      refine ⟨h, ?_⟩
-      rintro ⟨rfl, -⟩
-      obtain ⟨ps, hps, -⟩ := h
-      rw [hw] at hps
-      cases hps
-    · exact fun h => h.1
-  | some ps =>
-    have hnd := (hn agent ps hw).2
-    simp only
-    split
-    · rename_i hempty
-      by_cases hb : b = agent
-      · subst hb
-        simp only [WaitsIn, set_same, reduceCtorEq, false_and, exists_false, false_iff, not_and, true_and, hw,
-          Option.some.injEq, exists_eq_left']
-        intro hp hpath
-        have : p ∈ ps.erase path := (List.Nodup.mem_erase_iff hnd).mpr ⟨hpath, hp⟩
-        simp [List.isEmpty_iff.mp hempty] at this
-      · simp [WaitsIn, hb]
-    · by_cases hb : b = agent
-      · subst hb
-        simp [WaitsIn, hw, List.Nodup.mem_erase_iff hnd, and_comm]
-      · simp [WaitsIn, hb]
+  cases hw : w agent <;> grind [WaitsIn, NoEmptyIn, set_apply, List.Nodup.mem_erase_iff, List.isEmpty_iff]
 
 theorem removeWaiter_noEmpty {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) :
     NoEmptyIn (removeWaiter w agent path) := by
   unfold removeWaiter
-  cases hw : w agent with
-  | none => exact hn
-  | some ps =>
-    simp only
-    intro b qs hqs
-    split at hqs
-    · by_cases hb : b = agent
-      · subst hb; simp at hqs
-      · rw [set_other hb] at hqs; exact hn b qs hqs
-    · rename_i hempty
-      by_cases hb : b = agent
-      · subst hb
-        simp only [set_same, Option.some.injEq] at hqs
-        subst hqs
-        exact ⟨by simpa using hempty, (hn b ps hw).2.erase path⟩
-      · rw [set_other hb] at hqs; exact hn b qs hqs
+  cases hw : w agent <;> grind [NoEmptyIn, set_apply, List.Nodup.erase, List.isEmpty_iff]
 
 theorem addWaiter_waits {w : A → Option (List κ)} {agent : A} {path : κ} (b : A) (p : κ) :
     WaitsIn (addWaiter w agent path) b p ↔ WaitsIn w b p ∨ (b = agent ∧ p = path) := by
   unfold addWaiter
-  by_cases hb : b = agent
-  · subst hb
-    cases hw : w b with
-    | none => simp [WaitsIn, hw]
-    | some ps => simp [WaitsIn, hw, List.mem_insert_iff, or_comm]
-  · simp [WaitsIn, hb]
+  cases hw : w agent <;> grind [WaitsIn, set_apply]
 
 theorem nodup_insert {l : List κ} {a : κ} (h : l.Nodup) : (l.insert a).Nodup := by
   by_cases ha : a ∈ l <;> simp [ha, h, List.nodup_cons]
 
 theorem addWaiter_noEmpty {w : A → Option (List κ)} {agent : A} {path : κ} (hn : NoEmptyIn w) :
     NoEmptyIn (addWaiter w agent path) := by
-  intro b qs hqs
-  unfold addWaiter at hqs
-  by_cases hb : b = agent
-  · subst hb
-    simp only [set_same, Option.some.injEq] at hqs
-    subst hqs
-    refine ⟨List.ne_nil_of_mem List.mem_insert_self, ?_⟩
-    cases hw : w b with
-    | none => simp
-    | some ps => exact nodup_insert (hn b ps hw).2
-  · rw [set_other hb] at hqs; exact hn b qs hqs
+  unfold addWaiter
+  cases hw : w agent <;> grind [NoEmptyIn, set_apply, nodup_insert, List.mem_insert_self]
 
-theorem removeAll_spec {path : κ} (agentId : W → A) :
-    ∀ (ws : List W) (w : A → Option (List κ)), NoEmptyIn w →
-      NoEmptyIn (ws.foldl (fun w waiter => removeWaiter w (agentId waiter) path) w) ∧
+theorem removeAll_spec {path : κ} (agentId : W → A) (ws : List W) (w : A → Option (List κ)) (hn : NoEmptyIn w) :
+    NoEmptyIn (ws.foldl (fun w waiter => removeWaiter w (agentId waiter) path) w) ∧
       ∀ b p, WaitsIn (ws.foldl (fun w waiter => removeWaiter w (agentId waiter) path) w) b p ↔
         WaitsIn w b p ∧ ¬(p = path ∧ b ∈ ws.map agentId) := by
-  intro ws
-  induction ws with
-  | nil => intro w hn; simp [hn]
-  | cons x xs ih =>
-    intro w hn
-    obtain ⟨h1, h2⟩ := ih _ (removeWaiter_noEmpty (agent := agentId x) (path := path) hn)
-    refine ⟨by rw [List.foldl_cons]; exact h1, fun b p => ?_⟩
-    rw [List.foldl_cons, h2, removeWaiter_waits hn]
-    simp only [List.map_cons, List.mem_cons]
-    constructor
-    · rintro ⟨⟨h, h'⟩, h''⟩
-      exact ⟨h, fun ⟨hp, hb⟩ => hb.elim (fun hb => h' ⟨hb, hp⟩) (fun hb => h'' ⟨hp, hb⟩)⟩
-    · rintro ⟨h, h'⟩
-      exact ⟨⟨h, fun ⟨hb, hp⟩ => h' ⟨hp, .inl hb⟩⟩, fun ⟨hp, hb⟩ => h' ⟨hp, .inr hb⟩⟩
+  induction ws generalizing w with
+  | nil => simp [hn]
+  | cons x xs ih => grind [removeWaiter_noEmpty, removeWaiter_waits]
 
-theorem addAll_spec {path : κ} (agentId : W → A) :
-    ∀ (ws : List W) (w : A → Option (List κ)), NoEmptyIn w →
-      NoEmptyIn (ws.foldl (fun w waiter => addWaiter w (agentId waiter) path) w) ∧
+theorem addAll_spec {path : κ} (agentId : W → A) (ws : List W) (w : A → Option (List κ)) (hn : NoEmptyIn w) :
+    NoEmptyIn (ws.foldl (fun w waiter => addWaiter w (agentId waiter) path) w) ∧
       ∀ b p, WaitsIn (ws.foldl (fun w waiter => addWaiter w (agentId waiter) path) w) b p ↔
         WaitsIn w b p ∨ (p = path ∧ b ∈ ws.map agentId) := by
-  intro ws
-  induction ws with
-  | nil => intro w hn; simp [hn]
-  | cons x xs ih =>
-    intro w hn
-    obtain ⟨h1, h2⟩ := ih _ (addWaiter_noEmpty (agent := agentId x) (path := path) hn)
-    refine ⟨by rw [List.foldl_cons]; exact h1, fun b p => ?_⟩
-    rw [List.foldl_cons, h2, addWaiter_waits]
-    simp only [List.map_cons, List.mem_cons]
-    constructor
-    · rintro ((h | ⟨hb, hp⟩) | ⟨hp, hb⟩)
-      · exact .inl h
-      · exact .inr ⟨hp, .inl hb⟩
-      · exact .inr ⟨hp, .inr hb⟩
-    · rintro (h | ⟨hp, hb | hb⟩)
-      · exact .inl (.inl h)
-      · exact .inl (.inr ⟨hb, hp⟩)
-      · exact .inr ⟨hp, hb⟩
+  induction ws generalizing w with
+  | nil => simp [hn]
+  | cons x xs ih => grind [addWaiter_noEmpty, addWaiter_waits]
 
 /-! ## `store` -/
 
@@ -208,32 +127,14 @@ theorem store_noEmpty {s : State κ A I E} {path : κ} {info : Option E} (hn : N
 theorem store_indexedAt {s : State κ A I E} {path : κ} {info : Option E} {a : A} (hn : NoEmptyIn s.waited)
     (hi : IndexedAt env s a) : IndexedAt env (store env fits s path info).1 a := by
   intro p
-  unfold Lists
+  have := hi p
+  unfold Lists namesOf at *
   rw [store_entries]
   rcases store_cases (env := env) (fits := fits) s path info with ⟨hw, -, hba, -⟩ | ⟨hw, -⟩
-  · rw [hw]
-    by_cases hp : p = path
-    · subst hp
-      rw [set_same, hi p]
-      unfold Lists namesOf
-      rw [hba]
-    · rw [set_other hp]
-      exact hi p
+  · grind [set_apply]
   · rw [hw, (addAll_spec env.agentId _ _ (removeAll_spec env.agentId _ _ hn).1).2,
       (removeAll_spec env.agentId _ _ hn).2]
-    by_cases hp : p = path
-    · subst hp
-      rw [set_same, hi p]
-      unfold Lists namesOf
-      simp only [true_and]
-      constructor
-      · rintro (⟨h, h'⟩ | h)
-        · exact absurd h h'
-        · exact h
-      · exact .inr
-    · rw [set_other hp]
-      simp only [hp, false_and, not_false_eq_true, and_true, or_false]
-      exact hi p
+    grind [set_apply]
 
 /-- An agent whose set holds nothing, and whom the stored entry doesn't name, still has a set that holds nothing. -/
 theorem store_not_waits {s : State κ A I E} {path : κ} {info : Option E} {a : A} (hn : NoEmptyIn s.waited)
@@ -264,76 +165,40 @@ omit [DecidableEq κ] [DecidableEq A] in
 theorem charge_apply (c : I → Int) (path : κ) (old stored : Option E) (i : I) :
     charge env c path old stored i = c i + contribOf env path stored i - contribOf env path old i := by
   cases old with
-  | none =>
-    cases stored with
-    | none => simp [charge, contribOf]
-    | some st => simp [charge, adjust_apply, listBytes, contribOf]
+  | none => cases stored <;> simp [charge, contribOf, adjust_apply, listBytes]
   | some o =>
     cases stored with
     | none =>
       simp only [charge, Option.map_none, reduceCtorEq, ↓reduceIte, adjust_apply, listBytes, contribOf]
-      by_cases h : i = env.identity o <;> simp [h] <;> omega
+      grind
     | some st =>
-      by_cases hk : env.identity st = env.identity o
-      · simp only [charge, Option.map_some, hk, ↓reduceIte, adjust_apply, listBytes, contribOf]
-        by_cases h : i = env.identity o <;> simp [h] <;> omega
-      · simp only [charge, Option.map_some, Option.some.injEq, hk, ↓reduceIte, adjust_apply, listBytes,
-          contribOf]
-        by_cases h : i = env.identity o
-        · subst h
-          have hk' : ¬env.identity o = env.identity st := fun e => hk e.symm
-          simp [hk']
-          omega
-        · by_cases h' : i = env.identity st
-          · subst h'
-            simp [hk]
-          · simp [h, h']
+      by_cases hk : env.identity st = env.identity o <;>
+        simp only [charge, Option.map_some, Option.some.injEq, hk, ↓reduceIte, adjust_apply, listBytes, contribOf] <;>
+        grind
 
 /-- A store changes what the lists charge an identity only by what `path`'s list charged it before and after. -/
 theorem store_charged (s : State κ A I E) (path : κ) (info : Option E) (i : I) :
     (store env fits s path info).1.charged i =
       s.charged i + contribOf env path (store env fits s path info).2 i - contribOf env path (s.entries path) i := by
   rcases store_cases (env := env) (fits := fits) s path info with ⟨-, hc, hba, hid⟩ | ⟨-, hc⟩
-  · rw [hc]
-    cases ho : s.entries path with
-    | none =>
-      rw [ho] at hid
-      cases hs : (store env fits s path info).2 with
-      | none => simp [contribOf]
-      | some st => rw [hs] at hid; simp at hid
-    | some o =>
-      rw [ho] at hid hba
-      cases hs : (store env fits s path info).2 with
-      | none => rw [hs] at hid; simp at hid
-      | some st =>
-        rw [hs] at hid hba
-        simp only [Option.map_some, Option.some.injEq, Option.getD_some] at hid hba
-        simp [contribOf, hid, hba]
+  · cases ho : s.entries path <;> cases hs : (store env fits s path info).2 <;> simp_all [contribOf]
   · rw [hc, charge_apply]
 
 /-- What the lists of the paths `ps` charge `i`. -/
 def held (env : Env κ A I W E) (s : State κ A I E) (ps : List κ) (i : I) : Int :=
   (ps.map fun p => contribOf env p (s.entries p) i).sum
 
-theorem sum_change {f g : κ → Int} {x : κ} :
-    ∀ {ps : List κ}, ps.Nodup → x ∈ ps → (∀ p, p ≠ x → g p = f p) →
-      (ps.map g).sum = (ps.map f).sum + g x - f x := by
-  intro ps
+theorem sum_nonneg {α : Type} {f : α → Int} {l : List α} (h : ∀ x ∈ l, 0 ≤ f x) : 0 ≤ (l.map f).sum := by
+  induction l <;> grind
+
+theorem sum_change {f g : κ → Int} {x : κ} {ps : List κ} (hnd : ps.Nodup) (hx : x ∈ ps)
+    (hfg : ∀ p, p ≠ x → g p = f p) : (ps.map g).sum = (ps.map f).sum + g x - f x := by
   induction ps with
-  | nil => intro _ h; simp at h
+  | nil => simp at hx
   | cons q qs ih =>
-    intro hnd hx hfg
-    have hq : q ∉ qs := (List.nodup_cons.mp hnd).1
-    simp only [List.map_cons, List.sum_cons]
-    by_cases hqx : q = x
-    · subst hqx
-      have : (qs.map g).sum = (qs.map f).sum := by
-        congr 1
-        exact List.map_congr_left fun p hp => hfg p (fun h => hq (h ▸ hp))
-      omega
-    · have := ih (List.nodup_cons.mp hnd).2 ((List.mem_cons.mp hx).resolve_left (Ne.symm hqx)) hfg
-      rw [hfg q hqx]
-      omega
+    have : x ∉ qs → qs.map g = qs.map f := fun hx => List.map_congr_left fun p hp => hfg p fun h => hx (h ▸ hp)
+    simp only [List.map_cons, List.sum_cons, List.nodup_cons, List.mem_cons] at *
+    by_cases hqx : q = x <;> grind
 
 theorem held_store {s : State κ A I E} {path : κ} {info : Option E} {ps : List κ} (hnd : ps.Nodup)
     (hp : path ∈ ps) (i : I) :
@@ -390,11 +255,6 @@ theorem Inv.store {s : State κ A I E} {ps : List κ} {path : κ} {info : Option
   noEmpty := store_noEmpty h.noEmpty
   charged := h.charged.store hp
 
-/-- Stores, one after another. -/
-def run (env : Env κ A I W E) (fits : Fits κ A I E) (s : State κ A I E) (ops : List (κ × Option E)) :
-    State κ A I E :=
-  ops.foldl (fun s op => (store env fits s op.1 op.2).1) s
-
 theorem run_inv {ps : List κ} :
     ∀ (ops : List (κ × Option E)) (s : State κ A I E), (∀ op ∈ ops, op.1 ∈ ps) → Inv env ps s →
       Inv env ps (run env fits s ops) := by
@@ -413,17 +273,7 @@ theorem run_from_empty {ps : List κ} (hnd : ps.Nodup) (ops : List (κ × Option
 
 omit [DecidableEq κ] [DecidableEq A] in
 theorem held_nonneg (s : State κ A I E) (ps : List κ) (i : I) : 0 ≤ held env s ps i := by
-  unfold held
-  induction ps with
-  | nil => simp
-  | cons q qs ih =>
-    simp only [List.map_cons, List.sum_cons]
-    have : 0 ≤ contribOf env q (s.entries q) i := by
-      unfold contribOf
-      split
-      · split <;> omega
-      · exact Int.le_refl 0
-    omega
+  exact sum_nonneg fun q _ => by unfold contribOf; grind
 
 omit [DecidableEq κ] [DecidableEq A] in
 /-- So the lists never charge an identity less than nothing: every release gives back what a charge added, and
@@ -501,37 +351,24 @@ structure Pending (env : Env κ A I W E) (ps : List κ) (orig : State κ A I E) 
 theorem Pending.step {ps : List κ} {orig s : State κ A I E} {agent : A} {paths : List κ} {path : κ} {rest : List κ}
     (h : Pending env ps orig agent paths s (path :: rest)) :
     Pending env ps orig agent paths (forgetStep env fits agent s path) rest := by
+  have hpend := h.pending
+  have hch := h.changed
+  have hsub := h.sub
   unfold forgetStep
   cases he : s.entries path with
   | none =>
-    refine { h with pending := fun q hq => ?_, sub := fun q hq => h.sub q (by simp [hq]) }
-    rcases List.mem_cons.mp (h.pending q hq) with rfl | hq'
-    · simp [Lists, namesOf, he] at hq
-    · exact hq'
+    refine { h with pending := fun q hq => ?_, sub := by grind }
+    grind [Lists, namesOf]
   | some e =>
-    have hp : path ∈ ps := h.charged.covers path e he
-    refine
+    have hno := not_names_forgotten (env := env) (fits := fits) s path e agent
+    exact
       { others := fun b hb => store_indexedAt h.noEmpty (h.others b hb)
-        gone := store_not_waits h.noEmpty h.gone (not_names_forgotten s path e agent)
+        gone := store_not_waits h.noEmpty h.gone hno
         noEmpty := store_noEmpty h.noEmpty
-        charged := h.charged.store hp
-        pending := fun q hq => ?_
-        changed := fun q hq => ?_
-        sub := fun q hq => h.sub q (by simp [hq]) }
-    · unfold Lists at hq
-      rw [store_entries] at hq
-      by_cases hqp : q = path
-      · subst hqp
-        rw [set_same] at hq
-        exact absurd hq (not_names_forgotten s q e agent)
-      · rw [set_other hqp] at hq
-        exact (List.mem_cons.mp (h.pending q hq)).resolve_left hqp
-    · rw [store_entries] at hq
-      by_cases hqp : q = path
-      · subst hqp
-        exact h.sub q (by simp)
-      · rw [set_other hqp] at hq
-        exact h.changed q hq
+        charged := h.charged.store (h.charged.covers path e he)
+        pending := fun q hq => by rw [Lists, store_entries] at hq; grind [Lists, set_apply]
+        changed := fun q hq => by rw [store_entries] at hq; grind [set_apply]
+        sub := by grind }
 
 theorem Pending.fold {ps : List κ} {orig : State κ A I E} {agent : A} {paths : List κ} :
     ∀ (rest : List κ) (s : State κ A I E), Pending env ps orig agent paths s rest →
@@ -547,8 +384,7 @@ theorem Pending.done {ps : List κ} {orig s : State κ A I E} {agent : A} {paths
   indexed b := by
     by_cases hb : b = agent
     · subst hb
-      intro p
-      exact ⟨fun hw => absurd hw (h.gone p), fun hl => absurd (h.pending p hl) (List.not_mem_nil)⟩
+      exact fun p => ⟨fun hw => absurd hw (h.gone p), fun hl => absurd (h.pending p hl) List.not_mem_nil⟩
     · exact h.others b hb
   noEmpty := h.noEmpty
   charged := h.charged
@@ -562,36 +398,21 @@ theorem forgetWaiter_inv {s : State κ A I E} {ps : List κ} (h : Inv env ps s) 
   rw [forgetWaiter_eq]
   cases hw : s.waited agent with
   | none =>
-    refine ⟨h, fun p e he ha => ?_, fun p hp => absurd rfl hp⟩
-    have : Lists env s agent p := by simp [Lists, namesOf, he, ha]
-    obtain ⟨qs, hqs, -⟩ := (h.indexed agent p).mpr this
-    rw [hw] at hqs
-    cases hqs
+    refine ⟨h, fun p e he ha => ?_, by simp⟩
+    obtain ⟨qs, hqs, -⟩ := (h.indexed agent p).mpr (by simp [Lists, namesOf, he, ha])
+    simp [hw] at hqs
   | some paths =>
-    dsimp only
     have h0 : Pending env ps s agent paths { s with waited := set s.waited agent none } paths :=
-      { others := fun b hb p => by
-          simp only [WaitsIn, set_other hb]
-          exact h.indexed b p
-        gone := fun p ⟨qs, hqs, _⟩ => by simp at hqs
-        noEmpty := fun b qs hqs => by
-          by_cases hb : b = agent
-          · subst hb; simp at hqs
-          · simp only [set_other hb] at hqs; exact h.noEmpty b qs hqs
+      { others := fun b hb p => by simpa [WaitsIn, Lists, hb] using h.indexed b p
+        gone := by simp [WaitsIn]
+        noEmpty := by have := h.noEmpty; grind [NoEmptyIn, set_apply]
         charged := { h.charged with }
-        pending := fun p hp => by
-          obtain ⟨qs, hqs, hpq⟩ := (h.indexed agent p).mpr hp
-          rw [hw] at hqs
-          cases hqs
-          exact hpq
-        changed := fun p hp => absurd rfl hp
-        sub := fun p hp => hp }
+        pending := fun p hp => by simpa [WaitsIn, hw] using (h.indexed agent p).mpr hp
+        changed := by simp
+        sub := by simp }
     have hf := Pending.fold (fits := fits) paths _ h0
     refine ⟨hf.done, fun p e he ha => ?_, fun p hp => ⟨paths, hw, hf.changed p hp⟩⟩
-    have : Lists env
-        (paths.foldl (forgetStep env fits agent) { s with waited := set s.waited agent none }) agent p := by
-      simp [Lists, namesOf, he, ha]
-    exact absurd (hf.pending p this) List.not_mem_nil
+    exact List.not_mem_nil (hf.pending p (by simp [Lists, namesOf, he, ha]))
 
 /-! ## `withinBudget` -/
 
@@ -599,32 +420,14 @@ theorem forgetWaiter_inv {s : State κ A I E} {ps : List κ} (h : Inv env ps s) 
 theorem find_downTo (f : Nat → Bool) (n : Nat) :
     let c := ((List.range' 1 (n - 1)).reverse.find? f).getD 0
     c ≤ n ∧ (0 < c → f c = true) ∧ ∀ k, c < k → k < n → f k = false := by
-  intro c
-  cases hf : (List.range' 1 (n - 1)).reverse.find? f with
-  | none =>
-    have hc : c = 0 := by simp [c, hf]
-    rw [List.find?_eq_none] at hf
-    refine ⟨by omega, fun h => absurd hc (Nat.ne_of_gt h), fun k hk hkn => ?_⟩
-    have := hf k (List.mem_reverse.mpr (List.mem_range'_1.mpr ⟨by omega, by omega⟩))
-    simpa using this
-  | some b =>
-    have hc : c = b := by simp [c, hf]
-    obtain ⟨hb, as, bs, hl, has⟩ := List.find?_eq_some_iff_append.mp hf
-    have hbr := List.mem_range'_1.mp (List.mem_reverse.mp (List.mem_of_find?_eq_some hf))
-    refine ⟨by omega, fun _ => hc ▸ hb, fun k hk hkn => ?_⟩
-    rw [hc] at hk
-    have hpw : List.Pairwise (fun x y => x > y) (as ++ b :: bs) := by
-      rw [← hl, List.pairwise_reverse]
-      exact List.pairwise_lt_range' 1
-    have hkmem : k ∈ as ++ b :: bs := by
-      rw [← hl]
-      exact List.mem_reverse.mpr (List.mem_range'_1.mpr ⟨by omega, by omega⟩)
-    rcases List.mem_append.mp hkmem with hka | hkb
-    · simpa using has k hka
-    · rcases List.mem_cons.mp hkb with rfl | hkbs
-      · omega
-      · have := (List.pairwise_cons.mp (List.pairwise_append.mp hpw).2.1).1 k hkbs
-        omega
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    cases n with
+    | zero => simp; omega
+    | succ n =>
+      simp only [Nat.add_sub_cancel, List.range'_1_concat, List.reverse_append] at ih ⊢
+      grind
 
 omit [DecidableEq κ] [DecidableEq A] [DecidableEq I] in
 /-- `withinBudget` keeps the newest `c` of the list's waiters: all of them when they fit, or else the most of them

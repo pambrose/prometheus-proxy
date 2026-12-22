@@ -392,9 +392,7 @@ section Entries
 
 variable {K β : Type} [DecidableEq K]
 
-def get : List (K × β) → K → Option β
-  | [], _ => none
-  | (a, b) :: es, k => if a = k then some b else get es k
+def get (es : List (K × β)) (k : K) : Option β := es.lookup k
 
 def put (es : List (K × β)) (k : K) (b : β) : List (K × β) := (k, b) :: es.filter fun e => decide (e.1 ≠ k)
 

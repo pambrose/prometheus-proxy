@@ -38,25 +38,15 @@ theorem eof_eq : eof = ['#', ' ', 'E', 'O', 'F'] := rfl
 
 theorem lines_eof : lines eof = [eof] := lines_of_not_mem (by decide)
 
-/-- A text has no newline, or a last one. -/
-theorem last_newline : ∀ s : Text, '\n' ∉ s ∨ ∃ p q, s = p ++ '\n' :: q ∧ '\n' ∉ q
-  | [] => .inl (by simp)
-  | c :: s => by
-    rcases last_newline s with h | ⟨p, q, rfl, hq⟩
-    · by_cases hc : c = '\n'
-      · exact .inr ⟨[], s, by simp [hc], h⟩
-      · exact .inl (by simp [Ne.symm hc, h])
-    · exact .inr ⟨c :: p, q, rfl, hq⟩
-
 /-- A text has no newline, or a first one. -/
-theorem first_newline : ∀ s : Text, '\n' ∉ s ∨ ∃ p q, s = p ++ '\n' :: q ∧ '\n' ∉ p
-  | [] => .inl (by simp)
-  | c :: s => by
-    by_cases hc : c = '\n'
-    · exact .inr ⟨[], s, by simp [hc], by simp⟩
-    · rcases first_newline s with h | ⟨p, q, rfl, hp⟩
-      · exact .inl (by simp [Ne.symm hc, h])
-      · exact .inr ⟨c :: p, q, rfl, by simp [Ne.symm hc, hp]⟩
+theorem first_newline (s : Text) : '\n' ∉ s ∨ ∃ p q, s = p ++ '\n' :: q ∧ '\n' ∉ p :=
+  Classical.or_iff_not_imp_left.mpr fun h => List.eq_append_cons_of_mem (Classical.not_not.mp h)
+
+/-- A text has no newline, or a last one. -/
+theorem last_newline (s : Text) : '\n' ∉ s ∨ ∃ p q, s = p ++ '\n' :: q ∧ '\n' ∉ q := by
+  rcases first_newline s.reverse with h | ⟨p, q, h, hp⟩
+  · exact .inl (by simpa using h)
+  · exact .inr ⟨q.reverse, p.reverse, by simpa using congrArg List.reverse h, by simpa using hp⟩
 
 /-- Text without a newline added to a text's end goes on its last line. -/
 theorem lines_append_of_not_mem (k : Text) {u : Text} (hu : '\n' ∉ u) :
@@ -66,22 +56,16 @@ theorem lines_append_of_not_mem (k : Text) {u : Text} (hu : '\n' ∉ u) :
   · refine ⟨lines p, q, by rw [lines_append_nl, lines_of_not_mem hq], ?_⟩
     rw [List.append_assoc, List.cons_append, lines_append_nl, lines_of_not_mem (s := q ++ u) (by simp [hq, hu])]
 
-theorem intercalate_append_single (c : Char) (y : Text) :
-    ∀ {xs : List Text}, xs ≠ [] → [c].intercalate (xs ++ [y]) = [c].intercalate xs ++ c :: y
-  | [], h => absurd rfl h
-  | [x], _ => by simp [List.intercalate_cons_cons]
-  | x :: x' :: xs, _ => by
-    rw [List.cons_append, List.cons_append, List.intercalate_cons_cons, List.intercalate_cons_cons,
-      ← List.cons_append, intercalate_append_single c y (List.cons_ne_nil x' xs)]
-    simp
+theorem intercalate_append_single (c : Char) (y : Text) {xs : List Text} (h : xs ≠ []) :
+    [c].intercalate (xs ++ [y]) = [c].intercalate xs ++ c :: y := by
+  induction xs with
+  | nil => exact absurd rfl h
+  | cons x xs ih => cases xs <;> simp_all [List.intercalate_cons_cons]
 
-theorem lines_intercalate : ∀ {xs : List Text}, xs ≠ [] → lines (['\n'].intercalate xs) = xs.flatMap lines
-  | [], h => absurd rfl h
-  | [x], _ => by simp
-  | x :: x' :: xs, _ => by
-    rw [List.intercalate_cons_cons, List.append_assoc, List.singleton_append, lines_append_nl,
-      lines_intercalate (List.cons_ne_nil x' xs)]
-    simp [List.flatMap_cons]
+theorem lines_intercalate {xs : List Text} (h : xs ≠ []) : lines (['\n'].intercalate xs) = xs.flatMap lines := by
+  induction xs with
+  | nil => exact absurd rfl h
+  | cons x xs ih => cases xs <;> simp_all [List.intercalate_cons_cons, lines_append_nl]
 
 /-! ## `endsWithEofLine` -/
 
@@ -155,12 +139,10 @@ theorem trimEnd_append_of_ws (s : Text) {u : Text} (hu : ∀ c ∈ u, ws c = tru
     trimEnd ws (s ++ u) = trimEnd ws s := by
   rw [trimEnd, List.reverse_append, List.dropWhile_append_of_pos (by simpa using hu), ← trimEnd]
 
-theorem dropWhile_dropWhile (p : Char → Bool) : ∀ l : Text, (l.dropWhile p).dropWhile p = l.dropWhile p
-  | [] => rfl
-  | x :: xs => by
-    by_cases h : p x
-    · simp [h, dropWhile_dropWhile p xs]
-    · simp [h]
+theorem dropWhile_dropWhile (p : Char → Bool) (l : Text) : (l.dropWhile p).dropWhile p = l.dropWhile p := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => by_cases h : p x <;> simp [h, ih]
 
 theorem trimEnd_trimEnd (s : Text) : trimEnd ws (trimEnd ws s) = trimEnd ws s := by
   simp [trimEnd, dropWhile_dropWhile]
@@ -305,10 +287,7 @@ theorem filter_map_filter (results : List Text) :
       (results.map (keep ws)).filter (!·.isEmpty) := by
   induction results with
   | nil => rfl
-  | cons b bs ih =>
-    cases b with
-    | nil => simpa [keep_nil] using ih
-    | cons c cs => simp [List.filter_cons, ih]
+  | cons b bs ih => cases b <;> simp_all [keep_nil, List.filter_cons]
 
 /-- **No text is lost.** The merge of two bodies or more that aren't empty is what it keeps of each, the empty ones
 left out, joined by newlines, and then an `# EOF` line exactly when some body's last line, once its whitespace at its
@@ -327,25 +306,17 @@ theorem merge_spec (results : List Text) (h2 : 2 ≤ (results.filter (!·.isEmpt
     exact filter_map_filter results
   have hhas : ((results.filter (!·.isEmpty)).map (trimEnd ws)).any endsWithEofLine =
       decide (∃ b ∈ results, (lines (trimEnd ws b)).getLast? = some eof) := by
-    rw [Bool.eq_iff_iff, List.any_eq_true, decide_eq_true_iff]
-    simp only [List.mem_map, List.mem_filter]
-    constructor
-    · rintro ⟨_, ⟨b, ⟨hb, -⟩, rfl⟩, h⟩
-      exact ⟨b, hb, (endsWithEofLine_iff _).mp h⟩
-    · rintro ⟨b, hb, h⟩
-      refine ⟨_, ⟨b, ⟨hb, ?_⟩, rfl⟩, (endsWithEofLine_iff _).mpr h⟩
-      cases b with
-      | nil => simp [trimEnd, lines, eof_eq] at h
-      | cons => rfl
+    have hnil : ¬(lines (trimEnd ws [])).getLast? = some eof := by simp [trimEnd, lines, eof_eq]
+    rw [Bool.eq_iff_iff]
+    simp only [List.any_map, List.any_filter, List.any_eq_true, decide_eq_true_iff, Function.comp_apply,
+      Bool.and_eq_true, endsWithEofLine_iff]
+    exact exists_congr fun b => and_congr_right fun _ => ⟨And.right, fun h => ⟨by cases b <;> simp_all, h⟩⟩
   simp only [mergeContentTexts, hne, hn1, hstripped, hhas]
   generalize (results.map (keep ws)).filter (!·.isEmpty) = kept
   by_cases hP : ∃ b ∈ results, (lines (trimEnd ws b)).getLast? = some eof
-  · simp only [hP, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    cases kept with
-    | nil => simp
-    | cons x xs =>
-      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
-      rw [intercalate_append_single _ _ (List.cons_ne_nil x xs)]
+  · cases kept with
+    | nil => simp [hP]
+    | cons x xs => simp [hP, ← intercalate_append_single]
   · simp [hP]
 
 /-- A single body that isn't empty comes back as it is. -/

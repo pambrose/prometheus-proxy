@@ -442,6 +442,32 @@ def receive (cap : Nat) (c : Copy α) (sent : Sent α) (room : Nat) : Option (Co
   | .start activity => some (start cap activity room)
   | .change feed => change cap c feed room
 
+/-! ## A stream -/
+
+/-- What a dashboard update brings to the feed: the agent's snapshot and the budgets it's sent within, and the room
+the copy has as it applies it. -/
+structure Input (α : Type) where
+  snapshot : List α
+  changed : Bool
+  alone : Nat
+  budget : Nat
+  fullBudget : Nat
+  tooLarge : Bool
+  room : Nat
+
+/-- The agent sends an update, and the proxy applies it, or refuses it, ending the stream. -/
+def step (size : α → Nat) (cap : Nat) (s : Differ α × Copy α) (i : Input α) : Option (Differ α × Copy α) :=
+  let r := changes cap size s.1 i.snapshot i.changed i.alone i.budget i.fullBudget i.tooLarge
+  (receive cap s.2 r.2 i.room).map fun c => (r.1, c)
+
+/-- A stream opens with a full state. -/
+def connect (size : α → Nat) (cap : Nat) (snapshot : List α) (budget room : Nat) : Differ α × Copy α :=
+  ((full cap size snapshot budget).1, start cap (full cap size snapshot budget).2 room)
+
+def run (size : α → Nat) (cap : Nat) : Differ α × Copy α → List (Input α) → Option (Differ α × Copy α)
+  | s, [] => some s
+  | s, i :: is => (step size cap s i).bind fun s => run size cap s is
+
 /-! Cases over entries that are their own sizes. -/
 
 def d0 := (full 1000 id [4, 3, 2, 1] 100).1

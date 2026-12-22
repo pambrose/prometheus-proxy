@@ -249,7 +249,6 @@ private fun List<Regex>.matchesEither(
 ): Boolean = any { it.matches(name) || (other != null && it.matches(other)) }
 -/
 
-
 namespace MetricFilter
 
 abbrev Text := List Char

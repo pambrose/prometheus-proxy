@@ -35,29 +35,17 @@ variable {β : Type}
 
 theorem get_filter {es : List (K × β)} {k k' : K} (h : k' ≠ k) :
     get (es.filter fun e => decide (e.1 ≠ k)) k' = get es k' := by
-  induction es with
-  | nil => rfl
-  | cons e es ih =>
-    obtain ⟨a, b⟩ := e
-    by_cases ha : a = k
-    · subst ha
-      rw [List.filter_cons_of_neg (by simp), ih, get, ite_eq_right (Ne.symm h)]
-    · rw [List.filter_cons_of_pos (by simp [ha]), get, get, ih]
+  induction es <;> grind [get]
 
 theorem get_put {es : List (K × β)} {k k' : K} {b : β} :
     get (put es k b) k' = if k' = k then some b else get es k' := by
   by_cases h : k' = k
-  · subst h; simp [put, get]
-  · simp only [put, get, ite_eq_right h, ite_eq_right (Ne.symm h)]; exact get_filter h
+  · simp [put, get, h]
+  · simpa [put, get, List.lookup_cons, beq_false_of_ne h, h] using get_filter h
 
 theorem get_mem {es : List (K × β)} {k : K} {b : β} (h : get es k = some b) : k ∈ es.map (·.1) := by
-  induction es with
-  | nil => cases h
-  | cons e es ih =>
-    obtain ⟨a, c⟩ := e
-    by_cases ha : a = k
-    · simp [ha]
-    · simp only [get, ite_eq_right ha] at h; simp [ih h]
+  obtain ⟨_, _, rfl, -⟩ := List.lookup_eq_some_iff.mp h
+  simp
 
 end Entries
 
@@ -98,16 +86,7 @@ theorem viewsByKey_mem {vs : List V} {k : K} {v : V} (h : get (viewsByKey x vs) 
   suffices ∀ es : List (K × V), get (vs.foldl (fun es v => put es (x.viewKey v) v) es) k = some v →
       get es k = some v ∨ v ∈ vs from (this [] h).resolve_left (by simp [get])
   clear h
-  induction vs with
-  | nil => intro es h; exact .inl h
-  | cons w vs ih =>
-    intro es h
-    rcases ih _ h with h | h
-    · rw [get_put] at h
-      split at h
-      · cases h; exact .inr (by simp)
-      · exact .inl h
-    · exact .inr (by simp [h])
+  induction vs <;> grind [get_put]
 
 /-! ## What the agent takes as sent is its snapshot -/
 
@@ -145,32 +124,19 @@ theorem changedRow_spec (hx : x.Keyed) {d : Differ K V R} {old : List V} (hs : S
     (changedRow x d now v).1 = put now (x.viewKey v) (x.norm (x.row v)) ∧
       ((changedRow x d now v).2 = some (x.row v) ∨
         (changedRow x d now v).2 = none ∧ get d.sentPaths (x.viewKey v) = some (x.norm (x.row v))) := by
-  simp only [changedRow]
-  split
-  · rename_i sent hsent hview
-    have := hs.view _ _ (of_decide_eq_true hview)
-    have hr := hs.row v this
-    rw [hsent] at hr
-    cases hr
-    exact ⟨rfl, .inr ⟨rfl, hsent⟩⟩
-  · rw [hx.row_key]
-    refine ⟨rfl, ?_⟩
-    by_cases h : get d.sentPaths (x.viewKey v) = some (x.norm (x.row v))
-    · exact .inr ⟨by simp [h], h⟩
-    · exact .inl (by simp [h])
+  have := hs.view (x.viewKey v) v
+  have := hs.row v
+  have := hx.row_key v
+  grind [changedRow]
 
 theorem changedRows_mem (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs : Sent x d old) :
     ∀ now, ∀ r ∈ (changedRows x d now vs).2, r ∈ vs.map x.row := by
   induction vs with
-  | nil => intro now r hr; cases hr
+  | nil => simp [changedRows]
   | cons w vs ih =>
     intro now r hr
-    simp only [changedRows, List.mem_append, Option.mem_toList] at hr
-    rcases hr with hr | hr
-    · rcases (changedRow_spec hx hs now w).2 with h | h
-      · rw [h] at hr; cases hr; simp
-      · rw [h.1] at hr; cases hr
-    · exact List.mem_cons_of_mem _ (ih _ r hr)
+    have := (changedRow_spec hx hs now w).2
+    grind [changedRows]
 
 theorem changedRows_other (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs : Sent x d old) {k : K}
     (hk : ∀ v ∈ vs, x.viewKey v ≠ k) : ∀ now, get (changedRows x d now vs).1 k = get now k := by
@@ -178,9 +144,8 @@ theorem changedRows_other (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (h
   | nil => intro now; rfl
   | cons w vs ih =>
     intro now
-    simp only [changedRows]
-    rw [ih fun v hv => hk v (by simp [hv]), (changedRow_spec hx hs now w).1, get_put,
-      ite_eq_right (Ne.symm (hk w (by simp)))]
+    have := (changedRow_spec hx hs now w).1
+    grind [changedRows, get_put]
 
 theorem changedRows_view (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs : Sent x d old) (hd : Distinct x vs)
     {v : V} (hv : v ∈ vs) : ∀ now, get (changedRows x d now vs).1 (x.viewKey v) = some (x.norm (x.row v)) ∧
@@ -217,13 +182,11 @@ theorem changed_adds_up (hx : x.Keyed) {d : Differ K V R} {old vs : List V} (hs 
     rw [h.1]
     exact h.2 _ (by simp [h.1])
   · have hk : ∀ v ∈ vs, x.viewKey v ≠ k := fun v hv he => hk ⟨v, hv, he⟩
-    have hnow := changedRows_other hx hs hk []
+    have hnow : get (changedRows x d [] vs).1 k = none := changedRows_other hx hs hk []
     rw [over_gone hx (changedRows_mem hx hs _) hk, hnow]
     cases hg : get d.sentPaths k with
-    | none => simp [get]
-    | some b =>
-      rw [ite_eq_left (List.mem_filter.mpr ⟨get_mem hg, by simp [hnow, get]⟩)]
-      rfl
+    | none => simp
+    | some b => simp [get_mem hg, hnow]
 
 /-! ## The copy stands for what was sent
 
@@ -292,10 +255,8 @@ theorem Holds.removeAll {removed : List K} : ∀ {s : State K W} {m : K → Opti
     intro s m h
     have ha : Holds x P (remove s a) fun k => if k = a then none else m k :=
       h.step (fun k he => by simp [remove, he]) (fun w hw => by simp [remove] at hw) (fun _ => .inl rfl) id h.whole
-    have he : (fun k => if k ∈ a :: removed then none else m k) =
-        fun k => if k ∈ removed then none else if k = a then none else m k := by
-      funext k; by_cases he : k = a <;> simp [he]
-    rw [he]
+    rw [show (fun k => if k ∈ a :: removed then none else m k) =
+      fun k => if k ∈ removed then none else if k = a then none else m k from by funext k; grind]
     exact ih ha
 
 theorem Holds.letGoOf {dropped : List K} : ∀ {s : State K W} {m : K → Option R}, Holds x P s m →

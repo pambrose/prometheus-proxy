@@ -122,9 +122,8 @@ theorem Tracks.recent_ge {window limit c lo hi : Nat} {history marks : List Nat}
     (LoginLimiter.prune window clock marks).length ≤ recent window lo history := by
   obtain ⟨pre, he, -⟩ := h.split
   obtain ⟨old, ho, -, hh⟩ := prune_split marks hr
-  have hso := h.sorted
-  rw [he, ho] at hso
-  have hs := (List.pairwise_append.mp (List.pairwise_append.mp hso).2.1).2.1
+  have hsub := (List.IsSuffix.trans ⟨old, ho.symm⟩ ⟨pre, he.symm⟩).sublist
+  have hs := h.sorted.sublist hsub
   have hall : (LoginLimiter.prune window clock marks).countP (fun m => decide (lo < m + window)) =
       (LoginLimiter.prune window clock marks).length := by
     rw [List.countP_eq_length]
@@ -138,10 +137,8 @@ theorem Tracks.recent_ge {window limit c lo hi : Nat} {history marks : List Nat}
       · simpa using hm
       · have := (List.pairwise_cons.mp hs).1 x hx
         simp; omega
-  have hsplit := congrArg (List.countP fun m => decide (lo < m + window)) (he.trans (congrArg (pre ++ ·) ho))
-  simp only [List.countP_append, hall] at hsplit
-  simp only [recent, hsplit]
-  omega
+  rw [← hall]
+  exact hsub.countP_le
 
 theorem Tracks.add {window limit c lo hi : Nat} {history marks : List Nat} {clock : Nat → Nat}
     (h : Tracks window limit c history marks) (hc : c ≤ lo)

@@ -13,58 +13,34 @@ namespace MetricFilter
 /-! ## Lines -/
 
 theorem linesOf_ne_nil (s : Text) : linesOf s ≠ [] := by
-  cases s with
-  | nil => simp [linesOf]
-  | cons c cs => rw [linesOf]; split <;> (try split) <;> simp
+  fun_cases linesOf s <;> simp
 
 /-- A text's lines, joined, are the text. -/
 theorem linesOf_flatten (s : Text) : (linesOf s).flatten = s := by
-  induction s with
-  | nil => simp [linesOf]
-  | cons c cs ih =>
-    rw [linesOf]
-    split
-    · simp [ih]
-    · split
-      · next h => exact absurd h (linesOf_ne_nil cs)
-      · next h => rw [h] at ih; simpa using ih
+  fun_induction linesOf s <;> simp_all [linesOf_ne_nil]
 
 theorem linesOf_none {s : Text} (h : s.findIdx? (· == '\n') = none) : linesOf s = [s] := by
-  induction s with
-  | nil => rfl
-  | cons c cs ih =>
-    rw [List.findIdx?_cons] at h
-    split at h
-    · cases h
-    · next hc =>
-      have hc' : c ≠ '\n' := by simpa using hc
-      rw [linesOf, ite_eq_right hc', ih (by simpa using h)]
+  induction s <;> simp_all [linesOf]
 
 theorem linesOf_some {s : Text} {i : Nat} (h : s.findIdx? (· == '\n') = some i) :
     linesOf s = s.take (i + 1) :: linesOf (s.drop (i + 1)) := by
   induction s generalizing i with
   | nil => simp at h
   | cons c cs ih =>
-    rw [List.findIdx?_cons] at h
-    split at h
-    · next hc =>
-      have hc' : c = '\n' := by simpa using hc
-      cases h
-      simp [linesOf, hc']
-    · next hc =>
-      have hc' : c ≠ '\n' := by simpa using hc
-      obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp h
-      rw [linesOf, ite_eq_right hc', ih hj]
-      simp
+    by_cases hc : c = '\n'
+    · obtain rfl : 0 = i := by simpa [List.findIdx?_cons, hc] using h
+      simp [linesOf, hc]
+    · obtain ⟨j, hj, rfl⟩ : ∃ j, cs.findIdx? (· == '\n') = some j ∧ j + 1 = i := by
+        simpa [List.findIdx?_cons, hc] using h
+      simp [linesOf, hc, ih hj]
 
 /-! ## Slices -/
 
 theorem slice_append {text : Text} {a b c : Nat} (hab : a ≤ b) (hbc : b ≤ c) :
     slice text a b ++ slice text b c = slice text a c := by
-  unfold slice
-  have h1 : c - a = (b - a) + (c - b) := by omega
-  have h2 : b = a + (b - a) := by omega
-  rw [h1, List.take_add, List.drop_drop, ← h2]
+  obtain ⟨i, rfl⟩ := Nat.exists_eq_add_of_le hab
+  obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le hbc
+  simp [slice, show a + i + j - (a + i) = j by omega, show a + i + j - a = i + j by omega, List.take_add]
 
 /-! ## One line -/
 
@@ -91,26 +67,15 @@ def Pass.lineOf (cfg : Config) (text : Text) (s : Pass) (start next : Nat) : Kin
 theorem inspect_eq {text line : Text} {start stop : Nat} (hstop : start ≤ stop) (hlen : stop ≤ text.length)
     (hbody : slice text start stop = if line.getLast? = some '\n' then line.dropLast else line) :
     slice text start (if stop > start ∧ text[stop - 1]? = some '\r' then stop - 1 else stop) = content line := by
-  unfold content
-  simp only [← hbody]
-  have hl : (slice text start stop).length = stop - start := by simp [slice]; omega
-  have hlast : (slice text start stop).getLast? = if stop > start then text[stop - 1]? else none := by
-    rw [List.getLast?_eq_getElem?, hl]
-    split
-    · next h =>
-      simp only [slice]
-      rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop]
-      congr 1; omega
-    · next h =>
-      rw [List.getElem?_eq_none (by omega)]
-  rw [hlast]
-  by_cases h : stop > start
-  · by_cases hr : text[stop - 1]? = some '\r'
-    · rw [ite_eq_left ⟨h, hr⟩, ite_eq_left h, ite_eq_left hr, List.dropLast_eq_take, hl]
-      simp only [slice, List.take_take]
-      congr 1; omega
-    · rw [ite_eq_right (by simp [hr]), ite_eq_left h, ite_eq_right hr]
-  · rw [ite_eq_right (by simp [h]), ite_eq_right h, ite_eq_right (by simp)]
+  simp only [content, ← hbody]
+  rcases Nat.lt_or_eq_of_le hstop with h | rfl
+  · obtain ⟨n, rfl⟩ : ∃ n, stop = n + 1 := ⟨stop - 1, by omega⟩
+    have hs : slice text start (n + 1) = slice text start n ++ [text[n]] := by
+      simp only [slice, show n + 1 - start = (n - start) + 1 by omega]
+      rw [List.take_succ_eq_append_getElem (by simp; omega)]
+      simp [show start + (n - start) = n by omega]
+    by_cases hr : text[n] = '\r' <;> simp [hs, hr, h, show n < text.length by omega]
+  · simp [slice]
 
 theorem line_eq (cfg : Config) (s : Pass) {text line : Text} {start stop next : Nat} (hstop : start ≤ stop)
     (hlen : stop ≤ text.length)
@@ -158,36 +123,28 @@ theorem keptText_cons (line : Text) (lines : List Text) (keep : Bool) (keeps : L
 theorem decide_settled {text : Text} {s : Pass} {keep : Bool} :
     (s.decide text keep).decided = true ∧ (s.decide text keep).heldLines = 0 ∧
       (s.decide text keep).family = s.family ∧ (s.decide text keep).verdict = keep := by
-  unfold Pass.decide
-  by_cases h : 0 < s.heldLines <;> cases keep <;> simp [h] <;> omega
+  grind [Pass.decide]
 
 theorem settle_inv {cfg : Config} {text : Text} {s : Pass} {start : Nat} (h : s.Inv start) :
     (s.settle cfg text).decided = true ∧ (s.settle cfg text).heldLines = 0 ∧
       (s.settle cfg text).family = s.family := by
+  have := h.decided
+  have := h.closed
   unfold Pass.settle
-  cases hd : s.decided with
-  | true => simp [hd, h.decided hd]
-  | false =>
-    cases hf : s.family with
-    | none => simp [h.closed hf] at hd
-    | some f =>
-      obtain ⟨h1, h2, h3, -⟩ := decide_settled (text := text) (s := s) (keep := keepFamily cfg f none)
-      exact ⟨h1, h2, h3.trans hf⟩
+  split
+  · next f _ _ => simp [decide_settled (text := text) (s := s) (keep := keepFamily cfg f none)]
+  · cases hd : s.decided <;> cases hf : s.family <;> simp_all
 
 /-- Settling changes nothing when no `TYPE` line of the open family is still to come. -/
 theorem settle_value {cfg : Config} {text : Text} {s : Pass} {lines : List Text}
     (h : ∀ f, s.family = some f → typeAhead f (lines.map (kindOf cfg)) = none) :
     (s.settle cfg text).value cfg text lines = s.value cfg text lines := by
   unfold Pass.settle
-  cases hd : s.decided with
-  | true => rfl
-  | false =>
-    cases hf : s.family with
-    | none => rfl
-    | some f =>
-      simp only [Pass.decide]
-      cases hk : keepFamily cfg f none <;> by_cases h0 : 0 < s.heldLines <;>
-        simp_all [Pass.value, Pass.opened, Pass.held, Nat.pos_iff_ne_zero]
+  split
+  · next f _ _ =>
+    cases hk : keepFamily cfg f none <;> by_cases h0 : s.heldLines = 0 <;>
+      simp_all [Pass.decide, Pass.value, Pass.opened, Pass.held, Nat.pos_iff_ne_zero]
+  · rfl
 
 theorem value_settled {cfg : Config} {text : Text} {s : Pass} {lines : List Text}
     (hd : s.decided = true) (h0 : s.heldLines = 0) :
@@ -349,9 +306,6 @@ theorem loop_value {cfg : Config} {text : Text} (start : Nat) (s : Pass) (hs : s
 
 /-! ## The theorems -/
 
-/-- The verdict of each line of a text -/
-def keeps (cfg : Config) (text : Text) : List Bool := verdicts cfg none ((linesOf text).map (kindOf cfg))
-
 /-- The filter gives the lines the rules keep, whole and in order, and counts those they drop. -/
 theorem filterText_spec (cfg : Config) (text : Text) :
     filterText cfg text = (keptText (linesOf text) (keeps cfg text), (keeps cfg text).count false) := by
@@ -366,28 +320,21 @@ theorem filterText_spec (cfg : Config) (text : Text) :
 
 theorem verdicts_length (cfg : Config) (family : Option (Text × Bool)) (kinds : List Kind) :
     (verdicts cfg family kinds).length = kinds.length := by
-  induction kinds generalizing family with
-  | nil => rfl
-  | cons k ks ih =>
-    cases k <;> cases family <;> simp only [verdicts] <;> (try split) <;> simp [ih]
+  fun_induction verdicts cfg family kinds <;> simp_all
 
 /-- Every line has one verdict. -/
 theorem keeps_length (cfg : Config) (text : Text) : (keeps cfg text).length = (linesOf text).length := by
   simp [keeps, verdicts_length]
 
-theorem keptText_length : ∀ (lines : List Text) (keeps : List Bool) (size : Text → Nat),
-    (∀ a b, size (a ++ b) = size a + size b) → size (keptText lines keeps) ≤ size lines.flatten := by
-  intro lines keeps size h
-  have h0 : size [] = 0 := by have := h [] []; simp at this; omega
+theorem keptText_length (lines : List Text) (keeps : List Bool) (size : Text → Nat)
+    (h : ∀ a b, size (a ++ b) = size a + size b) : size (keptText lines keeps) ≤ size lines.flatten := by
+  have h0 : size [] = 0 := by simpa using h [] []
   induction lines generalizing keeps with
   | nil => simp [keptText]
   | cons l ls ih =>
     cases keeps with
     | nil => simp [keptText, h0]
-    | cons k ks =>
-      have := ih ks
-      rw [keptText_cons, h, List.flatten_cons, h]
-      cases k <;> simp [h0] <;> omega
+    | cons k ks => have := ih ks; cases k <;> simp [keptText_cons, h] <;> omega
 
 /-- The text it keeps encodes to no more bytes than the text did, so `bytesSaved` is never negative, given that
 `outcome`'s strict decode encodes back to the bytes it read: `size` is the
@@ -397,17 +344,6 @@ theorem filterText_size (cfg : Config) (text : Text) (size : Text → Nat)
   rw [filterText_spec]
   have := keptText_length (linesOf text) (keeps cfg text) size h
   rwa [linesOf_flatten] at this
-
-/-- Whether a line leaves `family` open -/
-def staysIn (cfg : Config) (family : Text) : Kind → Bool
-  | .comment f _ => f = family
-  | .sample name => belongsToFamily cfg name family
-  | .other => true
-
-/-- A line's verdict in an open family whose verdict is `v` -/
-def verdictIn (v : Bool) : Kind → Bool
-  | .other => true
-  | _ => v
 
 theorem verdicts_block (cfg : Config) (family : Text) (v : Bool) (block rest : List Kind)
     (h : ∀ k ∈ block, staysIn cfg family k = true) :
@@ -442,25 +378,14 @@ theorem belongsToFamily_iff (cfg : Config) (name family : Text) :
     belongsToFamily cfg name family = true ↔
       name = family ∨ ∃ suffix ∈ cfg.suffixes, name = family ++ suffix := by
   unfold belongsToFamily
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · next hp =>
-      obtain ⟨t, rfl⟩ : family <+: name := by
-        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at hp
-        exact List.isPrefixOf_iff_prefix.mp hp.2
-      split at h
-      · next hl => left; simp at hl; simp [hl]
-      · right
-        obtain ⟨s, hs, hl⟩ := List.any_eq_true.mp h
-        simp only [List.drop_left, Bool.and_eq_true, decide_eq_true_eq, List.isPrefixOf_iff_prefix] at hl
-        exact ⟨s, hs, by rw [hl.2.eq_of_length hl.1]⟩
-  · rintro (rfl | ⟨s, hs, rfl⟩)
-    · simp
-    · by_cases h0 : s = []
-      · simp [h0]
-      · simp [h0]; exact ⟨s, hs, by simp⟩
+  by_cases hp : family <+: name
+  · obtain ⟨t, rfl⟩ := hp
+    have hs : ∀ s : Text, s.length = t.length ∧ s <+: t ↔ s = t :=
+      fun s => ⟨fun h => h.2.eq_of_length h.1, by rintro rfl; simp⟩
+    by_cases ht : t = [] <;> simp [ht, hs]
+  · have h1 : name ≠ family := by rintro rfl; exact hp (List.prefix_refl _)
+    have h2 : ∀ s, name ≠ family ++ s := by rintro s rfl; exact hp (List.prefix_append ..)
+    simp [hp, h1, h2]
 
 theorem matchesEither_comm (patterns : List (Text → Bool)) (a b : Text) :
     matchesEither patterns a (some b) = matchesEither patterns b (some a) := by

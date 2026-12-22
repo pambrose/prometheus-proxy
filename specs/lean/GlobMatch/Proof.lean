@@ -27,6 +27,69 @@ variable {α : Type} [DecidableEq α] {star quest : α}
 /-- `Glob g t`: glob `g` matches all of text `t`. -/
 local notation "Glob" => GlobOver star quest
 
+/-! ## The rules, read off a glob's first character -/
+
+theorem glob_nil_left {t : List α} : Glob [] t ↔ t = [] := by
+  constructor
+  · intro h; cases h; rfl
+  · rintro rfl; exact .nil
+
+theorem glob_star_iff {g t : List α} :
+    Glob (star :: g) t ↔ Glob g t ∨ ∃ c t', t = c :: t' ∧ Glob (star :: g) t' := by
+  constructor
+  · intro h
+    cases h with
+    | starNone h => exact .inl h
+    | starMore h => exact .inr ⟨_, _, rfl, h⟩
+    | one hp => exact absurd rfl hp
+  · rintro (h | ⟨c, t', rfl, h⟩)
+    · exact .starNone h
+    · exact .starMore h
+
+theorem glob_char_iff {p : α} {g t : List α} (hp : p ≠ star) :
+    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatchesOver quest p c = true ∧ Glob g t' := by
+  constructor
+  · intro h
+    cases h with
+    | starNone => exact absurd rfl hp
+    | starMore => exact absurd rfl hp
+    | one _ hm h => exact ⟨_, _, rfl, hm, h⟩
+  · rintro ⟨c, t', rfl, hm, h⟩
+    exact .one hp hm h
+
+/-- The empty text is matched by a glob of stars alone. -/
+theorem glob_nil_right {g : List α} : Glob g [] ↔ g.all (· == star) = true := by
+  induction g with
+  | nil => simp [GlobOver.nil]
+  | cons p g ih =>
+    by_cases hp : p = star
+    · subst hp
+      rw [glob_star_iff]
+      simp [ih]
+    · rw [glob_char_iff hp]
+      simp [hp]
+
+/-- A `*` can take more of the text's start: what it matches, it matches with more characters before it. -/
+theorem glob_star_absorb {g : List α} (pre : List α) {t : List α} (h : Glob (star :: g) t) :
+    Glob (star :: g) (pre ++ t) := by
+  induction pre with
+  | nil => exact h
+  | cons c pre ih => exact .starMore ih
+
+/-- Whatever a glob starting with `*` matches, the rest of the glob matches a suffix of. -/
+theorem glob_star_elim {g t : List α} (h : Glob (star :: g) t) : ∃ k, Glob g (t.drop k) := by
+  induction t with
+  | nil =>
+    rcases glob_star_iff.mp h with h | ⟨_, _, h, _⟩
+    · exact ⟨0, h⟩
+    · cases h
+  | cons c t ih =>
+    rcases glob_star_iff.mp h with h | ⟨_, _, he, h⟩
+    · exact ⟨0, h⟩
+    · cases he
+      obtain ⟨k, hk⟩ := ih h
+      exact ⟨k + 1, hk⟩
+
 section Lemmas
 
 variable {G T : List α}
@@ -96,11 +159,8 @@ theorem glob_of_lit {a b len : Nat} (h : LitAt star quest G T a b len)
 theorem glob_star_drop {g i j : Nat} (hs : G[g]? = some star) (hij : i ≤ j) (h : Glob (G.drop g) (T.drop j)) :
     Glob (G.drop g) (T.drop i) := by
   rw [drop_of_getElem? hs] at h ⊢
-  have e : T.drop i = (T.drop i).take (j - i) ++ T.drop j := by
-    conv => lhs; rw [← List.take_append_drop (j - i) (T.drop i)]
-    rw [List.drop_drop, show i + (j - i) = j by omega]
-  rw [e]
-  exact glob_star_absorb _ h
+  obtain ⟨pre, e⟩ := List.drop_suffix_drop_left T hij
+  exact e ▸ glob_star_absorb pre h
 
 /-- The attempt at `g` and `t` fails: the text has a character at `t`, and the glob has none at `g`, or one that isn't
 a `*` and doesn't match it. -/
@@ -109,13 +169,8 @@ theorem attempt_fails {g t : Nat} {c : α} (hc : T[t]? = some c)
     ¬ Glob (G.drop g) (T.drop t) := by
   rw [drop_of_getElem? hc]
   rcases hg with hg | ⟨p, hp, hne, hm⟩
-  · rw [List.drop_eq_nil_of_le (List.getElem?_eq_none_iff.mp hg), glob_nil_left]
-    simp
-  · rw [drop_of_getElem? hp, glob_char_iff hne]
-    rintro ⟨c', t', he, hm', _⟩
-    simp only [List.cons.injEq] at he
-    obtain ⟨rfl, rfl⟩ := he
-    simp [hm] at hm'
+  · simp [List.drop_eq_nil_of_le (List.getElem?_eq_none_iff.mp hg), glob_nil_left]
+  · simp [drop_of_getElem? hp, glob_char_iff hne, hm]
 
 /-- Past a `*` at `st`: whatever the glob from the star matches from `starEnd`, the glob from `g` matches from `t` on,
 some characters later perhaps. -/
@@ -288,19 +343,12 @@ theorem backtrack_inv {s s' : State} {c : α} (hi : Inv star quest G T s) (hc : 
     refine ⟨hb', hstar, by omega, by simpa using LitAt.zero, ?_⟩
     rw [hiff]
     obtain ⟨d, hd⟩ : ∃ d, T[se]? = some d := ⟨T[se], List.getElem?_eq_getElem (by omega)⟩
-    rw [drop_of_getElem? hstar, drop_of_getElem? hd, glob_star_iff]
-    constructor
-    · rintro (h | ⟨c', t', he, h⟩)
-      · exfalso
-        apply hf
-        rw [← drop_of_getElem? hd] at h
-        have := glob_drop_lit hl h
-        rwa [List.drop_drop, show st + 1 + (t - se) = g by omega, show se + (t - se) = t by omega] at this
-      · simp only [List.cons.injEq] at he
-        obtain ⟨rfl, rfl⟩ := he
-        exact h
-    · intro h
-      exact .inr ⟨d, _, rfl, h⟩
+    have hne : ¬ Glob (G.drop (st + 1)) (T.drop se) := fun h => hf <| by
+      have := glob_drop_lit hl h
+      rwa [List.drop_drop, show st + 1 + (t - se) = g by omega, show se + (t - se) = t by omega] at this
+    rw [drop_of_getElem? hd] at hne ⊢
+    rw [drop_of_getElem? hstar, glob_star_iff]
+    simp [hne, and_assoc]
 
 theorem step_inv {s s' : State} {c : α} (hi : Inv star quest G T s) (hc : T[s.t]? = some c)
     (hs : step star quest G s c = .next s') : Inv star quest G T s' := by
@@ -347,13 +395,7 @@ theorem step_inv {s s' : State} {c : α} (hi : Inv star quest G T s) (hc : T[s.t
         | none =>
           simp only at hinv ⊢
           rw [hinv, drop_of_getElem? hp, drop_of_getElem? hc, glob_char_iff hne]
-          constructor
-          · rintro ⟨c', t', he, _, h⟩
-            simp only [List.cons.injEq] at he
-            obtain ⟨rfl, rfl⟩ := he
-            exact h
-          · intro h
-            exact ⟨c, _, rfl, hm, h⟩
+          simp [hm, and_assoc]
         | some st =>
           obtain ⟨hs, ha, hl, hiff⟩ := hinv
           simp only at ha hl hiff ⊢

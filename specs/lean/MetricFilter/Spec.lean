@@ -75,4 +75,18 @@ def verdicts (cfg : Config) (family : Option (Text × Bool)) : List Kind → Lis
 def keptText (lines : List Text) (keeps : List Bool) : Text :=
   ((lines.zip keeps).filterMap fun (line, keep) => if keep then some line else none).flatten
 
+/-- The verdict of each line of a text -/
+def keeps (cfg : Config) (text : Text) : List Bool := verdicts cfg none ((linesOf text).map (kindOf cfg))
+
+/-- Whether a line leaves `family` open -/
+def staysIn (cfg : Config) (family : Text) : Kind → Bool
+  | .comment f _ => f = family
+  | .sample name => belongsToFamily cfg name family
+  | .other => true
+
+/-- A line's verdict in an open family whose verdict is `v` -/
+def verdictIn (v : Bool) : Kind → Bool
+  | .other => true
+  | _ => v
+
 end MetricFilter

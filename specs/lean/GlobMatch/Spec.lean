@@ -5,8 +5,6 @@ The rules an identity's path glob (`proxy.auth`'s `paths`) follows, which `GlobM
 follows: `*` matches any run of characters, the empty run included; `?` matches any one character; and every other
 character matches itself. These are the rules of the regex the matcher replaced (`*` as `.*`, `?` as `.`, anything else
 literal), which `AgentAuthManagerTest` still compares it with on short inputs.
-
-The lemmas after the rules are the facts about them that the proof uses.
 -/
 
 namespace GlobMatch
@@ -28,69 +26,5 @@ inductive GlobOver (star quest : α) : List α → List α → Prop
   /-- Any other character matches one of the text's: itself, or any for a `?`. -/
   | one {p g c t} : p ≠ star → charMatchesOver quest p c = true → GlobOver star quest g t →
       GlobOver star quest (p :: g) (c :: t)
-
-/-- `Glob g t`: glob `g` matches all of text `t`. -/
-local notation "Glob" => GlobOver star quest
-
-theorem glob_nil_left {t : List α} : Glob [] t ↔ t = [] := by
-  constructor
-  · intro h; cases h; rfl
-  · rintro rfl; exact .nil
-
-theorem glob_star_iff {g t : List α} :
-    Glob (star :: g) t ↔ Glob g t ∨ ∃ c t', t = c :: t' ∧ Glob (star :: g) t' := by
-  constructor
-  · intro h
-    cases h with
-    | starNone h => exact .inl h
-    | starMore h => exact .inr ⟨_, _, rfl, h⟩
-    | one hp => exact absurd rfl hp
-  · rintro (h | ⟨c, t', rfl, h⟩)
-    · exact .starNone h
-    · exact .starMore h
-
-theorem glob_char_iff {p : α} {g t : List α} (hp : p ≠ star) :
-    Glob (p :: g) t ↔ ∃ c t', t = c :: t' ∧ charMatchesOver quest p c = true ∧ Glob g t' := by
-  constructor
-  · intro h
-    cases h with
-    | starNone => exact absurd rfl hp
-    | starMore => exact absurd rfl hp
-    | one _ hm h => exact ⟨_, _, rfl, hm, h⟩
-  · rintro ⟨c, t', rfl, hm, h⟩
-    exact .one hp hm h
-
-/-- The empty text is matched by a glob of stars alone. -/
-theorem glob_nil_right {g : List α} : Glob g [] ↔ g.all (· == star) = true := by
-  induction g with
-  | nil => simp [GlobOver.nil]
-  | cons p g ih =>
-    by_cases hp : p = star
-    · subst hp
-      rw [glob_star_iff]
-      simp [ih]
-    · rw [glob_char_iff hp]
-      simp [hp]
-
-/-- A `*` can take more of the text's start: what it matches, it matches with more characters before it. -/
-theorem glob_star_absorb {g : List α} (pre : List α) {t : List α} (h : Glob (star :: g) t) :
-    Glob (star :: g) (pre ++ t) := by
-  induction pre with
-  | nil => exact h
-  | cons c pre ih => exact .starMore ih
-
-/-- Whatever a glob starting with `*` matches, the rest of the glob matches a suffix of. -/
-theorem glob_star_elim {g t : List α} (h : Glob (star :: g) t) : ∃ k, Glob g (t.drop k) := by
-  induction t with
-  | nil =>
-    rcases glob_star_iff.mp h with h | ⟨_, _, h, _⟩
-    · exact ⟨0, h⟩
-    · cases h
-  | cons c t ih =>
-    rcases glob_star_iff.mp h with h | ⟨_, _, he, h⟩
-    · exact ⟨0, h⟩
-    · cases he
-      obtain ⟨k, hk⟩ := ih h
-      exact ⟨k + 1, hk⟩
 
 end GlobMatch
