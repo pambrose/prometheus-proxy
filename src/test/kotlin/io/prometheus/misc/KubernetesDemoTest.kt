@@ -96,17 +96,14 @@ class KubernetesDemoTest : StringSpec() {
       }
     }
 
-    // It took only the first two lines naming either, so a refusal logged after another failure went unseen.
-    "agent-without-cert should show the refusal wherever the log names it, after the try's WARN" {
-      bash("$SOURCED\nrefusal_lines <<'EOF'\n$AGENT_LOG\nEOF").apply {
+    // It took only the log's first failure, so a refusal logged after another one went unseen.
+    "agent-without-cert should show the WARN that names the refusal, wherever the log has it" {
+      bash("$SOURCED\nrefusal_line <<'EOF'\n$AGENT_LOG\nEOF").apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.lines().filter { it.isNotEmpty() } shouldBe
-          [
-            "01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using " +
-              "TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception",
-            $$"  Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: " +
-              "error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED",
-          ]
+        output.trim() shouldBe
+          "01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using " +
+          "TLS (no mutual auth) - OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:" +
+          "TLSV1_ALERT_CERTIFICATE_REQUIRED"
       }
     }
 
@@ -303,7 +300,7 @@ class KubernetesDemoTest : StringSpec() {
       01:05:47.900 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - StatusException: DEADLINE_EXCEEDED: deadline exceeded [Agent agent-without-cert]
       io.grpc.StatusException: DEADLINE_EXCEEDED: deadline exceeded
       01:05:48.000 WARN  [Agent.kt:728] - Cannot connect to proxy at 172.20.0.2:32510 StatusException DEADLINE_EXCEEDED: deadline exceeded [Agent agent-without-cert]
-      01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception [Agent agent-without-cert]
+      01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED [Agent agent-without-cert]
       io.grpc.StatusException: UNAVAILABLE: ssl exception
       Caused by: io.netty.handler.codec.DecoderException: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
       Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED

@@ -11,6 +11,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.collections.shouldExist
 import io.kotest.matchers.maps.shouldNotBeEmpty
+import io.kotest.matchers.string.shouldContain
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentGrpcService
@@ -56,6 +57,8 @@ class TlsMutualAuthRejectionTest : StringSpec() {
           }
         agent.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
         warnings.map { it.formattedMessage }.shouldExist { "failed: " in it && "HandshakeException: " in it }
+        // The agent's side says why too, in the proxy's alert, where gRPC says only "ssl exception"
+        agent.grpcService.connectFailuresByEndpoint.values.single().message shouldContain "CERTIFICATE_REQUIRED"
       }
     }
 
@@ -69,7 +72,7 @@ class TlsMutualAuthRejectionTest : StringSpec() {
         val agent =
           tlsAgent(UNTRUSTED_AGENT_PORT, "-Dagent.tls.enabled=true", "--override", SERVER_AUTHORITY).also(stopAfter)
 
-        agent.shouldRefuseTheProxy(UNTRUSTED_AGENT_PORT)
+        agent.shouldRefuseTheProxy(UNTRUSTED_AGENT_PORT, "unable to find valid certification path")
       }
     }
 
@@ -81,7 +84,7 @@ class TlsMutualAuthRejectionTest : StringSpec() {
         stopAfter(tlsProxy(WRONG_NAME_HTTP_PORT, WRONG_NAME_AGENT_PORT))
         val agent = tlsAgent(WRONG_NAME_AGENT_PORT, "--trust", CA_CERT).also(stopAfter)
 
-        agent.shouldRefuseTheProxy(WRONG_NAME_AGENT_PORT)
+        agent.shouldRefuseTheProxy(WRONG_NAME_AGENT_PORT, "No subject alternative DNS name matching localhost")
       }
     }
   }
@@ -107,8 +110,12 @@ class TlsMutualAuthRejectionTest : StringSpec() {
 
   // The agent fails to connect to the proxy on [agentPort], for its own check of the proxy's certificate: its first
   // failed connect is logged at WARN with the handshake's failure in its causes, and it never connects. A connect
-  // that failed for another reason, a refused connection or a deadline, has no such cause.
-  private suspend fun Agent.shouldRefuseTheProxy(agentPort: Int) {
+  // that failed for another reason, a refused connection or a deadline, has no such cause. The line itself says [why],
+  // as the dashboard does, where gRPC says only "io exception".
+  private suspend fun Agent.shouldRefuseTheProxy(
+    agentPort: Int,
+    why: String,
+  ) {
     val warnings =
       captureLogs<AgentGrpcService>(Level.WARN) {
         eventually(10.seconds) { grpcService.connectFailuresByEndpoint.shouldNotBeEmpty() }
@@ -118,6 +125,8 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     withClue("The causes of the agent's failed connects: ${failures.map { it.causes() }}") {
       failures.shouldExist { event -> event.causes().any { "SSLHandshakeException" in it } }
     }
+    failures.first().formattedMessage shouldContain why
+    grpcService.connectFailuresByEndpoint.values.single().message shouldContain why
   }
 
   // The class names and messages of the throwable logged with this event and each of its causes.

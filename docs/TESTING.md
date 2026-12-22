@@ -298,7 +298,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `GrpcDsl.channel` is given, caught with a MockK object mock), and none left at -1; the agent's token sent to an
   in-process proxy, whose interceptor records it, with the transport filter disabled or not, and no token header
   without one; the registration's agent name, consolidation, endpoint list, and the endpoint in use after a failover;
-  a connect counted once the proxy registered the agent, a refused registration as rejected; each endpoint advance and
+  a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
+  its last cause in the log, the dashboard, and the activity feed; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when the
@@ -1976,7 +1977,7 @@ These support helpers also live here (not test classes themselves):
   object a failing `kubectl` couldn't create, and `switch_agent_config` stops when `helm upgrade` fails, rather than
   pass either over from inside an `if`; `ensure_tls`, with the real `openssl`, writes its keys `0600`, keeps
   certificates it can, and issues one again for a missing or unpaired key, a new address, or an end within 30 days, a
-  CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
+  CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` WARN wherever the log has it;
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, and those they call whose
@@ -2290,9 +2291,10 @@ mechanism that the standard suite cannot reach:
   under its new launch, its old one listed as gone, its launch kept, not connected
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
   in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`), the proxy logging the
-  refused handshake at WARN; and the agent refusing the proxy's certificate, once trusting only the JVM's store, which
-  lacks the test CA, and once dialing the proxy by a name its certificate doesn't give, each never connecting and
-  logging the handshake's failure at WARN
+  refused handshake at WARN, and the agent showing the alert it was sent; and the agent refusing the proxy's
+  certificate, once trusting only the JVM's store, which lacks the test CA, and once dialing the proxy by a name its
+  certificate doesn't give, each never connecting and logging the handshake's failure at WARN, in a line that says why,
+  as its dashboard does
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64
   `-D` settings, and an embedded agent's as PEM text, set with the builder; a scrape crosses the channel one-way and
   with mutual TLS

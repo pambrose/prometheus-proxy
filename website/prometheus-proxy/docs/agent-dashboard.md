@@ -231,8 +231,8 @@ it came from. Turn the button off with `agent.dashboard.scrapeNowEnabled = false
 ## The Connection View
 
 <figure markdown="span">
-  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, StatusException: UNAVAILABLE: io exception, and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection.webp#only-dark){ loading=lazy }
-  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, StatusException: UNAVAILABLE: io exception, and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection-light.webp#only-light){ loading=lazy }
+  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, ConnectException: Connection refused (connect failed), and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection.webp#only-dark){ loading=lazy }
+  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, ConnectException: Connection refused (connect failed), and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection-light.webp#only-light){ loading=lazy }
   <figcaption>The Basics Demo's agent-east, its proxy stopped: the endpoint it keeps trying, with the error from its last try</figcaption>
 </figure>
 

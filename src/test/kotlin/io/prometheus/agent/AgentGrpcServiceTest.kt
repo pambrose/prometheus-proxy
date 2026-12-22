@@ -98,9 +98,11 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.cert.CertificateException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
+import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.reflect.full.callSuspend
@@ -2165,6 +2167,30 @@ class AgentGrpcServiceTest : StringSpec() {
 
       log.snapshot().entries.single().detail shouldBe
         "localhost:$PROXY_AGENT_PORT: StatusException: UNAVAILABLE: HTTP status code 504"
+    }
+
+    // gRPC calls any connection it can't open an "io exception", with why in its cause: the log line, the Connection
+    // view, and the feed said that alone of a proxy that was down and of a certificate the agent won't trust.
+    "a failed connect should be named by its last cause, and logged with the whole chain" {
+      val log = AgentActivityLog(capacity = 20)
+      val why = "CertificateException: No subject alternative DNS name matching localhost found."
+      withStubbedService("localhost:$PROXY_AGENT_PORT", activityLog = log) { service, mockStub ->
+        val handshake =
+          SSLHandshakeException("General OpenSslEngine problem")
+            .initCause(CertificateException("No subject alternative DNS name matching localhost found."))
+        coEvery { mockStub.connectAgent(any(), any<Metadata>()) } throws
+          StatusException(Status.UNAVAILABLE.withDescription("io exception").withCause(handshake))
+
+        val warning =
+          captureLogs<AgentGrpcService>(Level.WARN) { service.connectAgent().shouldBeFalse() }.single()
+
+        warning.formattedMessage shouldBe
+          "Cannot connect to proxy at localhost:$PROXY_AGENT_PORT using plaintext - $why"
+        warning.throwableProxy.message shouldBe "UNAVAILABLE: io exception"
+        service.connectFailuresByEndpoint.values.single().message shouldBe why
+      }
+
+      log.snapshot().entries.single().detail shouldBe "localhost:$PROXY_AGENT_PORT: $why"
     }
 
     // A failure the endpoint still holds from before is news again once the agent has connected elsewhere since: after

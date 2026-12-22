@@ -26,12 +26,12 @@ TH=(helm --kube-context "kind-$TARGET" --namespace monitoring)
 PROXY_IMAGE=prometheus-proxy-demo/proxy:local
 AGENT_IMAGE=prometheus-proxy-demo/agent:local
 RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
-# The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
-# the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
-# site-version) once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent
-# from this checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub.
-NEEDS_RELEASE_AFTER=4.7.0
+# The newest release that lacks something the demo shows. up runs the release the docs give (make site-version) once
+# it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this checkout, as
+# up-local does, so nothing here changes with a release. When the demo comes to use something no release has yet, set
+# this to the latest release on Docker Hub. 4.11.0 lacks the agent's line that says why it can't connect, which
+# agent-without-cert shows, and which comes after it.
+NEEDS_RELEASE_AFTER=4.11.0
 # The chart values that choose the proxy's and the agent's images, which up and up-local set.
 PROXY_IMAGE_VALUES=()
 AGENT_IMAGE_VALUES=()
@@ -996,13 +996,10 @@ spec:
 EOF
 }
 
-# What agent-without-cert's log, given on stdin, shows of the refusal: the first line that names CERTIFICATE_REQUIRED,
-# wherever it is, and the WARN before it, Cannot connect to proxy, of the try it failed. Each is shortened as the tour
-# shows it: the WARN without the agent's name, which it ends with, and the cause without its first class's name.
-refusal_lines() {
-  awk '/Cannot connect to proxy/ { tried = $0 }
-    /CERTIFICATE_REQUIRED/ { if (tried != "" && tried != $0) print tried; print; exit }' |
-    sed -E -e 's/ \[Agent agent-without-cert\]$//' -e 's/^Caused by: [^:]*: /  Caused by: /'
+# What agent-without-cert's log, given on stdin, says of the refusal: the WARN, Cannot connect to proxy, that ends with
+# the proxy's alert, wherever it is, without the agent's name, which the log puts after it.
+refusal_line() {
+  sed -nE '/Cannot connect to proxy.*CERTIFICATE_REQUIRED/ { s/ \[Agent agent-without-cert\]$//; p; q; }'
 }
 
 # A second agent beside the real one, which trusts the proxy's certificate but has no client certificate to show, so the
@@ -1032,8 +1029,8 @@ cmd_agent_without_cert() {
       "'kubectl --context kind-$TARGET -n monitoring logs agent-without-cert'"
     sleep 1
   done
-  bold "What agent-without-cert logged, its first try to connect, and why it failed:"
-  refusal_lines <<<"$log"
+  bold "What agent-without-cert logged of its first try to connect, which ends with why it failed:"
+  refusal_line <<<"$log"
   how_it_works "This applies a Pod, agent-without-cert, beside the agent's, with the agent's image and config, its" \
     "token from agent-token, and only ca.pem from agent-tls: the CA that signed the proxy's certificate, so the" \
     "agent trusts the proxy, but not the agent's certificate and key. The proxy chart's tls.caFile, in" \

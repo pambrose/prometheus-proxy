@@ -14,10 +14,14 @@ All notable changes to this project are documented in this file.
   goes through that HTTP proxy after an upgrade**: add the Prometheus Proxy's host to `NO_PROXY` to keep it direct. One
   the agent can't use, such as a SOCKS proxy's, is ignored with a warning. The JVM's `-Dhttps.proxyHost`, the only way
   before, now documented, still works and takes precedence over `HTTPS_PROXY`. The agent's log says which HTTP proxy it
-  goes through, and why one refused the tunnel, where gRPC says only `io exception`; its dashboard shows both
+  goes through, and why one refused the tunnel; its dashboard shows both
 
 ### Bug Fixes
 
+- The agent's `Cannot connect to proxy` line, and its dashboard's Connection and Activity views, say why it can't
+  connect, such as `Connection refused` or a certificate it doesn't trust, where most causes read
+  `StatusException: UNAVAILABLE: io exception`. A log alert that matches `UNAVAILABLE` there has to match the line's
+  start instead
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again

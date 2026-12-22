@@ -204,8 +204,8 @@ its admin and metrics ports, so no restart policy ever fired. See
 
     All endpoints share one TLS configuration. The agent builds one TLS context and one authority
     override for the whole list, so its trust collection must hold every proxy's CA, and an
-    `overrideAuthority` must be a name every proxy's certificate carries; otherwise the handshake fails
-    with an opaque error rather than a clear configuration error.
+    `overrideAuthority` must be a name every proxy's certificate carries. Otherwise the agent starts, and
+    its handshake with that proxy fails ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)).
 
 - For **agent** redundancy, use [consolidated mode](advanced.md#consolidated-mode), with each agent
   scraping a separate instance of the service: the proxy merges their answers into each scrape of the

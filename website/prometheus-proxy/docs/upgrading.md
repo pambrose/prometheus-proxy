@@ -52,6 +52,9 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to port 443 alone, not 50051. Check each agent's
       environment before you upgrade it, and to keep an agent direct, add the Prometheus Proxy's host to its `NO_PROXY`.
       An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+    - End the line they log when they can't connect, `Cannot connect to proxy at …`, with why, such as
+      `ConnectException: Connection refused`, where most ended with `StatusException: UNAVAILABLE: io exception`. Change
+      a log alert that matches `UNAVAILABLE` there to match the start of the line.
 
     As it starts, an agent logs the HTTP proxy it uses, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or
     `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the

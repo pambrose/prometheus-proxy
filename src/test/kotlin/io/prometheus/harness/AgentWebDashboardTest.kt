@@ -102,7 +102,7 @@ class AgentWebDashboardTest : StringSpec() {
           client.get("$base/dashboard/connection").bodyAsText().apply {
             this shouldContain "failing · $endpoint"
             this shouldContain """<span class="tag">trying</span>"""
-            this shouldContain "UNAVAILABLE"
+            this shouldContain "ConnectException: Connection refused"
             this shouldContain "token set"
           }
         }
@@ -337,9 +337,8 @@ class AgentWebDashboardTest : StringSpec() {
               """<span class="tag crit">connect failed</span>""" in it
           }.apply {
             this shouldContain """id="${AgentDashboardHtml.ACTIVITY_ID}" hx-swap-oob="true""""
-            this shouldContain "$LOOPBACK_HOST:$AGENT_DASHBOARD_UI_GRPC_PORT"
-            // The disconnect says why: the stream's failure, which a connection task met and logged.
-            this shouldContain "$LOOPBACK_HOST:$AGENT_DASHBOARD_UI_GRPC_PORT: StatusException"
+            // The failed connect says why. The disconnect needn't: a proxy that stops ends its streams cleanly.
+            this shouldContain Regex("$LOOPBACK_HOST:$AGENT_DASHBOARD_UI_GRPC_PORT: \\w+Exception")
           }
         }
       } finally {
