@@ -2,6 +2,25 @@
 
 ---
 
+## Unreleased
+
+### Before you upgrade
+
+- **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
+  variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
+  in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
+  Prometheus Proxy: many tunnel to port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host
+  to `NO_PROXY` before you upgrade it. An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+
+### New Features
+
+- **Reach the proxy through an HTTP proxy.** An agent on a network whose only way out is an HTTP proxy, such as Squid,
+  asks it for a tunnel (HTTP `CONNECT`) that carries its connection, TLS included. It follows `HTTPS_PROXY` and
+  `NO_PROXY`, as other programs do, or `agent.proxy.httpProxy` names the HTTP proxy for the agent alone, with a login in
+  the URL if it takes one. The agent logs the HTTP proxy it goes through as it starts, and when it can't connect, why: a
+  407 for a missing login, or a 403 for a port the HTTP proxy doesn't tunnel to. Only the connection to the Prometheus
+  Proxy goes through it; the agent scrapes its targets directly.
+
 ## 4.11.0
 
 _Released 2026-12-20_
