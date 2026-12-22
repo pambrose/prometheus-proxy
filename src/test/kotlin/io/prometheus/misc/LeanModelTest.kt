@@ -37,6 +37,16 @@ class LeanModelTest : StringSpec() {
       models.filter { it !in copied }.shouldBeEmpty()
     }
 
+    // A copy whose opening line COPY doesn't read would go unchecked, with nothing said.
+    "every Kotlin copy's opening line should be one the check reads" {
+      leanFiles().forEach { model ->
+        val text = model.readText()
+        withClue("${model.path}: open each copy with `/- kotlin: <source> <function>`") {
+          startsOf(OPENER, text) shouldBe startsOf(COPY, text)
+        }
+      }
+    }
+
     "a function's text runs from its fun line to the brace at that line's indent, with the indent taken off" {
       val source =
         """
@@ -122,6 +132,24 @@ class LeanModelTest : StringSpec() {
 
       functionText(source, "String.trimmed") shouldBe "private fun String.trimmed(): String = trim()"
     }
+
+    "a property is copied by its modifiers and name" {
+      val source =
+        """
+        |class Outer(val limit: Int) {
+        |  protected val limited = limit > 0
+        |  private const val NAME = "name"
+        |
+        |  fun other() {
+        |    val limited = false
+        |  }
+        |}
+        """.trimMargin().lines()
+
+      functionText(source, "protected val limited") shouldBe "protected val limited = limit > 0"
+      functionText(source, "private const val NAME") shouldBe "private const val NAME = \"name\""
+      functionText(source, "protected val limit").shouldBeNull()
+    }
   }
 
   private data class KotlinCopy(
@@ -135,8 +163,17 @@ class LeanModelTest : StringSpec() {
     private const val LEAN_DIR = "specs/lean"
 
     // A copy's comment: its source file and function on the opening line, an extension function named with its
-    // receiver, as `List<Regex>.matchesEither`, then the function, then `-/` on a line of its own.
+    // receiver, as `List<Regex>.matchesEither`, and a property with its modifiers, as `private const val COUNTER_TYPE`,
+    // then the function, then `-/` on a line of its own.
     private val COPY = Regex("""/- kotlin: (\S+) ([^\n]+)\n(.*?)\n-/""", RegexOption.DOT_MATCHES_ALL)
+
+    // Anything that looks like a copy's opening line, however it's spelled
+    private val OPENER = Regex("""^[ \t]*/-+\s*kotlin\s*:""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE))
+
+    private fun startsOf(
+      regex: Regex,
+      text: String,
+    ): List<Int> = regex.findAll(text).map { it.range.first }.toList()
 
     // The Lean files, leaving out Lake's build directory
     private fun leanFiles(): List<File> =
@@ -155,17 +192,23 @@ class LeanModelTest : StringSpec() {
         }
       }
 
-    // Every declaration of `fun [name](` in [lines], in order and joined by a blank line, each from its fun line to
-    // its end with that line's indent taken off; null when there's none
+    // Every declaration of `fun [name](`, or of the property [name], given with its modifiers and `val`, in [lines], in
+    // order and joined by a blank line, each from its first line to its end with that line's indent taken off; null
+    // when there's none
     private fun functionText(
       lines: List<String>,
       name: String,
     ): String? =
       lines.indices
-        .filter { "fun $name(" in lines[it] }
+        .filter { if (" val " in " $name") isProperty(lines[it], name) else "fun $name(" in lines[it] }
         .map { declaration(lines, it) }
         .ifEmpty { null }
         ?.joinToString("\n\n")
+
+    private fun isProperty(
+      line: String,
+      name: String,
+    ): Boolean = line.trimStart().let { it.startsWith("$name ") || it.startsWith("$name:") }
 
     // The declaration whose fun line is [start]: a block body ends at the brace at that line's indent, and an
     // expression body at its last line before the next one that's no deeper and doesn't continue its signature

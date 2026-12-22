@@ -1975,9 +1975,11 @@ These support helpers also live here (not test classes themselves):
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, and those they call whose
   work it builds in, each between `/- kotlin: <source> <function>` and `-/`, an extension function named with its
-  receiver (`String.hasSeparator`, `List<Regex>.matchesEither`), and each copy is the function as its source has it,
-  every overload of its name, from its `fun` line to the brace that closes it, or, for an expression body, to its last
-  line, so the proofs are of what the proxy and agent run; every model holds a copy
+  receiver (`String.hasSeparator`, `List<Regex>.matchesEither`) and a property with its modifiers (`private const val
+  COUNTER_TYPE`), and each copy is the function as its source has it, every overload of its name, from its `fun` line to
+  the brace that closes it, or, for an expression body, to its last line, so the proofs are of what the proxy and agent
+  run; every model holds a copy, and a comment that opens like a copy but isn't of that form fails rather than going
+  unchecked
 - **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
   `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
   `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or

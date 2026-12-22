@@ -155,6 +155,12 @@ theorem keptText_cons (line : Text) (lines : List Text) (keep : Bool) (keeps : L
     keptText (line :: lines) (keep :: keeps) = (if keep then line else []) ++ keptText lines keeps := by
   cases keep <;> simp [keptText]
 
+theorem decide_settled {text : Text} {s : Pass} {keep : Bool} :
+    (s.decide text keep).decided = true ∧ (s.decide text keep).heldLines = 0 ∧
+      (s.decide text keep).family = s.family ∧ (s.decide text keep).verdict = keep := by
+  unfold Pass.decide
+  by_cases h : 0 < s.heldLines <;> cases keep <;> simp [h] <;> omega
+
 theorem settle_inv {cfg : Config} {text : Text} {s : Pass} {start : Nat} (h : s.Inv start) :
     (s.settle cfg text).decided = true ∧ (s.settle cfg text).heldLines = 0 ∧
       (s.settle cfg text).family = s.family := by
@@ -165,10 +171,8 @@ theorem settle_inv {cfg : Config} {text : Text} {s : Pass} {start : Nat} (h : s.
     cases hf : s.family with
     | none => simp [h.closed hf] at hd
     | some f =>
-      simp only [Pass.decide]
-      split
-      · split <;> simp [hf]
-      · simp [hf]; omega
+      obtain ⟨h1, h2, h3, -⟩ := decide_settled (text := text) (s := s) (keep := keepFamily cfg f none)
+      exact ⟨h1, h2, h3.trans hf⟩
 
 /-- Settling changes nothing when no `TYPE` line of the open family is still to come. -/
 theorem settle_value {cfg : Config} {text : Text} {s : Pass} {lines : List Text}
@@ -214,21 +218,12 @@ theorem take_value {cfg : Config} {text line : Text} {s : Pass} {lines : List Te
       (s.kept ++ keptText (line :: lines) (verdicts cfg family ((line :: lines).map (kindOf cfg))),
         s.linesDropped + (verdicts cfg family ((line :: lines).map (kindOf cfg))).count false) := by
   rw [hv, keptText_cons]
-  cases keep
-  · rw [value_settled (by simpa [Pass.take] using hd) (by simpa [Pass.take] using h0)]
-    simp [Pass.take]; omega
-  · rw [value_settled (by simpa [Pass.take] using hd) (by simpa [Pass.take] using h0)]
-    simp [Pass.take, hline]
+  cases keep <;> rw [value_settled (by exact hd) (by exact h0)] <;> simp [Pass.take, hline]
+  omega
 
 theorem take_inv {text : Text} {s : Pass} {start next : Nat} {keep : Bool}
     (hd : s.decided = true) (h0 : s.heldLines = 0) : (s.take text start next keep).Inv next := by
   cases keep <;> exact ⟨fun _ => h0, fun _ => hd, fun h => absurd h (by simp [Pass.take, h0])⟩
-
-theorem decide_settled {text : Text} {s : Pass} {keep : Bool} :
-    (s.decide text keep).decided = true ∧ (s.decide text keep).heldLines = 0 ∧
-      (s.decide text keep).family = s.family ∧ (s.decide text keep).verdict = keep := by
-  unfold Pass.decide
-  by_cases h : 0 < s.heldLines <;> cases keep <;> simp [h] <;> omega
 
 /-- A comment of the family open, whether its verdict is decided, holds the comment, or decides it. -/
 theorem comment_value {cfg : Config} {text line : Text} {s : Pass} {lines : List Text} {start next : Nat} {f : Text}
@@ -394,7 +389,8 @@ theorem keptText_length : ∀ (lines : List Text) (keeps : List Bool) (size : Te
       rw [keptText_cons, h, List.flatten_cons, h]
       cases k <;> simp [h0] <;> omega
 
-/-- The text it keeps encodes to no more bytes than the text did, so `bytesSaved` is never negative: `size` is the
+/-- The text it keeps encodes to no more bytes than the text did, so `bytesSaved` is never negative, given that
+`outcome`'s strict decode encodes back to the bytes it read: `size` is the
 bytes a text encodes to, the sum of what its parts do. -/
 theorem filterText_size (cfg : Config) (text : Text) (size : Text → Nat)
     (h : ∀ a b, size (a ++ b) = size a + size b) : size (filterText cfg text).1 ≤ size text := by
@@ -433,16 +429,13 @@ theorem family_together (cfg : Config) (family : Text) (type : Option String) (b
     let v := keepFamily cfg family (typeAhead family (.comment family type :: (block ++ rest)))
     verdicts cfg before (.comment family type :: (block ++ rest)) =
       v :: block.map (verdictIn v) ++ verdicts cfg (some (family, v)) rest := by
-  have hv : verdicts cfg before (.comment family type :: (block ++ rest)) =
-      keepFamily cfg family (typeAhead family (.comment family type :: (block ++ rest))) ::
-        verdicts cfg (some (family, keepFamily cfg family
-          (typeAhead family (.comment family type :: (block ++ rest))))) (block ++ rest) := by
-    cases before with
-    | none => simp [verdicts]
-    | some b =>
-      have : b.1 ≠ family := by simpa using hopens
-      simp [verdicts, this]
-  simp only [hv, verdicts_block cfg family _ block rest h, List.cons_append]
+  intro v
+  rw [List.cons_append, ← verdicts_block cfg family v block rest h]
+  cases before with
+  | none => simp [verdicts, v]
+  | some b =>
+    have : b.1 ≠ family := by simpa using hopens
+    simp [verdicts, this, v]
 
 /-- A sample belongs to a family when its name is the family's, or the family's and one of the suffixes. -/
 theorem belongsToFamily_iff (cfg : Config) (name family : Text) :
@@ -477,14 +470,14 @@ theorem matchesEither_comm (patterns : List (Text → Bool)) (a b : Text) :
 the one OpenMetrics does, whose lengths the limit takes. -/
 theorem keepFamily_eitherName (cfg : Config) (family suffix : Text) (type : String)
     (htype : suffixOf (some type) = some suffix) (hne : family ≠ []) (hbare : ¬ suffix <:+ family)
-    (hlen : (family ++ suffix).length ≤ cfg.maxName) :
+    (hlen : units (family ++ suffix) ≤ cfg.maxName) :
     keepFamily cfg (family ++ suffix) (some type) = keepFamily cfg family (some type) := by
   have h1 : otherNameOf (family ++ suffix) (some type) = some family := by
     have := List.length_pos_iff.mpr hne
     simp [otherNameOf, htype, this]
   have h2 : otherNameOf family (some type) = some (family ++ suffix) := by
     simp [otherNameOf, htype, hbare]
-  have h3 : family.length ≤ cfg.maxName := by simp at hlen; omega
+  have h3 : units family ≤ cfg.maxName := by simp [units] at hlen ⊢; omega
   unfold keepFamily
   rw [h1, h2]
   simp only [Option.filter_some, h3, hlen, decide_true, ite_true, Nat.not_lt.mpr, ite_false,

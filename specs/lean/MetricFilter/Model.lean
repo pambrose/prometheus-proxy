@@ -6,13 +6,15 @@ or `# UNIT` line opens a family, whose verdict, keep or drop, every line of the 
 family's type, which only its `TYPE` line gives and which may come after its `HELP` line, so the comment lines before it
 are held, as one range of the text, until the verdict is decided (December 16 review, #25).
 
-The model follows `FilterPass` step for step, over a text indexed as the Kotlin indexes it, the held lines a range of it.
-It takes as any functions what reads a line and what the settings give (`Config`): the whitespace, the family and type
-a comment gives (`Exposition.familyComment`), a sample's name (`quotedSampleName` and `sampleNameEnd`), the patterns,
-the length limit, and the family suffixes. `ensureActive`, which only ends the filter by throwing, is left out.
+The model follows `FilterPass` step for step, over a text indexed as the Kotlin indexes it, the held lines a range of
+it. It takes as any functions what reads a line and what the settings give (`Config`): the whitespace, the family and
+type a comment gives (`Exposition.familyComment`), a sample's name (`quotedSampleName` and `sampleNameEnd`), the
+patterns, the length limit, and the family suffixes. `ensureActive`, which only ends the filter by throwing, is left
+out.
 
 Text is a `List Char`. The filter looks for `\n`, `\r`, and `#`, one UTF-16 code unit each, and cuts the text only just
-after a `\n`, so never inside a surrogate pair.
+after a `\n`, so never inside a surrogate pair. A name's length against the limit is counted in code units (`units`), as
+Kotlin counts it.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/agent/filter/MetricFilter.kt filterText
@@ -192,6 +194,14 @@ private fun keepFamily(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/agent/filter/MetricFilter.kt private const val COUNTER_TYPE
+private const val COUNTER_TYPE = "counter"
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/agent/filter/MetricFilter.kt private const val INFO_TYPE
+private const val INFO_TYPE = "info"
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/agent/filter/MetricFilter.kt suffixOf
 private fun suffixOf(type: String?): String? =
   when (type) {
@@ -284,11 +294,16 @@ def otherNameOf (family : Text) (type : Option String) : Option Text :=
     else
       family ++ suffix
 
+/-- A text's length as Kotlin counts it, in UTF-16 code units -/
+def units (text : Text) : Nat := (text.map fun c => if c.toNat < 0x10000 then 1 else 2).sum
+
+#guard units "a𝕏".toList = 3
+
 /-- `keepFamily(family, type)` -/
 def keepFamily (cfg : Config) (family : Text) (type : Option String) : Bool :=
-  if family.length > cfg.maxName then false
+  if units family > cfg.maxName then false
   else
-    let other := (otherNameOf family type).filter fun o => decide (o.length ≤ cfg.maxName)
+    let other := (otherNameOf family type).filter fun o => decide (units o ≤ cfg.maxName)
     (cfg.allow.isEmpty || matchesEither cfg.allow family other) && !matchesEither cfg.deny family other
 
 /-- `belongsToFamily`, of a whole name -/

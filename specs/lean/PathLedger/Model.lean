@@ -1,4 +1,4 @@
-import PathEntries.Proof
+import PathEntries.Model
 
 /-!
 # The paths' counts and what they hold
@@ -9,11 +9,11 @@ rather than scanning it, so a registration, an unregistration, and a disconnect 
 the map.
 
 The model follows those three over a map of entries, each the agents on the path and what each one's registration
-holds, given back as it was charged. What decides a registration is any value: the agents found gone or stale, what the
-registration holds given the entry it joins, and every refusal but two it builds in, that of a registration that
-disagrees with the path on consolidation and that of the path budgets. A registration whose own agent is gone is
-refused, as `lockedRejection` refuses it: it reads the agent's validity after the join does, and an agent once invalid
-stays so. The counts and the charges are clamped as the Kotlin's are, `total` alone is not.
+holds, given back as it was charged. It takes as any values the agents found gone or stale, what the registration holds
+given the entry it joins, and every refusal but three, which it builds in: a registration whose own agent is gone, one
+that disagrees with the path on consolidation, and one past the path budgets. The first reads the agent's validity
+after the join does, and an agent once invalid stays so. The counts and the charges are clamped as the Kotlin's are,
+`total` alone is not.
 
 The path budgets also count the waiting lists, which `PathEntries` proves exact, and the metric series; here they are
 a change of any identity's bytes at any time that doesn't take back more than those hold (`Op.other`). The model takes
@@ -84,6 +84,10 @@ protected fun change(
   total += delta
   changed(identity, identityHeld, delta)
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/IdentityBytes.kt protected val perIdentity
+protected val perIdentity = maxPerIdentity < maxTotal
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/IdentityBytes.kt fullBudget
@@ -160,6 +164,10 @@ fun charged(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ConsolidatedJoin.kt val dropped
+val dropped: List<AgentContext> get() = gone + stale
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ConsolidatedJoin.kt of
 fun of(
   held: AgentContextInfo,
@@ -192,6 +200,11 @@ fun of(
     }
   return ConsolidatedJoin(held, gone, stale, stale + live, kept)
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ConsolidatedJoin.kt AgentContext.isOfLaunch
+private fun AgentContext.isOfLaunch(agentContext: AgentContext) =
+  agentId != agentContext.agentId && agentContext.launchId.isNotEmpty() && launchId == agentContext.launchId
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt serves
@@ -269,6 +282,58 @@ private fun lockedRejection(
     ?: budget.rejection(path, agentContext.agentId, agentInfo, entry, join?.dropped.orEmpty())?.let {
       rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
     }
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt invalidatedRejection
+private fun invalidatedRejection(
+  agentContext: AgentContext,
+  path: String,
+): PathRejection? {
+  if (agentContext.isNotValid()) {
+    val reason = "Agent context ${agentContext.agentId} was invalidated during registration of /$path"
+    return rejectPath(agentContext, path, reason, INVALID_AGENT)
+  }
+  return null
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt conflictRejection
+private fun conflictRejection(
+  path: String,
+  agentContext: AgentContext,
+  agentInfo: AgentContextInfo,
+  entry: AgentContextInfo,
+  join: ConsolidatedJoin?,
+): PathRejection? {
+  if (agentInfo.isConsolidated != entry.isConsolidated) {
+    val reason =
+      if (entry.isConsolidated)
+        "Consolidated agent rejected for non-consolidated path /$path"
+      else
+        "Non-consolidated agent rejected for consolidated path /$path"
+    return rejectPath(agentContext, path, reason, CONSOLIDATION_MISMATCH)
+  }
+
+  // While a live agent serves a path, only an agent of the same auth identity may take it over or, on a
+  // consolidated path, join it: a redeploy reclaims its paths at once, but one identity can neither replace
+  // another's metrics nor merge its own into them. With no agent auth, or only the legacy shared token, every agent
+  // has the same identity, so nothing changes there. A path whose agents are no longer valid is nobody's, which is
+  // how such a conflict clears. An agent re-registering a path it already backs never conflicts with itself. A
+  // consolidated join reads the agents' validity from [join], as the entry it stores does: read again here, an agent
+  // [join] found live could be gone, and the join kept its labels under the registering agent's identity.
+  val present = join?.present ?: agentInfo.agentContexts.filter { it.isValid() }
+  val otherAgentLive = present.any { it.agentId != agentContext.agentId }
+  if (agentInfo.identityName == entry.identityName || !otherAgentLive)
+    return null
+  // The proxy's log and activity feed name the identity serving the path; the agent is told only that it's another,
+  // as it's told its own path count, not the proxy's, so its answers don't name or count the others' paths
+  // (December 4 audit, #30).
+  val action = if (entry.isConsolidated) "join it" else "take it over"
+  val refused = "identity '${entry.identityName}' cannot $action"
+  val reason = "Path /$path is served by identity '${agentInfo.identityName}'; $refused"
+  val toAgent = "Path /$path is served by another identity; $refused"
+  return rejectPath(agentContext, path, reason, HELD_BY_ANOTHER_IDENTITY, toAgent)
 }
 -/
 
@@ -459,6 +524,11 @@ fun removePath(
     if (failure != null) reason = "Unable to remove path /$shown - agentId $agentId doesn't serve it"
   }
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathEntries.kt servedBy
+fun servedBy(agentId: String): Map<String, AgentContextInfo> =
+  entries.filterValues { info -> info.agentContexts.any { it.agentId == agentId } }
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt removeFromPathManager
