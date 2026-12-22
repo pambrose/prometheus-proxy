@@ -39,11 +39,25 @@ and the new one, in the [release notes](https://github.com/pambrose/prometheus-p
 lists the changes you have to act on first.
 
 Look hardest for what the new release refuses at startup: a proxy that refuses its config doesn't start, and while
-it's down, no team's paths are scraped. The boxes below give what the last five releases change for a standalone
-proxy and its agents. From 4.10.0, read the first; from 4.9.0, open the second too, from 4.8.0, the third, from 4.7.0,
-the fourth, and from 4.6.x, the fifth as well.
+it's down, no team's paths are scraped. The boxes below give what the last six releases change for a standalone
+proxy and its agents. From 4.11.0, read the first; from 4.10.0, open the second too, from 4.9.0, the third, from 4.8.0,
+the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
 
-!!! warning "Upgrading from 4.10.0"
+!!! warning "Upgrading from 4.11.0"
+
+    <span id="upgrading-from-4110"></span>The agents:
+
+    - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and
+      connected directly. An agent on a machine that sets it for other programs changes its route, and can't connect if
+      the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to port 443 alone, not 50051. Check each agent's
+      environment before you upgrade it, and to keep an agent direct, add the Prometheus Proxy's host to its `NO_PROXY`.
+      An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+
+    As it starts, an agent logs the HTTP proxy it uses, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or
+    `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the
+    settings, and [Troubleshooting](troubleshooting.md#through-an-http-proxy) what each error means.
+
+??? warning "Upgrading from 4.10.0"
 
     <span id="upgrading-from-4100"></span>4.11.0 fixes two Netty advisories rated high, CVE-2026-147423 and
     CVE-2026-147407, so upgrade from 4.10.0 or earlier promptly. The
