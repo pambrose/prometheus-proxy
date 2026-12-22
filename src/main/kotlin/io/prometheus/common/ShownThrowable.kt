@@ -75,10 +75,16 @@ internal val Throwable.shownSummary: String
   get() = summary()
 
 /**
- * The last throwable of this one's cause chain, which says why where a wrapper doesn't, as [shownSummary] names it, its
- * message put through [redact] first, for a secret [shownMessage] can't find, such as a config URL's password where its
- * parse ends the user info early. A chain longer than [MAX_CAUSES], or one that loops, is cut there, as
- * [withMessagesShown] cuts it.
+ * This throwable's [rootCause], which says why where a wrapper doesn't, as [shownSummary] names it, its message put
+ * through [redact] first, for a secret [shownMessage] can't find, such as a config URL's password where its
+ * parse ends the user info early.
  */
 internal fun Throwable.shownRootCause(redact: (String) -> String = { it }): String =
-  causeChain().take(MAX_CAUSES).last().summary { shownMessage(redact(it)) }
+  rootCause.summary { shownMessage(redact(it)) }
+
+/**
+ * The last throwable of this one's cause chain, itself when it has no cause. A chain longer than [MAX_CAUSES], or one
+ * that loops, is cut there, as [withMessagesShown] cuts it.
+ */
+internal val Throwable.rootCause: Throwable
+  get() = causeChain().take(MAX_CAUSES).last()

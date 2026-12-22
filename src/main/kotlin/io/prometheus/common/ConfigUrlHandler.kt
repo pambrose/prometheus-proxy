@@ -14,7 +14,6 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.net.URL
 import java.net.URLConnection
-import java.net.URLDecoder
 import java.net.URLStreamHandler
 import java.util.Base64
 import java.util.concurrent.Callable
@@ -72,7 +71,7 @@ internal class ConfigUrlHandler(
       "The config URL ${shownUrl(configName)} has no host" +
         if (twoAts) "; an @ in its user name or password is written %40" else ""
     }
-    require(credentialsOf(url)?.first?.contains(':') != true) {
+    require(credentialsIn(url.userInfo)?.first?.contains(':') != true) {
       "The config URL ${shownUrl(configName)} has a : (%3A) in its user name, which HTTP Basic auth can't send"
     }
     return url
@@ -260,7 +259,7 @@ internal class ConfigUrlHandler(
      */
     fun sendsCredentials(configName: String): Boolean =
       try {
-        credentialsOf(ConfigUrlHandler().urlOf(configName)) != null
+        credentialsIn(ConfigUrlHandler().urlOf(configName).userInfo) != null
       } catch (_: IllegalArgumentException) {
         false
       }
@@ -301,19 +300,10 @@ internal class ConfigUrlHandler(
       fetches.execute { runCatchingNonFatal { (connection as? HttpURLConnection)?.disconnect() } }
     }
 
-    // The URL's user name and password, each percent-decoded, split at the first ':', the password empty for user info
-    // with none. Null for a URL with no user info. A '+' stays one, as a URL's user info doesn't encode a space as one.
-    private fun credentialsOf(url: URL): Pair<String, String>? =
-      url.userInfo
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { decoded(it.substringBefore(':')) to decoded(it.substringAfter(':', "")) }
-
-    private fun decoded(part: String): String = URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8)
-
     // The URL's user info as a Basic auth header: "user:password", or "user:" for one with no password. Null for a URL
     // without user info.
     private fun basicAuthorization(url: URL): String? =
-      credentialsOf(url)?.let { (user, password) ->
+      credentialsIn(url.userInfo)?.let { (user, password) ->
         "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray(Charsets.UTF_8))
       }
   }

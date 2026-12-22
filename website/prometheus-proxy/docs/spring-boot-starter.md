@@ -204,7 +204,9 @@ Actuator's `env` and `configprops` endpoints show the app's properties and envir
 (`management.endpoint.env.show-values` or `management.endpoint.configprops.show-values`) masks only what its
 `SanitizingFunction` beans do. Spring Boot's likely-sensitive keys, `ifLikelySensitive()`, cover the agent's `token`,
 `client-key`, and passwords, but not a key ending in `pem`, such as a `settings.tls.privateKeyPem` property or a
-`PRIVATE_KEY_PEM` environment variable. This bean masks both:
+`PRIVATE_KEY_PEM` environment variable, nor the URL of
+[an HTTP proxy](configuration/agent.md#going-out-through-an-http-proxy), which can hold a login:
+`settings.proxy.httpProxy` or `HTTPS_PROXY`. This bean masks them all:
 
 ```java
 --8<-- "spring-boot-starter/src/test/java/website/ActuatorSanitizing.java:actuator-sanitizer"

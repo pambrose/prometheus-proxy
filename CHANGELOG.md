@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- The agent can reach its proxy through an HTTP proxy, for a network whose only way out is one, as an HTTP `CONNECT`
+  tunnel that carries TLS too, with a login or without: `agent.proxy.httpProxy` names it, or `HTTPS_PROXY`, but for the
+  hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today
+  goes through that HTTP proxy after an upgrade**: add the Prometheus Proxy's host to `NO_PROXY` to keep it direct. One
+  the agent can't use, such as a SOCKS proxy's, is ignored with a warning. The JVM's `-Dhttps.proxyHost`, the only way
+  before, now documented, still works and takes precedence over `HTTPS_PROXY`. The agent's log says which HTTP proxy it
+  goes through, and why one refused the tunnel, where gRPC says only `io exception`; its dashboard shows both
+
 ### Bug Fixes
 
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its

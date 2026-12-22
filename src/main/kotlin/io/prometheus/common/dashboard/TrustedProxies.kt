@@ -5,6 +5,7 @@ import com.google.common.net.InetAddresses
 import io.ktor.http.HttpHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.ApplicationRequest
+import io.prometheus.common.ipAddressOf
 import java.net.Inet6Address
 import java.net.InetAddress
 
@@ -65,7 +66,7 @@ internal class TrustedProxies private constructor(
   }
 
   /** Whether [address], an IP address as text, is one of the listed proxies'; false for text that isn't one. */
-  fun isTrusted(address: String): Boolean = parsed(address)?.let(::isTrusted) == true
+  fun isTrusted(address: String): Boolean = ipAddressOf(address)?.let(::isTrusted) == true
 
   private fun isTrusted(address: InetAddress) = ranges.any { it.contains(address) }
 
@@ -96,7 +97,7 @@ internal class TrustedProxies private constructor(
      * guess it liked; anything else as it is, an IPv4 address or text that isn't an IP address.
      */
     fun clientKey(address: String): String {
-      val parsed = parsed(address) as? Inet6Address ?: return address
+      val parsed = ipAddressOf(address) as? Inet6Address ?: return address
       val network = InetAddress.getByAddress(masked(parsed.address, IPV6_CLIENT_PREFIX))
       return "${InetAddresses.toAddrString(network)}/$IPV6_CLIENT_PREFIX"
     }
@@ -117,7 +118,7 @@ internal class TrustedProxies private constructor(
     ): AddressRange {
       val described = "$setting entry '$entry'"
       val prefix = if ('/' in entry) entry.substringAfter('/') else null
-      val network = parsed(entry.substringBefore('/'))?.address
+      val network = ipAddressOf(entry.substringBefore('/'))?.address
       require(network != null && (prefix == null || prefix.isPrefixLength())) {
         "$described isn't an IP address or a CIDR range, such as 10.0.0.5 or 10.1.0.0/16"
       }
@@ -148,12 +149,9 @@ internal class TrustedProxies private constructor(
         (bytes[index].toInt() and (BYTE_MASK shl (Byte.SIZE_BITS - kept))).toByte()
       }
 
-    // [text] as an IP address, or null when it isn't one. Never a name lookup.
-    private fun parsed(text: String): InetAddress? = runCatching { InetAddresses.forString(text) }.getOrNull()
-
     // An X-Forwarded-For entry's address, with or without a port, an IPv6 address in brackets or bare, or null for an
     // entry that isn't an IP address.
     private fun addressOf(hop: String): InetAddress? =
-      runCatching { HostAndPort.fromString(hop).host }.getOrNull()?.let(::parsed)
+      runCatching { HostAndPort.fromString(hop).host }.getOrNull()?.let(::ipAddressOf)
   }
 }

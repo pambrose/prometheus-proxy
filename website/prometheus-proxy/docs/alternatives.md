@@ -50,8 +50,8 @@ The table calls PushProx's client an agent, the part it plays.
 | **Redundancy** | [Failover](configuration/agent.md#proxy-failover) across an ordered list of proxies, and several agents serving one path in [consolidated mode](advanced.md#consolidated-mode) | One proxy URL for each client |
 | **Large responses** | Gzipped and sent in [chunks](architecture.md#chunking), up to a size limit | One HTTP body, which the proxy reads into memory whole, with no size limit |
 | **Filtering** | The agent [drops unwanted metric families](configuration/agent.md#metric-filtering) before they cross the link | No |
-| **Networks in between** | HTTP/2 end to end, as through [nginx](advanced.md#nginx-reverse-proxy) or a cloud load balancer; keepalives hold a quiet stream open | Plain HTTP, through anything; the client honors `HTTP_PROXY` and `HTTPS_PROXY` |
-| **Target discovery** | An [HTTP SD endpoint](service-discovery.md) with each path's labels, and agents that add and drop paths from a [watched file](configuration/agent.md#dynamic-target-discovery) | `/clients`, a list in the format `file_sd_configs` reads |
+| **Networks in between** | HTTP/2 end to end, as through [nginx](advanced.md#nginx-reverse-proxy), a cloud load balancer, or [an HTTP proxy's tunnel](configuration/agent.md#going-out-through-an-http-proxy), which `HTTPS_PROXY` names; keepalives hold a quiet stream open | Plain HTTP, through anything; the client honors `HTTP_PROXY` and `HTTPS_PROXY` |
+| **Target discovery** | An [HTTP SD endpoint](service-discovery.md) with each path's labels, and agents that add and drop paths from a [watched file](configuration/agent.md#dynamic-target-discovery) | `/clients`, a list of its clients that Prometheus's `http_sd_configs` reads, without labels |
 | **Visibility** | [Dashboards](dashboards/index.md), a [screens page](screens-page.md), [metrics](monitoring.md) and Grafana dashboards, and [Zipkin tracing](advanced.md#zipkin-tracing) | A few metrics on each side |
 | **Runtime** | Java 17 or later, or the Docker images and [Helm charts](kubernetes.md) | Small Go binaries |
 
@@ -61,7 +61,8 @@ PushProx fits well when:
 
 - The targets are exporters on their own hosts, such as node_exporter, behind NAT.
 - Prometheus's targets and `instance` labels should stay as they are, found by its own service discovery.
-- The only way out is through an HTTP proxy or other middlebox that passes plain HTTP but not gRPC.
+- The only way out is through a middlebox that passes plain HTTP requests but neither HTTP/2 nor a `CONNECT` tunnel, as
+  a proxy that inspects TLS may not.
 - A small binary matters more than features.
 - The network between the client and the proxy is trusted, or a reverse proxy of your own adds TLS and authentication.
 

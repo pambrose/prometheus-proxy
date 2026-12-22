@@ -23,6 +23,8 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   `fromEnvironment()`; an `AGENT_TOKEN` in the app's environment takes precedence over it.
 - **Connection refused, or timeouts:** the agent can't reach the proxy's agent port, 50051 unless `--agent_port` set
   another. Check the host the agent dials, and that the port is published or open in the firewall.
+- **`through the HTTP proxy at …` with a 407 or 403:** the HTTP proxy the agent goes out through, `HTTPS_PROXY`'s or
+  `agent.proxy.httpProxy`'s, wants a login in its URL (407), or doesn't tunnel to that port (403), often any but 443.
 - **A TLS handshake fails:** the agent needs the CA that signed the proxy's certificate, and the certificate must carry
   the host name the agent dials, or the agent sets `tls.overrideAuthority`, as an embedded agent's
   `PROMETHEUS_PROXY_AUTHORITY` does. With mutual TLS, the agent presents a certificate the proxy trusts too.

@@ -1,0 +1,20 @@
+package io.prometheus.common
+
+import com.google.common.net.InetAddresses
+import java.net.InetAddress
+import java.net.URLDecoder
+
+/**
+ * The user name and password of [userInfo], a URL's, each percent-decoded, split at the first ':', the password empty
+ * for user info with none. Null for a URL with no user info. A '+' stays one, as a URL's user info doesn't encode a
+ * space as one. Throws an [IllegalArgumentException], which may quote part of it, for a '%' that encodes nothing.
+ */
+internal fun credentialsIn(userInfo: String?): Pair<String, String>? =
+  userInfo
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { decoded(it.substringBefore(':')) to decoded(it.substringAfter(':', "")) }
+
+private fun decoded(part: String): String = URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8)
+
+/** [text] as an IP address, or null when it isn't one. Never a name lookup. */
+internal fun ipAddressOf(text: String): InetAddress? = runCatching { InetAddresses.forString(text) }.getOrNull()

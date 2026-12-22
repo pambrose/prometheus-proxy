@@ -64,6 +64,7 @@ internal object AgentSettings {
       "Proxy connection",
       [
         Setting("Proxy endpoints", names(agent.grpcService.endpointSpecs, empty = DASH)),
+        Setting("HTTP proxy", options.httpProxyDesc ?: DASH),
         Setting("Token", secret(options.agentToken)),
         Setting("Consolidated", yesNo(options.consolidated)),
         CommonSettings.transportFilter(options),

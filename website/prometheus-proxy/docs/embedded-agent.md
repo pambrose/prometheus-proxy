@@ -447,10 +447,14 @@ A config file or a `Config` takes the place of the second and third: its keys, t
 | `agent.http.maxConcurrentClients`      | 1       | How many scrapes it runs at once; raise it when it scrapes several slow targets                                        |
 | `agent.http.maxContentLengthMBytes`    | 10      | The largest scrape it takes, in megabytes                                                                              |
 | `agent.http.trustStorePath`            | ""      | A trust store for HTTPS targets signed by a private CA, with `agent.http.trustStorePassword`                           |
+| `agent.proxy.httpProxy`                | ""      | An HTTP proxy the agent goes out through to reach the proxy, as `http://[user:password@]host:port` ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)) |
 | `agent.transportFilterDisabled`        | false   | Set it, as on the proxy, when [nginx fronts the proxy](advanced.md#nginx-reverse-proxy)                                |
 | `agent.admin.enabled`                  | false   | The admin endpoints, on `agent.admin.port`, and `/debug` with `agent.admin.debugEnabled` ([Admin and Debug Endpoints](embedded-debugging.md#admin-and-debug-endpoints)) |
 | `agent.logLevel`                       | ""      | The level of the agent's `io.prometheus` loggers, and no others; unset, they follow your application's logging ([Logging](embedded-debugging.md#logging)) |
 | `agent.metrics.standardExportsEnabled` | false   | The process metrics, one of the [JVM metric groups](monitoring.md#jvm-metrics), which the agent's metrics port serves |
+
+Without `agent.proxy.httpProxy`, the agent follows an `HTTPS_PROXY` in the app's environment, but for the hosts its
+`NO_PROXY` lists, and the JVM's own proxy settings before it, `-Dhttps.proxyHost` or the app's default `ProxySelector`.
 
 An embedded agent's JVM metrics are usually its app's, which its registry, such as Micrometer's, keeps and serves:
 the agent's JVM metric groups add only to what its metrics port serves, and do nothing with the port off. A list or an

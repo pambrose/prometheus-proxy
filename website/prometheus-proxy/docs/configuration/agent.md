@@ -14,7 +14,7 @@ and environment variable, where it has them, and links the key to its row in the
 |:-----------------------------------------------------------------|:----------------------------------------------------------|
 | [Path Configs](#path-configs)                                    | `agent.pathConfigs`: each path and the URL it scrapes     |
 | [Dynamic Target Discovery](#dynamic-target-discovery)            | `agent.discovery`: paths from a watched file, no restart  |
-| [Proxy Connection](#proxy-connection)                            | `agent.proxy`: the proxy, or proxies to fail over between |
+| [Proxy Connection](#proxy-connection)                            | `agent.proxy`: the proxies, and an HTTP proxy on the way  |
 | [Agent Authentication](#agent-authentication)                    | `agent.agentToken`: the token the proxy requires          |
 | [gRPC Settings](#grpc-settings)                                  | `agent.grpc`: keepalive PINGs and call deadlines          |
 | [Transport Filter](#transport-filter)                            | `agent.transportFilterDisabled`, behind a reverse proxy   |
@@ -211,6 +211,7 @@ agent {
 | [`agent.proxy.hostname`](../cli-reference.md#agent.proxy.hostname)<br>`--proxy, -p`<br>`PROXY_HOSTNAME` | "localhost" | The proxy's host, or `host:port`, used when `endpoints` is empty. `--proxy` and `PROXY_HOSTNAME` also take a comma-separated list, and replace `endpoints` ([below](#proxy-failover)) |
 | `agent.proxy.port`                                                                                      | 50051       | The proxy's port, and the port of an `endpoints` entry that names none |
 | `agent.proxy.endpoints`                                                                                 | []          | Proxies to fail over between, in order ([below](#proxy-failover))      |
+| `agent.proxy.httpProxy`                                                                                 | ""          | An HTTP proxy to go out through, as `http://[user:password@]host:port`; empty uses `HTTPS_PROXY` ([below](#going-out-through-an-http-proxy)) |
 
 Or on the command line:
 
@@ -218,6 +219,61 @@ Or on the command line:
 java -jar prometheus-agent.jar \
   --proxy proxy-host.example.com:50051 --config agent.conf
 ```
+
+### Going Out through an HTTP Proxy
+
+On a network whose only way out is an HTTP proxy, such as Squid, the agent asks it for a tunnel to the Prometheus Proxy
+(HTTP `CONNECT`) and runs its connection, TLS included, through that. It follows `HTTPS_PROXY` and `NO_PROXY`, the
+variables other programs on the machine use, so an agent where they're set needs nothing more:
+
+```bash
+export HTTPS_PROXY=http://squid.corp.example:3128
+java -jar prometheus-agent.jar --proxy proxy-host.example.com:443 --config agent.conf
+```
+
+To name the HTTP proxy for the agent alone, set it in the agent's config. It takes precedence over `HTTPS_PROXY`, and
+applies to every endpoint, whatever `NO_PROXY` says:
+
+```hocon
+agent {
+  proxy {
+    hostname = "proxy-host.example.com"
+    port = 443
+    httpProxy = "http://squid.corp.example:3128"
+  }
+}
+```
+
+- **Login.** Put it in the URL, `http://user:password@squid.corp.example:3128`, percent-encoding any `%`, `:`, or `@`
+  in it (`p@ss` is `p%40ss`). It's sent as Basic auth, the only kind the agent has, and never logged. A `-D` argument
+  shows in the machine's process list, so give it in the variable or the config file.
+- **The proxy's port.** Many HTTP proxies tunnel to port 443 alone, as Squid's own config does, and refuse 50051 with a
+  403. Serve the agent port on 443 (`--agent_port 443` on the proxy), or have the HTTP proxy allow 50051.
+- **`HTTPS_PROXY`** is read in capitals or lower case, for plaintext and TLS connections alike. `HTTP_PROXY` and
+  `ALL_PROXY` aren't read.
+- **`NO_PROXY`** lists what to reach directly, separated by commas: `example.com` with its subdomains, `.example.com`
+  for the subdomains alone, an IP address, a CIDR range, or `*`, each with a `:port` or without. `localhost` and the
+  loopback addresses are always reached directly.
+- **Only the agent's connection to the proxy** goes through it. The agent scrapes its targets directly.
+- **It must be an `http://` URL.** The agent can't reach an HTTP proxy over TLS, or use a SOCKS one: it refuses to start
+  with one in `httpProxy`, and ignores one in `HTTPS_PROXY`, with a warning.
+
+As it starts, the agent logs the HTTP proxy it uses and which setting named it, as
+`httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or `(none)`. When it can't connect,
+[Troubleshooting](../troubleshooting.md#through-an-http-proxy) says what each error means.
+
+??? note "The JVM's own proxy options, and agents through 4.11.0"
+
+    `-Dhttps.proxyHost` and `-Dhttps.proxyPort`, given to `java` or in `JAVA_TOOL_OPTIONS`, work in every release, and
+    are the only way through 4.11.0, which reads neither `HTTPS_PROXY` nor `httpProxy`:
+
+    ```bash
+    java -Dhttps.proxyHost=squid.corp.example -Dhttps.proxyPort=3128 \
+      -jar prometheus-agent.jar --proxy proxy-host.example.com:443 --config agent.conf
+    ```
+
+    They can't give a login. With them set, the agent leaves `HTTPS_PROXY` alone, and `httpProxy` still takes
+    precedence. The agent doesn't log them. gRPC no longer reads `GRPC_PROXY_EXP`, which older agents took.
 
 ### Proxy Failover
 
