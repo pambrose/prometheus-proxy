@@ -774,14 +774,12 @@ internal class ProxyServiceImpl(
   private inner class ChunkedResponseReader(
     private val connectionAgentId: String?,
   ) {
-    // The scrapeIds of the transfers this stream opened and hasn't finished. Only their IDs: a transfer goes with its
-    // scrape, whose handler removes it from the chunked map and gives back what its chunks were charged, so a stream
-    // that held the transfers too kept their chunks, uncharged, for as long as an agent that never sent the rest left
-    // it open. A plain (non-thread-safe) set, which is safe ONLY because grpc-kotlin confines a client-streaming RPC's
-    // collect{} and the cleanup in its finally to a single coroutine -- there is no launch/async/flowOn here that would
-    // fan the body across threads. The genuinely shared chunkedContextMap is a ConcurrentHashMap. If this RPC is ever
-    // refactored to process chunks concurrently, switch this to a thread-safe/synchronized set. A ChunkedContext isn't
-    // thread-safe either, so only the stream that opened it may touch it; see owns.
+    // The scrapeIds of the transfers this stream opened and hasn't finished. Only their IDs, so a transfer's chunks go
+    // as its scrape's handler removes it, not when the stream ends. A plain (non-thread-safe) set, which is safe ONLY
+    // because grpc-kotlin confines a client-streaming RPC's collect{} and the cleanup in its finally to a single
+    // coroutine -- there is no launch/async/flowOn here that would fan the body across threads. The genuinely shared
+    // chunkedContextMap is a ConcurrentHashMap. If this RPC is ever refactored to process chunks concurrently, switch
+    // this to a thread-safe/synchronized set.
     private val transfers = mutableSetOf<Long>()
     private val contextManager get() = proxy.agentContextManager
     private val isOwner = ownedByConnection(connectionAgentId, RPC_NAME)

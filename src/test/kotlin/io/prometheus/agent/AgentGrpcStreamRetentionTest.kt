@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
 import io.prometheus.common.TestPorts.RETENTION_NETTY_PORT
+import io.prometheus.common.reachableAfterGc
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.chunkData
@@ -80,17 +81,6 @@ class AgentGrpcStreamRetentionTest : StringSpec() {
         chunkBytes = ByteString.copyFrom(ByteArray(CHUNK_BYTES))
       }
     }
-
-  // How many of [refs] stay reachable once the collector has had its chances; a weakly held message the stream let go
-  // of is cleared by the first full collection.
-  private fun reachableAfterGc(refs: List<WeakReference<ChunkedScrapeResponse>>): Int {
-    repeat(GC_ATTEMPTS) {
-      if (refs.none { it.get() != null }) return 0
-      System.gc()
-      Thread.sleep(GC_PAUSE_MILLIS)
-    }
-    return refs.count { it.get() != null }
-  }
 
   // Sends [CHUNK_COUNT] chunks on the agent's chunked stream to [proxy], and returns how many stay reachable once the
   // proxy has read them all, with the stream still open, as the agent's is for the life of its connection.
@@ -167,8 +157,6 @@ class AgentGrpcStreamRetentionTest : StringSpec() {
 
     // A chunk or two can still be in a local of the stream's last send when the collector runs.
     private const val SLACK = 10
-    private const val GC_ATTEMPTS = 10
-    private const val GC_PAUSE_MILLIS = 50L
     private val STREAM_TIMEOUT = 30.seconds
     private const val REACHABLE_CLUE =
       "Chunks, of the $CHUNK_COUNT sent, still reachable once the proxy has read them all"

@@ -50,6 +50,7 @@ import io.prometheus.common.ConfigVals
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
+import io.prometheus.common.reachableAfterGc
 import io.prometheus.common.testConfigVals
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.grpc.ChunkedScrapeResponse
@@ -3416,7 +3417,7 @@ class ProxyServiceImplTest : StringSpec() {
       val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
       val contextManager = AgentContextManager(isTestMode = true)
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
-      val held = CompletableDeferred<Boolean>()
+      val held = CompletableDeferred<Int>()
 
       onConnection(owner.agentId) {
         ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
@@ -3427,12 +3428,12 @@ class ProxyServiceImplTest : StringSpec() {
             // The scrape times out: its handler stops tracking it, then removes its transfer. The stream stays open.
             scrapeRequestManager.removeFromScrapeRequestMap(scrape.scrapeId)
             contextManager.removeChunkedContext(scrape.scrapeId)
-            held.complete(isHeldAfterGc(transfer))
+            held.complete(reachableAfterGc(listOf(transfer)))
           },
         )
       }
 
-      held.await() shouldBe false
+      held.await() shouldBe 0
     }
 
     // One stream may have at most twice scrapeRequestBacklogUnhealthySize transfers under way, the cap on an agent's
@@ -4556,16 +4557,6 @@ class ProxyServiceImplTest : StringSpec() {
     // shows it.
     private const val FORGED_LINE = "x\r\n12:00:00.000 WARN forged"
     private const val ESCAPED_FORGED_LINE = "x\\r\\n12:00:00.000 WARN forged"
-
-    // Whether [ref]'s object is still held once the collector has had its chances.
-    private fun isHeldAfterGc(ref: WeakReference<*>): Boolean {
-      repeat(20) {
-        if (ref.get() == null) return false
-        System.gc()
-        Thread.sleep(25)
-      }
-      return ref.get() != null
-    }
 
     // That this log line or reason shows an agentId starting with FORGED_LINE escaped, cut short, on one line.
     private fun String.shouldShowForgedLineEscaped() {

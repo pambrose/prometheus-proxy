@@ -21,8 +21,7 @@ import java.util.zip.CRC32
  * @param owner the agent the scrape was sent to, taken from its tracked request when the header arrived. Its
  *   connection is the one that may open the transfer, on one of its streams, and the transfer is reclaimed when that
  *   agent is removed. The header's `headerAgentId` is the agent's own claim, so it is never used for either.
- * @param stream the stream that opened the transfer, the one that may extend or finish it. The transfer names its
- *   stream, and never the stream its transfers, so what it holds goes as soon as [AgentContextManager] drops it.
+ * @param stream the stream that opened the transfer, the only one that may extend or finish it.
  * @see AgentContextManager
  * @see ProxyServiceImpl
  */
