@@ -270,6 +270,11 @@ def forgetWaiter (env : Env κ A I W E) (fits : Fits κ A I E) (s : State κ A I
         | none => s)
       { s with waited := set s.waited agent none }
 
+/-- Stores, one after another. -/
+def run (env : Env κ A I W E) (fits : Fits κ A I E) (s : State κ A I E) (ops : List (κ × Option E)) :
+    State κ A I E :=
+  ops.foldl (fun s op => (store env fits s op.1 op.2).1) s
+
 /-! Cases over entries that are an identity and a list of agentIds, each list charged ten bytes a waiter. -/
 
 def sample : Env String String String String (String × List String) where

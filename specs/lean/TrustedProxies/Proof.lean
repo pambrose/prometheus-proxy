@@ -1,4 +1,4 @@
-import TrustedProxies.Model
+import TrustedProxies.Spec
 
 /-!
 # A client can't choose its own address
@@ -15,10 +15,6 @@ import TrustedProxies.Model
 namespace TrustedProxies
 
 variable {α : Type} {e : Env α}
-
-/-- Every hop before `k` is a listed proxy's address. -/
-def TrustedUpTo (e : Env α) (hops : List String) (k : Nat) : Prop :=
-  ∀ j < k, ∃ b, (hops[j]?.bind e.hopAddress) = some b ∧ e.trusted b = true
 
 theorem walk_spec {hops : List String} {c : Option α} {a : α} (h : walk e c hops = some a) :
     (hops = [] ∧ c = some a) ∨

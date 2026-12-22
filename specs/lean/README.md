@@ -5,11 +5,13 @@ beside them, in `specs/tla`, model-check the proxy's and agent's concurrency in 
 functions that hold no lock, or that run under one, for all inputs.
 
 `make lean-checks` (from the repo root) builds the proofs, and fails if any of them doesn't check, if a proof is left as
-`sorry` (the lakefile makes a warning an error), or if a theorem rests on any axiom beyond Lean's standard three (each
-library's root file pins its theorems' axioms). It needs [elan](https://github.com/leanprover/elan), which installs the
-toolchain `lean-toolchain` pins the first time it runs. The proofs use core Lean alone, with no Mathlib, and build in
-under a minute once the toolchain is installed. `make all-tests` runs them, and so does `make release`, whose
-`release-check` fails first when elan isn't installed; CI doesn't.
+`sorry` (the lakefile makes a warning an error), or if `Proofs.lean`, which imports them all, finds a Lean file here it
+doesn't import, a declaration that rests on an axiom beyond Lean's standard three, or a theorem named in bold below that
+its proof doesn't have. It needs [elan](https://github.com/leanprover/elan), which installs the toolchain
+`lean-toolchain` pins the first time it runs. The proofs use core Lean alone, with no Mathlib, and build in under a
+minute once the toolchain is installed.
+`make all-tests` runs them, and so does `make release`, whose `release-check` fails first when elan isn't installed; CI
+doesn't.
 
 ## What's Proven
 
@@ -26,8 +28,8 @@ under a minute once the toolchain is installed. `make all-tests` runs them, and 
   about 9 seconds for `*_*_*_*_metrics` on a 512-character path (October #22).
 
 The model reads text as UTF-16 code units, as Kotlin indexes a `String`. It and the proof take the alphabet and its `*`
-and `?` as parameters (`globMatchesOver_iff`), since neither looks at a character beyond asking whether it's one of the
-two.
+and `?` as parameters (**`globMatchesOver_iff`**), since neither looks at a character beyond asking whether it's one of
+the two.
 
 The proof follows the argument in the function's KDoc. Once the loop passes a `*`, nothing before it needs another
 look: the glob matches the text exactly when the glob from its last `*` matches the text from where that star's run
@@ -75,8 +77,8 @@ feed last sent that it keeps; `RelayCopy` applies them on the proxy.
   of its start as the proxy's budgets have room for, all of it when they have room for that many entries.
 
 Neither needs a bound on the agent's feed: the agent's feed limit never passes `RelayCodec.MAX_FEED`, the proxy's
-`RelayLimits.FEED` (`full_limit`, `changes_limit`). The model reuses `RelayBatches`' `fitCount`, takes an entry the
-proxy holds as the agent's entry it came from, and leaves the byte budgets and the copy's room to any number.
+`RelayLimits.FEED` (**`full_limit`**, **`changes_limit`**). The model reuses `RelayBatches`' `fitCount`, takes an entry
+the proxy holds as the agent's entry it came from, and leaves the byte budgets and the copy's room to any number.
 
 ### `PathEntries`: the proxy's path map
 
@@ -115,10 +117,10 @@ with an `# EOF` line, which may appear only once, at the end, and has no empty l
   `Exposition.endsWithEofLine`, which `holdsAnything` and the scrape-now summary ask too, finds it. The merge once
   looked for the end with `endsWith("# EOF")`, so a body whose last line only ended in `# EOF`, as a text-format
   `# HELP` line can, lost that text, and the merged text-format body ended with `# EOF`.
-- **`merge_spec`**, **`keep_spec`**, **`keep_prefix`**: no text is lost. The merge of two bodies or more is what it
-  keeps of each, the empty ones left out, joined by newlines, then one `# EOF` line exactly when some body's last line,
-  without its whitespace at its end, is `# EOF`. What it keeps of a body is the body's start: the body without its
-  whitespace at its end, and without that final `# EOF` line and the whitespace before it.
+- **`merge_spec`**, **`keep_spec`**, **`keep_prefix`**, **`keep_trimmed`**: no text is lost. The merge of two bodies or
+  more is what it keeps of each, the empty ones left out, joined by newlines, then one `# EOF` line exactly when some
+  body's last line, without its whitespace at its end, is `# EOF`. What it keeps of a body is the body's start: the body
+  without its whitespace at its end, and without that final `# EOF` line and the whitespace before it.
 - **`merge_eofLast`**: when no body has an `# EOF` line but its last, the merge has none but its last.
 - **`merge_noEmptyLine`**: when no body has an empty line before the whitespace at its end, the merge adds none.
 - **`merge_one`**, **`merge_none`**: a single body comes back as it is, and bodies that are all empty give an empty one.
@@ -255,14 +257,16 @@ series recorded between the budgets' check and the charge, since a series is rec
 
 ## Files
 
-Each proof is a library of its own, `<Name>/` (RelayFeed's and RelayRows' use RelayBatches', PathGlobs' GlobMatch's
-glob rules, matcher, and proof, and PathLedger's PathEntries' lemmas on maps and sums), with:
+Each proof has a directory, `<Name>/`, which `lakefile.toml`'s `roots` and `Proofs.lean`'s imports list (RelayFeed's
+and RelayRows' use RelayBatches', PathGlobs' GlobMatch's glob rules, matcher, and proof, and PathLedger's PathEntries'
+lemmas on maps and sums), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin
   function it follows.
-- `Proof.lean`: the theorems. `GlobMatch/Spec.lean` holds the glob rules the matcher's proof is against, and
-  `PathGlobs`' too, and `MetricFilter/Spec.lean` the rules the filter's is against.
-- `<Name>.lean`: the library's root, which pins the theorems' axioms.
+- `Spec.lean`, in all but four: the definitions the theorems named above use to say what they do of the model, such as
+  the rules a glob (`PathGlobs`' too) or the metric filter follows, or what an exact count is.
+- `Proof.lean`: the theorems, and the definitions and lemmas that only their proofs use, so what's proven can be read
+  without it.
 
 ## Keeping the Models in Step
 

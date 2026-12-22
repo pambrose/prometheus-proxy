@@ -807,6 +807,25 @@ def step (keys : List κ) (max : Budgets) (noIdentity : I) (s : State κ A I) : 
   | .sweep agent => sweep keys noIdentity s agent
   | .other identity delta => s.change identity delta
 
+/-- The proxy's path map and its counts, after any registrations, unregistrations, and disconnects, of the paths
+`keys` by the agents `agents` under the identities `ids`, and any changes to what the lists and series hold, `other` -/
+inductive Reach (keys : List κ) (agents : List A) (ids : List I) (max : Budgets) (noIdentity : I) :
+    State κ A I → (I → Int) → Prop where
+  | empty : Reach keys agents ids max noIdentity State.empty (fun _ => 0)
+  | register {s : State κ A I} {other : I → Int} (path : κ) (r : Registration A I) :
+    Reach keys agents ids max noIdentity s other → path ∈ keys → r.agent ∈ agents → r.identity ∈ ids →
+      Reach keys agents ids max noIdentity (step keys max noIdentity s (.register path r)) other
+  | removePath {s : State κ A I} {other : I → Int} (path : κ) (agent : A) :
+    Reach keys agents ids max noIdentity s other →
+      Reach keys agents ids max noIdentity (step keys max noIdentity s (.removePath path agent)) other
+  | sweep {s : State κ A I} {other : I → Int} (agent : A) :
+    Reach keys agents ids max noIdentity s other →
+      Reach keys agents ids max noIdentity (step keys max noIdentity s (.sweep agent)) other
+  | other {s : State κ A I} {other : I → Int} (i : I) (delta : Int) :
+    Reach keys agents ids max noIdentity s other → i ∈ ids → 0 ≤ other i + delta →
+      Reach keys agents ids max noIdentity (step keys max noIdentity s (.other i delta))
+        (set other i (other i + delta))
+
 /-! Cases over paths, agents, and identities named by strings. -/
 
 private def reg (agent identity : String) (consolidated : Bool) (bytes : Nat) (older gone : List String := []) :

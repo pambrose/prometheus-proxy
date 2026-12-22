@@ -1,4 +1,4 @@
-import RelayBatches.Model
+import RelayBatches.Spec
 
 /-!
 # The relay's messages hold every row, and each fits
@@ -38,35 +38,25 @@ theorem take_succ_sum {sizes : List Nat} {k : Nat} (hk : k < sizes.length) :
   rw [List.take_add_one, List.sum_append, List.getElem?_eq_getElem hk]
   simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]
 
-theorem fitLoop_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ sizes.length) :
-    ∀ d count used, upTo - count = d → count ≤ upTo → used = (sizes.take count).sum → used ≤ budget →
-      fitLoop sizes upTo budget used count ≤ upTo ∧ (sizes.take (fitLoop sizes upTo budget used count)).sum ≤ budget ∧
-        (fitLoop sizes upTo budget used count = upTo ∨
-          budget < (sizes.take (fitLoop sizes upTo budget used count + 1)).sum) := by
-  intro d
-  induction d with
-  | zero =>
-    intro count used hd hc hu hb
-    have : count = upTo := by omega
-    subst this
-    rw [fitLoop]
-    simp only [Nat.lt_irrefl, ↓reduceIte]
-    refine ⟨?_, ?_, ?_⟩ <;> simp_all
-  | succ d ih =>
-    intro count used hd hc hu hb
-    have hlt : count < upTo := by omega
-    have hsum := take_succ_sum (sizes := sizes) (k := count) (by omega)
-    rw [fitLoop]
-    simp only [hlt, ↓reduceIte]
-    split
-    · exact ⟨Nat.le_of_lt hlt, hu ▸ hb, .inr (by omega)⟩
-    · exact ih (count + 1) (used + sizes.getD count 0) (by omega) (by omega) (by omega) (by omega)
+theorem fitLoop_spec {sizes : List Nat} {upTo budget used count : Nat} (hup : upTo ≤ sizes.length)
+    (hc : count ≤ upTo) (hu : used = (sizes.take count).sum) (hb : used ≤ budget) :
+    fitLoop sizes upTo budget used count ≤ upTo ∧ (sizes.take (fitLoop sizes upTo budget used count)).sum ≤ budget ∧
+      (fitLoop sizes upTo budget used count = upTo ∨
+        budget < (sizes.take (fitLoop sizes upTo budget used count + 1)).sum) := by
+  fun_induction fitLoop with
+  | case1 used count hlt =>
+    have := take_succ_sum (sizes := sizes) (k := count) (by omega)
+    omega
+  | case2 used count hlt _ _ ih =>
+    have := take_succ_sum (sizes := sizes) (k := count) (by omega)
+    exact ih (by omega) (by omega) (by omega)
+  | case3 => omega
 
 /-- `fitCount` takes entries while they fit, up to `upTo`: those it takes fit, and the next one wouldn't. -/
 theorem fitCount_spec {sizes : List Nat} {upTo budget : Nat} (hup : upTo ≤ sizes.length) :
     fitCount sizes upTo budget ≤ upTo ∧ (sizes.take (fitCount sizes upTo budget)).sum ≤ budget ∧
       (fitCount sizes upTo budget = upTo ∨ budget < (sizes.take (fitCount sizes upTo budget + 1)).sum) :=
-  fitLoop_spec hup (upTo - 0) 0 0 rfl (Nat.zero_le _) (by simp) (Nat.zero_le _)
+  fitLoop_spec hup (Nat.zero_le _) (by simp) (Nat.zero_le _)
 
 theorem take_sum_mono {sizes : List Nat} {j k : Nat} (h : j ≤ k) : (sizes.take j).sum ≤ (sizes.take k).sum := by
   simpa [total, List.take_take, Nat.min_eq_left h] using total_take_le (size := id) (l := sizes.take k) (n := j)
@@ -107,85 +97,31 @@ theorem loop_eq_go {rows : List β} :
 theorem batches_eq_go {rows : List β} : batches envelope max size rows = go envelope max size [] envelope rows := by
   simp [batches, loop_eq_go]
 
-theorem go_flatten {rows : List β} :
-    ∀ batch used, (go envelope max size batch used rows).flatten = batch ++ rows := by
-  induction rows with
-  | nil =>
-    intro batch used
-    simp only [go]
-    split
-    · simp
-    · rename_i h; simp at h; simp [h]
-  | cons row rest ih =>
-    intro batch used
-    simp only [go]
-    split <;> simp [ih]
+theorem go_flatten {rows batch : List β} {used : Nat} :
+    (go envelope max size batch used rows).flatten = batch ++ rows := by
+  fun_induction go <;> simp_all
 
-theorem go_nonempty {rows : List β} : ∀ batch used, ∀ b ∈ go envelope max size batch used rows, b ≠ [] := by
-  induction rows with
-  | nil =>
-    intro batch used b hb
-    simp only [go] at hb
-    split at hb
-    · rename_i h; simp at hb h; exact hb ▸ h
-    · simp at hb
-  | cons row rest ih =>
-    intro batch used b hb
-    simp only [go] at hb
-    split at hb
-    · rename_i h
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, decide_eq_true_eq] at h
-      rcases List.mem_cons.mp hb with rfl | hb
-      · exact h.1
-      · exact ih _ _ b hb
-    · exact ih _ _ b hb
+theorem go_nonempty {rows batch : List β} {used : Nat} : [] ∉ go envelope max size batch used rows := by
+  fun_induction go <;> simp_all
 
-theorem go_fit {rows : List β} (hrow : ∀ r ∈ rows, envelope + size r ≤ max) :
-    ∀ batch used, used = envelope + total size batch → (batch ≠ [] → used ≤ max) →
-      ∀ b ∈ go envelope max size batch used rows, envelope + total size b ≤ max := by
-  induction rows with
-  | nil =>
-    intro batch used hu hfit b hb
-    simp only [go] at hb
-    split at hb
-    · rename_i h; simp at hb h; subst hb; have := hfit h; omega
-    · simp at hb
-  | cons row rest ih =>
-    intro batch used hu hfit b hb
-    have hr := hrow row (by simp)
-    have hrest : ∀ r ∈ rest, envelope + size r ≤ max := fun r h => hrow r (by simp [h])
-    simp only [go] at hb
-    split at hb
-    · rename_i h
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, decide_eq_true_eq] at h
-      rcases List.mem_cons.mp hb with rfl | hb
-      · have := hfit h.1; omega
-      · exact ih hrest [row] _ (by simp [total]) (fun _ => hr) b hb
-    · rename_i h
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, decide_eq_true_eq,
-        not_and, Nat.not_lt] at h
-      refine ih hrest (batch ++ [row]) _ (by simp [total_append, total_cons, total_nil]; omega) (fun _ => ?_) b hb
-      by_cases hbatch : batch = []
-      · subst hbatch; simp [total] at hu; omega
-      · exact h hbatch
+theorem go_fit {rows batch : List β} {used : Nat} (hrow : ∀ r ∈ rows, envelope + size r ≤ max)
+    (hu : used = envelope + total size batch) (hfit : batch ≠ [] → used ≤ max) :
+    ∀ b ∈ go envelope max size batch used rows, envelope + total size b ≤ max := by
+  fun_induction go with
+  | case1 | case2 => simp_all
+  | case3 => simp_all [total_cons, total_nil]
+  | case4 batch used row rest h ih =>
+    refine ih (fun r hr => hrow r (by simp [hr])) (by simp [total_append, total_cons, total_nil]; omega) fun _ => ?_
+    by_cases hbatch : batch = [] <;> simp_all [total_nil]
 
-theorem go_head {rows : List β} :
-    ∀ batch used, batch ≠ [] → ∃ more tail, go envelope max size batch used rows = (batch ++ more) :: tail := by
-  induction rows with
-  | nil =>
-    intro batch used hb
-    refine ⟨[], [], ?_⟩
-    simp only [go]
-    split
-    · simp
-    · rename_i h; simp at h; exact absurd h hb
-  | cons row rest ih =>
-    intro batch used hb
-    simp only [go]
-    split
-    · exact ⟨[], go envelope max size [row] (envelope + size row) rest, by simp⟩
-    · obtain ⟨more, tail, h⟩ := ih (batch ++ [row]) (used + size row) (by simp)
-      exact ⟨row :: more, tail, by simpa using h⟩
+theorem go_head {rows batch : List β} {used : Nat} (hb : batch ≠ []) :
+    ∃ more tail, go envelope max size batch used rows = (batch ++ more) :: tail := by
+  fun_induction go with
+  | case1 | case3 => exact ⟨[], by simp⟩
+  | case2 => simp_all
+  | case4 batch used row rest _ ih =>
+    obtain ⟨more, tail, h⟩ := ih (by simp)
+    exact ⟨row :: more, tail, by simpa using h⟩
 
 /-- Each message but the last couldn't have taken the next one's first row. -/
 def Full (envelope max : Nat) (size : β → Nat) : List (List β) → Prop
@@ -193,26 +129,18 @@ def Full (envelope max : Nat) (size : β → Nat) : List (List β) → Prop
     (∃ r cs, c = r :: cs ∧ max < envelope + total size b + size r) ∧ Full envelope max size (c :: rest)
   | _ => True
 
-theorem go_full {rows : List β} :
-    ∀ batch used, used = envelope + total size batch →
-      Full envelope max size (go envelope max size batch used rows) := by
-  induction rows with
-  | nil =>
-    intro batch used _
-    simp only [go]
-    split <;> simp [Full]
-  | cons row rest ih =>
-    intro batch used hu
-    simp only [go]
-    split
-    · rename_i h
-      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, decide_eq_true_eq] at h
-      have hnext := ih [row] (envelope + size row) (by simp [total])
-      obtain ⟨more, tail, hg⟩ := go_head (envelope := envelope) (max := max) (size := size) (rows := rest) [row]
-        (envelope + size row) (by simp)
-      rw [hg] at hnext ⊢
-      exact ⟨⟨row, more, by simp, by omega⟩, hnext⟩
-    · exact ih _ _ (by simp [total_append, total_cons, total_nil]; omega)
+theorem go_full {rows batch : List β} {used : Nat} (hu : used = envelope + total size batch) :
+    Full envelope max size (go envelope max size batch used rows) := by
+  fun_induction go with
+  | case1 | case2 => trivial
+  | case3 batch used row rest h ih =>
+    have hnext := ih (by simp [total])
+    obtain ⟨more, tail, hg⟩ := go_head (envelope := envelope) (max := max) (size := size) (rows := rest)
+      (used := envelope + size row) (List.cons_ne_nil row [])
+    simp at h
+    rw [hg] at hnext ⊢
+    exact ⟨⟨row, more, by simp, by omega⟩, hnext⟩
+  | case4 _ _ _ _ _ ih => exact ih (by simp [total_append, total_cons, total_nil]; omega)
 
 theorem Full.getElem {l : List (List β)} (h : Full envelope max size l) :
     ∀ i (hi : i + 1 < l.length), ∃ r cs, l[i + 1] = r :: cs ∧ max < envelope + total size l[i] + size r := by
@@ -234,17 +162,17 @@ theorem batches_flatten (rows : List β) : (batches envelope max size rows).flat
 /-- No message is empty. -/
 theorem batches_nonempty (rows : List β) : ∀ b ∈ batches envelope max size rows, b ≠ [] := by
   rw [batches_eq_go]
-  exact go_nonempty _ _
+  exact fun _ hb h => go_nonempty (h ▸ hb)
 
 /-- Each message fits in `max`, given rows that each fit in a message alone. -/
 theorem batches_fit {rows : List β} (hrow : ∀ r ∈ rows, envelope + size r ≤ max) :
     ∀ b ∈ batches envelope max size rows, envelope + total size b ≤ max := by
   rw [batches_eq_go]
-  exact go_fit hrow [] envelope (by simp [total]) (fun h => absurd rfl h)
+  exact go_fit hrow (by simp [total]) (absurd rfl)
 
 theorem batches_isFull (rows : List β) : Full envelope max size (batches envelope max size rows) := by
   rw [batches_eq_go]
-  exact go_full [] envelope (by simp [total])
+  exact go_full (by simp [total])
 
 /-- Each message but the last is as full as `max` allows: the next one's first row would have taken it past. -/
 theorem batches_full (rows : List β) :
@@ -254,10 +182,6 @@ theorem batches_full (rows : List β) :
   (batches_isFull rows).getElem
 
 /-! ## No split uses fewer messages -/
-
-/-- Messages that each hold a row and fit in `max`. -/
-def Fits (envelope max : Nat) (size : β → Nat) (parts : List (List β)) : Prop :=
-  ∀ p ∈ parts, p ≠ [] ∧ envelope + total size p ≤ max
 
 /-- What's left of rows split into messages that fit, past any number of them, splits into as many messages or
 fewer. -/
