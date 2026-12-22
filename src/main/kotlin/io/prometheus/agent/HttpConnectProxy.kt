@@ -8,13 +8,13 @@ import io.prometheus.agent.HttpProxyVariable.HTTPS_PROXY
 import io.prometheus.agent.HttpProxyVariable.NO_PROXY
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseHostPort
+import io.prometheus.common.credentialsIn
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
-import java.net.URLDecoder
 
 /**
  * An HTTP proxy the agent reaches a proxy endpoint through, for a network whose only way out is one: the agent asks it,
@@ -53,7 +53,8 @@ internal class HttpConnectProxy private constructor(
     // The port of an http:// URL that gives none
     private const val DEFAULT_PORT = 80
 
-    private val SCHEME = Regex("^([a-z][a-z0-9+.-]*)://", RegexOption.IGNORE_CASE)
+    private const val HTTP_SCHEME = "http://"
+    private val SCHEME = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 
     /**
      * The HTTP proxy each of [endpoints] is reached through, without those dialed directly, or as the JVM says.
@@ -73,21 +74,24 @@ internal class HttpConnectProxy private constructor(
         val httpProxy = parse(setting, SETTING)
         endpoints.associateWith { httpProxy }
       } else {
-        val noProxy = NoProxy(NO_PROXY.valueIn(env)?.second.orEmpty())
-        val proxied = endpoints.filterNot { noProxy.covers(it) || jvmRoutes(it) }
-        val httpProxy = if (proxied.isEmpty()) null else fromEnvironment(env)
-        if (httpProxy == null) emptyMap() else proxied.associateWith { httpProxy }
+        HTTPS_PROXY.valueIn(env)?.let { (variable, value) ->
+          val noProxy = NoProxy(NO_PROXY.valueIn(env)?.second.orEmpty())
+          val proxied = endpoints.filterNot { noProxy.covers(it) || jvmRoutes(it) }
+          val httpProxy = if (proxied.isEmpty()) null else parseOrIgnore(value, variable)
+          httpProxy?.let { proxied.associateWith { httpProxy } }
+        }.orEmpty()
       }
 
-    // The HTTP proxy HTTPS_PROXY names, or null when it's unset, or names one the agent can't use, which is warned of.
-    private fun fromEnvironment(env: (String) -> String?): HttpConnectProxy? =
-      HTTPS_PROXY.valueIn(env)?.let { (variable, value) ->
-        try {
-          parse(value, variable)
-        } catch (e: IllegalArgumentException) {
-          logger.warn { "Ignoring $variable, so the agent connects to its proxy directly: ${e.message}" }
-          null
-        }
+    // As [parse], but null, with a warning, for a proxy the agent can't use.
+    private fun parseOrIgnore(
+      value: String,
+      variable: String,
+    ): HttpConnectProxy? =
+      try {
+        parse(value, variable)
+      } catch (e: IllegalArgumentException) {
+        logger.warn { "Ignoring $variable, so the agent connects to its proxy directly: ${e.message}" }
+        null
       }
 
     /**
@@ -113,12 +117,11 @@ internal class HttpConnectProxy private constructor(
       source: String,
     ): HttpConnectProxy {
       val url = value.trim()
-      val scheme = SCHEME.find(url)
-      val schemeName = scheme?.groupValues?.get(1)?.lowercase() ?: "http"
-      require(schemeName == "http") {
-        "$source names a proxy to reach over $schemeName://, and the agent reaches an HTTP proxy only over http://"
+      val scheme = SCHEME.find(url)?.value.orEmpty()
+      require(scheme.isEmpty() || scheme.equals(HTTP_SCHEME, ignoreCase = true)) {
+        "$source names a proxy to reach over $scheme, and the agent reaches an HTTP proxy only over $HTTP_SCHEME"
       }
-      val authority = url.drop(scheme?.value.orEmpty().length)
+      val authority = url.drop(scheme.length)
       val hostPort = authority.substringAfterLast('@').removeSuffix("/")
       val address =
         runCatching { parseHostPort(hostPort, DEFAULT_PORT) }
@@ -128,21 +131,17 @@ internal class HttpConnectProxy private constructor(
       return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source)
     }
 
-    // The user name and password of [userInfo], [source]'s, each percent-decoded, split at the first ':'; null for
-    // none. HTTP Basic auth ends the name at its first ':', so a name can't hold one.
+    // The user name and password of [userInfo], [source]'s, or null for none. HTTP Basic auth ends the name at its
+    // first ':', so a name can't hold one.
     private fun credentialsOf(
       userInfo: String,
       source: String,
     ): Pair<String, String>? {
-      if (userInfo.isEmpty())
-        return null
-      val credentials =
-        runCatching { decoded(userInfo.substringBefore(':')) to decoded(userInfo.substringAfter(':', "")) }.getOrNull()
-      require(credentials != null) { "$source has a % in its user name or password that isn't written as %25" }
-      require(':' !in credentials.first) { "$source has a ':' in its user name, which HTTP Basic auth can't send" }
-      return credentials
+      val credentials = runCatching { credentialsIn(userInfo) }
+      require(credentials.isSuccess) { "$source has a % in its user name or password that isn't written as %25" }
+      return credentials.getOrNull()?.also { (username, _) ->
+        require(':' !in username) { "$source has a ':' in its user name, which HTTP Basic auth can't send" }
+      }
     }
-
-    private fun decoded(part: String): String = URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8)
   }
 }

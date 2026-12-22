@@ -493,8 +493,8 @@ fun Project.configureDotEnv() {
   tasks.withType<JavaExec>().configureEach { environment(vars) }
 }
 
-// Leaves the variables an agent or a proxy reads, EnvVars' and those fromEnvironment() reads, EnvironmentSetting's, out
-// of every Test task's environment, the subprojects' too, whether a .env or the shell sets them: the options read them
+// Leaves the variables an agent or a proxy reads, EnvVars', those fromEnvironment() reads, EnvironmentSetting's, and
+// those it shares with other programs, HttpProxyVariable's, out of every Test task's environment, the subprojects' too, whether a .env or the shell sets them: the options read them
 // ahead of a config, so a developer's own settings failed the specs that check what a config gives, or had them skipped.
 // It's done as the task starts, not as it's configured, when reading the environment would store all of it in the
 // configuration cache, for every later run. The names come from the enums' sources, so a new one is left out too, and

@@ -61,10 +61,10 @@ any of them reruns `unitTest`, but not the harness specs. A spec that reads a fi
 
 ### Test Environment
 
-Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, and
-the ones `fromEnvironment()` reads (`EnvironmentSetting`). The options read them ahead of a config, so one set by a
-developer's shell or `.env` failed the specs that check what a config gives. The build takes the names from the two
-enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
+Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, the
+ones `fromEnvironment()` reads (`EnvironmentSetting`), and `HTTPS_PROXY` and `NO_PROXY` (`HttpProxyVariable`). The
+options read `EnvVars` ahead of a config, so one set by a developer's shell or `.env` failed the specs that check what a
+config gives. The build takes the names from the enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
 checks it removed them all. Any other variable a `.env` sets still reaches the tests, and the `JavaExec` tasks get every
 one. A test that needs one of these variables gives the options a lookup, or runs a JVM of its own.
 
@@ -2751,8 +2751,8 @@ support file that isn't named in this document.
   proxy's certificate against the name `fromEnvironment()` does, `PROMETHEUS_PROXY_AUTHORITY` or `prometheus-proxy`;
   **AgentCustomizations** (`website.AgentCustomizations`), with its stand-ins **SecretStore**, **BatchJobs**, and
   **Alerts**, sets the certificate, serves a second registry, and alerts why an agent couldn't start; and
-  **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, the keys
-  ending in `pem` that Spring Boot's likely-sensitive ones miss among them.
+  **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, those Spring
+  Boot's likely-sensitive keys miss among them: the keys ending in `pem`, and an HTTP proxy's URL.
 - **PropertiesPageTest** — the Spring Boot Starter page's table of properties against the configuration metadata: every
   property it gives is the starter's, and every one has a row (the login's username, in its password's); each default
   in backticks is the metadata's; and the `paths` row names each field of an entry. The page is an input of the test

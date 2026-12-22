@@ -15,14 +15,12 @@ import io.prometheus.agent.AgentGrpcService
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestCerts
 import io.prometheus.common.TestPorts
+import io.prometheus.common.rawServer
 import io.prometheus.common.watchLogs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.withEmbeddedAgentScraped
-import java.io.InputStream
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
@@ -37,11 +35,11 @@ import kotlin.time.Duration.Companion.seconds
 class AgentHttpProxyTest : StringSpec() {
   init {
     "an agent should reach its proxy, and be scraped, through an HTTP proxy it logs in to" {
-      ConnectProxy(login = "$USER:$PASSWORD").use { httpProxy ->
+      withConnectProxy(login = "$USER:$PASSWORD") { httpProxy, address ->
         withEmbeddedAgentScraped(
           httpPort = HTTP_PORT,
           agentPort = GRPC_PORT,
-          configure = { setting("proxy.httpProxy", httpProxy.url("$USER:p%40ss")) },
+          configure = { setting("proxy.httpProxy", "http://$USER:p%40ss@$address") },
         )
         // The one tunnel is the agent's to the proxy: its scrapes of its target don't go through it
         httpProxy.tunnels shouldBe ["localhost:$GRPC_PORT"]
@@ -51,13 +49,13 @@ class AgentHttpProxyTest : StringSpec() {
 
     // The HTTP proxy passes the bytes on, so the handshake is with the proxy, by its own name
     "an agent should reach its proxy over TLS through an HTTP proxy" {
-      ConnectProxy(login = null).use { httpProxy ->
+      withConnectProxy(login = null) { httpProxy, address ->
         withEmbeddedAgentScraped(
           httpPort = HTTP_PORT,
           agentPort = GRPC_PORT,
           proxyArgs = ["--cert", TestCerts.SERVER_CERT, "--key", TestCerts.SERVER_KEY],
           configure = {
-            setting("proxy.httpProxy", httpProxy.url())
+            setting("proxy.httpProxy", "http://$address")
             setting("tls.trustCertCollectionFilePath", TestCerts.CA_CERT)
             setting("tls.overrideAuthority", TestCerts.SERVER_AUTHORITY)
           },
@@ -69,7 +67,7 @@ class AgentHttpProxyTest : StringSpec() {
     // A refusal is the HTTP proxy's answer, not the endpoint's, so the agent has to say which one gave it, and why:
     // gRPC calls it an "io exception", which was all the log line and the dashboard said.
     "an agent whose login the HTTP proxy refuses should say so, without the login, and stay disconnected" {
-      ConnectProxy(login = "$USER:$PASSWORD").use { httpProxy ->
+      withConnectProxy(login = "$USER:$PASSWORD") { httpProxy, address ->
         withServices { stopAfter ->
           startProxy(args = ["--agent_port", "$GRPC_PORT"], proxyPort = HTTP_PORT).also(stopAfter)
           watchLogs(AgentGrpcService::class.java.name) { events ->
@@ -78,7 +76,9 @@ class AgentHttpProxyTest : StringSpec() {
                 args = [
                   "--proxy",
                   "localhost:$GRPC_PORT",
-                  "-Dagent.proxy.httpProxy=${httpProxy.url("$USER:$WRONG_PASSWORD")}",
+                  "-Dagent.proxy.httpProxy=http://$USER:$WRONG_PASSWORD@$address",
+                  // The agent's stop waits out the pause between its connects
+                  "-Dagent.internal.reconnectPauseSecs=1",
                 ],
               ).also(stopAfter)
             val failure =
@@ -86,7 +86,7 @@ class AgentHttpProxyTest : StringSpec() {
                 events().firstOrNull { "Cannot connect to proxy" in it.formattedMessage }.shouldNotBeNull()
               }.formattedMessage
 
-            failure shouldContain "through the HTTP proxy at ${httpProxy.address} (agent.proxy.httpProxy)"
+            failure shouldContain "through the HTTP proxy at $address (agent.proxy.httpProxy)"
             failure shouldContain "407 Proxy Authentication Required"
             agent.grpcService.connectFailuresByEndpoint.values.single().message shouldContain "407"
             httpProxy.refused.shouldNotBeEmpty()
@@ -99,72 +99,57 @@ class AgentHttpProxyTest : StringSpec() {
     }
   }
 
+  // Runs [block] with an HTTP proxy that takes [login], or anyone when it's null, and with its host and port.
+  private suspend fun withConnectProxy(
+    login: String?,
+    block: suspend (httpProxy: ConnectProxy, address: String) -> Unit,
+  ) {
+    val httpProxy = ConnectProxy(login)
+    rawServer(httpProxy::serve) { port -> block(httpProxy, "$LOOPBACK_HOST:$port") }
+  }
+
   /**
    * An HTTP proxy that only tunnels, as RFC 9110's CONNECT has it, to whoever sends [login] as Basic auth, or to
-   * anyone when it's null. It listens until closed, on a port the OS picks and it holds.
+   * anyone when it's null.
    */
   private class ConnectProxy(
     login: String?,
-  ) : AutoCloseable {
+  ) {
     private val expected =
       login?.let { "Proxy-Authorization: Basic ${Base64.getEncoder().encodeToString(it.toByteArray())}" }
-
-    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK_HOST))
-    private val sockets = CopyOnWriteArrayList<Socket>()
 
     /** The host and port of each tunnel opened, and of each refused. */
     val tunnels = CopyOnWriteArrayList<String>()
     val refused = CopyOnWriteArrayList<String>()
 
-    val address = "$LOOPBACK_HOST:${server.localPort}"
-
-    init {
-      inBackground {
-        while (true) {
-          val client = server.accept().also { sockets += it }
-          inBackground { serve(client) }
+    fun serve(client: Socket) {
+      client.use {
+        // Nothing past the head is read here and lost, since the agent waits for the answer before it sends more
+        val head = client.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+        val (method, target) = head.first().split(' ')
+        check(method == "CONNECT")
+        if (expected != null && head.none { it.equals(expected, ignoreCase = true) }) {
+          refused += target
+          client.answer("407 Proxy Authentication Required", "Proxy-Authenticate: Basic realm=\"corp\"\r\n")
+        } else {
+          tunnels += target
+          Socket(target.substringBeforeLast(':'), target.substringAfterLast(':').toInt()).use { upstream ->
+            client.answer("200 Connection established")
+            // Either side's close closes the other, or the proxy would wait out its stop's grace for an agent that left
+            val _ =
+              thread(isDaemon = true) {
+                runCatching { upstream.use { client.getInputStream().transferTo(it.getOutputStream()) } }
+              }
+            upstream.getInputStream().transferTo(client.getOutputStream())
+          }
         }
       }
-    }
-
-    fun url(login: String? = null) = "http://${login?.let { "$it@" }.orEmpty()}$address"
-
-    private fun serve(client: Socket) {
-      val head = generateSequence { client.getInputStream().readLine() }.takeWhile { it.isNotEmpty() }.toList()
-      val target = head.first().split(' ').let { (method, target) -> target.also { check(method == "CONNECT") } }
-      if (expected != null && head.none { it.equals(expected, ignoreCase = true) }) {
-        refused += target
-        client.answer("407 Proxy Authentication Required", "Proxy-Authenticate: Basic realm=\"corp\"\r\n")
-        client.close()
-        return
-      }
-      tunnels += target
-      val upstream = Socket(target.substringBeforeLast(':'), target.substringAfterLast(':').toInt())
-      sockets += upstream
-      client.answer("200 Connection established")
-      inBackground { client.getInputStream().transferTo(upstream.getOutputStream()) }
-      upstream.getInputStream().transferTo(client.getOutputStream())
-      client.close()
     }
 
     private fun Socket.answer(
       status: String,
       headers: String = "",
     ) = getOutputStream().write("HTTP/1.1 $status\r\n$headers\r\n".toByteArray())
-
-    // One byte at a time, so nothing past the head, the agent's first bytes for the tunnel, is read here
-    private fun InputStream.readLine(): String =
-      generateSequence { read().takeIf { it >= 0 && it != '\n'.code } }.map { it.toChar() }.joinToString("").trimEnd()
-
-    // Runs [block] until it ends or a socket it's on closes, as they all do when the proxy is closed.
-    private fun inBackground(block: () -> Unit) {
-      val _ = thread(isDaemon = true) { runCatching(block) }
-    }
-
-    override fun close() {
-      server.close()
-      sockets.forEach { it.close() }
-    }
   }
 
   companion object {
@@ -173,6 +158,5 @@ class AgentHttpProxyTest : StringSpec() {
     private const val USER = "agent"
     private const val PASSWORD = "p@ss"
     private const val WRONG_PASSWORD = "not-the-password"
-    private const val BACKLOG = 50
   }
 }

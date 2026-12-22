@@ -262,11 +262,10 @@ internal class AgentGrpcService(
   /** How many times the agent has connected to a proxy, which registered it and its static paths. */
   val connects: Int get() = successfulConnects.load()
 
-  /** How the agent reaches its proxy: plaintext, TLS, or mutual TLS, as its connect log lines say it. */
+  /** How the agent's connection to its proxy is secured: plaintext, TLS, or mutual TLS. */
   val tlsDescription: String get() = tlsContext.desc()
 
-  // The connect log lines' account of how the agent reaches its current endpoint: its TLS, and the HTTP proxy it goes
-  // through, whose refusal of the tunnel reads as the endpoint's failure otherwise.
+  // How the connect log lines say the agent reaches its current endpoint: its TLS, and any HTTP proxy it goes through.
   private val transportDesc: String
     get() = tlsDescription + options.httpProxies[currentEndpoint]?.let { " through the HTTP proxy at $it" }.orEmpty()
 

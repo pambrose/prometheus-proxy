@@ -360,9 +360,8 @@ class AgentOptions internal constructor(
     private set
 
   /**
-   * The HTTP proxy each of the Agent's proxy endpoints is reached through, by endpoint, without those dialed directly.
-   * Resolved from `agent.proxy.httpProxy` config → the `HTTPS_PROXY` env var, which other programs read too, so the
-   * config takes precedence over it (see [HttpConnectProxy.byEndpoint]).
+   * The HTTP proxy each of the Agent's proxy endpoints is reached through, by endpoint, without those dialed directly,
+   * as [HttpConnectProxy.byEndpoint] chooses it.
    */
   internal var httpProxies: Map<HostPort, HttpConnectProxy> = emptyMap()
     private set
@@ -375,8 +374,8 @@ class AgentOptions internal constructor(
   internal val httpProxyDesc: String?
     get() =
       httpProxies.values.firstOrNull()?.let { httpProxy ->
-        val proxied = httpProxies.keys.map { it.spec }
-        if (proxied == proxyHostname.split(",")) "$httpProxy" else "$httpProxy for ${proxied.joinToString(", ")}"
+        val proxied = httpProxies.keys.joinToString(",") { it.spec }
+        if (proxied == proxyHostname) "$httpProxy" else "$httpProxy for $proxied"
       }
 
   init {

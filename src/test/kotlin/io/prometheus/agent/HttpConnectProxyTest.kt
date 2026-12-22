@@ -8,6 +8,8 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.extensions.system.OverrideMode
+import io.kotest.extensions.system.withSystemProperty
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -20,12 +22,9 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.agentOptions
 import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
-import java.net.URI
 import java.net.UnknownHostException
-import java.io.IOException
 
 // Which HTTP proxy the agent reaches each endpoint through, and what gRPC is told to dial. The variables can't be set
 // in-process, so byEndpoint takes their lookup; AgentHttpProxyTest runs an agent through one.
@@ -62,25 +61,23 @@ class HttpConnectProxyTest : StringSpec() {
 
     "a proxy's URL should be read with or without a scheme, a login, a port, or a last slash" {
       assertSoftly {
-        for ((url, spec, username) in listOf(
+        for ((url, spec, login) in listOf(
           Triple("http://127.0.0.1:3128", "127.0.0.1:3128", null),
           Triple("HTTP://127.0.0.1:3128/", "127.0.0.1:3128", null),
           Triple(" 127.0.0.1:3128 ", "127.0.0.1:3128", null),
           Triple("http://127.0.0.1", "127.0.0.1:80", null),
           Triple("http://[::1]:3128", "[::1]:3128", null),
-          Triple("agent@127.0.0.1:3128", "127.0.0.1:3128", "agent"),
+          Triple("agent@127.0.0.1:3128", "127.0.0.1:3128", "agent:"),
           // An @ or a / left as it is in a password
-          Triple("http://agent:p@ss/word@127.0.0.1:3128", "127.0.0.1:3128", "agent"),
+          Triple("http://agent:p@ss/word@127.0.0.1:3128", "127.0.0.1:3128", "agent:p@ss/word"),
         )) {
           withClue(url) {
             val proxy = select(setting = url)[REMOTE]
             "$proxy" shouldBe "$spec (agent.proxy.httpProxy)"
-            dialed(proxy).username shouldBe username
+            dialed(proxy).let { address -> address.username?.let { "$it:${address.password}" } } shouldBe login
           }
         }
       }
-      dialed(select(setting = "http://agent:p@ss/word@127.0.0.1:3128")[REMOTE]).password shouldBe "p@ss/word"
-      dialed(select(setting = "http://agent@127.0.0.1:3128")[REMOTE]).password shouldBe ""
       // java.net.URI finds no host in a Compose service's name with an underscore
       "${select(setting = "http://a:b@corp_proxy:3128")[REMOTE]}" shouldBe "corp_proxy:3128 (agent.proxy.httpProxy)"
     }
@@ -112,14 +109,14 @@ class HttpConnectProxyTest : StringSpec() {
     }
 
     "HTTPS_PROXY should apply in either case, the capitals first" {
-      "${select(env = mapOf("HTTPS_PROXY" to "http://corp:3128"))[REMOTE]}" shouldBe "corp:3128 (HTTPS_PROXY)"
-      "${select(env = mapOf("https_proxy" to "http://corp:3128"))[REMOTE]}" shouldBe "corp:3128 (https_proxy)"
+      "${select(env = mapOf("HTTPS_PROXY" to HTTP_PROXY_URL))[REMOTE]}" shouldBe "corp:3128 (HTTPS_PROXY)"
+      "${select(env = mapOf("https_proxy" to HTTP_PROXY_URL))[REMOTE]}" shouldBe "corp:3128 (https_proxy)"
       "${select(env = mapOf("https_proxy" to "lower:1", "HTTPS_PROXY" to "upper:2"))[REMOTE]}" shouldBe
         "upper:2 (HTTPS_PROXY)"
     }
 
     "HTTPS_PROXY should skip this machine and what NO_PROXY covers, endpoint by endpoint" {
-      val env = mapOf("HTTPS_PROXY" to "http://corp:3128", "NO_PROXY" to "internal.net")
+      val env = mapOf("HTTPS_PROXY" to HTTP_PROXY_URL, "NO_PROXY" to "internal.net")
       val endpoints = [HostPort("localhost", 50051), HostPort("standby.internal.net", 50051), REMOTE]
 
       select(endpoints, env = env).keys shouldBe setOf(REMOTE)
@@ -132,7 +129,7 @@ class HttpConnectProxyTest : StringSpec() {
         select(
           endpoints,
           setting = "http://chosen:8080",
-          env = mapOf("HTTPS_PROXY" to "http://corp:3128", "NO_PROXY" to "*"),
+          env = mapOf("HTTPS_PROXY" to HTTP_PROXY_URL, "NO_PROXY" to "*"),
           jvmRoutes = { true },
         )
 
@@ -141,10 +138,9 @@ class HttpConnectProxyTest : StringSpec() {
     }
 
     "HTTPS_PROXY should leave an endpoint the JVM's own proxy settings cover to them" {
-      select(env = mapOf("HTTPS_PROXY" to "http://corp:3128"), jvmRoutes = { it == REMOTE }).shouldBeEmpty()
+      select(env = mapOf("HTTPS_PROXY" to HTTP_PROXY_URL), jvmRoutes = { it == REMOTE }).shouldBeEmpty()
     }
 
-    // Set for the whole machine, so an agent that connects directly today must not stop starting because of one
     "an HTTPS_PROXY the agent can't use should be ignored with a warning that doesn't quote it" {
       val env = mapOf("HTTPS_PROXY" to "socks5://agent:$SECRET@corp:1080")
       val warnings =
@@ -160,18 +156,15 @@ class HttpConnectProxyTest : StringSpec() {
     }
 
     "the JVM's settings should cover an endpoint with https.proxyHost set, or a ProxySelector that names a proxy" {
-      withSystemProperty("https.proxyHost", null) {
-        HttpConnectProxy.jvmRoutes(REMOTE) shouldBe false
-      }
-      withSystemProperty("https.proxyHost", "corp") {
+      withSystemProperty("https.proxyHost", "corp", OverrideMode.SetOrOverride) {
         HttpConnectProxy.jvmRoutes(REMOTE) shouldBe true
       }
 
       val before = ProxySelector.getDefault()
       try {
-        ProxySelector.setDefault(selectorOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("corp", 3128))))
+        ProxySelector.setDefault(ProxySelector.of(InetSocketAddress.createUnresolved("corp", 3128)))
         HttpConnectProxy.jvmRoutes(REMOTE) shouldBe true
-        ProxySelector.setDefault(selectorOf(Proxy.NO_PROXY))
+        ProxySelector.setDefault(ProxySelector.of(null))
         HttpConnectProxy.jvmRoutes(REMOTE) shouldBe false
         // No URI has such a host, so gRPC asks no selector about it
         HttpConnectProxy.jvmRoutes(HostPort("my_proxy", 50051)) shouldBe false
@@ -226,35 +219,7 @@ class HttpConnectProxyTest : StringSpec() {
         shown shouldContain "httpProxy=***@corp:3128"
         shown shouldNotContain SECRET
       }
-      "${embeddedAgent { setting("proxy.httpProxy", "http://corp:3128") }}" shouldContain "httpProxy=http://corp:3128"
-    }
-  }
-
-  private fun selectorOf(proxy: Proxy) =
-    object : ProxySelector() {
-      override fun select(uri: URI): List<Proxy> = [proxy]
-
-      override fun connectFailed(
-        uri: URI,
-        address: SocketAddress,
-        e: IOException,
-      ) = Unit
-    }
-
-  private fun withSystemProperty(
-    key: String,
-    value: String?,
-    block: () -> Unit,
-  ) {
-    fun set(to: String?) {
-      val _ = if (to == null) System.clearProperty(key) else System.setProperty(key, to)
-    }
-    val before = System.getProperty(key)
-    set(value)
-    try {
-      block()
-    } finally {
-      set(before)
+      "${embeddedAgent { setting("proxy.httpProxy", HTTP_PROXY_URL) }}" shouldContain "httpProxy=$HTTP_PROXY_URL"
     }
   }
 
