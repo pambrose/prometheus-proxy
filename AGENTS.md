@@ -648,8 +648,11 @@ it, and `AgentIdentity.isAuthorized` lets an identity register exactly what its 
 (at most `maxPassesPerInterval` passes a window, and twice that, less one, within any interval), `LoginLimiter` (at most
 each limit's wrong logins in any window, for logins taken one at a time, but a known address's don't count toward the
 overall limit, nor an address's before its entry was last evicted toward its own, and a known address is never refused
-for others'), and the relayed path rows (`RelayDiffer`'s `full` and `changes`, and `RelayCopy`: the rows the proxy holds
-are the agent's, and a missing one marks the copy shown in part).
+for others'), the relayed path rows (`RelayDiffer`'s `full` and `changes`, and `RelayCopy`: the rows the proxy holds
+are the agent's, and a missing one marks the copy shown in part), `MetricFilter.filterText` (it keeps whole lines in
+order, and a family's lines go together), and `ProxyPathManager`'s counts (`PathCounts` and the registrations' charges to
+`PathBytes` match the path map through any registrations, unregistrations, and disconnects, and a registration the path
+budgets let through fits them).
 Each model, `<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each function it models and of
 each callee whose work it builds in, which `LeanModelTest` fails on when it isn't the source's, so a change to one of
 them needs the copy, the model, and the proof brought along: run `make lean-checks`, which needs elan (it installs the

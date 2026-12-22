@@ -1,6 +1,7 @@
 name = "proofs"
 defaultTargets = ["GlobMatch", "TrustedProxies", "RelayBatches", "RelayFeed", "PathEntries", "SafeNext",
-  "MergeTexts", "PathGlobs", "KeyedThrottle", "LoginLimiter", "RelayRows"]
+  "MergeTexts", "PathGlobs", "KeyedThrottle", "LoginLimiter", "RelayRows", "MetricFilter",
+  "PathLedger"]
 
 # A warning fails the build, so a proof left as `sorry`, which Lean only warns about, can't pass.
 [leanOptions]
@@ -38,3 +39,9 @@ name = "LoginLimiter"
 
 [[lean_lib]]
 name = "RelayRows"
+
+[[lean_lib]]
+name = "MetricFilter"
+
+[[lean_lib]]
+name = "PathLedger"

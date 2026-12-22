@@ -158,9 +158,10 @@ specs are not tests but models of the design, checked by `make tla-checks`, whic
 `specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that these functions (the auth path glob matcher,
 the dashboards' client address, the relay's message packing, its activity feed, and its path rows, the path map's index
 and charges, the login's return page and its limit on wrong logins, a consolidated path's merge, the startup check of
-the auth path patterns and the check that uses them, and the warnings throttle) do what their KDocs say for every input,
-are checked by `make lean-checks`, which needs elan and which `make all-tests` runs but CI doesn't; `LeanModelTest`
-keeps each model's copies of the Kotlin in step with the source. `specs/lean/README.md` describes them.
+the auth path patterns and the check that uses them, the warnings throttle, the metric filter, and the proxy's path
+counts and budgets) do what their KDocs say for every input, are checked by `make lean-checks`, which needs elan and
+which `make all-tests` runs but CI doesn't; `LeanModelTest` keeps each model's copies of the Kotlin in step with the
+source. `specs/lean/README.md` describes them.
 
 Keep MockK out of the Lincheck specs. To mock a final class, MockK rewrites the bytecode of that class and its
 superclasses, `Object`'s methods included, for the rest of the JVM, and routes every `equals()` and exception
@@ -1974,9 +1975,11 @@ These support helpers also live here (not test classes themselves):
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LeanModelTest** — each Lean model in `specs/lean` copies the Kotlin functions it models, and those they call whose
   work it builds in, each between `/- kotlin: <source> <function>` and `-/`, an extension function named with its
-  receiver (`String.hasSeparator`), and each copy is the function as its source has it, every overload of its name, from
-  its `fun` line to the brace that closes it, or, for an expression body, to its last line, so the proofs are of what
-  the proxy and agent run; every model holds a copy
+  receiver (`String.hasSeparator`, `List<Regex>.matchesEither`) and a property with its modifiers (`private const val
+  COUNTER_TYPE`), and each copy is the function as its source has it, every overload of its name, from its `fun` line to
+  the brace that closes it, or, for an expression body, to its last line, so the proofs are of what the proxy and agent
+  run; every model holds a copy, and a comment that opens like a copy but isn't of that form fails rather than going
+  unchecked
 - **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
   `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
   `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or
