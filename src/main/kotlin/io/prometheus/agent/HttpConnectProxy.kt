@@ -6,6 +6,7 @@ import io.grpc.ProxiedSocketAddress
 import io.grpc.ProxyDetector
 import io.prometheus.agent.HttpProxyVariable.HTTPS_PROXY
 import io.prometheus.agent.HttpProxyVariable.NO_PROXY
+import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.credentialsIn
@@ -53,7 +54,6 @@ internal class HttpConnectProxy private constructor(
     // The port of an http:// URL that gives none
     private const val DEFAULT_PORT = 80
 
-    private const val HTTP_SCHEME = "http://"
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 
     /**
@@ -118,8 +118,8 @@ internal class HttpConnectProxy private constructor(
     ): HttpConnectProxy {
       val url = value.trim()
       val scheme = SCHEME.find(url)?.value.orEmpty()
-      require(scheme.isEmpty() || scheme.equals(HTTP_SCHEME, ignoreCase = true)) {
-        "$source names a proxy to reach over $scheme, and the agent reaches an HTTP proxy only over $HTTP_SCHEME"
+      require(scheme.isEmpty() || scheme.equals(HTTP_PREFIX, ignoreCase = true)) {
+        "$source names a proxy to reach over $scheme, and the agent reaches an HTTP proxy only over $HTTP_PREFIX"
       }
       val authority = url.drop(scheme.length)
       val hostPort = authority.substringAfterLast('@').removeSuffix("/")
@@ -127,7 +127,9 @@ internal class HttpConnectProxy private constructor(
         runCatching { parseHostPort(hostPort, DEFAULT_PORT) }
           .getOrNull()
           ?.takeIf { it.port > 0 && it.host.none { c -> c.isWhitespace() || c in "/?#\\" } }
-      require(address != null) { "$source isn't a URL such as http://host:port or http://user:password@host:port" }
+      require(address != null) {
+        "$source isn't a URL such as ${HTTP_PREFIX}host:port or ${HTTP_PREFIX}user:password@host:port"
+      }
       return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source)
     }
 

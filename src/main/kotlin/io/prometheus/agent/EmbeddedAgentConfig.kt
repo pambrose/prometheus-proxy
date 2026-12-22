@@ -8,6 +8,7 @@ import io.ktor.http.encodeURLParameter
 import io.prometheus.Agent
 import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownValue
+import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars
 import io.prometheus.common.Utils.sanitizeUrl
@@ -478,7 +479,7 @@ class EmbeddedAgentConfig private constructor(
       labels: Map<String, String> = emptyMap(),
     ): Builder {
       if (port !in 1..65535) invalid("The port for path $path must be from 1 to 65535: $port")
-      return path(path, "http://127.0.0.1:$port/${metricsPath.removePrefix("/")}", username, password, labels)
+      return path(path, "${HTTP_PREFIX}127.0.0.1:$port/${metricsPath.removePrefix("/")}", username, password, labels)
     }
 
     /**

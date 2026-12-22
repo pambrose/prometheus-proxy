@@ -1,5 +1,6 @@
 package io.prometheus.proxy
 
+import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import java.net.URI
 
 /**
@@ -59,7 +60,7 @@ internal data class SdTarget(
     }
 
     private fun parseAddress(prefix: String): SdTarget {
-      val uri = toUri("http://$prefix")
+      val uri = toUri("$HTTP_PREFIX$prefix")
       require(addressOf(uri) != null && uri.rawPath.isNullOrEmpty()) {
         "sdTargetPrefix '$prefix' must be host:port, or an http or https URL"
       }
