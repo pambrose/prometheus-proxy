@@ -290,6 +290,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   after a failed connect (`resetConnectBackoff`); without it, gRPC dialed only on its own backoff, up to 2 minutes, and
   each attempt in between failed at once, so the agent tried every `reconnectPauseSecs` but reconnected up to 2
   minutes late.
+- **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
+  `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
+  reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector
+  follows. `HttpProxyVariable` holds the two shared variables, not `EnvVars`: they rank below the config, are read in
+  either case, and an unusable `HTTPS_PROXY` is ignored with a WARN, since it's set for the whole machine, where a bad
+  setting fails startup. Each proxy is a gRPC `ProxyDetector` set on the endpoint's channel, whose login goes in no log
+  line, message, or `toString()`. A failed connect through one shows its root cause (`shownFailureOf`), as gRPC's own
+  message is only `io exception`. A target's scrapes never go through it.
 - **JVM Errors**: an agent's connection tasks, response streams, heartbeat, discovery tick, and per-path calls catch
   failures with `runCatchingNonFatal` (`common/NonFatal.kt`), which rethrows a JVM `Error` as well as a
   `CancellationException`, so an `OutOfMemoryError` fails the connection and `Agent.handleConnectionFailure` stops the
@@ -603,9 +611,9 @@ Inputs): the test configs and certificates for every `Test` task, and the docs, 
 text, and other files the `misc/` specs and `TestPortsTest` read for `unitTest` (and `test`) alone, so an edit to them
 reruns `unitTest` but not the harness specs. A new spec that reads a file outside those adds it there.
 
-Every `Test` task, the subprojects' too, runs without the variables `EnvVars` and `EnvironmentSetting` name, whether a
-developer's shell or `.env` sets them, so a spec needs no guard against them: `configureTestEnvironment` removes them as
-the task starts, taking the names from the enums' sources, each entry on a line of its own, which `EnvVarsTest` checks.
+Every `Test` task, the subprojects' too, runs without the variables `EnvVars`, `EnvironmentSetting`, and
+`HttpProxyVariable` name, whether a developer's shell or `.env` sets them, so a spec needs no guard against them:
+`configureTestEnvironment` removes them as the task starts, taking the names from the enums' sources, each entry on a line of its own, which `EnvVarsTest` checks.
 Keep it in the task's action: reading a task's environment as it's configured stores all of it in the configuration
 cache.
 

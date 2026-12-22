@@ -179,8 +179,8 @@ class EmbeddedAgentConfig private constructor(
 
   /**
    * The settings, [setting][Builder.setting]'s included, with the token, a password, and each PEM shown only as set or
-   * not, and the credentials in a path's URL masked, so an app can log it. A path served in-process shows as such, and
-   * the [stopTimeout] when one is set.
+   * not, and the credentials in a path's or the HTTP proxy's URL masked, so an app can log it. A path served in-process
+   * shows as such, and the [stopTimeout] when one is set.
    */
   override fun toString(): String {
     val shownSources =
@@ -737,6 +737,10 @@ class EmbeddedAgentConfig private constructor(
 
         key == "url" -> {
           sanitizeUrl(value.toString())
+        }
+
+        key.equals("httpProxy", ignoreCase = true) -> {
+          HttpConnectProxy.shownUrl(value.toString())
         }
 
         else -> {

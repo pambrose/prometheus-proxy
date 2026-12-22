@@ -14,6 +14,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.agent.EnvironmentSetting
+import io.prometheus.agent.HttpProxyVariable
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 
 class EnvVarsTest : StringSpec() {
@@ -77,7 +78,10 @@ class EnvVarsTest : StringSpec() {
     // The build reads the names from the enums' sources (configureTestEnvironment in build.gradle.kts), so this fails
     // on an entry written in a form it doesn't match, whose variable a developer's .env or shell would give the specs.
     "the build should leave every variable the options and fromEnvironment read out of the specs' environment" {
-      val read = EnvVars.entries.map { it.name } + EnvironmentSetting.entries.map { it.variable }
+      val read =
+        EnvVars.entries.map { it.name } +
+          EnvironmentSetting.entries.map { it.variable } +
+          HttpProxyVariable.entries.flatMap { it.names }
 
       withClue("The variables the build removed, which only a run through Gradle has") {
         System.getProperty("removedEnvVars").orEmpty().split(",") shouldContainExactlyInAnyOrder read

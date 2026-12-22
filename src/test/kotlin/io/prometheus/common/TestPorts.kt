@@ -382,6 +382,11 @@ object TestPorts {
   const val DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT = 11459
   const val DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT = 11460
 
+  // AgentHttpProxyTest: its proxy's scrape and agent ports. The HTTP proxy it goes through listens on a port the OS
+  // picks, and holds it.
+  const val AGENT_HTTP_PROXY_HTTP_PORT = 11461
+  const val AGENT_HTTP_PROXY_GRPC_PORT = 11462
+
   // ProxyGrpcServiceTest: a proxy's TLS agent port, to which a client sends bytes that aren't TLS.
   const val PROXY_GRPC_TLS_PORT = 11500
 

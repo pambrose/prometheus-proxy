@@ -61,10 +61,10 @@ any of them reruns `unitTest`, but not the harness specs. A spec that reads a fi
 
 ### Test Environment
 
-Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, and
-the ones `fromEnvironment()` reads (`EnvironmentSetting`). The options read them ahead of a config, so one set by a
-developer's shell or `.env` failed the specs that check what a config gives. The build takes the names from the two
-enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
+Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, the
+ones `fromEnvironment()` reads (`EnvironmentSetting`), and `HTTPS_PROXY` and `NO_PROXY` (`HttpProxyVariable`). The
+options read `EnvVars` ahead of a config, so one set by a developer's shell or `.env` failed the specs that check what a
+config gives. The build takes the names from the enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
 checks it removed them all. Any other variable a `.env` sets still reaches the tests, and the `JavaExec` tasks get every
 one. A test that needs one of these variables gives the options a lookup, or runs a JVM of its own.
 
@@ -463,6 +463,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   made on the next channel, the ID assigned from the first call's headers, and kept, without cancelling, whatever a
   later call's headers say; a missing, empty, or unusable ID cancelling the call with `INTERNAL`, never assigned
 - **AgentTokenClientInterceptorTest** — gRPC client interceptor that attaches the agent token header to outbound calls
+- **HttpConnectProxyTest** — the HTTP proxy each endpoint is reached through: `agent.proxy.httpProxy` for every
+  endpoint, before `HTTPS_PROXY`, read in either case, which skips this machine, what `NO_PROXY` covers, and what the
+  JVM's own settings route; the address and login gRPC is told to dial; its URL's forms, and one it can't use refused
+  without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`
+- **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
+  and an entry's port, with `localhost` and the loopback addresses always covered and an unreadable entry never
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
   endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the
   channel; and through a real `AgentGrpcService` with three endpoints, each attempt's channel bound to the endpoint the
@@ -2166,6 +2172,9 @@ mechanism that the standard suite cannot reach:
   past `maxAgentInactivitySecs`, which reconnects and registers its static path again
 - **AgentProxyFailoverTest** — the agent lands on its second endpoint once the first proxy stops. Netty
   only: an in-process channel ignores host and port, so failover cannot be expressed there
+- **AgentHttpProxyTest** — an agent reaches its proxy through an HTTP proxy's `CONNECT` tunnel, with a login and over
+  TLS, and is scraped through it, its own scrapes of its target staying out of it; one whose login is refused logs the
+  HTTP proxy's 407, and shows it on its dashboard, without the login. Netty only, as an in-process channel dials nothing
 - **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it
   registers once that agent disconnects, with no reconnect, while a path the agent's identity may never register
   reaches the proxy once rather than on every retry, whether static or discovered; Netty, so each token resolves
@@ -2742,8 +2751,8 @@ support file that isn't named in this document.
   proxy's certificate against the name `fromEnvironment()` does, `PROMETHEUS_PROXY_AUTHORITY` or `prometheus-proxy`;
   **AgentCustomizations** (`website.AgentCustomizations`), with its stand-ins **SecretStore**, **BatchJobs**, and
   **Alerts**, sets the certificate, serves a second registry, and alerts why an agent couldn't start; and
-  **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, the keys
-  ending in `pem` that Spring Boot's likely-sensitive ones miss among them.
+  **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, those Spring
+  Boot's likely-sensitive keys miss among them: the keys ending in `pem`, and an HTTP proxy's URL.
 - **PropertiesPageTest** — the Spring Boot Starter page's table of properties against the configuration metadata: every
   property it gives is the starter's, and every one has a row (the login's username, in its password's); each default
   in backticks is the metadata's; and the `paths` row names each field of an entry. The page is an input of the test

@@ -27,6 +27,7 @@ import website.SecretStore;
 class StarterExamplesTest {
   private static final String PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
   private static final String PRIVATE_KEY_PEM_SETTING = "prometheus-proxy.agent.settings.tls.privateKeyPem";
+  private static final String HTTP_PROXY_SETTING = "prometheus-proxy.agent.settings.proxy.httpProxy";
   private static final String VALUE = "value";
 
   private final ApplicationContextRunner runner =
@@ -111,8 +112,8 @@ class StarterExamplesTest {
         });
   }
 
-  // The page's sanitizer masks the agent's secrets, the PEM keys Spring Boot's likely-sensitive ones miss among them,
-  // and leaves its other settings as they are
+  // The page's sanitizer masks the agent's secrets, those Spring Boot's likely-sensitive keys miss among them, and
+  // leaves its other settings as they are
   @Test
   void thePagesSanitizerMasksTheAgentsSecrets() {
     new ApplicationContextRunner()
@@ -125,18 +126,21 @@ class StarterExamplesTest {
                   "prometheus-proxy.agent.dashboard.password",
                   "prometheus-proxy.agent.paths[0].password",
                   PRIVATE_KEY_PEM_SETTING,
-                  "PRIVATE_KEY_PEM"))
+                  "PRIVATE_KEY_PEM",
+                  HTTP_PROXY_SETTING,
+                  "HTTPS_PROXY",
+                  "https_proxy"))
               .allSatisfy(key -> assertThat(sanitized(sanitizer, key)).isEqualTo(SanitizableData.SANITIZED_VALUE));
           assertThat(List.of("prometheus-proxy.agent.proxy", "prometheus-proxy.agent.name"))
               .allSatisfy(key -> assertThat(sanitized(sanitizer, key)).isEqualTo(VALUE));
         });
   }
 
-  // Why the page's sanitizer adds the PEM keys: Spring Boot's likely-sensitive keys leave them out
+  // Why the page's sanitizer adds the PEM and HTTP proxy keys: Spring Boot's likely-sensitive keys leave them out
   @Test
-  void springBootsLikelySensitiveKeysMissThePemKeys() {
+  void springBootsLikelySensitiveKeysMissThePemAndHttpProxyKeys() {
     SanitizingFunction likelySensitive = SanitizingFunction.sanitizeValue().ifLikelySensitive();
-    assertThat(List.of(PRIVATE_KEY_PEM_SETTING, "PRIVATE_KEY_PEM"))
+    assertThat(List.of(PRIVATE_KEY_PEM_SETTING, "PRIVATE_KEY_PEM", HTTP_PROXY_SETTING, "HTTPS_PROXY"))
         .allSatisfy(key -> assertThat(sanitized(likelySensitive, key)).isEqualTo(VALUE));
   }
 

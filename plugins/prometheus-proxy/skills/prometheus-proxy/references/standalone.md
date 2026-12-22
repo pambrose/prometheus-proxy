@@ -103,6 +103,9 @@ java -jar prometheus-agent.jar \
   order; the agent moves to the next when it can't connect, and starts from the first again after a connection drops,
   so it returns to a recovered primary. Have Prometheus scrape each proxy with `static_configs`, since a standby
   proxy's empty discovery list would make Prometheus delete the targets.
+- **An HTTP proxy** as the only way out: the agent follows `HTTPS_PROXY` and `NO_PROXY`, or
+  `agent.proxy.httpProxy = "http://user:password@host:port"`. Many tunnel only to port 443, so serve the agent port
+  there.
 - **Its own metrics** through the proxy, with no port: `agent.metrics.proxyPath` (`--metrics_proxy_path`).
 - **Targets that change at runtime:** `agent.discovery` watches a file of paths, with no restart.
 - **Metric filtering:** a path's `agent.filters` drop whole metric families at the agent, before they cross the network.
