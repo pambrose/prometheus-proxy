@@ -1,6 +1,6 @@
 # Lean proofs
 
-Lean 4 proofs that nine of the proxy's and agent's functions do what their KDocs say for every input. The TLA+ specs
+Lean 4 proofs that some of the proxy's and agent's functions do what their KDocs say for every input. The TLA+ specs
 beside them, in `specs/tla`, model-check the proxy's and agent's concurrency in small configurations; these prove
 functions that hold no lock, or that run under one, for all inputs.
 
@@ -171,9 +171,45 @@ or more after it opened. `warnThrottled` asks it before every WARN a caller coul
 The model takes each call's three reads of the clock in order, and the map's eviction of its eldest key, and `forget`,
 as dropping any key at any time, which the theorems hold of all the same (`Model.lean` and `Proof.lean` say more).
 
+### `LoginLimiter`: the dashboards' limit on wrong logins
+
+`LoginLimiter` refuses a login, before its password is looked at, once its address has made `perAddress` wrong ones
+within `window`, or every address together `overall`, but for an address that logged in rightly within `knownFor`,
+which the overall limit lets through (December 4 audit, #20).
+
+- **`allowed_under`** and **`refused_over`**: a login is let through only when its address has fewer than `perAddress`
+  wrong logins within the window, and all addresses together fewer than `overall` or its own is known, and refused only
+  when one of those limits is reached.
+- **`known_let_in`**: so an address that logged in rightly of late, with fewer than `perAddress` wrong logins within the
+  window, is let in however many wrong ones the others have made.
+- **`span_overall`** and **`span_address`**: over logins taken one at a time, at most `overall` wrong ones are let
+  through in any span of one window, known addresses' aside, and at most `perAddress` of one address's.
+
+The first two bullets hold with any other logins between a login's check and its record. The spans' bounds don't: logins
+checked at once all pass before any is recorded, so they can pass a limit together (`Model.lean` has a case; by how
+many isn't proven). An address's wrong logins are counted from when its entry was last evicted, which the model
+lets happen at any time; the overall count is never evicted. What `recordFailure` returns, whether a wrong login reached
+a limit, is modelled but not proven.
+
+### `RelayRows`: the relayed path rows
+
+An agent sends the proxy a row for each of its paths in a full state, and then, in each change, the paths it no longer
+has and the rows that changed. `RelayDiffer` builds those, and `RelayCopy` holds as many as its budgets have room for.
+
+- **`relay_rows`**: from the full state a stream opens with, through any changes and full states after it, and whatever
+  the budgets decide, the proxy refuses no update for its rows. Once each round's updates are in, every row it holds is
+  the agent's row for that path as it is now, but for a retry's countdown and what the proxy cut from it as it came, and
+  it holds none of a path the agent no longer has. A path of the agent's it doesn't hold leaves the copy marked as shown
+  in part, and it isn't marked so when every row had room and the proxy takes every path.
+
+It assumes the agent's paths are distinct once cut to `RelayCodec.MAX_FIELD_CHARS`, and that `fitRow`, of which the
+model holds a copy, leaves a row's path as it is. The model uses `RelayBatches`' `batches`, and takes the encoding, the
+decoding, what else `fitRow` cuts, and the footprints as any functions, and the budgets' decisions as any answers, so it
+says nothing of how much memory a copy holds.
+
 ## Files
 
-Each proof is a library of its own, `<Name>/` (RelayFeed's uses RelayBatches' `fitCount_spec`, and PathGlobs'
+Each proof is a library of its own, `<Name>/` (RelayFeed's and RelayRows' use RelayBatches', and PathGlobs'
 GlobMatch's glob rules, matcher, and proof), with:
 
 - `Model.lean`: the Kotlin, step for step, with `#guard` checks of cases from its spec, and a copy of each Kotlin

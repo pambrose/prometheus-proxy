@@ -635,7 +635,7 @@ Tests section has the scenarios, gates, profiles, and measured numbers.
 
 TLA+ specs in `specs/tla/` model the design rather than test the code: `ProxyRegistry.tla` covers `AgentContextManager`, `AgentContext`'s invalidate and drain, `ProxyPathManager`'s register and remove, `ScrapeRequestManager`, and `Proxy.removeAgentContext`; `AgentFailover.tla` covers `EndpointFailover`. When you change the locking, ordering, or lifecycle of one of those, update the matching action and run `make tla-checks` (about a minute; it fetches the pinned TLA+ tools into `specs/tla/`, git-ignored, and checks their SHA-256), which CI's `tla` job runs on every pull request; it runs `make tla-checks-full`, which adds the slower `ProxyRegistryReconnect.cfg`, instead when a file under `specs/tla/` or the pinned TLA+ tools (`TLA_VERSION`, `TLA_SHA256`) change, as TLC reads nothing else. Run `make tla-checks-full` locally when you change how a reconnect treats a taken-over path. `specs/tla/README.md` lists the properties.
 
-Lean 4 proofs in `specs/lean/` cover nine functions for every input: `AgentAuthManager.globMatches` (over UTF-16 code
+Lean 4 proofs in `specs/lean/` cover these functions for every input: `AgentAuthManager.globMatches` (over UTF-16 code
 units, as Kotlin indexes a `String`, it matches as the glob rules say, in at most (|text| + 1)·(|glob| + 1) steps),
 `TrustedProxies.clientAddress` (the address is the peer's or one a chain of listed proxies vouches for, and a range
 holds only its block), `RelayDiffer`'s `fitCount` and `batches` (every row in a message that fits, in the fewest
@@ -644,8 +644,12 @@ agent's as it last sent it, and no change is refused for its feed), `PathEntries
 and each identity is charged what its lists hold), `DashboardServer.safeNext` (a login sends a browser only to a page of
 the site), `ScrapeDispatch.mergeContentTexts` (a consolidated path's merge loses no text and ends with one `# EOF` line
 at most), `AgentAuthManager.pathGlobs` (it refuses a pattern exactly when no path of a form the proxy accepts matches
-it, and `AgentIdentity.isAuthorized` lets an identity register exactly what its patterns match), and
-`KeyedThrottle.admit` (at most `maxPassesPerInterval` passes a window, and twice that, less one, within any interval).
+it, and `AgentIdentity.isAuthorized` lets an identity register exactly what its patterns match), `KeyedThrottle.admit`
+(at most `maxPassesPerInterval` passes a window, and twice that, less one, within any interval), `LoginLimiter` (at most
+each limit's wrong logins in any window, for logins taken one at a time, but a known address's don't count toward the
+overall limit, nor an address's before its entry was last evicted toward its own, and a known address is never refused
+for others'), and the relayed path rows (`RelayDiffer`'s `full` and `changes`, and `RelayCopy`: the rows the proxy holds
+are the agent's, and a missing one marks the copy shown in part).
 Each model, `<Name>/Model.lean`, follows the Kotlin step for step and holds a copy of each function it models and of
 each callee whose work it builds in, which `LeanModelTest` fails on when it isn't the source's, so a change to one of
 them needs the copy, the model, and the proof brought along: run `make lean-checks`, which needs elan (it installs the

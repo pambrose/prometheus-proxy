@@ -155,12 +155,12 @@ them out of `./gradlew test`, `make tests`, and the CI build, as it leaves out t
 `common/Load.kt`; see Load Tests below). `make lincheck-tests` runs them (`-PkotestTags=Lincheck`), and so do `make
 all-tests` and the manual **Lincheck** workflow in GitHub Actions; tag any new Lincheck spec the same way. The TLA+
 specs are not tests but models of the design, checked by `make tla-checks`, which CI runs on every pull request;
-`specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that nine functions (the auth path glob matcher,
-the dashboards' client address, the relay's message packing and its activity feed, the path map's index and charges, the
-login's return page, a consolidated path's merge, the startup check of the auth path patterns and the check that uses
-them, and the warnings throttle) do what their KDocs say for every input, are checked by `make lean-checks`, which needs
-elan and which `make all-tests` runs but CI doesn't; `LeanModelTest` keeps each model's copies of the Kotlin in step
-with the source. `specs/lean/README.md` describes them.
+`specs/tla/README.md` describes them. The Lean proofs in `specs/lean`, that these functions (the auth path glob matcher,
+the dashboards' client address, the relay's message packing, its activity feed, and its path rows, the path map's index
+and charges, the login's return page and its limit on wrong logins, a consolidated path's merge, the startup check of
+the auth path patterns and the check that uses them, and the warnings throttle) do what their KDocs say for every input,
+are checked by `make lean-checks`, which needs elan and which `make all-tests` runs but CI doesn't; `LeanModelTest`
+keeps each model's copies of the Kotlin in step with the source. `specs/lean/README.md` describes them.
 
 Keep MockK out of the Lincheck specs. To mock a final class, MockK rewrites the bytecode of that class and its
 superclasses, `Object`'s methods included, for the rest of the JVM, and routes every `equals()` and exception
