@@ -50,6 +50,7 @@ import io.prometheus.common.ConfigVals
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
+import io.prometheus.common.reachableAfterGc
 import io.prometheus.common.testConfigVals
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.grpc.ChunkedScrapeResponse
@@ -100,6 +101,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.CRC32
 import kotlin.time.Duration
@@ -3404,6 +3406,34 @@ class ProxyServiceImplTest : StringSpec() {
 
       verify(exactly = 1) { contextManager.putChunkedContext(scrape.scrapeId, any()) }
       open.await() shouldBe 0
+    }
+
+    // The stream kept each transfer it opened until its next message for the scrape, 50 open transfers, or its end, so
+    // an agent that stopped halfway through its transfers, and kept the stream open, held each one's chunks in the
+    // proxy after the scrape had given back what they were charged against the in-flight result budgets.
+    "writeChunkedResponsesToProxy should let go of an unfinished transfer's chunks as its scrape ends" {
+      val owner = AgentContext("owner-host")
+      val scrape = ScrapeRequestWrapper(owner, "metrics", "", "", null, false)
+      val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
+      val contextManager = AgentContextManager(isTestMode = true)
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val held = CompletableDeferred<Int>()
+
+      onConnection(owner.agentId) {
+        ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
+          flow {
+            emit(chunkedHeaderFrom(owner.agentId, scrape.scrapeId))
+            emit(chunkFor(scrape.scrapeId, "metric 1".toByteArray()))
+            val transfer = WeakReference(contextManager.getChunkedContext(scrape.scrapeId).shouldNotBeNull())
+            // The scrape times out: its handler stops tracking it, then removes its transfer. The stream stays open.
+            scrapeRequestManager.removeFromScrapeRequestMap(scrape.scrapeId)
+            contextManager.removeChunkedContext(scrape.scrapeId)
+            held.complete(reachableAfterGc(listOf(transfer)))
+          },
+        )
+      }
+
+      held.await() shouldBe 0
     }
 
     // One stream may have at most twice scrapeRequestBacklogUnhealthySize transfers under way, the cap on an agent's

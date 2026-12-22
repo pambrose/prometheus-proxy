@@ -774,13 +774,13 @@ internal class ProxyServiceImpl(
   private inner class ChunkedResponseReader(
     private val connectionAgentId: String?,
   ) {
-    // The transfers this stream opened and hasn't finished, by scrapeId. A plain (non-thread-safe) map, which is safe
-    // ONLY because grpc-kotlin confines a client-streaming RPC's collect{} and the cleanup in its finally to a single
+    // The scrapeIds of the transfers this stream opened and hasn't finished. Only their IDs, so a transfer's chunks go
+    // as its scrape's handler removes it, not when the stream ends. A plain (non-thread-safe) set, which is safe ONLY
+    // because grpc-kotlin confines a client-streaming RPC's collect{} and the cleanup in its finally to a single
     // coroutine -- there is no launch/async/flowOn here that would fan the body across threads. The genuinely shared
     // chunkedContextMap is a ConcurrentHashMap. If this RPC is ever refactored to process chunks concurrently, switch
-    // this to a thread-safe/synchronized map. A ChunkedContext isn't thread-safe either, so only the stream that opened
-    // it may touch it; see owns.
-    private val transfers = mutableMapOf<Long, ChunkedContext>()
+    // this to a thread-safe/synchronized set.
+    private val transfers = mutableSetOf<Long>()
     private val contextManager get() = proxy.agentContextManager
     private val isOwner = ownedByConnection(connectionAgentId, RPC_NAME)
     private val sender = StreamSender(connectionAgentId)
@@ -838,7 +838,7 @@ internal class ProxyServiceImpl(
       context: ChunkedContext,
       scrapeId: Long,
     ): Boolean {
-      if (transfers[scrapeId] === context)
+      if (context.stream === this)
         return true
       if (!isScrapeOwnedByConnection(connectionAgentId, context.owner, scrapeId, RPC_NAME))
         return false
@@ -880,10 +880,10 @@ internal class ProxyServiceImpl(
       }
       logger.debug { "Reading header for scrapeId: $scrapeId" }
       val maxZippedSize = proxy.proxyConfigVals.internal.maxZippedContentSizeMBytes * 1024L * 1024L
-      val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext)
+      val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext, stream = this)
       when (contextManager.openTransfer(proxy.scrapeRequestManager, scrapeId, context)) {
         TransferOpening.OPENED -> {
-          transfers[scrapeId] = context
+          transfers += scrapeId
         }
 
         TransferOpening.ALREADY_OPEN -> {
@@ -905,9 +905,13 @@ internal class ProxyServiceImpl(
     // transfer has already gone, removed by its scrape's handler or by removeAgentContext, are let go.
     private fun hasRoomForTransfer(): Boolean {
       if (transfers.size >= maxTransfers)
-        transfers.entries.retainAll { (scrapeId, context) -> contextManager.getChunkedContext(scrapeId) === context }
+        transfers.retainAll { ownTransfer(it) != null }
       return transfers.size < maxTransfers
     }
+
+    // The transfer this stream opened for [scrapeId], or null once it's gone.
+    private fun ownTransfer(scrapeId: Long): ChunkedContext? =
+      contextManager.getChunkedContext(scrapeId)?.takeIf { it.stream === this }
 
     // Whether [scrapeId]'s scrape is still tracked and [bytes], a chunk of its result, fit the in-flight result
     // budgets (keepChunk); if not, [context], its transfer, is dropped.
@@ -1027,8 +1031,9 @@ internal class ProxyServiceImpl(
     // this sweep removed; and (b) failScrapeRequest() -> ScrapeRequestWrapper.complete() is idempotent
     // via an AtomicBoolean compareAndSet, so even a double-fail has no observable effect.
     fun abandonUnfinished() {
-      transfers.forEach { (scrapeId, context) ->
-        if (contextManager.removeChunkedContext(scrapeId, context)) {
+      transfers.forEach { scrapeId ->
+        val context = ownTransfer(scrapeId)
+        if (context != null && contextManager.removeChunkedContext(scrapeId, context)) {
           logger.warnThrottled(warnings[Warning.ORPHANED_TRANSFER], warningKey) {
             "Cleaned up orphaned ChunkedContext for scrapeId: $scrapeId"
           }
