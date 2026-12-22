@@ -100,6 +100,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.CRC32
 import kotlin.time.Duration
@@ -3406,6 +3407,34 @@ class ProxyServiceImplTest : StringSpec() {
       open.await() shouldBe 0
     }
 
+    // The stream kept each transfer it opened until its next message for the scrape, 50 open transfers, or its end, so
+    // an agent that stopped halfway through its transfers, and kept the stream open, held each one's chunks in the
+    // proxy after the scrape had given back what they were charged against the in-flight result budgets.
+    "writeChunkedResponsesToProxy should let go of an unfinished transfer's chunks as its scrape ends" {
+      val owner = AgentContext("owner-host")
+      val scrape = ScrapeRequestWrapper(owner, "metrics", "", "", null, false)
+      val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
+      val contextManager = AgentContextManager(isTestMode = true)
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val held = CompletableDeferred<Boolean>()
+
+      onConnection(owner.agentId) {
+        ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
+          flow {
+            emit(chunkedHeaderFrom(owner.agentId, scrape.scrapeId))
+            emit(chunkFor(scrape.scrapeId, "metric 1".toByteArray()))
+            val transfer = WeakReference(contextManager.getChunkedContext(scrape.scrapeId).shouldNotBeNull())
+            // The scrape times out: its handler stops tracking it, then removes its transfer. The stream stays open.
+            scrapeRequestManager.removeFromScrapeRequestMap(scrape.scrapeId)
+            contextManager.removeChunkedContext(scrape.scrapeId)
+            held.complete(isHeldAfterGc(transfer))
+          },
+        )
+      }
+
+      held.await() shouldBe false
+    }
+
     // One stream may have at most twice scrapeRequestBacklogUnhealthySize transfers under way, the cap on an agent's
     // queue; here that is 2. The stock agent sends each transfer whole before the next, so it has one at a time.
     "writeChunkedResponsesToProxy should refuse a transfer beyond the most one stream may have under way" {
@@ -4527,6 +4556,16 @@ class ProxyServiceImplTest : StringSpec() {
     // shows it.
     private const val FORGED_LINE = "x\r\n12:00:00.000 WARN forged"
     private const val ESCAPED_FORGED_LINE = "x\\r\\n12:00:00.000 WARN forged"
+
+    // Whether [ref]'s object is still held once the collector has had its chances.
+    private fun isHeldAfterGc(ref: WeakReference<*>): Boolean {
+      repeat(20) {
+        if (ref.get() == null) return false
+        System.gc()
+        Thread.sleep(25)
+      }
+      return ref.get() != null
+    }
 
     // That this log line or reason shows an agentId starting with FORGED_LINE escaped, cut short, on one line.
     private fun String.shouldShowForgedLineEscaped() {
