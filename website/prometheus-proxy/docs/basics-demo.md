@@ -136,7 +136,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 | Part | What it shows | Why it matters |
 |---|---|---|
-| 1. How Prometheus scrapes services behind a firewall | Agents dial out to the proxy over gRPC, and Prometheus scrapes the proxy as if it were each service | A firewall that allows no inbound connections stays closed |
+| 1. How Prometheus scrapes services behind a firewall | Agents initiate gRPC connections to the proxy, and Prometheus scrapes the proxy as if it were each service | A firewall that allows no inbound connections stays closed |
 | 2. [Agents, paths, and live scrapes on the proxy dashboard](#the-dashboard) | Every agent, the paths it registered, and each scrape as it happens, the proxy's own metrics included | One place to see who's connected and what's flowing, without reading logs |
 | 3. Target health and business metrics in Grafana | Target health, scrape outcomes, and the services' metrics, which Prometheus finds through the proxy's discovery | Metrics arrive unchanged, and adding a service never touches Prometheus's config |
 | 4. [An outage and a timeout](#one-service-fails-another-hangs-and-the-rest-keep-working) | A service that answers 500 and one that hangs, each reported on its path while the rest keep answering | A failing target is named, and a hung one gets a timeout rather than stalling Prometheus |

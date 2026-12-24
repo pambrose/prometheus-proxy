@@ -20,6 +20,11 @@ endpoints.
 [Prometheus Proxy](https://prometheus-proxy.com/) enables Prometheus to scrape metrics endpoints running
 behind a firewall and preserves the native pull-based model architecture.
 
+**Watch the five-minute video:** [Scrape Metrics from Apps Behind a Firewall](https://youtu.be/jYlvJiahM5w) shows how it
+works, with the agent beside an app in any language, or embedded in a Java or Kotlin one.
+
+<a href="https://youtu.be/jYlvJiahM5w"><img alt="Watch the video on YouTube: See behind the firewall" src="website/prometheus-proxy/docs/images/video-thumbnail.webp" width="640"></a>
+
 **See it work on your laptop:** seven self-contained [demos](#-try-the-demos) run the proxy, its agents, and
 Prometheus, with Grafana in four of them, with one command, and a guided tour walks you through each one.
 
@@ -115,9 +120,9 @@ Prometheus Proxy has two parts:
 * `proxy`: runs outside the firewall, next to Prometheus. Prometheus scrapes it on its HTTP port (8080), and agents
   connect to it on its gRPC port (50051).
 * `agent`: runs inside the firewall, next to the services it monitors, as a standalone server or embedded in a JVM
-  app. It dials out to the proxy, registers the paths it serves, and, when Prometheus scrapes a path on the proxy,
-  fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry in-process, so the app needs no
-  `/metrics` endpoint.
+  app. It initiates a gRPC connection to the proxy, registers the paths it serves, and, when Prometheus scrapes a path
+  on the proxy, fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry in-process, so the
+  app needs no `/metrics` endpoint.
 
 The agent holds one persistent connection, opened from inside the firewall, so nothing outside reaches in. One proxy
 works with one or many agents.
@@ -132,8 +137,8 @@ The docs site's [Architecture](https://prometheus-proxy.com/architecture/) page 
 
 ### Why Prometheus Proxy
 
-- ✅ **No inbound ports** - The agent dials out to the proxy, and nothing outside can reach in. It works across a
-  corporate firewall, between clouds or VPCs, and out of a Kubernetes cluster
+- ✅ **No inbound firewall ports** - The agent initiates a gRPC connection to the proxy, and nothing outside can reach
+  in. It works across a corporate firewall, between clouds or VPCs, and out of a Kubernetes cluster
 - ✅ **Prometheus still pulls** - Prometheus scrapes the proxy like any other target, on its own intervals and
   timeouts: no push gateway, no VPN. You point a scrape job at the proxy, and an inner Prometheus's `/federate` can be
   scraped the same way
