@@ -13,11 +13,14 @@ import io.kotest.matchers.string.shouldContain
 import java.io.File
 
 // The Go agent's docs against its code. The docs site includes its code from go/examples/docs, which `make go-check`
-// compiles and tests, but GitHub and pkg.go.dev can't, so the READMEs and the package comment hold copies. The Go Agent
-// page's tables, limits, and log lines are the agent's too, which nothing else ties to it: they aren't config keys,
-// which WebsiteConfigKeysTest checks.
+// compiles and tests, but GitHub and pkg.go.dev can't, so the READMEs and the package comment hold copies. The tables,
+// limits, and log lines of the Go Agent page and of the skill's Go reference are the agent's too, which nothing else
+// ties to it: they aren't config keys, which WebsiteConfigKeysTest checks.
 class GoAgentDocsTest : StringSpec() {
   private val page by lazy { File(PAGE).readText() }
+
+  // The skill's reference on the Go agent, whose code AgentSkillTest checks
+  private val reference by lazy { File(WebsitePages.SKILL_DIR, "references/go.md").readText() }
 
   // The agent's code, less its tests, which could hold a line the agent no longer logs
   private val agent by lazy {
@@ -41,17 +44,16 @@ class GoAgentDocsTest : StringSpec() {
     pages.toList() + WebsitePages.skillFiles + GITHUB_FILES.map(::File)
   }
 
-  // The cells of each row of the page's table whose header starts with the [header] cell
-  private fun rows(header: String): List<List<String>> =
-    page
-      .lines()
+  // The cells of each row of the table in this text whose header starts with the [header] cell
+  private fun String.rows(header: String): List<List<String>> =
+    lines()
       .dropWhile { !it.startsWith("| $header ") }
       .drop(2)
       .takeWhile { it.startsWith("|") }
       .map { row -> row.trim().removeSurrounding("|").split("|").map { it.trim() } }
 
   // What the first cell of each of those rows names
-  private fun names(header: String) = rows(header).map { it.first().removeSurrounding("`") }
+  private fun String.names(header: String) = rows(header).map { it.first().removeSurrounding("`") }
 
   // How many of [unit] the agent's constant [name] is, or null when it isn't given in that unit
   private fun amount(
@@ -86,34 +88,45 @@ class GoAgentDocsTest : StringSpec() {
       given.filterNot { (_, asked) -> asked == version }.shouldBeEmpty()
     }
 
-    "the page's settings should be the fields of the agent's Config, with their defaults" {
+    "the settings the docs give should be the fields of the agent's Config, with their defaults" {
       val struct = agent.substringAfter("type Config struct {").substringBefore("\n}")
-      names("Field") shouldContainExactlyInAnyOrder CONFIG_FIELD.findAll(struct).map { it.groupValues[1] }.toList()
-
-      val settings = rows("Field").associateBy { it.first().removeSurrounding("`") }
+      val fields = CONFIG_FIELD.findAll(struct).map { it.groupValues[1] }.toList()
       val port = Regex("""\bdefaultPort\s*= "(\d+)"""").find(agent)?.groupValues?.get(1)
       val scrapes = Regex("""\bdefaultMaxConcurrentScrapes\s*= (\d+)""").find(agent)?.groupValues?.get(1)
-      settings.getValue("Proxies").last() shouldContain "`host` for port $port,"
-      settings.getValue("ScrapeTimeout")[1] shouldBe "${amount("defaultScrapeTimeout", "time.Second")} seconds"
-      settings.getValue("MaxConcurrentScrapes")[1] shouldBe scrapes
+
+      [page, reference].forEach { doc ->
+        doc.names("Field") shouldContainExactlyInAnyOrder fields
+        val settings = doc.rows("Field").associateBy { it.first().removeSurrounding("`") }
+        settings.getValue("Proxies").last() shouldContain "`host` for port $port,"
+        settings.getValue("ScrapeTimeout")[1] shouldBe "${amount("defaultScrapeTimeout", "time.Second")} seconds"
+        settings.getValue("MaxConcurrentScrapes")[1] shouldBe scrapes
+      }
     }
 
-    "the page's variables should be the ones ConfigFromEnv reads" {
+    "the variables the docs give should be the ones ConfigFromEnv reads" {
       val read = Regex(""""(PROMETHEUS_\w+)"""").findAll(agent).map { it.groupValues[1] }.distinct().toList()
-      names("Variable") shouldContainExactlyInAnyOrder read
+      page.names("Variable") shouldContainExactlyInAnyOrder read
+      val listed = Regex("^- `(PROMETHEUS_\\w+)`", RegexOption.MULTILINE).findAll(reference).map { it.groupValues[1] }
+      listed.toList() shouldContainExactlyInAnyOrder read
     }
 
-    "the page's limits and times should be the agent's" {
-      val text = page.replace(Regex("""\s+"""), " ")
-      text shouldContain "A body can be up to ${amount("maxBodySize", "1024 * 1024")} MiB,"
-      text shouldContain "it tries again every ${amount("reconnectPause", "time.Second")} seconds"
-      text shouldContain "The same failure within ${amount("warningInterval", "time.Minute")} minutes"
+    "the limits and times the docs give should be the agent's" {
+      val (pageText, referenceText) = [page, reference].map { it.replace(Regex("""\s+"""), " ") }
+      val pause = "${amount("reconnectPause", "time.Second")} seconds"
+      pageText shouldContain "A body can be up to ${amount("maxBodySize", "1024 * 1024")} MiB,"
+      pageText shouldContain "it tries again every $pause"
+      referenceText shouldContain "reconnecting every $pause"
+      [pageText, referenceText].forEach {
+        it shouldContain "The same failure within ${amount("warningInterval", "time.Minute")} minutes"
+      }
     }
 
-    "each log line the page gives should be one the agent writes" {
-      val lines = names("The log line") + CONNECTED_LINE.find(page)!!.groupValues[1]
-      lines.size shouldBeGreaterThan 1
-      lines.filterNot { "\"$it\"" in agent }.shouldBeEmpty()
+    "each log line the docs give should be one the agent writes" {
+      [page, reference].forEach { doc ->
+        val lines = doc.names("The log line") + CONNECTED_LINE.find(doc)!!.groupValues[1]
+        lines.size shouldBeGreaterThan 1
+        lines.filterNot { "\"$it\"" in agent }.shouldBeEmpty()
+      }
     }
   }
 
@@ -127,7 +140,7 @@ class GoAgentDocsTest : StringSpec() {
     private val GO_GET = Regex("""go get github\.com/pambrose/prometheus-proxy/go[\w/-]*""")
     private val GO_VERSION = Regex("""\bGo\s+(\d+\.\d+)""")
     private val MODULE_GO_VERSION = Regex("""^go (\d+\.\d+)""", RegexOption.MULTILINE)
-    private val CONNECTED_LINE = Regex("""^INFO (.+?) proxy=""", RegexOption.MULTILINE)
+    private val CONNECTED_LINE = Regex("""\bINFO (.+?) proxy=""")
     private val CONFIG_FIELD = Regex("""^\t([A-Z]\w*) """, RegexOption.MULTILINE)
   }
 }

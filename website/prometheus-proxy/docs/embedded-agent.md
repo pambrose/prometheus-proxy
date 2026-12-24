@@ -4,8 +4,8 @@ icon: lucide/package
 
 # Embedded Agent
 
-A JVM app can run the agent inside itself instead of beside it, as a separate process. The agent then connects out to
-the proxy from within the app, and can read the app's metrics without an HTTP request. For a program written in Go, see
+A JVM app can run the agent in-process, instead of as a separate process beside it. The agent then connects out to the
+proxy from within the app, and can read the app's metrics without an HTTP request. For a program written in Go, see
 [Go Agent](go-agent.md).
 
 ## When to Embed { #when-to-use }

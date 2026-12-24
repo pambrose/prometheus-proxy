@@ -5,7 +5,8 @@ description: >-
   firewall through a proxy and an agent joined by an outbound gRPC connection. Use when adding the agent or the proxy
   to a project, embedding the agent in a JVM app (embeddedAgent { }, EmbeddedAgentConfig, the Ktor plugin
   com.pambrose:prometheus-proxy-ktor, or the Spring Boot starter
-  com.pambrose:prometheus-proxy-spring-boot-starter), writing an agent's or a proxy's HOCON config, running them with
+  com.pambrose:prometheus-proxy-spring-boot-starter) or in a Go program
+  (github.com/pambrose/prometheus-proxy/go/agent), writing an agent's or a proxy's HOCON config, running them with
   Docker or the Helm charts, writing the Prometheus scrape config for a proxied path, or finding why a scrape through
   the proxy fails.
 license: Apache-2.0
@@ -35,10 +36,12 @@ Embed the agent in an app you build and deploy yourself, when it has nothing els
 metrics port, or should keep its secrets in code. Run a standalone agent when one agent scrapes several services, the
 app is neither on the JVM nor in Go, or the agent should upgrade apart from the app.
 
-For a Go program, read the [Go Agent](https://prometheus-proxy.com/go-agent/index.md) page for its code and settings:
-the rest of these instructions are the JVM agent's, but for the proxy and Prometheus's scrape config. Otherwise, read [references/embedding.md](references/embedding.md) for an embedded agent, or
-[references/standalone.md](references/standalone.md) for a standalone agent and the proxy. When a scrape fails, read
-[references/troubleshooting.md](references/troubleshooting.md).
+Read [references/embedding.md](references/embedding.md) for an agent in a JVM app, [references/go.md](references/go.md)
+for one in a Go program, or [references/standalone.md](references/standalone.md) for a standalone agent and the proxy.
+When a scrape fails, read [references/troubleshooting.md](references/troubleshooting.md).
+
+The rules and examples below are the JVM agent's. For a Go program, take the code, settings, and log lines from
+`references/go.md`, and from here only the rules on a path, Prometheus's scrapes, and secrets, and the scrape config.
 
 ## Rules
 
@@ -215,7 +218,8 @@ The documentation describes the latest release. Each page:
   [Architecture](https://prometheus-proxy.com/architecture/)
 - [Embedded Agent](https://prometheus-proxy.com/embedded-agent/),
   [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/),
-  [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/), and
+  [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/),
+  [Go Agent](https://prometheus-proxy.com/go-agent/), and
   [Embedded Agent API](https://prometheus-proxy.com/embedded-api/)
 - [Agent Configuration](https://prometheus-proxy.com/configuration/agent/),
   [Proxy Configuration](https://prometheus-proxy.com/configuration/proxy/), and

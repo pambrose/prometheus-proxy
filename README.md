@@ -284,8 +284,8 @@ config for each common setup, which the [Example Configs](https://prometheus-pro
 
 ## 🧩 Embedding the Agent
 
-An app on the JVM can run the agent inside itself, with no agent process to deploy, and serve its metrics to the
-proxy in-process, with no metrics port to open. The library is on Maven Central:
+An app on the JVM can run the agent in-process, with no separate agent to deploy, and serve its metrics to the proxy
+with no metrics port to open. The library is on Maven Central:
 
 ```kotlin
 // build.gradle.kts

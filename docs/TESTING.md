@@ -1997,7 +1997,13 @@ These support helpers also live here (not test classes themselves):
 - **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes, and
   `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every `go
   get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version is the
-  module's; and the Go Agent page's settings, defaults, variables, limits, and log lines are the agent's
+  module's; and the settings, defaults, variables, limits, and log lines of the Go Agent page, and of the skill's
+  `references/go.md`, are the agent's
+- **GoReleaseTest** — `make go-release`, run in a clone of a repository made for it, against a stub `gh` that gives CI's
+  jobs and a stub `go` that answers for Go's module proxy: it tags HEAD, pushes the tag, and only then asks the module
+  proxy for the version; it publishes nothing without a yes, nor a malformed version, a commit the `go` job hasn't
+  passed for, a checkout that isn't `origin`'s `develop` as it is, or a version `origin` has on another commit; and a
+  run the module proxy failed can be finished. `make release-tag`, which tags as it does, never moves a tag
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to

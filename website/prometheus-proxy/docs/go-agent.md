@@ -7,7 +7,7 @@ description: >-
 
 # Go Agent
 
-A Go program can run the agent inside itself, with the module `github.com/pambrose/prometheus-proxy/go`. The agent
+A Go program can run the agent in-process, with the module `github.com/pambrose/prometheus-proxy/go`. The agent
 connects out to the proxy, and answers each scrape by calling the program's metrics handler, so the program needs no
 metrics port.
 

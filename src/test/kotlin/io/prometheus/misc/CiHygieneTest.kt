@@ -282,6 +282,8 @@ class CiHygieneTest : StringSpec() {
       jobRuns shouldContainAll ["$DOCS_WORKFLOW/build", "security.yml/image-scan (proxy)"]
       requiredJobs.shouldNotBeEmpty()
       requiredJobs.filterNot { it in jobRuns }.shouldBeEmpty()
+      // The one make go-release waits for
+      jobRuns shouldContain makeVars["GO_RELEASE_REQUIRED_JOBS"]
     }
 
     // The live site describes the release its visitors can install, so only make release deploys it, through the
