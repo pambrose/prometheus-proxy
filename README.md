@@ -23,6 +23,8 @@ behind a firewall and preserves the native pull-based model architecture.
 **Watch the five-minute video:** [Scrape Metrics from Apps Behind a Firewall](https://youtu.be/jYlvJiahM5w) shows how it
 works, with the agent beside an app in any language, or embedded in a Java or Kotlin one.
 
+<a href="https://youtu.be/jYlvJiahM5w"><img alt="Watch the video on YouTube: See behind the firewall" src="docs/video-thumbnail.webp" width="640"></a>
+
 **See it work on your laptop:** seven self-contained [demos](#-try-the-demos) run the proxy, its agents, and
 Prometheus, with Grafana in four of them, with one command, and a guided tour walks you through each one.
 
