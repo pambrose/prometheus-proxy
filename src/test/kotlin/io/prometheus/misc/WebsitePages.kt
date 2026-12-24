@@ -44,7 +44,8 @@ internal object WebsitePages {
       (LLMS_TXT to withoutCode(File(LLMS_TXT))) + (CODING_AGENT_BLOCK to codingAgentBlock)
   }
 
-  private fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
+  // The text of [file], a Markdown one, without its fenced code blocks.
+  fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
 
   // The block the Using a Coding Agent page gives for an app's AGENTS.md, as the page includes it: the lines of its
   // snippet section, without the section's markers.
@@ -63,8 +64,11 @@ internal object WebsitePages {
 
   // The inline code in each page's prose.
   val inlineCode: Map<String, List<String>> by lazy {
-    prose.mapValues { (_, text) -> INLINE_CODE.findAll(text).map { it.groupValues[1] }.toList() }
+    prose.mapValues { (_, text) -> inlineCodeIn(text) }
   }
+
+  // The inline code in [text], prose without its fenced code blocks.
+  fun inlineCodeIn(text: String): List<String> = INLINE_CODE.findAll(text).map { it.groupValues[1] }.toList()
 
   // The Markdown file the site builds its page at [path] from, <path>.md or <path>/index.md, or none. The path of a
   // page's Markdown, <path>/index, is the page's.

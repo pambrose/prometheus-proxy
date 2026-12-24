@@ -391,6 +391,15 @@ object TestPorts {
   const val AGENT_HTTP_PROXY_HTTP_PORT = 11461
   const val AGENT_HTTP_PROXY_GRPC_PORT = 11462
 
+  // AgentConformanceTest: the scrape and agent ports of the proxy each case runs, those of the second proxy its
+  // failover case runs, and the port of the reverse proxy stand-in (ReverseProxyStandIn). Its cases share them, since
+  // they run one at a time, and one restarts its proxy on them.
+  const val CONFORMANCE_HTTP_PORT = 11470
+  const val CONFORMANCE_GRPC_PORT = 11471
+  const val CONFORMANCE_BACKUP_HTTP_PORT = 11472
+  const val CONFORMANCE_BACKUP_GRPC_PORT = 11473
+  const val CONFORMANCE_REVERSE_PROXY_PORT = 11474
+
   // ProxyGrpcServiceTest: a proxy's TLS agent port, to which a client sends bytes that aren't TLS.
   const val PROXY_GRPC_TLS_PORT = 11500
 

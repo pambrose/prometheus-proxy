@@ -608,6 +608,13 @@ Integration tests in `src/test/kotlin/io/prometheus/harness/`:
 - `TlsNoMutualAuthTest` / `TlsWithMutualAuthTest` — TLS communication tests
 - `support/HarnessSetup.kt` — base class that sets up proxy+agent in test mode; it clears the default registry before each spec and has common-utils' `SystemMetrics` forget it (`SystemMetrics.forget`), so every spec's proxy and agent serve the JVM metric groups
 
+`docs/AGENT_PROTOCOL.md` is what an agent in any language must do, and `AgentConformanceTest` checks one against a real
+proxy: the JVM's agent, or with `-PconformanceAgent=<program>` a program wrapping another, whose arguments and
+environment that document gives. A change to what the proxy expects of an agent changes both; `AgentProtocolDocTest` and
+`WebsiteConfigKeysTest` fail on a retryable cause, limit, or default the document gives that the code doesn't. The
+suite's cases see an agent only as the proxy and Prometheus do, and wait long enough for one at the default timings, so
+don't reach into the JVM agent from one, or shorten a wait to suit it.
+
 A run of every spec splits them between two Test tasks Gradle runs at once, each in its own JVM
 (`configureTestPartitions` in `build.gradle.kts`): `harnessTest`, the `harness/` specs, which bind fixed ports and so run
 one at a time, and `unitTest`, the rest; `test` only depends on both. A spec that starts a proxy and agent through
