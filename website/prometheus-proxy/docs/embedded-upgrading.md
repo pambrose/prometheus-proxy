@@ -26,6 +26,9 @@ your app's agent connects to, and the standalone agents beside it, see
 - A path with a metric filter gives a Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` its names
   with underscores instead: change the rules, queries, and alerts written for those spellings. Have a rule for a name
   with a dot match it both ways, as `billing[._]secret.*` does.
+- A scrape can't change or add to a query parameter that a filtered path's URL sets, such as `collect[]`. If a job's
+  `params` does, set the parameter in only one of the two
+  ([the query parameters a filter lets through](configuration/agent.md#filter-query-params)).
 - The agent goes out through the HTTP proxy that `HTTPS_PROXY` names in the app's environment, in capitals or lower
   case, where it ignored the variable and connected directly. An app that sets it for its own requests changes the
   agent's route too, and the agent can't connect if the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to

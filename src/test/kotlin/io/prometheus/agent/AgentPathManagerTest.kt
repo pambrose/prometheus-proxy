@@ -2055,6 +2055,21 @@ class AgentPathManagerTest : StringSpec() {
       exception.message shouldContain "metrics"
     }
 
+    // With no rule there's no filter to limit the query for, so the list would do nothing without a word.
+    "an agent.filters entry with allowedQueryParams and no metric rule should fail at startup" {
+      ["[]", "[\"name[]\"]"].forEach { allowed ->
+        val agent =
+          createMockAgent(
+            """{ path = "/metrics", metricNameAllow = [], metricNameDeny = [], allowedQueryParams = $allowed }""",
+          )
+
+        val exception = shouldThrow<IllegalArgumentException> { AgentPathManager(agent) }
+
+        exception.message shouldContain "allowedQueryParams"
+        exception.message shouldContain "/metrics"
+      }
+    }
+
     "registerPath should attach a configured filter to the path context" {
       val agent = createMockAgent("""{ path = "metrics", metricNameAllow = [], metricNameDeny = ["go_.*"] }""")
       val manager = AgentPathManager(agent)

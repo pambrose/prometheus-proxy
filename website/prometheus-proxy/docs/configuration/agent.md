@@ -479,13 +479,14 @@ rather than nested inside `pathConfigs`:
 --8<-- "examples/agent-filters.conf"
 ```
 
-| Field             | Required | Description                                                    |
-|:------------------|:---------|:----------------------------------------------------------------|
-| `path`            | Yes      | The `pathConfigs` (or discovered) path this filter applies to |
-| `metricNameAllow` | Yes      | Fully-anchored regexes; an empty list allows every family     |
-| `metricNameDeny`  | Yes      | Fully-anchored regexes; evaluated after `metricNameAllow`     |
+| Field                | Required | Description                                                                         |
+|:---------------------|:---------|:------------------------------------------------------------------------------------|
+| `path`               | Yes      | The `pathConfigs` (or discovered) path this filter applies to                       |
+| `metricNameAllow`    | Yes      | Fully-anchored regexes; an empty list allows every family                           |
+| `metricNameDeny`     | Yes      | Fully-anchored regexes; evaluated after `metricNameAllow`                           |
+| `allowedQueryParams` | No       | The only [query parameters](#filter-query-params) a scrape may send; empty for none |
 
-Both list fields must be present on every element, so a filter that only denies writes `metricNameAllow: []`. The
+Both regex lists must be present on every element, so a filter that only denies writes `metricNameAllow: []`. The
 default is `filters: []`, no filtering, so an existing config with no `filters` key loads unchanged.
 
 **Regexes are fully anchored** (`Regex.matches()`), as Prometheus's `relabel_config` and
@@ -522,16 +523,35 @@ A scrape can ask for two more spellings, with `dots` or `values` escaping, and `
 `http_requests` can come as `http__requests`. The agent never asks a filtered path's target for either, so a Prometheus
 whose `metric_name_escaping_scheme` is `dots` or `values` gets that path's names with underscores.
 
-Nor does the agent pass a scrape's `debug` query parameter to a filtered path's target, since the Prometheus Java client
-answers `debug=prometheus-protobuf` in a format a filter can't read. A `debug` in the path's `url` stays. And it asks
-such a target only for UTF-8, the one character set a filter reads, since a Spring app, for one, can answer in the
-`charset` a scrape asks for.
+It also asks such a target only for UTF-8, the one character set a filter reads, since a Spring app, for one, can answer
+in the `charset` a scrape asks for.
 
-**A target's other query parameters can get around a filter.** They reach the target, so a client of the scrape port can
-send one that changes the answer's format or its names. Netdata's `/api/v1/allmetrics?format=prometheus`, for example,
-answers a scrape that adds `format=json` in JSON, which a filter lets through whole, and one that adds `prefix=x` with
-names the rules don't match. If that matters, limit
-[who can reach the scrape port](../security/index.md#scrape-port-access).
+<span id="filter-query-params"></span>**A scrape's query parameters can get around a filter, so limit them where that
+matters.** Any client of the scrape port can add one, and a target can answer it in another format, or with other names.
+The agent never sends a filtered path's target these from a scrape:
+
+- `debug`, since the Prometheus Java client answers `debug=prometheus-protobuf` in a format a filter can't read. A
+  `debug` in the path's `url` stays.
+- A parameter the path's `url` sets. With Netdata's `/api/v1/allmetrics?format=prometheus`, a scrape's `format=json`
+  would get JSON, which a filter lets through whole.
+
+That covers the other ways Netdata and PHP are known to read such a name, such as `format[x]`, but another target may
+have its own. Any other parameter reaches the target, such as Netdata's `prefix`, which gives its metrics names the rules
+don't match. **So for a filter that has to hold, name the only parameters your scrape job needs** in the filter's
+`allowedQueryParams`, or give it an empty list if the job sends none:
+
+```hocon
+{ path: "netdata", metricNameAllow: [], metricNameDeny: [ "netdata_secret.*" ], allowedQueryParams: [] }
+```
+
+The names aren't regexes: write each one whole, in its own case and not URL-encoded, as in `[ "name[]", "collect[]" ]`.
+
+A target such as Netdata reads an encoded `&` in a value as the start of another parameter, so the agent does too, and
+leaves out a parameter that holds one a scrape can't send. If a job sends a value with an `&` in it, such as a `target`
+of `http://app/?a=1&b=2`, list the name after the `&` as well: `[ "target", "b" ]`.
+
+The setting needs a metric name rule beside it, and an entry without one fails at startup. It limits the query alone: see
+[Scrape Port Access](../security/index.md#scrape-port-access) for what else a client of that port can do.
 
 ??? info "How each line is matched"
 

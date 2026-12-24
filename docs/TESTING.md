@@ -350,10 +350,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a filter reads, in UTF-8, with metric names as they are or with underscores, and no denied family given by one that
   answers in the charset it's asked for; such a body sent gzipped, byte for byte, however small, filtered whether or not
   it was asked for, with its bytes counted and no lines, and failing the scrape when its filter can't read it; a
-  scrape's `debug` query parameter, however its name is encoded, left out of what a filtered path's target is sent and
+  scrape's `debug` query parameter left out of what a filtered path's target is sent and
   the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the configured URL as they came, a
   malformed escape treated as on an unfiltered path, and no denied family given by a target that serves the Prometheus
-  Java client's scrape handler, whatever its `debug` asks for;
+  Java client's scrape handler, whatever its `debug` asks for; such a target sent only the query parameters its filter
+  lets through, where an unfiltered path's gets them all;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
@@ -441,8 +442,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   and counted; a takeover counted once however often the proxy names its holder, and again when another agent takes the
   path once it's free; and the paths waiting, a taken-over one as taken over, and a static path the retry task tries
   again, after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but
-  not a refusal that can't clear; and the debug page's discovered paths, a URL with a line break shown escaped on its
-  entry's one line
+  not a refusal that can't clear; an `agent.filters` entry with `allowedQueryParams` and no metric name rule failing at
+  startup; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,
   discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
@@ -546,7 +547,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **MetricsSourceTest** — a path served by a `MetricsSource`: a registry's read in protobuf when the proxy can carry it,
   without the families the path's filter drops, and in text otherwise; none of those families given in any format,
   however the scrape's `Accept` header asks for names to be escaped, and a filtered path's source asked for them only as
-  they are or with underscores, whatever a crafted header holds, where another path's gets the header as it came;
+  they are or with underscores, whatever a crafted header holds, where another path's gets the header as it came; a
+  filter's `allowedQueryParams` holding for `name[]`;
   scraped in-process in the content type the source names (the text format when it names none, or a source in Java
   returns null), asked in a text format the scrape accepts for the families named with `name[]`, filtered, refused past
   `maxContentLengthMBytes` whether written in arrays or a byte at a time, and when the source swallows the cap's
@@ -685,6 +687,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   neither a name nor metrics, which Prometheus skips; a body that's cut short, malformed, has metrics with no name, or
   is in another encoding throws rather than passing through; a gauge histogram's `_gcount` and `_gsum` go with it, where
   in text a rule drops them alone; and the filter stops when its scrape is cancelled
+- **QueryFilterTest** (`filter/`) — which of a scrape's query parameters a filtered path's target is sent: any but
+  `debug` and those its URL sets, however either writes a name (encoded, padded, in capitals, or after a `;`), and with
+  `allowedQueryParams`, only the names it lists, each whole and in its own case, or none for an empty list, and `debug`
+  and the URL's not even then; and neither one hidden behind an encoded `&` in another parameter, as Netdata reads it,
+  nor one spelled as PHP reads the URL's
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its

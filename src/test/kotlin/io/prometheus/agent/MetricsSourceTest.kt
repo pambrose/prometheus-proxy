@@ -57,6 +57,7 @@ class MetricsSourceTest : StringSpec() {
     maxContentLengthMBytes: Int = 10,
     scrapeTimeoutSecs: Int = 10,
     denied: String = "denied_metric",
+    filterSettings: String = "",
   ): Agent {
     val options = mockk<AgentOptions>(relaxed = true)
     every { options.maxCacheSize } returns 100
@@ -79,7 +80,7 @@ class MetricsSourceTest : StringSpec() {
         """
         agent {
           pathConfigs = []
-          filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["$denied"] }]
+          filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["$denied"] $filterSettings }]
         }
         proxy { auth = [] }
         """,
@@ -354,6 +355,24 @@ class MetricsSourceTest : StringSpec() {
           sentTo(agent, "metrics", accept) shouldBe expected
           // A path with no filter is asked with the scrape's header as it is
           sentTo(agent, OTHER_PATH, accept) shouldBe accept
+        }
+      }
+    }
+
+    "a filter's allowedQueryParams should hold for the families a scrape names" {
+      val query = "name%5B%5D=kept_metric"
+      [
+        "" to ["kept_metric"],
+        ", allowedQueryParams = [\"name[]\"]" to ["kept_metric"],
+        ", allowedQueryParams = []" to [],
+      ].forEach { (filterSettings, expected) ->
+        withClue(filterSettings) {
+          var names: Set<String> = ["?"]
+          scraped(agent(filterSettings = filterSettings), request(params = query)) { _, n, _ ->
+            names = n
+            TEXT_FORMAT
+          }
+          names shouldBe expected.toSet()
         }
       }
     }

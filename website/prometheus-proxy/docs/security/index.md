@@ -313,9 +313,8 @@ A client of the scrape port can:
   agent fetches the path's `url` from inside its network and the proxy returns what the target
   answered.
 - **Choose the query string.** The request's query parameters are appended to the path's `url`, after any
-  it already has. Every parameter reaches the target, but for `debug` on a path with a
-  [metric filter](../configuration/agent.md#metric-filtering), so one that changes the target's format can get around
-  the filter.
+  it already has. One that changes the target's format or metric names can get around a metric filter, unless
+  [the filter names the parameters a scrape may send](../configuration/agent.md#filter-query-params).
 - **Choose the `Authorization` header.** The proxy forwards it to the agent, which sends it to the target
   ahead of any credentials in the path's `url` (see [Credentials in URLs](#credentials-in-urls)).
 - **List the paths.** With [service discovery](../service-discovery.md) enabled, its endpoint on this port
@@ -324,9 +323,9 @@ A client of the scrape port can:
 For most exporters that is a read of metrics Prometheus already collects. An exporter that takes its target
 as a query parameter is different: blackbox_exporter's and snmp_exporter's `/probe?target=…`, for example,
 turn the query string into a choice of host, so a client of the scrape port can have the exporter probe any
-address it can reach, from inside the agent's network, and read the result. Don't rely on the `target` in
-the path's `url` to prevent that, since which of two values for a repeated parameter an exporter uses is up
-to the exporter.
+address it can reach, from inside the agent's network, and read the result. The `target` in the path's `url`
+doesn't prevent that unless the path has a [metric filter](../configuration/agent.md#filter-query-params):
+without one, the client's `target` is sent too, and which of the two an exporter uses is up to the exporter.
 
 To keep the port to Prometheus:
 

@@ -62,6 +62,10 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     instead, whatever the job scrapes. Change the filter rules, queries, and alerts written for those spellings, and
     have a rule for a name with a dot match it both ways, as `billing[._]secret.*` does.
 
+    A scrape can't change or add to a query parameter that a filtered path's `url` sets, such as `collect[]`. If a job's
+    `params` does, set the parameter in only one of the two. See
+    [the query parameters a filter lets through](configuration/agent.md#filter-query-params).
+
     The agents:
 
     - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and

@@ -23,6 +23,10 @@ All notable changes to this project are documented in this file.
   short or in protobuf's text encoding, fails the scrape with a 503. **`agent_filter_lines_dropped_total` counts text
   alone**, as protobuf has no lines: read `agent_filter_bytes_saved_total` for a path whose job scrapes native
   histograms
+- A metric filter can name the only query parameters a scrape may send the path's target, in `allowedQueryParams`, an
+  empty list for none. A target can answer a parameter in a format, or with names, the filter's rules don't match, such
+  as Netdata's `prefix`, and any client of the scrape port can send one. Without the list, any parameter still reaches
+  the target but `debug` and those the path's URL sets
 - The agent can reach its proxy through an HTTP proxy, for a network whose only way out is one, as an HTTP `CONNECT`
   tunnel that carries TLS too, with a login or without: `agent.proxy.httpProxy` names it, or `HTTPS_PROXY`, but for the
   hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today
@@ -66,8 +70,12 @@ All notable changes to this project are documented in this file.
 - Nor can the header's `charset` parameter. A filter reads text only as UTF-8, and lets any other body through whole, so
   a target that answers in the charset it's asked for, as a Spring handler that returns a `String` does, gave every
   family to a client that asked for `utf-16`, whatever the filter. The agent now passes a filtered path's target no
-  `charset` but `utf-8`. The query's other parameters still reach the target, so one that changes its format or names,
-  such as Netdata's `format` and `prefix`, still gets around a filter, as the docs now say
+  `charset` but `utf-8`
+- Nor can a scrape override a query parameter the path's configured URL sets, such as Netdata's `format=prometheus`: a
+  scrape that added `format=json` got every metric in JSON, which a filter lets through whole. The agent now leaves such
+  a parameter out of the query it sends a filtered path's target, even when it's hidden behind an encoded `&`, which
+  Netdata splits on, or spelled another way that PHP reads as the same name. **A job whose `params` adds to one in the
+  URL, such as `collect[]`, has to set it in only one of the two**
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
