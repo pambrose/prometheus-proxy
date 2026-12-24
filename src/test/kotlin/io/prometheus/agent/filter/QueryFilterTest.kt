@@ -4,7 +4,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
-// AgentHttpServiceTest has what a target is sent over HTTP, and the ways a client can write a parameter's name.
+// AgentHttpServiceTest has what a target is sent over HTTP.
 class QueryFilterTest : StringSpec() {
   private fun sent(
     query: String,
@@ -15,7 +15,39 @@ class QueryFilterTest : StringSpec() {
   init {
     "with no list, every parameter but debug should reach a target whose URL sets none" {
       sent("name%5B%5D=up&prefix=x&debug=text&b=%2F+x") shouldBe "name%5B%5D=up&prefix=x&b=%2F+x"
+      sent("=x&&a=1") shouldBe "=x&&a=1"
       sent("") shouldBe ""
+    }
+
+    // Servers decode a name, some trim it, some take a ; for an &, and the HTTP client sends a Debug as debug when the
+    // target's URL has one.
+    "whatever a target could read as debug should not reach it" {
+      [
+        "debug=x" to "",
+        "debug" to "",
+        "debug=" to "",
+        "debug=x&a=1" to "a=1",
+        "a=1&debug=x" to "a=1",
+        "a=1&debug=x&b=2" to "a=1&b=2",
+        "debug=x&debug=y" to "",
+        "debug=x&a=1&%64ebug=y" to "a=1",
+        "%64ebug=x&a=1" to "a=1",
+        "%64%65%62%75%67=x&a=1" to "a=1",
+        "deb%75g=x&a=1" to "a=1",
+        "%64ebu%67" to "",
+        "+debug=x&a=1" to "a=1",
+        "%20debug%09=x&a=1" to "a=1",
+        "%00debug=x&a=1" to "a=1",
+        "Debug=x&%44EBUG=y&a=1" to "a=1",
+        "a=1;debug=x&b=2" to "a=1&b=2",
+        "debug=x;a=1" to "a=1",
+        // Another parameter's name or value
+        "debugger=1&nodebug=2" to "debugger=1&nodebug=2",
+        "a=debug&b=%26debug%3Dx" to "a=debug&b=%26debug%3Dx",
+        "%2564ebug=x" to "%2564ebug=x",
+      ].forEach { (query, expected) ->
+        withClue(query) { sent(query) shouldBe expected }
+      }
     }
 
     // Netdata's allmetrics takes the last format it's given, and answers json in a format a filter lets through whole.

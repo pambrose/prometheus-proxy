@@ -24,7 +24,7 @@ internal class QueryFilter(
     query: String,
   ): String {
     val urlQuery = targetUrl.substringBefore('#').substringAfter('?', "")
-    val refused = parametersOf(urlQuery).map { looseName(it) }.filter { it.isNotEmpty() }.toSet() + DEBUG
+    val refused = parametersOf(urlQuery).map { looseName(it) }.toSet() + DEBUG
     return parametersOf(query)
       .filter { looseName(it) !in refused && (allowed == null || nameOf(it) in allowed) }
       .joinToString("")
@@ -35,7 +35,7 @@ internal class QueryFilter(
     const val DEBUG = "debug"
 
     // A query's parameter, with the separator before it: an &, or the ; some servers take for one
-    val PARAMETER = Regex("[&;]?[^&;]*")
+    val PARAMETER = Regex("[&;][^&;]*|[^&;]+")
 
     fun parametersOf(query: String): Sequence<String> = PARAMETER.findAll(query).map { it.value }
 

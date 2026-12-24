@@ -205,6 +205,15 @@ class AgentHttpServiceTest : StringSpec() {
     encodedQueryParams = query
   }
 
+  // A target that adds the path and query of each request for its metrics to [asked]
+  private fun recording(asked: MutableList<String>): Routing.() -> Unit =
+    {
+      get("/metrics") {
+        asked += call.request.uri
+        call.respondText("up 1\n")
+      }
+    }
+
   // Serves [registry] with the Prometheus Java client's scrape handler for the length of [block], which is given its
   // URL
   private suspend fun servingRegistry(
@@ -1127,18 +1136,11 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
-    // Whatever a target could read as debug goes: servers decode a name, some trim it, some take a ; for an &, and the
-    // HTTP client sends a Debug as debug when the target's URL has one. What's left is sent as it came, and is what the
-    // agent logs and gives as the scrape's URL.
+    // What's left is sent as it came, and is what the agent logs and gives as the scrape's URL. QueryFilterTest has the
+    // ways a client can write the name.
     "fetchScrapeUrl should leave a scrape's debug parameter out of the query a filtered path's target gets" {
       val asked = CopyOnWriteArrayList<String>()
-      val target: Routing.() -> Unit = {
-        get("/metrics") {
-          asked += call.request.uri
-          call.respondText("up 1\n")
-        }
-      }
-      serving(target) { port ->
+      serving(recording(asked)) { port ->
         val origin = "http://$LOOPBACK_HOST:$port"
         val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $DENY_ON_DEBUG_PATH")
         val service = openService(mockAgent)
@@ -1151,27 +1153,9 @@ class AgentHttpServiceTest : StringSpec() {
           "" to "",
           "a=1&name%5B%5D=up&b=%2F+x" to "?a=1&name%5B%5D=up&b=%2F+x",
           "debug=x" to "",
-          "debug" to "",
-          "debug=" to "",
-          "debug=x&a=1" to "?a=1",
-          "a=1&debug=x" to "?a=1",
           "a=1&debug=x&b=2" to "?a=1&b=2",
-          "debug=x&debug=y" to "",
-          "debug=x&a=1&%64ebug=y" to "?a=1",
-          "%64ebug=x&a=1" to "?a=1",
-          "%64%65%62%75%67=x&a=1" to "?a=1",
-          "deb%75g=x&a=1" to "?a=1",
-          "%64ebu%67" to "",
-          "+debug=x&a=1" to "?a=1",
-          "%20debug%09=x&a=1" to "?a=1",
-          "%00debug=x&a=1" to "?a=1",
           "Debug=x&%44EBUG=y&a=1" to "?a=1",
           "a=1;debug=x&b=2" to "?a=1&b=2",
-          "debug=x;a=1" to "?a=1",
-          // Another parameter's name or value
-          "debugger=1&nodebug=2" to "?debugger=1&nodebug=2",
-          "a=debug&b=%26debug%3Dx" to "?a=debug&b=%26debug%3Dx",
-          "%2564ebug=x" to "?%2564ebug=x",
         ].forEach { (query, sent) ->
           withClue(query) {
             asked.clear()
@@ -1201,13 +1185,7 @@ class AgentHttpServiceTest : StringSpec() {
     // and a prefix parameter renames them.
     "fetchScrapeUrl should send a filtered path's target only the query parameters its filter lets through" {
       val asked = CopyOnWriteArrayList<String>()
-      val target: Routing.() -> Unit = {
-        get("/metrics") {
-          asked += call.request.uri
-          call.respondText("up 1\n")
-        }
-      }
-      serving(target) { port ->
+      serving(recording(asked)) { port ->
         val url = "http://$LOOPBACK_HOST:$port/metrics?format=prometheus"
         val limited =
           """{ path = "limited", metricNameAllow = [], metricNameDeny = ["x"], allowedQueryParams = ["name[]"] }"""

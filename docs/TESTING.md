@@ -350,7 +350,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a filter reads, in UTF-8, with metric names as they are or with underscores, and no denied family given by one that
   answers in the charset it's asked for; such a body sent gzipped, byte for byte, however small, filtered whether or not
   it was asked for, with its bytes counted and no lines, and failing the scrape when its filter can't read it; a
-  scrape's `debug` query parameter, however its name is encoded, left out of what a filtered path's target is sent and
+  scrape's `debug` query parameter left out of what a filtered path's target is sent and
   the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the configured URL as they came, a
   malformed escape treated as on an unfiltered path, and no denied family given by a target that serves the Prometheus
   Java client's scrape handler, whatever its `debug` asks for; such a target sent only the query parameters its filter
@@ -688,8 +688,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   is in another encoding throws rather than passing through; a gauge histogram's `_gcount` and `_gsum` go with it, where
   in text a rule drops them alone; and the filter stops when its scrape is cancelled
 - **QueryFilterTest** (`filter/`) — which of a scrape's query parameters a filtered path's target is sent: any but
-  `debug` and those its URL sets, however either writes a name, and with `allowedQueryParams`, only the names it lists,
-  each whole and in its own case, or none for an empty list, and `debug` and the URL's not even then
+  `debug` and those its URL sets, however either writes a name (encoded, padded, in capitals, or after a `;`), and with
+  `allowedQueryParams`, only the names it lists, each whole and in its own case, or none for an empty list, and `debug`
+  and the URL's not even then
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its
