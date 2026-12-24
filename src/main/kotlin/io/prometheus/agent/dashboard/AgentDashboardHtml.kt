@@ -443,7 +443,9 @@ internal object AgentDashboardHtml {
     div("section") { span { +"Metric filter" } }
     kv("Keeps", filter.allow.joinToString(", ").ifEmpty { "every name the deny list doesn't drop" })
     kv("Drops", filter.deny.joinToString(", ").ifEmpty { DASH })
-    kv("Dropped so far", "${filter.linesDropped} lines, ${size(filter.bytesSaved)}")
+    // Lines are a text body's: a filter that has only read protobuf has dropped none
+    val lines = if (filter.linesDropped > 0) "${filter.linesDropped} lines, " else ""
+    kv("Dropped so far", lines + size(filter.bytesSaved))
     filter.failedOpen?.also { kv("Let through unfiltered", "once or more: $it") }
   }
 

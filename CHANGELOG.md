@@ -11,9 +11,14 @@ All notable changes to this project are documented in this file.
 - Native histograms reach Prometheus through the proxy: a job that sets `scrape_native_histograms: true` gets its
   targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
   both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that
-  has both**: set `always_scrape_classic_histograms: true` on the job to keep the `_bucket` series. A filtered path, a
-  consolidated one, and one whose agent or proxy is older still answer in text. The proxy dashboard's Recent scrapes
-  give each body's size, as Scrape now does, where they gave its characters
+  has both**: set `always_scrape_classic_histograms: true` on the job to keep the `_bucket` series. A consolidated path,
+  and one whose agent or proxy is older, still answers in text. The proxy dashboard's Recent scrapes give each body's
+  size, as Scrape now does, where they gave its characters
+- A metric filter reads protobuf as well as text, so a filtered path gives the native histograms its filter keeps, byte
+  for byte, by the rules and family names of the Prometheus text format. A protobuf body it can't read, one that's cut
+  short or in protobuf's text encoding, fails the scrape with a 503. **`agent_filter_lines_dropped_total` counts text
+  alone**, as protobuf has no lines: read `agent_filter_bytes_saved_total` for a path whose job scrapes native
+  histograms
 - The agent can reach its proxy through an HTTP proxy, for a network whose only way out is one, as an HTTP `CONNECT`
   tunnel that carries TLS too, with a login or without: `agent.proxy.httpProxy` names it, or `HTTPS_PROXY`, but for the
   hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today
@@ -36,11 +41,12 @@ All notable changes to this project are documented in this file.
   merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response with
   an `# EOF` line. Only a last line that is `# EOF` alone ends a body now, for the merge, the choice of the format it
   serves, and Scrape now's summary, which listed `# EOF` for such a body
-- A scrape's `Accept` header can't get its target's answer past the path's metric filter, which can't read protobuf and
-  lets it through whole. The agent took protobuf out of the header only as an entry's media type, so the Prometheus Java
-  client, which looks for the type anywhere in the header, still found it in another type's parameter, and Spring Boot
-  still answered `application/*` with it, denied families included. Prometheus never sends such a header. The agent now
-  asks a filtered path's target for the text formats alone, and its default
+- A scrape's `Accept` header can't get its target's answer past the path's metric filter, which couldn't read protobuf
+  and let it through whole. The agent took protobuf out of the header only as an entry's media type, so the Prometheus
+  Java client, which looks for the type anywhere in the header, still found it in another type's parameter, and Spring
+  Boot still answered `application/*` with it, denied families included. Prometheus never sends such a header. The agent
+  now asks a filtered path's target only for the formats a filter reads, the text ones and protobuf, and its default,
+  and filters a protobuf answer whether or not it asked for one
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

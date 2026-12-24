@@ -201,8 +201,8 @@ or a copy of the agent deployed by mistake does, says so, and names that agent: 
 the path, and takes it back as soon as no agent does, without reconnecting
 ([An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths)). A path
 with a [metric filter](configuration/agent.md#metric-filtering) shows the
-filter's rules, how many lines and bytes it has dropped from Prometheus's scrapes, and whether it has ever let a scrape
-through unfiltered.
+filter's rules, how many bytes it has dropped from Prometheus's scrapes, with how many lines when they were in text, and
+whether it has ever let a scrape through unfiltered.
 
 **Recent scrapes** lists the path's last scrapes, newest first, as many as `pathHistorySize` keeps: when each ran, the
 target's status, how long the agent's fetch took, and what the agent did with the body. That's its size as the target

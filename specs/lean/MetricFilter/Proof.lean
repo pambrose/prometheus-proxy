@@ -332,7 +332,7 @@ theorem keptText_length (lines : List Text) (keeps : List Bool) (size : Text →
     | cons k ks => have := ih ks; cases k <;> simp [keptText_cons, h] <;> omega
 
 /-- The text it keeps encodes to no more bytes than the text did, so `bytesSaved` is never negative, given that
-`outcome`'s strict decode encodes back to the bytes it read: `size` is the
+`textOutcome`'s strict decode encodes back to the bytes it read: `size` is the
 bytes a text encodes to, the sum of what its parts do. -/
 theorem filterText_size (cfg : Config) (text : Text) (size : Text → Nat)
     (h : ∀ a b, size (a ++ b) = size a + size b) : size (filterText cfg text).1 ≤ size text := by

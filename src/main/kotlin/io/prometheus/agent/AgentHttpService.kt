@@ -627,7 +627,10 @@ internal class AgentHttpService(
       }
     outcome?.also {
       agent.metrics {
-        filterLinesDropped.labelValues(agent.launchId, path).inc(it.linesDropped.toDouble())
+        // None for a protobuf body, which has no lines
+        it.linesDropped?.also { lines ->
+          filterLinesDropped.labelValues(agent.launchId, path).inc(lines.toDouble())
+        }
         filterBytesSaved.labelValues(agent.launchId, path).inc(it.bytesSaved.toDouble())
       }
     }
@@ -793,13 +796,17 @@ internal class AgentHttpService(
       BigDecimal(inWholeMilliseconds).movePointLeft(3).stripTrailingZeros().toPlainString()
 
     // The Accept header a scrape's target, or its source, is asked with: Prometheus's own, protobuf included, which it
-    // asks for first with native histograms enabled, when the proxy can carry protobuf for the path and no [filter]
-    // reads the body. A filter reads only text and lets any other body through whole, denied families too, so a
-    // filtered path's target is asked for text, as every target is for a proxy that can't carry protobuf.
+    // asks for first with native histograms enabled, when the proxy can carry protobuf for the path, and only its text
+    // formats otherwise. A path with a [filter] is asked only for what the filter reads (see [filterableAccept]).
     private fun targetAccept(
       request: ScrapeRequest,
       filter: MetricFilter?,
-    ): String = if (request.protobuf && filter == null) request.accept else textOnlyAccept(request.accept)
+    ): String =
+      when {
+        !request.protobuf -> textOnlyAccept(request.accept)
+        filter != null -> filterableAccept(request.accept)
+        else -> request.accept
+      }
 
     /**
      * What [accept], a scrape's `Accept` header, asks for that a target answers in text, for a scrape whose body has to
@@ -811,11 +818,27 @@ internal class AgentHttpService(
      * goes too, since the Prometheus Java client looks for the type anywhere in the header.
      */
     internal fun textOnlyAccept(accept: String): String =
-      accept.split(',')
-        .map { it.trim() }
-        .filter { Exposition.isTextContentType(it) || it.substringBefore(';').trim() == ANY_TYPE }
-        .filterNot { it.contains("protobuf", ignoreCase = true) }
-        .joinToString(",")
+      entriesOf(accept) {
+        (Exposition.isTextContentType(it) || isAnyType(it)) && !it.contains("protobuf", ignoreCase = true)
+      }
+
+    /**
+     * What [accept], a scrape's `Accept` header, asks for in a format a path's filter reads: its entries for the text
+     * formats, for protobuf, and for any type. Named, as [textOnlyAccept]'s are, since a target asked for anything else
+     * it can write, such as JSON, would answer in a body the filter lets through whole. An entry for another of
+     * protobuf's encodings stays, and an answer in it fails the scrape.
+     */
+    internal fun filterableAccept(accept: String): String =
+      entriesOf(accept) { MetricFilter.isFilterableContentType(it) || isAnyType(it) }
+
+    // The entries of [accept] that [keep] keeps, in their order
+    private fun entriesOf(
+      accept: String,
+      keep: (String) -> Boolean,
+    ): String = accept.split(',').map { it.trim() }.filter(keep).joinToString(",")
+
+    // Whether [entry], one of an Accept header's, is for any type
+    private fun isAnyType(entry: String): Boolean = entry.substringBefore(';').trim() == ANY_TYPE
 
     // The media type of an Accept entry that takes any
     private const val ANY_TYPE = "*/*"

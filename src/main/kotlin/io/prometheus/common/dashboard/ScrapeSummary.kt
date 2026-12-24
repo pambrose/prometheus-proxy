@@ -66,8 +66,8 @@ internal data class ScrapeSummary(
     fun of(raw: RawScrape): ScrapeSummary {
       val text = raw.text
       val excerpt = excerpt(text)
-      // Only a body in one of the text formats, the ones the agent's metric filter reads, has lines to count; a
-      // protobuf body read as text would count its bytes as samples.
+      // Only a body in one of the text formats has lines to count; a protobuf body read as text would count its bytes
+      // as samples.
       val counted = if (Exposition.isTextContentType(raw.contentType)) text else ""
       return ScrapeSummary(
         path = raw.path,

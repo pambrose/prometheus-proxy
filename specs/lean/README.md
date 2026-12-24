@@ -225,8 +225,8 @@ lines until its `TYPE` line, or another line, decides whether the family is kept
 - **`keepFamily_eitherName`**: a counter, or an info family, is judged alike by the name the Prometheus text format
   gives it and the one OpenMetrics does, when the length limit takes the longer.
 - **`filterText_size`**: the text it gives encodes to no more bytes than the text did, so `bytesSaved` is never
-  negative, given that `outcome`, which isn't modelled, decodes strictly, so the text encodes back to the bytes it came
-  from.
+  negative, given that `textOutcome`, which isn't modelled, decodes strictly, so the text encodes back to the bytes it
+  came from.
 
 The model takes what reads a comment's family and type, and a sample's name, as any functions, and the patterns as any
 tests of a name, so it says nothing of how a line is parsed or a regex matches. The length limit and the family suffixes

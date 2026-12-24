@@ -389,10 +389,11 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   protobuf body is bytes from end to end (`BinaryBody`, beside a response's then empty `contentText`), never a `String`.
   The proxy sets `ScrapeRequest.protobuf` for an exclusive path only (`ScrapeDispatch.submitScrapeRequests`), since a
   consolidated path's agents have to answer in one format; the agent asks the target, or a source, for protobuf only
-  when it's set and the path has no filter (`AgentHttpService.targetAccept`), since a filter lets a body it can't read
-  through whole; and it always gzips a protobuf body, since a result's plain form is a proto `string`, which holds only
-  UTF-8. An older proxy or agent leaves the scrape in text.
-- **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads. It drops a name past `MAX_MATCHED_NAME_LENGTH` unmatched and checks the scrape's cancellation at each line, since a regex can't be stopped and takes time quadratic in a long name.
+  when it's set (`AgentHttpService.targetAccept`), and a filtered path's for nothing but the formats a filter reads
+  (`filterableAccept`), since a filter lets a body it can't read, such as JSON, through whole; and it always gzips a
+  protobuf body, since a result's plain form is a proto `string`, which holds only UTF-8. An older proxy or agent leaves
+  the scrape in text.
+- **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking, from text and from protobuf, whose families' bytes `ProtobufFamilies` keeps or drops whole by the same `keepFamily`. It fails open on a body that's neither, or text that isn't UTF-8, but a protobuf body it can't read fails the scrape: a scrape can ask some targets for protobuf's text encoding, which would carry the denied families out. It drops a name past `MAX_MATCHED_NAME_LENGTH` unmatched and checks the scrape's cancellation at each line or family, since a regex can't be stopped and takes time quadratic in a long name.
 - **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown
   on `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`:
   the agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens

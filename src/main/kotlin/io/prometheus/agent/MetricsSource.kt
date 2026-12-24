@@ -28,9 +28,9 @@ fun interface MetricsSource {
    * Writes the metrics to [out], in a format [accept] allows, and returns the content type written.
    *
    * @param accept Prometheus's `Accept` header: the Prometheus text format, OpenMetrics, or both, with their weights.
-   *   Protobuf comes first when Prometheus scrapes native histograms, unless the proxy can't carry it, the path has a
-   *   metric filter, or the path is consolidated, when it's left out. A source that doesn't write protobuf can ignore
-   *   it. Empty when Prometheus named no format the agent can carry, for the text format.
+   *   Protobuf comes first when Prometheus scrapes native histograms, unless the proxy can't carry it, or the path is
+   *   consolidated, when it's left out. A source that doesn't write protobuf can ignore it. Empty when Prometheus named
+   *   no format the agent can carry, for the text format.
    * @param names the metric families Prometheus asked for, with `name[]` parameters, as the Prometheus client libraries
    *   read them; empty for all of them.
    * @param out where the metrics go. The agent closes nothing: it reads what was written once [write] returns.

@@ -16,6 +16,7 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.longs.shouldBeLessThan
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -62,10 +63,13 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.grpc.registerPathResponse
+import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
+import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.common.serving
 import io.prometheus.common.startAndAwaitReady
+import io.prometheus.common.written
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
 import io.prometheus.common.Exposition
@@ -143,14 +147,17 @@ class AgentHttpServiceTest : StringSpec() {
       "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.6," +
       "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.4,*/*;q=0.3"
 
+  private val protobufType = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
+
   // Scrapes a target that answers every request with [body] of [contentType], as Prometheus asks with native histograms
-  // enabled, through an agent whose filters are [filterHocon], for a proxy that can carry protobuf or can't
+  // enabled, or with another Accept header ([asked]), through [mockAgent], for a proxy that can carry protobuf or can't
   // ([protobufCarried]). Returns the Accept header the target saw, and the results.
   private suspend fun scrapeForNativeHistograms(
     protobufCarried: Boolean,
-    filterHocon: String = "",
+    mockAgent: Agent = createMockAgentWithPaths(),
     contentType: ContentType = ContentType.Text.Plain,
     body: ByteArray = "text_metric 1\n".encodeToByteArray(),
+    asked: String = prometheusNativeHistogramAccept,
   ): Pair<String, ScrapeResults> {
     val acceptSeen = CompletableDeferred<String>()
     val target: Routing.() -> Unit = {
@@ -160,7 +167,6 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
     return serving(target) { port ->
-      val mockAgent = createMockAgentWithPaths(filterHocon)
       mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
       val results =
         openService(mockAgent).fetchScrapeUrl(
@@ -168,7 +174,7 @@ class AgentHttpServiceTest : StringSpec() {
             agentId = "agent-1"
             scrapeId = 71L
             path = "metrics"
-            accept = prometheusNativeHistogramAccept
+            accept = asked
             protobuf = protobufCarried
           },
         )
@@ -758,6 +764,16 @@ class AgentHttpServiceTest : StringSpec() {
       AgentHttpService.textOnlyAccept("") shouldBe ""
     }
 
+    "filterableAccept should keep the formats a filter reads, and no entry a target could answer in another" {
+      AgentHttpService.filterableAccept(prometheusNativeHistogramAccept) shouldBe prometheusNativeHistogramAccept
+      AgentHttpService.filterableAccept(" Application/Vnd.Google.Protobuf ; encoding=delimited , text/plain") shouldBe
+        "Application/Vnd.Google.Protobuf ; encoding=delimited,text/plain"
+      ["application/*", "application/json", "text/html", "text/*"].forEach { entry ->
+        AgentHttpService.filterableAccept("$entry,*/*;q=0.1") shouldBe "*/*;q=0.1"
+      }
+      AgentHttpService.filterableAccept("application/json") shouldBe ""
+    }
+
     "fetchScrapeUrl should not ask the target for protobuf when the proxy doesn't say it can carry it" {
       val (accept, results) = scrapeForNativeHistograms(protobufCarried = false)
 
@@ -773,23 +789,69 @@ class AgentHttpServiceTest : StringSpec() {
       results.srContentAsText shouldBe "text_metric 1\n"
     }
 
-    // The filter reads only text, and lets a body it can't read through whole: asked for protobuf, the target's denied
-    // families would all reach Prometheus.
-    "fetchScrapeUrl should ask a filtered path's target for text, whatever the proxy can carry" {
-      val filter = """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
-      val (accept, results) = scrapeForNativeHistograms(protobufCarried = true, filterHocon = filter)
+    // Any client that reaches the proxy writes the header. A filter lets a body it can't read, such as JSON, through
+    // whole, so a filtered path's target is never asked for one, where another path's is asked for what the scrape is.
+    "fetchScrapeUrl should ask a filtered path's target for no format its filter can't read" {
+      val asked = "application/json,application/*,*/*;q=0.1"
+      val (filtered, _) = scrapeForNativeHistograms(true, createMockAgentWithPaths(DENY_TEXT_METRIC), asked = asked)
+      val (unfiltered, _) = scrapeForNativeHistograms(true, asked = asked)
 
-      accept shouldNotContain "protobuf"
+      filtered shouldBe "*/*;q=0.1"
+      unfiltered shouldBe asked
+    }
+
+    // A filtered path gets native histograms, as any other does, when the proxy can carry them. A target that answers
+    // in protobuf though it was asked for text was let through whole, denied families included.
+    "a filtered path's protobuf answer should be filtered, whether or not it was asked for" {
+      val registry = PrometheusRegistry()
+      Gauge.builder().name("kept_metric").register(registry).set(1.0)
+      val kept = registry.scrape().written()
+      Gauge.builder().name("text_metric").register(registry).set(2.0)
+      val body = registry.scrape().written()
+
+      [
+        true to prometheusNativeHistogramAccept,
+        false to AgentHttpService.textOnlyAccept(prometheusNativeHistogramAccept),
+      ].forEach { (carried, asked) ->
+        val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(DENY_TEXT_METRIC)
+        val (accept, results) = scrapeForNativeHistograms(carried, mockAgent, protobufType, body)
+
+        accept shouldBe asked
+        results.srStatusCode shouldBe 200
+        results.srZipped.shouldBeTrue()
+        gunzipToBytes(results.srContentAsZipped).toList() shouldBe kept.toList()
+        results.rawSize shouldBe body.size
+        results.filteredSize shouldBe kept.size
+        results.filterLinesDropped.shouldBeNull()
+        metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe
+          (body.size - kept.size).toDouble()
+        // No lines in protobuf, so no series that reads as a filter that drops nothing
+        metrics.filterLinesDropped.collect().dataPoints.filter { it.labels["path"] == "metrics" }.shouldBeEmpty()
+        metrics.close()
+      }
+    }
+
+    // A scrape can ask a Go target for protobuf's text encoding, which a filter that let it through would leave whole.
+    "a filtered path's protobuf answer that its filter can't read should fail the scrape, saying why" {
+      val body = """name: "text_metric" type: GAUGE metric { gauge { value: 2 } }""".encodeToByteArray()
+      val textEncoding = ContentType.parse("application/vnd.google.protobuf; encoding=text")
+
+      val (_, results) =
+        scrapeForNativeHistograms(true, createMockAgentWithPaths(DENY_TEXT_METRIC), textEncoding, body)
+
+      results.srStatusCode shouldBe 503
+      results.srValidResponse.shouldBeFalse()
       results.srContentAsText shouldBe ""
-      results.filterLinesDropped shouldBe 1
+      results.srContentAsZipped.size shouldBe 0
+      results.srFailureReason shouldContain "metric filter can't read"
+      results.scrapeCounterMsg shouldBe AgentMetrics.FAILURE
     }
 
     // The plain form of a result is a protobuf string, which holds only UTF-8, so a body as small as this one, under
     // minGzipSizeBytes, was decoded as text and lost every byte past 0x7F.
     "a protobuf body should be sent gzipped, byte for byte, however small it is" {
       val body = ByteArray(256) { it.toByte() }
-      val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
-      val (_, results) = scrapeForNativeHistograms(protobufCarried = true, contentType = protobuf, body = body)
+      val (_, results) = scrapeForNativeHistograms(protobufCarried = true, contentType = protobufType, body = body)
 
       results.srZipped shouldBe true
       results.srContentAsText shouldBe ""
@@ -2867,16 +2929,16 @@ class AgentHttpServiceTest : StringSpec() {
 
     // ==================== Task 5: content-type filter gate ====================
 
-    "isFilterableContentType should accept text and openmetrics types" {
+    "isFilterableContentType should accept the text formats and protobuf" {
       MetricFilter.isFilterableContentType("") shouldBe true
       MetricFilter.isFilterableContentType("text/plain") shouldBe true
       MetricFilter.isFilterableContentType("text/plain; version=0.0.4; charset=utf-8") shouldBe true
       MetricFilter.isFilterableContentType("TEXT/PLAIN") shouldBe true
       MetricFilter.isFilterableContentType("application/openmetrics-text; version=1.0.0") shouldBe true
+      MetricFilter.isFilterableContentType(PrometheusProtobufWriter.CONTENT_TYPE) shouldBe true
     }
 
-    "isFilterableContentType should reject binary and other types" {
-      MetricFilter.isFilterableContentType("application/vnd.google.protobuf") shouldBe false
+    "isFilterableContentType should reject other types" {
       MetricFilter.isFilterableContentType("application/octet-stream") shouldBe false
       MetricFilter.isFilterableContentType("text/html") shouldBe false
     }
@@ -3331,5 +3393,8 @@ class AgentHttpServiceTest : StringSpec() {
     // How many times the chunked case is scraped: the unfixed read came back with no error only when the connection
     // dropped between two of its reads
     const val CUT_BODY_SCRAPES = 40
+
+    const val DENY_TEXT_METRIC =
+      """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
   }
 }

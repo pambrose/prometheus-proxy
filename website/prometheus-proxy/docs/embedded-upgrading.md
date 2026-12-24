@@ -16,6 +16,10 @@ your app's agent connects to, and the standalone agents beside it, see
   `PrometheusRegistry` the agent serves in-process, once the proxy is upgraded too, and stores only the native form of
   one that has both. To keep its `_bucket`, `_sum`, and `_count` series, set `always_scrape_classic_histograms: true` on
   the job before you upgrade ([Native Histograms](configuration/agent.md#native-histograms)).
+- For such a job, a path with a [metric filter](configuration/agent.md#metric-filtering) (`agent.filters`) moves to
+  protobuf, which has no lines: have an alert or dashboard that reads its `agent_filter_lines_dropped_total` read
+  `agent_filter_bytes_saved_total` instead. Name an info metric in a rule with its `_info`, as `build_info`, which
+  matches in every format; `build` alone matches it only in OpenMetrics.
 - For such a job, the `accept` header a `MetricsSource` of your own is given offers protobuf first, where it held only
   text formats. One that writes only text needs no change. One that chooses its writer by that header, as with the
   Prometheus client's `ExpositionFormats.findWriter(accept)`, must return that writer's content type, not a fixed one.

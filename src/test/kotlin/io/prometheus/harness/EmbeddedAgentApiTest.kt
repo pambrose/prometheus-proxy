@@ -25,10 +25,8 @@ import io.ktor.server.routing.routing
 import io.prometheus.Agent
 import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.embeddedAgent
-import io.prometheus.metrics.config.EscapingScheme
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Histogram
-import io.prometheus.metrics.expositionformats.ExpositionFormats
 import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.ConfigLoadException
@@ -38,9 +36,9 @@ import io.prometheus.common.TestPorts
 import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.captureLogs
 import io.prometheus.common.startAndAwaitReady
+import io.prometheus.common.written
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.withEmbeddedAgentScraped
-import java.io.ByteArrayOutputStream
 import kotlin.io.path.createTempFile
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.engine.cio.CIO as ClientCIO
@@ -185,8 +183,7 @@ class EmbeddedAgentApiTest : StringSpec() {
       Histogram.builder().name("order_seconds").help("Order times").register(registry).apply {
         [0.003, 0.2, 0.3, 45.0].forEach { observe(it) }
       }
-      val written = ByteArrayOutputStream()
-      ExpositionFormats.init().prometheusProtobufWriter.write(written, registry.scrape(), EscapingScheme.DEFAULT)
+      val written = registry.scrape().written()
 
       withEmbeddedAgentScraped(
         httpPort = HTTP_PORT,
@@ -201,7 +198,7 @@ class EmbeddedAgentApiTest : StringSpec() {
 
           native.status shouldBe HttpStatusCode.OK
           native.headers[HttpHeaders.ContentType].orEmpty() shouldContain Exposition.PROTOBUF_MEDIA_TYPE
-          native.bodyAsBytes().toList() shouldBe written.toByteArray().toList()
+          native.bodyAsBytes() shouldBe written
           text.headers[HttpHeaders.ContentType].orEmpty() shouldContain "text/plain"
           text.bodyAsText() shouldContain "order_seconds_bucket"
         }

@@ -38,8 +38,9 @@ internal class ScrapeResults(
   // scrape that got no body. Never sent to the proxy: the agent's dashboard records them (AgentScrapeRecord).
   val rawSize: Int = 0,
   val filteredSize: Int = 0,
-  // How many lines the path's metric filter dropped, or null when no filter ran: the path has none, or it let the
-  // body through unfiltered. Never sent to the proxy: the agent's fetch span is tagged with it.
+  // How many lines the path's metric filter dropped, or null when no filter ran, as the path has none or it let the
+  // body through unfiltered, or when it read a protobuf body, which has no lines. Never sent to the proxy: the agent's
+  // fetch span is tagged with it.
   val filterLinesDropped: Int? = null,
 ) {
   // Whether these results go to the proxy in chunks: a gzipped body of at least [chunkContentSizeBytes]. The one rule

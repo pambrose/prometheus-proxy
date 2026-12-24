@@ -26,17 +26,17 @@ class MetricFilterTest : StringSpec() {
 
   init {
     // The agent dashboard's activity feed is told once per cause, as the log's WARN is, since a target that answers in
-    // protobuf would otherwise say so on every scrape.
+    // HTML would otherwise say so on every scrape.
     "a filter that lets a scrape through unfiltered should say why once per cause" {
       val reasons = mutableListOf<String>()
       val filter =
         MetricFilter.createOrNull([], ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
-      repeat(2) { filter.filterBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf") }
+      repeat(2) { filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") }
       repeat(2) { filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") }
 
       reasons shouldBe
         [
-          "a scrape's content type, application/vnd.google.protobuf, was not text",
+          "a scrape's content type, text/html, was not text",
           "a scrape's body was not valid UTF-8",
         ]
     }
@@ -47,7 +47,7 @@ class MetricFilterTest : StringSpec() {
       val reasons = mutableListOf<FailOpenReason>()
 
       repeat(2) {
-        filter.filterBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf") { reasons += it }
+        filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") { reasons += it }
       }
       filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") { reasons += it }
       filter.filterBytes("up 1\n".encodeToByteArray(), "text/plain") { reasons += it }
@@ -67,7 +67,7 @@ class MetricFilterTest : StringSpec() {
       filter.bytesSaved shouldBe 2L * (payload.size - "kept 2\n".length)
       filter.failedOpen.shouldBeNull()
 
-      filter.filterBytes(payload, "application/vnd.google.protobuf").shouldBeNull()
+      filter.filterBytes(payload, "text/html").shouldBeNull()
       filter.failedOpen shouldBe "a scrape's content type was not text"
       // A scrape let through unfiltered counts nothing.
       filter.linesDropped shouldBe 4
@@ -83,7 +83,7 @@ class MetricFilterTest : StringSpec() {
 
       val previewLogs =
         captureLogs("io.prometheus.agent.filter") {
-          filter.previewBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf").shouldBeNull()
+          filter.previewBytes("up 1\n".encodeToByteArray(), "text/html").shouldBeNull()
           filter.previewBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain").shouldBeNull()
         }
 
@@ -93,11 +93,11 @@ class MetricFilterTest : StringSpec() {
 
       val scrapeLogs =
         captureLogs("io.prometheus.agent.filter") {
-          filter.filterBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf").shouldBeNull()
+          filter.filterBytes("up 1\n".encodeToByteArray(), "text/html").shouldBeNull()
         }
 
       scrapeLogs.map { it.level } shouldBe [Level.WARN]
-      reasons shouldBe ["a scrape's content type, application/vnd.google.protobuf, was not text"]
+      reasons shouldBe ["a scrape's content type, text/html, was not text"]
       filter.failedOpen shouldBe "a scrape's content type was not text"
     }
 

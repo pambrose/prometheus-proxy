@@ -460,12 +460,11 @@ As when it scrapes a target directly, Prometheus stores only the native form of 
 
 The agent asks a target for text, whatever the job asks for, so Prometheus gets classic histograms, when:
 
-- The path has a [metric filter](#metric-filtering), which reads only text.
 - The path is [consolidated](../advanced.md#consolidated-mode), since its agents have to answer in one format.
 - The agent or the proxy is 4.11.0 or older.
 
-A path the agent serves in-process, from a [`PrometheusRegistry`](../embedded-agent.md), gives the native histograms the
-app records in it.
+A path with a [metric filter](#metric-filtering) gives the native histograms its filter keeps, and a path the agent
+serves in-process, from a [`PrometheusRegistry`](../embedded-agent.md), those the app records in it.
 
 ## Metric Filtering
 
@@ -504,8 +503,14 @@ with samples named `http_requests_total`. So a rule naming the counter either wa
 `http_requests`, keeps it in `metricNameAllow` and drops it in `metricNameDeny`, whichever format the target answers
 Prometheus in, and the agent's and the proxy's Scrape now, which ask for the text format, show what Prometheus gets.
 An info metric is the same in OpenMetrics, whose `# TYPE build info` is matched by `build` and `build_info`; the text
-format writes it as a gauge named `build_info`, so a rule naming an info metric with its `_info` matches it in either
-format.
+format and protobuf write it as a gauge named `build_info`. So name an info metric in a rule with its `_info`, which
+matches in every format, where `build` alone matches only in OpenMetrics.
+
+**A filter reads protobuf too,** which a target answers in for a job that scrapes
+[native histograms](#native-histograms). Protobuf names each family as the Prometheus text format does, so the same
+rules keep the same families in both, with one difference. The text format gives some series families of their own,
+which a rule can drop alone: a counter's, a histogram's, or a summary's `_created`, and a gauge histogram's `_gcount`
+and `_gsum`. In protobuf they're part of the metric, and go with it.
 
 ??? info "How each line is matched"
 
@@ -563,11 +568,13 @@ of its series missing.
 
 !!! note "Fails open on payloads it can't safely filter"
 
-    The agent asks a filtered path's target for text, so its [native histograms](#native-histograms) arrive as
-    classic ones. A body with a `Content-Type` that isn't text all the same, such as an HTML error page, passes through
-    unfiltered. A body that is not valid UTF-8 also passes through unfiltered and byte-exact rather than
+    A body with a `Content-Type` that is neither text nor protobuf, such as an HTML error page, passes through
+    unfiltered. A text body that is not valid UTF-8 also passes through unfiltered and byte-exact rather than
     risk corrupting it. Each logs a warning once per path. The worst that can happen is bandwidth not
     saved, never a corrupted payload.
+
+    A protobuf body the filter can't read, one that's cut short or in protobuf's text encoding, fails the scrape with a
+    503 instead: Prometheus couldn't read it either.
 
 Filters apply by path to both statically configured paths and paths added by
 [dynamic discovery](#dynamic-target-discovery); a filter's `path` is matched the same way regardless
@@ -592,9 +599,12 @@ that actually have a filter configured:
 
 | Metric                             | Labels                        | Description                                  |
 |:-----------------------------------|:------------------------------|:---------------------------------------------|
-| `agent_filter_lines_dropped_total` | `launch_id`, `path`           | Exposition lines dropped by the filter       |
+| `agent_filter_lines_dropped_total` | `launch_id`, `path`           | Lines dropped from text payloads             |
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path`           | Bytes removed from the payload by the filter |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes let through unfiltered, by reason    |
+
+A protobuf payload has no lines, so for a path whose job scrapes native histograms, watch
+`agent_filter_bytes_saved_total`, which counts both formats.
 
 A filter can't drop labels (there's no `dropLabels`), rename or relabel metrics, or apply to every path at once: each
 filter belongs to one path.

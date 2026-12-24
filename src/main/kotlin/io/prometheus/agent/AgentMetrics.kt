@@ -232,7 +232,8 @@ internal class AgentMetrics(
         labelNames(LAUNCH_ID)
       }
 
-    // A scrape a path's filter let through unfiltered: a body that isn't text, or isn't valid UTF-8.
+    // A scrape a path's filter let through unfiltered: a body that's neither text nor protobuf, or text that
+    // isn't valid UTF-8.
     private val FILTER_FAIL_OPEN_COUNT =
       counter {
         name("agent_filter_fail_open_total")
