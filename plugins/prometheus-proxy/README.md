@@ -4,7 +4,7 @@ A skill for coding assistants that build apps and deployments with [Prometheus P
 It helps an assistant:
 
 - choose between a standalone agent and one embedded in the app;
-- embed the agent in a JVM app, with the Ktor plugin, or with the Spring Boot starter;
+- embed the agent in a JVM app, directly or with the Ktor plugin or the Spring Boot starter, or in a Go program;
 - configure the proxy and standalone agents, with tokens and TLS;
 - write Prometheus's scrape config for the proxy's paths;
 - find why a scrape through the proxy fails.

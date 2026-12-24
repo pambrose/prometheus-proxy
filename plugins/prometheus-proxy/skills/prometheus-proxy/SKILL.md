@@ -5,7 +5,8 @@ description: >-
   firewall through a proxy and an agent joined by an outbound gRPC connection. Use when adding the agent or the proxy
   to a project, embedding the agent in a JVM app (embeddedAgent { }, EmbeddedAgentConfig, the Ktor plugin
   com.pambrose:prometheus-proxy-ktor, or the Spring Boot starter
-  com.pambrose:prometheus-proxy-spring-boot-starter), writing an agent's or a proxy's HOCON config, running them with
+  com.pambrose:prometheus-proxy-spring-boot-starter) or in a Go program
+  (github.com/pambrose/prometheus-proxy/go/agent), writing an agent's or a proxy's HOCON config, running them with
   Docker or the Helm charts, writing the Prometheus scrape config for a proxied path, or finding why a scrape through
   the proxy fails.
 license: Apache-2.0
@@ -18,8 +19,8 @@ path per target. The proxy passes each scrape to the **agent** that registered t
 agent opened to the proxy's agent port (50051). The agent, inside the firewall, scrapes the path's target, or reads an
 app's metrics registry in-process, and sends the result back. The agent needs only outbound access to the proxy.
 
-The proxy always runs on its own. The agent runs on its own, or embedded in a JVM app. These instructions are for
-release 4.11.0, `com.pambrose:prometheus-proxy:4.11.0`.
+The proxy always runs on its own. The agent runs on its own, or embedded in a JVM app or a Go program. These
+instructions are for release 4.11.0, `com.pambrose:prometheus-proxy:4.11.0`.
 
 ## Choose How to Run the Agent
 
@@ -29,14 +30,18 @@ release 4.11.0, `com.pambrose:prometheus-proxy:4.11.0`.
 | A JVM app without Ktor or Spring Boot | The embedded agent, `com.pambrose:prometheus-proxy:4.11.0`: `embeddedAgent { }` in Kotlin, `EmbeddedAgentConfig.builder()` in Java | The builder's typed methods and `fromEnvironment()`                  |
 | A Ktor app                   | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.11.0`: `install(PrometheusProxyAgent)`               | `prometheus-proxy.agent` in the app's config file, and the install block |
 | A Spring Boot app            | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.11.0`                        | The `prometheus-proxy.agent.*` properties, and a customizer bean      |
+| A Go program                 | The Go agent, the package `github.com/pambrose/prometheus-proxy/go/agent`                                 | Its `Config` struct, and `ConfigFromEnv`                             |
 
 Embed the agent in an app you build and deploy yourself, when it has nothing else to deploy beside it, can't open a
 metrics port, or should keep its secrets in code. Run a standalone agent when one agent scrapes several services, the
-app isn't on the JVM, or the agent should upgrade apart from the app.
+app is neither on the JVM nor in Go, or the agent should upgrade apart from the app.
 
-Then read [references/embedding.md](references/embedding.md) for an embedded agent, or
-[references/standalone.md](references/standalone.md) for a standalone agent and the proxy. When a scrape fails, read
-[references/troubleshooting.md](references/troubleshooting.md).
+Read [references/embedding.md](references/embedding.md) for an agent in a JVM app, [references/go.md](references/go.md)
+for one in a Go program, or [references/standalone.md](references/standalone.md) for a standalone agent and the proxy.
+When a scrape fails, read [references/troubleshooting.md](references/troubleshooting.md).
+
+The rules and examples below are the JVM agent's. For a Go program, take the code, settings, and log lines from
+`references/go.md`, and from here only the rules on a path, Prometheus's scrapes, and secrets, and the scrape config.
 
 ## Rules
 
@@ -213,7 +218,8 @@ The documentation describes the latest release. Each page:
   [Architecture](https://prometheus-proxy.com/architecture/)
 - [Embedded Agent](https://prometheus-proxy.com/embedded-agent/),
   [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/),
-  [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/), and
+  [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/),
+  [Go Agent](https://prometheus-proxy.com/go-agent/), and
   [Embedded Agent API](https://prometheus-proxy.com/embedded-api/)
 - [Agent Configuration](https://prometheus-proxy.com/configuration/agent/),
   [Proxy Configuration](https://prometheus-proxy.com/configuration/proxy/), and

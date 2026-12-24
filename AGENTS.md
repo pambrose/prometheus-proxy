@@ -159,7 +159,10 @@ and fails over until its context is done; a path is an `http.Handler`, called in
 out. Its rules:
 
 - The module depends on gRPC and protobuf alone, so `examples/`, which use the Prometheus client, are a module of their
-  own.
+  own. `examples/orders` is the program for users to run; `examples/docs` holds the code the docs show, whose sections
+  the docs site's Go Agent page includes. Both READMEs and the package comment copy its `quick` section, and
+  `GoAgentDocsTest` fails a copy that isn't the section as it is, and a setting, limit, or log line the page, or the
+  coding-agent skill's `references/go.md`, gives that isn't the agent's.
 - Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
   and `client.go` makes the calls by hand; `generate.sh` says why. A change to `proxy_service.proto` needs `make
   go-proto`, or `make go-check` fails.
@@ -172,12 +175,17 @@ out. Its rules:
 
 `make go-check` runs its checks and tests, which run the agent at its real timings on a fake clock (`testing/synctest`),
 and `make go-conformance` runs `AgentConformanceTest` with it; CI's `go` job runs both, and a release waits for it.
+`make go-release GO_VERSION=v0.1.0` publishes the module, by pushing its tag, once that job has passed for `develop`'s
+commit (`docs/RELEASE.md`'s The Go Agent); never push a `go/v*` tag by hand, since a Go version can't be taken back
+(`GoReleaseTest`). It shares `release-check`'s checks of the checkout, the tag, and the CI jobs
+(`_check-release-checkout`, `_check-release-tag`, `_check-ci-jobs`), so a change to one of those changes both releases.
 
 The plugin users' coding assistants install, `plugins/prometheus-proxy`, isn't this repository's tooling, which is
 `.claude/`: it's a Claude Code plugin the repository's `.claude-plugin/marketplace.json` lists, so
 `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. It holds one Agent Skill,
 `skills/prometheus-proxy`, a `SKILL.md` and the `references/` it reads as it needs them, which helps an app's
-assistant embed the agent, configure the proxy and standalone agents, and write Prometheus's scrape config. Each of its
+assistant embed the agent, in a JVM app or a Go program, configure the proxy and standalone agents, and write
+Prometheus's scrape config. Each of its
 code blocks is a copy of a snippet section, named in the `<!-- snippet: file:section -->` comment above it, and
 `AgentSkillTest` fails a copy that isn't the section as it is, so a change to a snippet it copies needs its copy
 changed too; its config keys, defaults, metric names, and links to the docs site are checked as the website's are.

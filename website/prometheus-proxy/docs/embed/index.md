@@ -1,12 +1,12 @@
-# JVM Embed
+# Embed
 
-For developers whose app runs on the JVM: the agent can run inside the app instead of as a separate process. It reads
-the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to scrape. Set
-it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
+For developers whose app runs on the JVM or is written in Go: the agent can run inside the app instead of as a separate
+process. It reads the app's metrics in-process, so the app needs no `/metrics` endpoint and no port for the agent to
+scrape. Set it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
 
-To see it first, [watch the video's two minutes on embedding](https://youtu.be/jYlvJiahM5w?t=167): the code for a plain
-Kotlin or Java app, the Ktor plugin, the Spring Boot starter, and a worker that Prometheus scrapes though it listens on
-no port.
+To see it on the JVM first, [watch the video's two minutes on embedding](https://youtu.be/jYlvJiahM5w?t=167): the code
+for a plain Kotlin or Java app, the Ktor plugin, the Spring Boot starter, and a worker that Prometheus scrapes though it
+listens on no port.
 
 ## You Need a Proxy
 
@@ -38,8 +38,8 @@ agent where it is with a `proxy` setting, which its examples read from `PROMETHE
 
 - [Embedded Agent](../embedded-agent.md)
 
-    When to embed the agent, and how: in code with `embeddedAgent { }`, or from a config file, serving the app's
-    metrics registry in-process.
+    When to embed the agent, and how a JVM app does: in code with `embeddedAgent { }`, or from a config file, serving
+    the app's metrics registry in-process.
 
 - [Ktor Plugin](../ktor-plugin.md)
 
@@ -51,9 +51,16 @@ agent where it is with a `proxy` setting, which its examples read from `PROMETHE
     A dependency and a few properties start the agent with a Spring Boot app, serve its metrics, and report the
     agent's connection in Actuator's health.
 
+- [Go Agent](../go-agent.md)
+
+    A Go module, a smaller agent that serves a program's `http.Handler`, such as `promhttp.Handler()`, through the
+    proxy.
+
 </div>
 
 ## API, Debugging, and Upgrading
+
+For the agent in a JVM app:
 
 <div class="pp-ways" markdown>
 

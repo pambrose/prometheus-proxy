@@ -19,7 +19,7 @@ not an exceptional one. Design decisions favor inventory clarity and completenes
 triage. The on-call-mid-incident case is real but secondary.
 
 Secondary audiences that exist but do not drive decisions: solo/homelab operators running proxy plus a
-handful of agents, and developers embedding the agent inside another JVM application.
+handful of agents, and developers embedding the agent inside a JVM application or a Go program.
 
 ## Product Purpose
 
@@ -103,6 +103,7 @@ Explicitly **out of scope** for now: the Zensical documentation site at
   from a config with `Agent.startAsyncAgent()`, and can serve the app's metrics registry in-process rather than
   scrape an endpoint; the Ktor plugin (`install(PrometheusProxyAgent)`) and the Spring Boot starter start and stop
   one with a Ktor or Spring Boot app.
+- Go agent — a smaller one, a Go module (`go/`), that serves a Go program's metrics handler in-process.
 - Proxy failover across an ordered `agent.proxy.endpoints` list.
 - Dynamic target discovery: the agent watches a file and reconciles paths without restarting;
   `STATIC` entries are never touched by discovery.

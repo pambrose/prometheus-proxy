@@ -120,9 +120,9 @@ Prometheus Proxy has two parts:
 * `proxy`: runs outside the firewall, next to Prometheus. Prometheus scrapes it on its HTTP port (8080), and agents
   connect to it on its gRPC port (50051).
 * `agent`: runs inside the firewall, next to the services it monitors, as a standalone server or embedded in a JVM
-  app. It initiates a gRPC connection to the proxy, registers the paths it serves, and, when Prometheus scrapes a path
-  on the proxy, fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry in-process, so the
-  app needs no `/metrics` endpoint.
+  app or a Go program. It initiates a gRPC connection to the proxy, registers the paths it serves, and, when Prometheus
+  scrapes a path on the proxy, fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry
+  in-process, so the app needs no `/metrics` endpoint.
 
 The agent holds one persistent connection, opened from inside the firewall, so nothing outside reaches in. One proxy
 works with one or many agents.
@@ -149,8 +149,8 @@ The docs site's [Architecture](https://prometheus-proxy.com/architecture/) page 
 - ✅ **Built for the WAN link** - Agents drop unwanted metric families before they cross it. They also fail over across
   an ordered list of proxies, and go back to a recovered primary when they next reconnect
 - ✅ **Inside your app, if you want** - The agent can run inside a JVM app, by hand or through the Ktor plugin or the
-  Spring Boot starter. It reads the app's metrics registry in-process, so the app needs no `/metrics` endpoint, and
-  takes its settings in code, so an app on a cloud platform needs no secret files
+  Spring Boot starter, or inside a Go program. It reads the app's metrics registry in-process, so the app needs no
+  `/metrics` endpoint, and takes its settings in code, so an app on a cloud platform needs no secret files
 
 
 ## 🚀 Quick Start
@@ -284,8 +284,8 @@ config for each common setup, which the [Example Configs](https://prometheus-pro
 
 ## 🧩 Embedding the Agent
 
-An app on the JVM can run the agent inside itself, with no agent process to deploy, and serve its metrics to the
-proxy in-process, with no metrics port to open. The library is on Maven Central:
+An app on the JVM can run the agent in-process, with no separate agent to deploy, and serve its metrics to the proxy
+with no metrics port to open. The library is on Maven Central:
 
 ```kotlin
 // build.gradle.kts
@@ -319,6 +319,29 @@ an app written in Kotlin compiles with Kotlin 2.4 or later. The docs site's
 [Embedded Agent](https://prometheus-proxy.com/embedded-agent/) page covers the rest, from Java and settings in code to
 stopping the agent with the app, and the [Ktor](demos/ktor), [Spring Boot](demos/spring-boot), and
 [Plain Kotlin](demos/plain-kotlin) demos each run an app with the agent inside it.
+
+### In a Go Program
+
+A Go program embeds a smaller agent, a separate [Go module](go) that serves the program's metrics handler:
+
+```bash
+go get github.com/pambrose/prometheus-proxy/go/agent
+```
+
+```go
+a, err := agent.New(agent.Config{
+	Name:    "orders",
+	Proxies: []string{"proxy.example.com:50051"},
+	Paths:   []agent.Path{{Path: "orders_metrics", Handler: promhttp.Handler()}},
+})
+if err != nil {
+	log.Fatal(err)
+}
+go a.Run(ctx)
+```
+
+Prometheus then scrapes `/orders_metrics` on the proxy. The module is v0, so its API may still change. The docs site's
+[Go Agent](https://prometheus-proxy.com/go-agent/) page has its settings, and what the JVM agent has that it leaves out.
 
 ## 📖 Documentation
 
@@ -371,10 +394,11 @@ its [llms.txt](https://prometheus-proxy.com/llms.txt) links. Where to find each 
 - [Upgrading](https://prometheus-proxy.com/upgrading/): what each release changes, and what a proxy restart interrupts
 - [Troubleshooting](https://prometheus-proxy.com/troubleshooting/): common failures, how to confirm each, and the fix
 
-**JVM Embed**
+**Embed**
 
 - [Embedded Agent](https://prometheus-proxy.com/embedded-agent/), [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/),
-  and [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/): running the agent in an app
+  and [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/): running the agent in a JVM app
+- [Go Agent](https://prometheus-proxy.com/go-agent/): running a smaller agent in a Go program
 - [Embedded Agent API](https://prometheus-proxy.com/embedded-api/),
   [Debugging an Embedded Agent](https://prometheus-proxy.com/embedded-debugging/), and
   [Upgrading an Embedded Agent](https://prometheus-proxy.com/embedded-upgrading/)

@@ -235,7 +235,7 @@ Responding at http://0.0.0.0:8080
 All Proxy services healthy
 ```
 
-Embedding the agent in a JVM app? The proxy is all you need from this page: go back to your [JVM Embed](embed/index.md)
+Embedding the agent in your app? The proxy is all you need from this page: go back to your [Embed](embed/index.md)
 guide, whose agent takes the place of step 3's.
 
 ## 3. Start the Agent { #start-the-agent }
@@ -653,8 +653,9 @@ Scrape now, and links from each path into other tools, such as Grafana.
 
     A checklist for running it for real, with the Docker and Kubernetes pages for each.
 
-- [Embed the agent](embedded-agent.md)
+- [Embed the agent](embed/index.md)
 
-    Run the agent inside a JVM app, by hand or through the Ktor plugin or the Spring Boot starter.
+    Run the agent inside a JVM app, by hand or through the Ktor plugin or the Spring Boot starter, or inside a Go
+    program.
 
 </div>

@@ -10,7 +10,8 @@
         coverage coverage-html coverage-xml coverage-log coverage-verify \
         coverage-open coverage-packages coverage-clean reports site-version gh-docs \
         gh-status tsconfig distro docker-push docker-verify homebrew-formulae release release-check _confirm-release \
-        release-tag tree depends lint detekt detekt-baseline \
+        go-release go-release-check _confirm-go-release _check-release-checkout _check-release-tag _check-ci-jobs \
+        _tag-head release-tag tree depends lint detekt detekt-baseline \
         versions versions-all kdocs clean-site check-site upgrade-site build-site site readme-diagram \
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
         upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
@@ -150,6 +151,10 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 # proto with this protoc, downloaded under build/ when it's missing. The SHA-256s are the release's zips', as GitHub
 # gives them; a download that doesn't match is refused. Update them together with PROTOC_VERSION, then run go-proto.
 GO_DIR := go
+# The module go-release publishes, and the CI job that must have passed for its commit, which runs go-check and
+# go-conformance.
+GO_MODULE := github.com/pambrose/prometheus-proxy/go
+GO_RELEASE_REQUIRED_JOBS := ci.yml/go
 PROTOC_VERSION := 36.2
 PROTOC_SHA256_osx-universal_binary := 83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b
 PROTOC_SHA256_linux-x86_64 := 121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
@@ -407,7 +412,7 @@ go-check: _go _protoc  ## Check the Go agent: its format, vet, its tests with th
 	@unformatted=$$(gofmt -l $(GO_DIR)); \
 	[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(GO_DIR); it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
 	cd $(GO_DIR) && go mod tidy -diff && go vet ./... && go test -race ./...
-	cd $(GO_DIR)/examples && go mod tidy -diff && go vet ./...
+	cd $(GO_DIR)/examples && go mod tidy -diff && go vet ./... && go test -race ./...
 	$(GO_DIR)/internal/pb/generate.sh $(PROTOC) build/go/pb
 	@diff -I '^//[[:space:]]*protoc' $(GO_DIR)/internal/pb/proxy_service.pb.go build/go/pb/proxy_service.pb.go >/dev/null \
 		|| { echo "Error: the Go agent's messages aren't those of the proxy's proto; run make go-proto" >&2; exit 1; }
@@ -859,20 +864,12 @@ docker-verify: _require-version  ## Check both published VERSION images carry ev
 release-check: _require-version _check-gpg-env _check-maven-central-env _check-demos-pull-release  ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
-	@test -z "$$(git status --porcelain)" \
-		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
-	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
-		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
-	@git fetch -q origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
-		&& [ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
-		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-release-checkout
 	@git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD \
 		|| { echo "ERROR: origin/$(RELEASED_BRANCH) has commits HEAD lacks, so it can't fast-forward to the release;" \
 			"merge it into $(RELEASE_BRANCH) first" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _check-changelogs _check-version-files
-	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
-	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
-		|| { echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-release-tag TAG='$(VERSION)'
 	@docker info >/dev/null 2>&1 \
 		|| { echo "ERROR: Docker isn't running; the container tests and docker-push need it" >&2; exit 1; }
 	@test -n "$(LAKE)" \
@@ -883,18 +880,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 	[ -n "$$runs" ] || { echo "ERROR: no CI checks have run for HEAD" >&2; exit 1; }; \
 	failed=$$(echo "$$runs" | grep -Ev '^completed (success|skipped|neutral) ' | sed 's/^/  /'); \
 	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }
-	@wfruns=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$$(git rev-parse HEAD)&per_page=100" \
-		--jq '.workflow_runs[] | "\(.id) \(.path | sub(".*/"; ""))"') \
-		|| { echo "ERROR: could not read HEAD's workflow runs from GitHub; is gh logged in?" >&2; exit 1; }; \
-	jobs=$$(echo "$$wfruns" | while read -r id wf; do \
-			[ -n "$$id" ] || continue; \
-			gh api "repos/{owner}/{repo}/actions/runs/$$id/jobs?per_page=100" \
-				--jq ".jobs[] | \"$$wf/\(.name) \(.conclusion)\"" || exit 1; \
-		done) \
-		|| { echo "ERROR: could not read the jobs of HEAD's workflow runs from GitHub" >&2; exit 1; }; \
-	missing=$$(echo '$(RELEASE_REQUIRED_JOBS)' | tr ';' '\n' | sed 's/^ *//' | while read -r job; do \
-		echo "$$jobs" | grep -qFx "$$job success" || echo "  $$job"; done); \
-	[ -z "$$missing" ] || { printf 'ERROR: required CI jobs have not passed for HEAD:\n%s\n' "$$missing" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='$(RELEASE_REQUIRED_JOBS)'
 	@for a in $(MAVEN_ARTIFACTS); do \
 		! curl -fsI "$(MAVEN_CENTRAL_URL)/$$a/$(VERSION)/$$a-$(VERSION).pom" >/dev/null 2>&1 \
 			|| { echo "ERROR: com.pambrose:$$a:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }; \
@@ -905,6 +891,40 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 	done
 	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
 
+# Fails unless the checkout is a clean RELEASE_BRANCH that is what origin has.
+_check-release-checkout:
+	@test -z "$$(git status --porcelain)" \
+		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
+	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
+		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
+	@git fetch -q origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
+		&& [ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
+		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
+
+# Fails when TAG is on another commit than HEAD. One on HEAD is that of a release that stopped partway.
+_check-release-tag:
+	@tagged=$$(git rev-parse -q --verify "refs/tags/$(TAG)^{commit}"); \
+	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
+		|| { echo "ERROR: tag $(TAG) points at another commit" >&2; exit 1; }
+
+# Fails unless each of REQUIRED_JOBS, a list as RELEASE_REQUIRED_JOBS is, has run for HEAD and passed.
+_check-ci-jobs:
+	@wfruns=$$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$$(git rev-parse HEAD)&per_page=100" \
+		--jq '.workflow_runs[] | "\(.id) \(.path | sub(".*/"; ""))"') \
+		|| { echo "ERROR: could not read HEAD's workflow runs from GitHub; is gh logged in?" >&2; exit 1; }; \
+	jobs=$$(echo "$$wfruns" | while read -r id wf; do \
+			[ -n "$$id" ] || continue; \
+			gh api "repos/{owner}/{repo}/actions/runs/$$id/jobs?per_page=100" \
+				--jq ".jobs[] | \"$$wf/\(.name) \(.conclusion)\"" || exit 1; \
+		done) \
+		|| { echo "ERROR: could not read the jobs of HEAD's workflow runs from GitHub" >&2; exit 1; }; \
+	missing=$$(echo '$(REQUIRED_JOBS)' | tr ';' '\n' | sed 's/^ *//' | while read -r job; do \
+		echo "$$jobs" | grep -qFx "$$job success" || echo "  $$job"; done); \
+	[ -z "$$missing" ] || { printf 'ERROR: required CI jobs have not passed for HEAD:\n%s\n' "$$missing" >&2; exit 1; }
+
+# A recipe line that stops a release unless its user answers y.
+ask_to_continue = @printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
+
 _confirm-release:
 	@echo "About to publish $(VERSION). A Maven Central release can't be removed."
 	@label="  Maven Central:"; for a in $(MAVEN_ARTIFACTS); do \
@@ -912,7 +932,7 @@ _confirm-release:
 	done
 	@echo "  Docker Hub:    $(IMAGE_PREFIX)-proxy and $(IMAGE_PREFIX)-agent, tagged $(VERSION) and latest"
 	@echo "                 for $(PLATFORMS)"
-	@printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
+	$(ask_to_continue)
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check, the
 # full test suite (whose container tests build the images and scrape through them), and the release build. Steps 4-8 of
@@ -1069,14 +1089,43 @@ github-release-notes: _require-version  ## Print the notes github-release gives 
 # `git clone --branch VERSION` commands need the tag. A tag already on HEAD, from a release that stopped partway, is
 # pushed again; one on another commit fails, as release-check does.
 release-tag: _require-version  ## Tag HEAD as VERSION and push the tag (make release runs it before deploying the docs)
-	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
-	if [ -z "$$tagged" ]; then \
-		git tag "$(VERSION)" || exit 1; \
-	elif [ "$$tagged" != "$$(git rev-parse HEAD)" ]; then \
-		echo "ERROR: tag $(VERSION) points at another commit" >&2; exit 1; \
-	fi; \
-	git push --quiet origin "refs/tags/$(VERSION)" \
-		&& echo "Tagged $$(git rev-parse --short HEAD) as $(VERSION) and pushed the tag"
+	@$(MAKE) --no-print-directory _tag-head TAG='$(VERSION)'
+
+# Tags HEAD as TAG, unless it has the tag already, and pushes the tag.
+_tag-head: _check-release-tag
+	@git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null || git tag "$(TAG)"
+	@git push --quiet origin "refs/tags/$(TAG)" \
+		&& echo "Tagged $$(git rev-parse --short HEAD) as $(TAG) and pushed the tag"
+
+# The Go agent's release, apart from the proxy's (docs/RELEASE.md's The Go Agent). A tag, go/v<version>, is all it
+# takes, and once it's pushed the version can't be changed or taken back. Like release-check, this publishes nothing: it
+# fails unless the checkout is what origin's RELEASE_BRANCH has, and CI's go job passed for that commit. From v2 on, a
+# version needs a module path that ends in it, so this takes only v0 and v1. It never asks Go's module proxy for the
+# version, which remembers one it couldn't find for up to 30 minutes.
+go-release-check: _go  ## Fail unless this checkout is fit to publish the Go agent as GO_VERSION
+	@echo '$(GO_VERSION)' | grep -Eqx 'v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' \
+		|| { echo "ERROR: GO_VERSION must be a version such as v0.1.0, not '$(GO_VERSION)'" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-release-checkout
+	@git fetch -q origin 'refs/tags/go/v*:refs/tags/go/v*' \
+		|| { echo "ERROR: could not fetch the Go agent's tags from origin" >&2; exit 1; }
+	@$(MAKE) --no-print-directory _check-release-tag TAG='go/$(GO_VERSION)'
+	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='$(GO_RELEASE_REQUIRED_JOBS)'
+	@echo "Ready to release the Go agent $(GO_VERSION) from $$(git rev-parse --short HEAD)"
+
+_confirm-go-release:
+	@last=$$(git tag --list 'go/v*' --sort=-version:refname | head -1); \
+	echo "About to publish $(GO_MODULE) $(GO_VERSION) (the last tag: $${last:-none}). A Go version can't be removed."
+	$(ask_to_continue)
+
+# The last step has Go's module proxy fetch the version, so go get finds it and pkg.go.dev lists it.
+go-release:  ## Check and publish the Go agent as GO_VERSION, by pushing its go/v<version> tag (asks first)
+	$(MAKE) go-release-check
+	@$(MAKE) --no-print-directory _confirm-go-release
+	$(MAKE) _tag-head TAG='go/$(GO_VERSION)'
+	@GOPROXY=https://proxy.golang.org go list -m $(GO_MODULE)@$(GO_VERSION) \
+		|| { echo "ERROR: the tag is pushed, but Go's module proxy didn't give the version; ask it again with" >&2; \
+			echo "  GOPROXY=https://proxy.golang.org go list -m $(GO_MODULE)@$(GO_VERSION)" >&2; exit 1; }
+	@echo "Published the Go agent $(GO_VERSION): https://pkg.go.dev/$(GO_MODULE)/agent@$(GO_VERSION)"
 
 # Step 8 of docs/RELEASE.md, once the release is tagged and on GitHub: fast-forwards master, which GitHub shows
 # visitors, to the release, before gh-docs deploys the site from it. The push is never forced, so a master that moved

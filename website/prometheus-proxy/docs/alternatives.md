@@ -41,7 +41,7 @@ The table calls PushProx's client an agent, the part it plays.
 | **Prometheus's targets** | The proxy's paths, so `instance` is the proxy's address unless you relabel it, for example from the [discovery labels](service-discovery.md#labels) | The real hosts, through each job's `proxy_url`, so targets and `instance` labels stay as they are |
 | **What one agent scrapes** | Any URL it can reach, so one agent can serve a whole network segment | One host name, its `--fqdn`, on any port, so each host runs a client |
 | **Per-target setup** | A path for each target, in the agent's config or [watched file](configuration/agent.md#dynamic-target-discovery) | None: Prometheus names the targets, as without a proxy |
-| **Inside a JVM app** | [Runs in the app](embedded-agent.md) and reads its metrics registry in-process, so the app needs no `/metrics` endpoint | No |
+| **Inside your app** | Runs in a [JVM app](embedded-agent.md) or a [Go program](go-agent.md) and reads its metrics in-process, so the app needs no `/metrics` endpoint | No |
 | **TLS** | TLS and mutual TLS on the agent port, with certificates from files or PEM text ([TLS Setup](security/tls.md)) | The proxy serves plain HTTP; the client can present a certificate |
 | **Prometheus to the proxy** | Plain HTTP with no authentication, so keep the port to Prometheus ([Scrape Port Access](security/index.md#scrape-port-access)) | Plain HTTP with no authentication |
 | **Agent authentication** | [Per-agent identities](security/index.md#per-agent-identities-and-path-authorization), each allowed only the paths its globs match | None; its README suggests a reverse proxy in front |
@@ -53,7 +53,7 @@ The table calls PushProx's client an agent, the part it plays.
 | **Networks in between** | HTTP/2 end to end, as through [nginx](advanced.md#nginx-reverse-proxy), a cloud load balancer, or [an HTTP proxy's tunnel](configuration/agent.md#going-out-through-an-http-proxy), which `HTTPS_PROXY` names; keepalives hold a quiet stream open | Plain HTTP, through anything; the client honors `HTTP_PROXY` and `HTTPS_PROXY` |
 | **Target discovery** | An [HTTP SD endpoint](service-discovery.md) with each path's labels, and agents that add and drop paths from a [watched file](configuration/agent.md#dynamic-target-discovery) | `/clients`, a list of its clients that Prometheus's `http_sd_configs` reads, without labels |
 | **Visibility** | [Dashboards](dashboards/index.md), a [screens page](screens-page.md), [metrics](monitoring.md) and Grafana dashboards, and [Zipkin tracing](advanced.md#zipkin-tracing) | A few metrics on each side |
-| **Runtime** | Java 17 or later, or the Docker images and [Helm charts](kubernetes.md) | Small Go binaries |
+| **Runtime** | Java 17 or later, or the Docker images and [Helm charts](kubernetes.md); an agent [in a Go program](go-agent.md) needs neither | Small Go binaries |
 
 ### Choosing between Them
 
@@ -70,7 +70,7 @@ Prometheus Proxy fits well when:
 
 - The link crosses a network you don't trust, and each agent needs mutual TLS and its own identity.
 - One agent should serve a whole network segment rather than one host.
-- JVM apps have no metrics port, and the agent can run inside them.
+- JVM apps or Go programs have no metrics port, and the agent can run inside them.
 - Scrapes need failover across proxies, or redundant agents.
 - Many teams share one proxy, or you want to see in a dashboard which agent serves what.
 
@@ -81,7 +81,7 @@ What Prometheus Proxy costs:
 - **Each target needs a path.** It's listed in the agent's config or watched file, so Prometheus's own service
   discovery, of a cloud API, Consul, or DNS, can't name the targets behind an agent, as it can through PushProx or a
   tunnel.
-- **A JVM's memory and startup time,** where PushProx's binaries are small.
+- **A JVM's memory and startup time,** for the proxy and a standalone agent, where PushProx's binaries are small.
 - **HTTP/2 end to end.** PushProx's plain HTTP gets through more middleboxes.
 
 ## Tunnels

@@ -211,6 +211,34 @@ merged to `master`, `make gh-docs` deploys it.
     with-skill failure got wrong as a follow-up for the skill or the docs. A full pass costs about $13 at list price;
     `MAX_COST` caps it (`docs/llm-evals.md` has the options).
 
+## The Go Agent
+
+The Go agent (`go/`) is versioned apart from the proxy, and `make release` doesn't publish it. A tag, `go/v<version>`,
+does, which `make go-release` makes and pushes from a clean, up-to-date `develop` checkout:
+
+```bash
+make go-release GO_VERSION=v0.1.0
+```
+
+It first runs `make go-release-check`, which publishes nothing, and fails unless:
+
+- `GO_VERSION` is a release version of v0 or v1, as `v0.1.0`; v2 would need another module path;
+- the checkout is `origin`'s `develop` (`RELEASE_BRANCH`), with no change of its own;
+- no other commit has the version's tag, here or on `origin`;
+- CI's `go` job, which runs `make go-check` and `make go-conformance`, passed for the commit itself, not only for the
+  pull request that brought it.
+
+It then asks before it pushes the tag, and has Go's module proxy fetch the version, so `go get` finds it and pkg.go.dev
+lists it. If that last step fails, the version is published all the same: run the `go list` command it prints. Don't ask
+for a version, with `go get` or `go list`, before its tag is pushed: the module proxy remembers one it couldn't find for
+up to 30 minutes.
+
+- A version is permanent: the module proxy keeps it, whatever becomes of its tag. Fix a bad one with a new version,
+  whose `go.mod` retracts it.
+- While the module is v0, a change to its API raises the minor version, and any other the patch.
+- Don't create a GitHub release for the tag: it could take **Latest** from the proxy's.
+- The docs site's Go Agent page, like every page, goes live only with the proxy's next release.
+
 ## Hotfixes
 
 A fix the last release can't wait for goes to `master`, since `develop` holds work the release doesn't have:

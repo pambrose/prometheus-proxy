@@ -55,8 +55,8 @@ properties; `config/config.conf`; the publishing-release skill
 pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
-and test, both subprojects' and the Go agent's (`go`) included, and of the docs site's snippet files beside the test
-sources. An edit to any of them reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
+and test, both subprojects' and the Go agent's (`go`, with its `README.md` and `go.mod`) included, and of the docs site's
+snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
@@ -1994,6 +1994,16 @@ These support helpers also live here (not test classes themselves):
   fails the target after three tries and leaves the draft unpublished; and a published release is only checked, failing
   on a file that isn't this build's or a signature that isn't the release key's. The stub runs `gh`'s `--jq` filters
   with `jq`
+- **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes, and
+  `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every `go
+  get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version is the
+  module's; and the settings, defaults, variables, limits, and log lines of the Go Agent page, and of the skill's
+  `references/go.md`, are the agent's
+- **GoReleaseTest** — `make go-release`, run in a clone of a repository made for it, against a stub `gh` that gives CI's
+  jobs and a stub `go` that answers for Go's module proxy: it tags HEAD, pushes the tag, and only then asks the module
+  proxy for the version; it publishes nothing without a yes, nor a malformed version, a commit the `go` job hasn't
+  passed for, a checkout that isn't `origin`'s `develop` as it is, or a version `origin` has on another commit; and a
+  run the module proxy failed can be finished. `make release-tag`, which tags as it does, never moves a tag
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to
@@ -2919,6 +2929,8 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   or answers with too much fails only its scrape
 - **result_test.go** — which form a body is sent in, and the chunks' counts and checksums
 - **pb_test.go** — that a program can link messages with the names of the proxy's proto's
+- **examples/docs/docs_test.go** — the code the docs show, in the examples' module, since it uses the Prometheus client:
+  that each example's settings are ones the agent takes. `GoAgentDocsTest` checks the docs' copies of it
 
 ### LLM Eval Check (`evals/`)
 

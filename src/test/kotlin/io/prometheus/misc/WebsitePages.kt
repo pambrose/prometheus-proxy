@@ -4,7 +4,8 @@ import java.io.File
 
 // The docs site's pages, and the plugin's skill, llms.txt, and the Using a Coding Agent page's block for an app's
 // AGENTS.md, which a user's coding agent reads as a reader reads the pages, for the specs that check the metric names,
-// config keys, and defaults their prose gives; and the links to the pages.
+// config keys, and defaults their prose gives; the links to the pages; and a Markdown file's code blocks, and the
+// snippets they show.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
   const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
@@ -30,6 +31,24 @@ internal object WebsitePages {
     Regex("""^[ \t]*```.*?^[ \t]*```""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
   private val INLINE_CODE = Regex("""`([^`]+)`""")
 
+  private const val FENCE = "```"
+  private val OPENING_FENCE = Regex("""( *)```(\w*).*""")
+
+  // Where a snippet's file is found, as zensical.toml's pymdownx.snippets base_path has it.
+  private val SNIPPET_BASES: List<String> = ["src/test/kotlin/website", "src/test/java/website", "."]
+
+  // The comment that names a code block's snippet: <!-- snippet: GettingStarted.txt:quick-start-agent -->
+  private val SNIPPET_COMMENT = Regex("""<!-- snippet: (\S+:[a-z0-9-]+) -->""")
+  private val SECTION_MARKER = Regex("""--8<-- \[(start|end):""")
+
+  // A fenced code block of a Markdown file, with the snippet the comment on the line above it names, if any.
+  class CodeBlock(
+    val location: String,
+    val language: String,
+    val source: String?,
+    val code: String,
+  )
+
   // Each page without its fenced code blocks, keyed by the page's path under the docs directory, then each of the
   // skill's files, llms.txt, and the coding agent block, keyed by its path in the repository.
   val prose: Map<String, String> by lazy {
@@ -47,14 +66,44 @@ internal object WebsitePages {
   // The text of [file], a Markdown one, without its fenced code blocks.
   fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
 
-  // The block the Using a Coding Agent page gives for an app's AGENTS.md, as the page includes it: the lines of its
-  // snippet section, without the section's markers.
+  // The block the Using a Coding Agent page gives for an app's AGENTS.md, as the page includes it.
   val codingAgentBlock: String by lazy {
-    val lines = File(CODING_AGENT_BLOCK).readLines()
-    val start = lines.indexOfFirst { "--8<-- [start:$CODING_AGENT_SECTION]" in it }
-    val end = lines.indexOfFirst { "--8<-- [end:$CODING_AGENT_SECTION]" in it }
-    require(start in 0..<end) { "No section $CODING_AGENT_SECTION in $CODING_AGENT_BLOCK" }
-    lines.subList(start + 1, end).joinToString("\n")
+    val source = "$CODING_AGENT_BLOCK:$CODING_AGENT_SECTION"
+    requireNotNull(snippet(source)) { "No snippet $source" }
+  }
+
+  // Each fenced code block in [file], at any indent, as a list item's is, its lines without the fence's indent: read
+  // only unindented, a block in a list item went unchecked.
+  fun codeBlocks(file: File): List<CodeBlock> {
+    val lines = file.readLines()
+    val blocks = mutableListOf<CodeBlock>()
+    var index = 0
+    while (index < lines.size) {
+      val fence = OPENING_FENCE.matchEntire(lines[index])
+      if (fence != null) {
+        val (indent, language) = fence.destructured
+        val end = (index + 1 until lines.size).firstOrNull { lines[it] == indent + FENCE } ?: lines.size
+        val source = lines.getOrNull(index - 1)?.let { SNIPPET_COMMENT.matchEntire(it.trim())?.groupValues?.get(1) }
+        val code = lines.subList(index + 1, end).joinToString("\n") { it.removePrefix(indent) }
+        blocks += CodeBlock("${file.invariantSeparatorsPath}:${index + 1}", language, source, code)
+        index = end
+      }
+      index++
+    }
+    return blocks
+  }
+
+  // The section a snippet names, file:section, as the docs site resolves it: the lines between its start and end
+  // markers, without the markers of the sections inside it. The file is found from the snippet base paths, in order.
+  fun snippet(source: String): String? {
+    val path = source.substringBeforeLast(':')
+    val section = source.substringAfterLast(':')
+    val file = SNIPPET_BASES.map { File(it, path) }.firstOrNull { it.isFile } ?: return null
+    val lines = file.readLines()
+    val start = lines.indexOfFirst { "--8<-- [start:$section]" in it }
+    val end = lines.indexOfFirst { "--8<-- [end:$section]" in it }
+    if (start < 0 || end < start) return null
+    return lines.subList(start + 1, end).filterNot { SECTION_MARKER.containsMatchIn(it) }.joinToString("\n")
   }
 
   // The skill's Markdown files: its SKILL.md and the references it reads as it needs them.

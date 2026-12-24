@@ -117,9 +117,10 @@ its target URL, and how its recent scrapes went.
   they cross it. They also [fail over](production.md#high-availability) across an ordered list of proxies, and go back
   to a recovered primary when they next reconnect.
 - **Inside your app, if you want.** The agent can [run inside a JVM app](embedded-agent.md), by hand or through the
-  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md). It reads the app's metrics
-  registry [in-process](embedded-agent.md#metrics-served-in-process), so the app needs no `/metrics` endpoint, and
-  takes its settings in code, so an app on a [cloud platform](cloud-platforms.md) needs no secret files.
+  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md), or inside a
+  [Go program](go-agent.md). It reads the app's metrics registry
+  [in-process](embedded-agent.md#metrics-served-in-process), so the app needs no `/metrics` endpoint, and takes its
+  settings in code, so an app on a [cloud platform](cloud-platforms.md) needs no secret files.
 
 ## Next Steps
 
@@ -136,7 +137,7 @@ its target URL, and how its recent scrapes went.
     the Basics Demo; the Demos page lists six more: a simulated WAN, nginx, Kubernetes, and three apps that embed the
     agent.
 
-- [Embed the agent in a JVM app](embed/index.md)
+- [Embed the agent in a JVM or Go app](embed/index.md)
 
     Run the agent inside your app, set up in code or by the Ktor plugin or the Spring Boot starter. It reads the
     app's metrics registry in-process, so the app needs no `/metrics` endpoint.
