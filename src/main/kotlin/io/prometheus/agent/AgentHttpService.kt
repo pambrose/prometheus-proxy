@@ -802,21 +802,23 @@ internal class AgentHttpService(
     ): String = if (request.protobuf && filter == null) request.accept else textOnlyAccept(request.accept)
 
     /**
-     * [accept], a scrape's `Accept` header, without the protobuf media type, for a scrape whose body has to be text
-     * (see [targetAccept]), so the target answers in one of the text formats left. Empty when nothing else was offered,
-     * in which case no `Accept` header is sent and the target uses its default.
+     * What [accept], a scrape's `Accept` header, asks for that a target answers in text, for a scrape whose body has to
+     * be (see [targetAccept]): its entries for the text formats, and for any type, which gets a target's default. Empty
+     * when it has none, in which case no `Accept` header is sent and the target uses its default.
      *
-     * Any client that reaches the proxy writes the header, and a target may read it loosely: the Prometheus Java client
-     * looks for the type anywhere in it. So every entry that names protobuf goes, in a parameter too, and none is left
-     * for a target to answer in protobuf, past the path's filter.
+     * Any client that reaches the proxy writes the header, so the entries to keep are named, not protobuf's to drop:
+     * Spring Boot answers a wildcard for `application` types in protobuf. An entry that names protobuf in a parameter
+     * goes too, since the Prometheus Java client looks for the type anywhere in the header.
      */
     internal fun textOnlyAccept(accept: String): String =
       accept.split(',')
-        .filterNot { it.contains(PROTOBUF, ignoreCase = true) }
-        .joinToString(",") { it.trim() }
+        .map { it.trim() }
+        .filter { Exposition.isTextContentType(it) || it.substringBefore(';').trim() == ANY_TYPE }
+        .filterNot { it.contains("protobuf", ignoreCase = true) }
+        .joinToString(",")
 
-    // What names the protobuf format in an Accept entry, however the rest of its media type is written
-    private const val PROTOBUF = "protobuf"
+    // The media type of an Accept entry that takes any
+    private const val ANY_TYPE = "*/*"
 
     // The content type of a source that names none: the Prometheus text format, which a scrape always accepts.
     private const val TEXT_FORMAT = "text/plain; version=0.0.4; charset=utf-8"

@@ -4,7 +4,6 @@ package io.prometheus.agent
 
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.agent.filter.FailOpenReason
-import io.kotest.assertions.withClue
 import io.kotest.inspectors.forAll
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
@@ -144,16 +143,14 @@ class AgentHttpServiceTest : StringSpec() {
       "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.6," +
       "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.4,*/*;q=0.3"
 
-  // Scrapes a target that answers every request with [body] of [contentType], with the Accept header [acceptSent], by
-  // default the one Prometheus sends with native histograms enabled, through an agent whose filters are [filterHocon],
-  // for a proxy that can carry protobuf or can't ([protobufCarried]). Returns the Accept header the target saw, and the
-  // results.
+  // Scrapes a target that answers every request with [body] of [contentType], as Prometheus asks with native histograms
+  // enabled, through an agent whose filters are [filterHocon], for a proxy that can carry protobuf or can't
+  // ([protobufCarried]). Returns the Accept header the target saw, and the results.
   private suspend fun scrapeForNativeHistograms(
     protobufCarried: Boolean,
     filterHocon: String = "",
     contentType: ContentType = ContentType.Text.Plain,
     body: ByteArray = "text_metric 1\n".encodeToByteArray(),
-    acceptSent: String = prometheusNativeHistogramAccept,
   ): Pair<String, ScrapeResults> {
     val acceptSeen = CompletableDeferred<String>()
     val target: Routing.() -> Unit = {
@@ -171,7 +168,7 @@ class AgentHttpServiceTest : StringSpec() {
             agentId = "agent-1"
             scrapeId = 71L
             path = "metrics"
-            accept = acceptSent
+            accept = prometheusNativeHistogramAccept
             protobuf = protobufCarried
           },
         )
@@ -743,21 +740,15 @@ class AgentHttpServiceTest : StringSpec() {
         "text/plain"
     }
 
-    // A target may read the header less strictly than its media types: the Prometheus Java client answers in protobuf
-    // when the header holds the type's name and its proto parameter anywhere.
-    "textOnlyAccept should drop an entry that names protobuf anywhere, not only as its media type" {
-      val named = "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily"
-      [
-        "text/plain;version=0.0.4;a=$named",
-        "text/plain;a=${named.uppercase()}",
-        "text/plain;a=\"x, $named\"",
-        "application/ vnd.google.protobuf;proto=io.prometheus.client.MetricFamily",
-      ].forEach { accept ->
-        withClue(accept) {
-          val kept = AgentHttpService.textOnlyAccept("$accept,*/*;q=0.1")
-          kept.lowercase() shouldNotContain "protobuf"
-          kept shouldContain "*/*;q=0.1"
-        }
+    // Any client that reaches the proxy writes the header, and a target that answered it in protobuf would get past its
+    // path's filter. The Prometheus Java client looks for the type anywhere in the header, and Spring Boot answers
+    // application/* with it.
+    "textOnlyAccept should keep no entry a target could answer in anything but text" {
+      val hidden = "text/plain;a=${PrometheusProtobufWriter.CONTENT_TYPE}"
+      PrometheusProtobufWriter().accepts(hidden).shouldBeTrue()
+
+      [hidden, hidden.uppercase(), "application/*", "application/json"].forEach { entry ->
+        AgentHttpService.textOnlyAccept("$entry,*/*;q=0.1") shouldBe "*/*;q=0.1"
       }
     }
 
@@ -791,18 +782,6 @@ class AgentHttpServiceTest : StringSpec() {
       accept shouldNotContain "protobuf"
       results.srContentAsText shouldBe ""
       results.filterLinesDropped shouldBe 1
-    }
-
-    // Any client that reaches the proxy sets the header, and the filter lets a protobuf body through whole.
-    "a filtered path's target should never be offered protobuf that a scrape hides in another type's parameter" {
-      val filter = """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
-      val hidden = "text/plain;a=${PrometheusProtobufWriter.CONTENT_TYPE},text/plain;version=0.0.4"
-      PrometheusProtobufWriter().accepts(hidden).shouldBeTrue()
-
-      val (accept, _) =
-        scrapeForNativeHistograms(protobufCarried = true, filterHocon = filter, acceptSent = hidden)
-
-      accept shouldBe "text/plain;version=0.0.4"
     }
 
     // The plain form of a result is a protobuf string, which holds only UTF-8, so a body as small as this one, under

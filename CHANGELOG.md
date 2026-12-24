@@ -36,10 +36,11 @@ All notable changes to this project are documented in this file.
   merge took any body ending in those characters for OpenMetrics, cut them off, and ended the text-format response with
   an `# EOF` line. Only a last line that is `# EOF` alone ends a body now, for the merge, the choice of the format it
   serves, and Scrape now's summary, which listed `# EOF` for such a body
-- A scrape can't have a filtered path's target answer in protobuf, which the filter can't read and lets through whole:
-  the agent took protobuf out of the scrape's `Accept` header only as an entry's media type, and the Prometheus Java
-  client looks for it anywhere in the header, so one hidden in another type's parameter got every family the path's
-  filter denies. Prometheus never sends such a header. The agent now drops every entry that names protobuf
+- A scrape's `Accept` header can't get its target's answer past the path's metric filter, which can't read protobuf and
+  lets it through whole. The agent took protobuf out of the header only as an entry's media type, so the Prometheus Java
+  client, which looks for the type anywhere in the header, still found it in another type's parameter, and Spring Boot
+  still answered `application/*` with it, denied families included. Prometheus never sends such a header. The agent now
+  asks a filtered path's target for the text formats alone, and its default
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
