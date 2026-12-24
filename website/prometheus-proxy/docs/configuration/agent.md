@@ -438,12 +438,34 @@ loaded as the agent starts, so a missing file or a wrong password fails the agen
 | [`agent.chunkContentSizeKbs`](../cli-reference.md#agent.chunkContentSizeKbs)<br>`--chunk`<br>`CHUNK_CONTENT_SIZE_KBS` | 32      | Gzipped result chunked at this size; at most 4032                                                                                                                                         |
 | [`agent.minGzipSizeBytes`](../cli-reference.md#agent.minGzipSizeBytes)<br>`--gzip`<br>`MIN_GZIP_SIZE_BYTES`           | 512     | Gzip-compressed above this; at most 4128768                                                                                                                                               |
 
-!!! note "Text exposition formats only"
+### Native Histograms
 
-    The agent and proxy carry a scrape as text, so the agent asks targets only for the text and
-    OpenMetrics formats: it drops the protobuf entry from the `Accept` header Prometheus sends. With
-    native histograms enabled, Prometheus asks for protobuf first; through the proxy it receives the
-    text format instead, and native histograms aren't available. Classic histograms are unaffected.
+Prometheus reads native histograms only in its protobuf format, which it asks for when a scrape job sets
+`scrape_native_histograms: true`. The agent and the proxy carry that format from releases after 4.11.0, with nothing
+to set on either:
+
+```yaml
+scrape_configs:
+  - job_name: "api"
+    metrics_path: "/api_metrics"
+    scrape_native_histograms: true
+    # Keeps the classic _bucket series of a histogram that has both forms
+    always_scrape_classic_histograms: true
+    static_configs:
+      - targets: ["proxy.example.org:8080"]
+```
+
+As when it scrapes a target directly, Prometheus stores only the native form of a histogram that has both. Leave
+`always_scrape_classic_histograms` out once no query, rule, alert, or dashboard reads the `_bucket` series.
+
+The agent asks a target for text, whatever the job asks for, so Prometheus gets classic histograms, when:
+
+- The path has a [metric filter](#metric-filtering), which reads only text.
+- The path is [consolidated](../advanced.md#consolidated-mode), since its agents have to answer in one format.
+- The agent or the proxy is 4.11.0 or older.
+
+A path the agent serves in-process, from a [`PrometheusRegistry`](../embedded-agent.md), gives the native histograms the
+app records in it.
 
 ## Metric Filtering
 
@@ -541,7 +563,8 @@ of its series missing.
 
 !!! note "Fails open on payloads it can't safely filter"
 
-    A body with a `Content-Type` that isn't text, such as protobuf or an HTML error page, passes through
+    The agent asks a filtered path's target for text, so its [native histograms](#native-histograms) arrive as
+    classic ones. A body with a `Content-Type` that isn't text all the same, such as an HTML error page, passes through
     unfiltered. A body that is not valid UTF-8 also passes through unfiltered and byte-exact rather than
     risk corrupting it. Each logs a warning once per path. The worst that can happen is bandwidth not
     saved, never a corrupted payload.

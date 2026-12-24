@@ -14,6 +14,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.contentType
 import io.ktor.http.ContentType
@@ -29,7 +30,9 @@ import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.serving
 import io.prometheus.common.startAndAwaitReady
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.proxy.ProxyUtils.respondWith
 import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.captureLogs
@@ -244,6 +247,25 @@ class ProxyUtilsTest : StringSpec() {
         client.close()
       } finally {
         server.stop(0, 0)
+      }
+    }
+
+    // A protobuf body served as text lost every byte that isn't UTF-8. It goes out as it came, under the headers that
+    // keep a browser from running an agent's body as the proxy's.
+    "respondWith should answer with a binary body's own bytes, under the headers a text body gets" {
+      val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
+      val body = ByteArray(256) { it.toByte() }
+
+      serving({ get("/test-binary") { call.respondWith("", protobuf, binary = BinaryBody(body)) } }) { port ->
+        newHttpClient().use { client ->
+          val response = client.get("http://localhost:$port/test-binary")
+          response.status shouldBe HttpStatusCode.OK
+          response.contentType() shouldBe protobuf
+          response.bodyAsBytes().toList() shouldBe body.toList()
+          response.headers["Cache-Control"] shouldBe "must-revalidate,no-store"
+          response.headers["X-Content-Type-Options"] shouldBe "nosniff"
+          response.headers["Content-Security-Policy"] shouldBe "sandbox"
+        }
       }
     }
 

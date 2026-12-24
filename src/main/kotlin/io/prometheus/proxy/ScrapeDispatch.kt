@@ -72,13 +72,11 @@ internal object ScrapeDispatch {
   internal const val CONTENT_TOO_LARGE_LABEL = "content_too_large"
   internal const val UPSTREAM_ERROR_LABEL = "upstream_error"
 
+  // The one exposition format that isn't text, whose bodies are carried as bytes (BinaryBody).
+  private val PROTOBUF = ContentType.parse(Exposition.PROTOBUF_MEDIA_TYPE)
+
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
-  private val EXPOSITION_CONTENT_TYPES =
-    [
-      Text.Plain,
-      ContentType("application", "openmetrics-text"),
-      ContentType("application", "vnd.google.protobuf"),
-    ]
+  private val EXPOSITION_CONTENT_TYPES = [Text.Plain, ContentType("application", "openmetrics-text"), PROTOBUF]
 
   // The parameters an exposition content type keeps: those the text, OpenMetrics, and protobuf formats define. Any
   // other is dropped, as is one whose value isn't a token (RFC 9110) of at most MAX_PARAMETER_VALUE_LENGTH characters.
@@ -117,11 +115,13 @@ internal object ScrapeDispatch {
   internal fun mergeResponseResults(results: List<ScrapeRequestResponse>): ResponseResults {
     val statusCodes = results.map { it.statusCode }.distinct()
     val contentType = results.servedContentType
+    val served = results.filter { it.isIn(contentType) }
     return ResponseResults(
       statusCode = if (statusCodes.contains(HttpStatusCode.OK)) HttpStatusCode.OK else statusCodes[0],
       contentType = contentType,
-      contentText = mergeContentTexts(results.filter { it.isIn(contentType) }),
+      contentText = mergeContentTexts(served),
       updateMsgs = results.map { it.updateMsg },
+      binary = BinaryBody.joined(served.mapNotNull { it.binary }),
     )
   }
 
@@ -165,6 +165,11 @@ internal object ScrapeDispatch {
    * their responses in the agents' order, each body held in [bodies], which the caller closes once it has answered with
    * them. The scrape route and the dashboard's scrape-now both scrape through here, so a scrape-now gets what
    * Prometheus would; neither records anything here.
+   *
+   * Only an exclusive path's agent is told it may answer in protobuf. A consolidated path's
+   * agents have to answer in one format, or [mergeResponseResults] leaves some out, and an older agent, or a target
+   * with no protobuf, answers in text. It's the path's kind that decides, not how many agents it has at the moment, so
+   * its histograms don't turn from classic to native and back as agents come and go.
    */
   internal suspend fun submitScrapeRequests(
     agentContextInfo: ProxyPathManager.AgentContextInfo,
@@ -175,7 +180,7 @@ internal object ScrapeDispatch {
     coroutineScope {
       agentContextInfo.agentContexts
         .map { agentContext ->
-          async { submitScrapeRequest(agentContext, proxy, scrape, agentContextInfo.identityName, bodies) }
+          async { submitScrapeRequest(agentContext, proxy, scrape, agentContextInfo, bodies) }
         }.awaitAll()
     }.also { warnOfOtherFormats(proxy, scrape.path, agentContextInfo.agentContexts, it) }
 
@@ -210,20 +215,21 @@ internal object ScrapeDispatch {
   }
 
   /**
-   * Sends [scrape] to [agentContext] and waits for its result, for at most the scrape's timeout, counting it against
-   * [identity], the auth identity its path was registered under, and holding its body in [bodies]. Records nothing: the
-   * scrape route records what Prometheus sees, and the dashboard's scrape-now records only in its activity feed.
+   * Sends [scrape] to [agentContext], one of the agents of [pathInfo]'s path, and waits for its result, for at most the
+   * scrape's timeout, counting it against the auth identity the path was registered under, and holding its body in
+   * [bodies]. Records nothing: the scrape route records what Prometheus sees, and the dashboard's scrape-now records
+   * only in its activity feed.
    */
   internal suspend fun submitScrapeRequest(
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
-    identity: String,
+    pathInfo: ProxyPathManager.AgentContextInfo,
     bodies: ScrapeBodies,
   ): ScrapeRequestResponse {
     val span = forwardSpan(agentContext, proxy, scrape)
     return span.traced(ended = { endedAs([it.updateMsg], it.statusCode.value) }) {
-      val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, identity, span)
+      val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, pathInfo, span)
       val timeoutTime = scrape.timeout ?: proxy.proxyConfigVals.internal.scrapeRequestTimeoutSecs.seconds
       // The response is made while the request is still tracked, so its result counts against the in-flight result
       // budgets until the body it decodes does (December 16 review, #3).
@@ -458,11 +464,13 @@ internal object ScrapeDispatch {
     )
 
     return try {
-      val decoded = bodies.decode(scrapeRequest, scrapeResults)
+      // By the type it's served as, so the body and its content type agree on what it is
+      val decoded = bodies.decode(scrapeRequest, scrapeResults, binary = contentType.match(PROTOBUF))
       ScrapeRequestResponse(
         statusCode = statusCode,
         contentType = contentType,
         contentText = decoded.text,
+        binary = decoded.binary,
         failureReason = scrapeResults.srFailureReason,
         url = scrapeResults.srUrl,
         updateMsg = SUCCESS_LABEL,
@@ -509,7 +517,7 @@ internal object ScrapeDispatch {
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
-    identity: String,
+    pathInfo: ProxyPathManager.AgentContextInfo,
     span: Span?,
   ): ScrapeRequestWrapper {
     val headers = scrape.headers
@@ -527,9 +535,10 @@ internal object ScrapeDispatch {
       debugEnabledVal = proxy.options.debugEnabled,
       scrapeTimeoutVal = headers.scrapeTimeout,
       dashboardScrapeVal = scrape.origin == ScrapeOrigin.DASHBOARD,
+      protobufVal = !pathInfo.isConsolidated,
       traceSpan = span,
       traceContextVal = span?.let { proxy.tracing?.contextOf(it) }.orEmpty(),
-      identity = identity,
+      identity = pathInfo.identityName,
     )
   }
 
@@ -623,16 +632,21 @@ internal data class ScrapeRequestResponse(
   // For a body that was decoded: its size, and whether it came gzipped (ProxyMetrics.ENCODING_GZIPPED) or plain.
   val byteCount: Long = 0,
   val encoding: String? = null,
+  // A protobuf body; see BinaryBody
+  val binary: BinaryBody? = null,
 ) {
   /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */
   fun isIn(format: ContentType): Boolean = contentType.match(format.withoutParameters())
 
   /**
-   * Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips. Read in place, since
-   * each scrape asks it of each body, and a copy of the body, as trimming it makes, is as large as the body.
+   * Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips, or, a protobuf one,
+   * any bytes. Read in place, since each scrape asks it of each body, and a copy of the body, as trimming it makes, is
+   * as large as the body.
    */
   val holdsAnything: Boolean
     get() {
+      if (binary != null)
+        return binary.bytes.isNotEmpty()
       val text = contentText
       val end = text.indexOfLast { !it.isWhitespace() } + 1
       val bodyEnd = if (Exposition.endsWithEofLine(text, end)) end - Exposition.EOF_MARKER.length else end

@@ -14,6 +14,9 @@ internal object Exposition {
   /** The OpenMetrics end-of-stream marker, a body's last line. */
   const val EOF_MARKER = "# EOF"
 
+  /** The media type of the Prometheus protobuf format, the only one Prometheus reads native histograms in. */
+  const val PROTOBUF_MEDIA_TYPE = "application/vnd.google.protobuf"
+
   // The keyword of the comment line that gives a family's type
   private const val TYPE_KEYWORD = "TYPE"
 
@@ -28,6 +31,13 @@ internal object Exposition {
   fun isTextContentType(contentType: String): Boolean =
     contentType.substringBefore(';').trim().lowercase()
       .let { it.isEmpty() || it == "text/plain" || it == "application/openmetrics-text" }
+
+  /**
+   * Whether a body of [contentType] is in the Prometheus protobuf format, whatever its parameters and case: bytes that
+   * no charset decodes without loss, so it's carried and served as bytes, never as text.
+   */
+  fun isProtobufContentType(contentType: String): Boolean =
+    contentType.substringBefore(';').trim().equals(PROTOBUF_MEDIA_TYPE, ignoreCase = true)
 
   /**
    * Whether the last line of text[0, [end]) is [EOF_MARKER] alone, as OpenMetrics ends a body, rather than a line that

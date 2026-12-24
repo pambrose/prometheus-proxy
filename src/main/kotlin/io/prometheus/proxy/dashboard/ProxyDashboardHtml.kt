@@ -397,7 +397,7 @@ internal object ProxyDashboardHtml {
           span("t") { timeOfDay(record.at) }
           span("k") { +"/${record.path}" }
           statusPill(record.statusCode, record.isSuccess)
-          span("v") { +"${record.durationMillis} ms · ${record.contentLength} chars · ${record.outcome}" }
+          span("v") { +"${record.durationMillis} ms · ${DashboardPage.size(record.contentLength)} · ${record.outcome}" }
         }
       }
     }

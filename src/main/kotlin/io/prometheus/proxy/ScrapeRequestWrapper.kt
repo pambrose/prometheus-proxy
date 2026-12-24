@@ -23,6 +23,7 @@ internal class ScrapeRequestWrapper(
   debugEnabledVal: Boolean,
   scrapeTimeoutVal: Duration? = null,
   dashboardScrapeVal: Boolean = false,
+  protobufVal: Boolean = false,
   val traceSpan: Span? = null,
   traceContextVal: Map<String, String> = emptyMap(),
   /**
@@ -50,6 +51,8 @@ internal class ScrapeRequestWrapper(
       scrapeTimeoutMillis = scrapeTimeoutVal?.let { maxOf(1L, it.inWholeMilliseconds) } ?: 0L
       // So the agent counts a scrape the dashboard asked for apart from Prometheus's.
       dashboardScrape = dashboardScrapeVal
+      // So the agent asks the target for protobuf, when Prometheus does, only where the proxy can carry it.
+      protobuf = protobufVal
       // So the agent's span of its fetch joins traceSpan's trace.
       if (traceContextVal.isNotEmpty())
         traceContext.putAll(traceContextVal)

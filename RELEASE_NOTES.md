@@ -6,6 +6,11 @@
 
 ### Before you upgrade
 
+- **A scrape job with `scrape_native_histograms: true` now gets native histograms through the proxy.** Earlier releases
+  gave it the classic ones, whatever it asked for. Once the proxy and the agent are both upgraded, Prometheus stores
+  only the native form of a histogram that has both, so queries, rules, alerts, and dashboards that read its `_bucket`,
+  `_sum`, or `_count` series find nothing new. To keep those series, set `always_scrape_classic_histograms: true` on the
+  job before you upgrade. A job that doesn't set `scrape_native_histograms`, which is off by default, is unchanged.
 - **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
   variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
@@ -18,6 +23,10 @@
 
 ### New Features
 
+- **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
+  the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
+  An app that embeds the agent gives the native histograms in its registry too. A path with a metric filter and a
+  consolidated path still give classic histograms, as does any path whose agent or proxy is older.
 - **Reach the proxy through an HTTP proxy.** An agent on a network whose only way out is an HTTP proxy, such as Squid,
   asks it for a tunnel (HTTP `CONNECT`) that carries its connection, TLS included. It follows `HTTPS_PROXY` and
   `NO_PROXY`, as other programs do, or `agent.proxy.httpProxy` names the HTTP proxy for the agent alone, with a login in

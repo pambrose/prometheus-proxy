@@ -69,7 +69,7 @@ class ScrapeBodiesTest : StringSpec() {
       val body = "a".repeat(10 shl 20)
 
       val bodies = ScrapeBodies(budget, maxBytes = 16L shl 20)
-      val decoded = bodies.decode(request, zipped(request, body))
+      val decoded = bodies.decode(request, zipped(request, body), binary = false)
       val held = budget.heldBy(TEAM_A)
       bodies.close()
 
@@ -87,7 +87,7 @@ class ScrapeBodiesTest : StringSpec() {
       val body = "a".repeat(100_000) + "\u20ac"
 
       ScrapeBodies(budget, maxBytes = 150_000).use { bodies ->
-        bodies.decode(request, zipped(request, body)).byteCount shouldBe 100_003L
+        bodies.decode(request, zipped(request, body), binary = false).byteCount shouldBe 100_003L
         budget.heldBy(TEAM_A) shouldBe RelayFootprint.text(body)
       }
       RelayFootprint.text(body) shouldBe RelayFootprint.STRING + 2 * 100_001L
@@ -103,7 +103,7 @@ class ScrapeBodiesTest : StringSpec() {
       request.chargeResult(RelayFootprint.text(body), budget) shouldBe null
 
       ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
-        bodies.decode(request, plain(request, body)).text shouldBe body
+        bodies.decode(request, plain(request, body), binary = false).text shouldBe body
         budget.held shouldBe RelayFootprint.text(body)
       }
       budget.held shouldBe 0L
@@ -124,7 +124,7 @@ class ScrapeBodiesTest : StringSpec() {
       }
 
       ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
-        bodies.decode(request, plain(request, body)).text shouldBe body
+        bodies.decode(request, plain(request, body), binary = false).text shouldBe body
         budget.heldBy(TEAM_A) shouldBe footprint
       }
     }
@@ -139,7 +139,7 @@ class ScrapeBodiesTest : StringSpec() {
       request.chargeResult(RelayFootprint.text(body), budget) shouldBe null
 
       ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
-        bodies.decode(request, plain(request, body))
+        bodies.decode(request, plain(request, body), binary = false)
         request.chargeChunk(100, budget) shouldBe null
         budget.held shouldBe RelayFootprint.text(body) + 100
         request.releaseResult(budget)
@@ -154,7 +154,7 @@ class ScrapeBodiesTest : StringSpec() {
 
       val refused =
         ScrapeBodies(budget, maxBytes = 1L shl 20).use { bodies ->
-          runCatching { bodies.decode(request, zipped(request, "a".repeat(200_000))) }.exceptionOrNull()
+          runCatching { bodies.decode(request, zipped(request, "a".repeat(200_000)), binary = false) }.exceptionOrNull()
         }
 
       refused.shouldBeInstanceOf<ScrapeBodies.RefusedException>().message.orEmpty() shouldContain
@@ -170,8 +170,9 @@ class ScrapeBodiesTest : StringSpec() {
       val second = requestOf()
 
       ScrapeBodies(budget, maxBytes = 100_000).use { bodies ->
-        bodies.decode(first, zipped(first, "a".repeat(60_000))).byteCount shouldBe 60_000L
-        val tooLarge = runCatching { bodies.decode(second, zipped(second, "b".repeat(60_000))) }.exceptionOrNull()
+        bodies.decode(first, zipped(first, "a".repeat(60_000)), binary = false).byteCount shouldBe 60_000L
+        val tooLarge =
+          runCatching { bodies.decode(second, zipped(second, "b".repeat(60_000)), binary = false) }.exceptionOrNull()
 
         tooLarge.shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>().message.orEmpty() shouldContain
           "together exceeds limit of 100000 bytes"
@@ -186,9 +187,41 @@ class ScrapeBodiesTest : StringSpec() {
       val cut = zipped(request, whole.copyOf(whole.size / 2))
 
       ScrapeBodies(budget, maxBytes = 16L shl 20).use { bodies ->
-        runCatching { bodies.decode(request, cut) }.exceptionOrNull().shouldBeInstanceOf<IOException>()
+        runCatching { bodies.decode(request, cut, binary = false) }.exceptionOrNull().shouldBeInstanceOf<IOException>()
         budget.held shouldBe 0L
       }
+    }
+
+    // A protobuf body is held as its bytes, one a byte, and is limited, charged, and given back as a text one is.
+    "a binary body should be decoded to its own bytes, charged for them, and given back" {
+      val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val request = requestOf()
+      val body = ByteArray(256) { it.toByte() }
+
+      ScrapeBodies(budget, maxBytes = 256).use { bodies ->
+        val decoded = bodies.decode(request, zipped(request, body.zip()), binary = true)
+
+        decoded.binary?.bytes?.toList() shouldBe body.toList()
+        decoded.text shouldBe ""
+        decoded.byteCount shouldBe 256L
+        budget.heldBy(TEAM_A) shouldBe 256L
+      }
+      budget.held shouldBe 0L
+    }
+
+    "a binary body past maxBytes, or past the budgets, should be refused, and hold nothing" {
+      val request = requestOf()
+      val result = zipped(request, ByteArray(257) { it.toByte() }.zip())
+      val unlimited = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val full = ResultBytes(maxTotal = 256, maxPerIdentity = 256)
+
+      val tooLarge = runCatching { ScrapeBodies(unlimited, maxBytes = 256).decode(request, result, binary = true) }
+      val refused = runCatching { ScrapeBodies(full, maxBytes = 1000).decode(request, result, binary = true) }
+
+      tooLarge.exceptionOrNull().shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>()
+      refused.exceptionOrNull().shouldBeInstanceOf<ScrapeBodies.RefusedException>()
+      unlimited.held shouldBe 0L
+      full.held shouldBe 0L
     }
 
     // A leg can still be decoding as the scrape ends, its client gone: what it takes after the close isn't charged,
@@ -197,11 +230,11 @@ class ScrapeBodiesTest : StringSpec() {
       val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
       val request = requestOf()
       val bodies = ScrapeBodies(budget, maxBytes = 1L shl 20)
-      bodies.decode(request, zipped(request, "a".repeat(1000)))
+      bodies.decode(request, zipped(request, "a".repeat(1000)), binary = false)
 
       bodies.close()
       bodies.close()
-      val late = bodies.decode(request, zipped(request, "b".repeat(1000)))
+      val late = bodies.decode(request, zipped(request, "b".repeat(1000)), binary = false)
 
       late.byteCount shouldBe 1000L
       budget.held shouldBe 0L
