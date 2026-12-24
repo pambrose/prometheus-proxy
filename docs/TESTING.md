@@ -1820,7 +1820,8 @@ These support helpers also live here (not test classes themselves):
   counted (a relaxed mock's labeled counter can't be incremented: its `labelValues` answers a plain
   `DataPoint`); `CountingAgentMetrics`, the agent's counterpart, its collectors labeled `launch_id` first; and
   `registeredMetricNames()` / `registeredSnapshot<T>(name)` / `registeredCounts(name, label)`, what the default
-  registry holds
+  registry holds; and `written(writer)`, what a format's writer, protobuf's unless given another, writes of a registry's
+  snapshots
 - **DeadlineExceeded** — `deadlineExceeded(elapsed)`, a `DEADLINE_EXCEEDED` `StatusException` described as
   grpc-java describes one, elapsed time included, for the specs that check a repeating failure is compared by its
   status code rather than its message

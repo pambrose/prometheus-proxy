@@ -503,18 +503,14 @@ with samples named `http_requests_total`. So a rule naming the counter either wa
 `http_requests`, keeps it in `metricNameAllow` and drops it in `metricNameDeny`, whichever format the target answers
 Prometheus in, and the agent's and the proxy's Scrape now, which ask for the text format, show what Prometheus gets.
 An info metric is the same in OpenMetrics, whose `# TYPE build info` is matched by `build` and `build_info`; the text
-format writes it as a gauge named `build_info`, so a rule naming an info metric with its `_info` matches it in either
-format.
+format and protobuf write it as a gauge named `build_info`. So name an info metric in a rule with its `_info`, which
+matches in every format, where `build` alone matches only in OpenMetrics.
 
 **A filter reads protobuf too,** which a target answers in for a job that scrapes
 [native histograms](#native-histograms). Protobuf names each family as the Prometheus text format does, so the same
-rules keep the same families in both. Two differences can matter when a path moves to it:
-
-- An info metric is a gauge named `build_info`, as in the text format, so a rule has to name it with its `_info`. If the
-  target answered in OpenMetrics until then, a rule for `build` matched it, and no longer does.
-- The text format gives some series families of their own, which a rule can drop alone: a counter's, a histogram's, or a
-  summary's `_created`, and a gauge histogram's `_gcount` and `_gsum`. In protobuf they're part of the metric, and go
-  with it.
+rules keep the same families in both, with one difference. The text format gives some series families of their own,
+which a rule can drop alone: a counter's, a histogram's, or a summary's `_created`, and a gauge histogram's `_gcount`
+and `_gsum`. In protobuf they're part of the metric, and go with it.
 
 ??? info "How each line is matched"
 

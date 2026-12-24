@@ -11,15 +11,19 @@ import io.prometheus.agent.AgentPathManager
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.expositionformats.ExpositionFormatWriter
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.CounterSnapshot
 import io.prometheus.metrics.model.snapshots.MetricSnapshot
+import io.prometheus.metrics.model.snapshots.MetricSnapshots
 import io.prometheus.proxy.AgentContextManager
 import io.prometheus.proxy.PathCounts
 import io.prometheus.proxy.ProxyMetrics
 import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.relayLimits
+import java.io.ByteArrayOutputStream
 import kotlin.concurrent.atomics.AtomicInt
 
 // Mocks that stub just what ProxyMetrics and AgentMetrics read when they are built and scraped: the members behind
@@ -157,6 +161,10 @@ internal fun registeredMetricNames(): List<String> =
   PrometheusRegistry.defaultRegistry.scrape().map {
     it.metadata.name
   }
+
+/** What [writer], the protobuf format's unless another is given, writes of these metrics. */
+internal fun MetricSnapshots.written(writer: ExpositionFormatWriter = PrometheusProtobufWriter()): ByteArray =
+  ByteArrayOutputStream().also { writer.write(it, this) }.toByteArray()
 
 /** The default registry's snapshot of the [T] family named [name], which must be registered. */
 internal inline fun <reified T : MetricSnapshot> registeredSnapshot(name: String): T =

@@ -797,8 +797,7 @@ internal class AgentHttpService(
 
     // The Accept header a scrape's target, or its source, is asked with: Prometheus's own, protobuf included, which it
     // asks for first with native histograms enabled, when the proxy can carry protobuf for the path, and only its text
-    // formats otherwise. A path with a [filter] is asked for no format the filter can't read, since it lets such a body
-    // through whole, denied families too.
+    // formats otherwise. A path with a [filter] is asked only for what the filter reads (see [filterableAccept]).
     private fun targetAccept(
       request: ScrapeRequest,
       filter: MetricFilter?,
@@ -819,15 +818,18 @@ internal class AgentHttpService(
      * goes too, since the Prometheus Java client looks for the type anywhere in the header.
      */
     internal fun textOnlyAccept(accept: String): String =
-      entriesOf(accept) { isTextOrAny(it) && !it.contains("protobuf", ignoreCase = true) }
+      entriesOf(accept) {
+        (Exposition.isTextContentType(it) || isAnyType(it)) && !it.contains("protobuf", ignoreCase = true)
+      }
 
     /**
      * What [accept], a scrape's `Accept` header, asks for in a format a path's filter reads: its entries for the text
      * formats, for protobuf, and for any type. Named, as [textOnlyAccept]'s are, since a target asked for anything else
-     * it can write, such as JSON, would answer in a body the filter lets through whole.
+     * it can write, such as JSON, would answer in a body the filter lets through whole. An entry for another of
+     * protobuf's encodings stays, and an answer in it fails the scrape.
      */
     internal fun filterableAccept(accept: String): String =
-      entriesOf(accept) { isTextOrAny(it) || Exposition.isProtobufContentType(it) }
+      entriesOf(accept) { MetricFilter.isFilterableContentType(it) || isAnyType(it) }
 
     // The entries of [accept] that [keep] keeps, in their order
     private fun entriesOf(
@@ -835,9 +837,8 @@ internal class AgentHttpService(
       keep: (String) -> Boolean,
     ): String = accept.split(',').map { it.trim() }.filter(keep).joinToString(",")
 
-    // Whether [entry], one of an Accept header's, is for a text format, or for any type
-    private fun isTextOrAny(entry: String): Boolean =
-      Exposition.isTextContentType(entry) || entry.substringBefore(';').trim() == ANY_TYPE
+    // Whether [entry], one of an Accept header's, is for any type
+    private fun isAnyType(entry: String): Boolean = entry.substringBefore(';').trim() == ANY_TYPE
 
     // The media type of an Accept entry that takes any
     private const val ANY_TYPE = "*/*"

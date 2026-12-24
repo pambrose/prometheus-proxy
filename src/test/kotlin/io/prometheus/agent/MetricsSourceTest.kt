@@ -20,6 +20,7 @@ import io.prometheus.Agent
 import io.prometheus.common.Exposition
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
+import io.prometheus.common.dashboard.gunzip
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.registerPathResponse
@@ -34,7 +35,6 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.concurrent.thread
@@ -237,7 +237,7 @@ class MetricsSourceTest : StringSpec() {
 
       ["$PROTOBUF;q=0.7,text/plain;q=0.3", "text/plain;a=$PROTOBUF"].forEach { accept ->
         val results = scraped(request = request(accept, protobuf = true), source = MetricsSource.of(registry))
-        val names = GZIPInputStream(results.srContentAsZipped.inputStream()).use { it.readBytes() }.decodeToString()
+        val names = gunzip(results.srContentAsZipped).decodeToString()
 
         results.srStatusCode shouldBe 200
         results.srContentType shouldContain Exposition.PROTOBUF_MEDIA_TYPE
