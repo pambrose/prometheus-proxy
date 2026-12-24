@@ -191,6 +191,38 @@ class ScrapeBodiesTest : StringSpec() {
       }
     }
 
+    // A protobuf body is held as its bytes, one a byte, and is limited, charged, and given back as a text one is.
+    "a binary body should be decoded to its own bytes, charged for them, and given back" {
+      val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val request = requestOf()
+      val body = ByteArray(256) { it.toByte() }
+
+      ScrapeBodies(budget, maxBytes = 256).use { bodies ->
+        val decoded = bodies.decode(request, zipped(request, body.zip()), binary = true)
+
+        decoded.binary?.bytes?.toList() shouldBe body.toList()
+        decoded.text shouldBe ""
+        decoded.byteCount shouldBe 256L
+        budget.heldBy(TEAM_A) shouldBe 256L
+      }
+      budget.held shouldBe 0L
+    }
+
+    "a binary body past maxBytes, or past the budgets, should be refused, and hold nothing" {
+      val request = requestOf()
+      val result = zipped(request, ByteArray(257) { it.toByte() }.zip())
+      val unlimited = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val full = ResultBytes(maxTotal = 256, maxPerIdentity = 256)
+
+      val tooLarge = runCatching { ScrapeBodies(unlimited, maxBytes = 256).decode(request, result, binary = true) }
+      val refused = runCatching { ScrapeBodies(full, maxBytes = 1000).decode(request, result, binary = true) }
+
+      tooLarge.exceptionOrNull().shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>()
+      refused.exceptionOrNull().shouldBeInstanceOf<ScrapeBodies.RefusedException>()
+      unlimited.held shouldBe 0L
+      full.held shouldBe 0L
+    }
+
     // A leg can still be decoding as the scrape ends, its client gone: what it takes after the close isn't charged,
     // since nothing would give it back.
     "close should give everything back once, and charge nothing after" {

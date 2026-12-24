@@ -13,10 +13,10 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshots
 import java.io.OutputStream
 
 // A PrometheusRegistry served by the agent in-process (MetricsSource.of): each scrape gets the registry's metrics in
-// the text format it accepts, Prometheus's or OpenMetrics, with names escaped as it asks (see write, below), and only
-// the families it names, when it names any. A source of the default registry leaves out the agent metrics while an
-// agent collects them, which puts them there: they're served at the agent's proxy path (agentMetricsAt), or on its
-// metrics port, so each series is served once.
+// the format it accepts, Prometheus's text format, OpenMetrics, or protobuf, which carries its native histograms, with
+// names escaped as it asks (see write, below), and only the families it names, when it names any. A source of the
+// default registry leaves out the agent metrics while an agent collects them, which puts them there: they're served at
+// the agent's proxy path (agentMetricsAt), or on its metrics port, so each series is served once.
 internal class RegistryMetricsSource(
   private val registry: PrometheusRegistry,
 ) : MetricsSource {

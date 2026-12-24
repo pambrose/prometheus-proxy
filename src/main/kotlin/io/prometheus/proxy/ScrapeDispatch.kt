@@ -72,13 +72,11 @@ internal object ScrapeDispatch {
   internal const val CONTENT_TOO_LARGE_LABEL = "content_too_large"
   internal const val UPSTREAM_ERROR_LABEL = "upstream_error"
 
+  // The one exposition format that isn't text, whose bodies are carried as bytes (BinaryBody).
+  private val PROTOBUF = ContentType.parse(Exposition.PROTOBUF_MEDIA_TYPE)
+
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
-  private val EXPOSITION_CONTENT_TYPES =
-    [
-      Text.Plain,
-      ContentType("application", "openmetrics-text"),
-      ContentType("application", "vnd.google.protobuf"),
-    ]
+  private val EXPOSITION_CONTENT_TYPES = [Text.Plain, ContentType("application", "openmetrics-text"), PROTOBUF]
 
   // The parameters an exposition content type keeps: those the text, OpenMetrics, and protobuf formats define. Any
   // other is dropped, as is one whose value isn't a token (RFC 9110) of at most MAX_PARAMETER_VALUE_LENGTH characters.
@@ -117,11 +115,13 @@ internal object ScrapeDispatch {
   internal fun mergeResponseResults(results: List<ScrapeRequestResponse>): ResponseResults {
     val statusCodes = results.map { it.statusCode }.distinct()
     val contentType = results.servedContentType
+    val served = results.filter { it.isIn(contentType) }
     return ResponseResults(
       statusCode = if (statusCodes.contains(HttpStatusCode.OK)) HttpStatusCode.OK else statusCodes[0],
       contentType = contentType,
-      contentText = mergeContentTexts(results.filter { it.isIn(contentType) }),
+      contentText = mergeContentTexts(served),
       updateMsgs = results.map { it.updateMsg },
+      binary = BinaryBody.joined(served.mapNotNull { it.binary }),
     )
   }
 
@@ -165,6 +165,11 @@ internal object ScrapeDispatch {
    * their responses in the agents' order, each body held in [bodies], which the caller closes once it has answered with
    * them. The scrape route and the dashboard's scrape-now both scrape through here, so a scrape-now gets what
    * Prometheus would; neither records anything here.
+   *
+   * Only an exclusive path's agent is told it may answer in protobuf ([ScrapeSpec.protobuf]). A consolidated path's
+   * agents have to answer in one format, or [mergeResponseResults] leaves some out, and an older agent, or a target
+   * with no protobuf, answers in text. It's the path's kind that decides, not how many agents it has at the moment, so
+   * its histograms don't turn from classic to native and back as agents come and go.
    */
   internal suspend fun submitScrapeRequests(
     agentContextInfo: ProxyPathManager.AgentContextInfo,
@@ -173,9 +178,10 @@ internal object ScrapeDispatch {
     bodies: ScrapeBodies,
   ): List<ScrapeRequestResponse> =
     coroutineScope {
+      val asked = scrape.copy(protobuf = !agentContextInfo.isConsolidated)
       agentContextInfo.agentContexts
         .map { agentContext ->
-          async { submitScrapeRequest(agentContext, proxy, scrape, agentContextInfo.identityName, bodies) }
+          async { submitScrapeRequest(agentContext, proxy, asked, agentContextInfo.identityName, bodies) }
         }.awaitAll()
     }.also { warnOfOtherFormats(proxy, scrape.path, agentContextInfo.agentContexts, it) }
 
@@ -458,11 +464,13 @@ internal object ScrapeDispatch {
     )
 
     return try {
-      val decoded = bodies.decode(scrapeRequest, scrapeResults)
+      // By the type it's served as, so the body and its content type agree on what it is
+      val decoded = bodies.decode(scrapeRequest, scrapeResults, binary = contentType.match(PROTOBUF))
       ScrapeRequestResponse(
         statusCode = statusCode,
         contentType = contentType,
         contentText = decoded.text,
+        binary = decoded.binary,
         failureReason = scrapeResults.srFailureReason,
         url = scrapeResults.srUrl,
         updateMsg = SUCCESS_LABEL,
@@ -527,6 +535,7 @@ internal object ScrapeDispatch {
       debugEnabledVal = proxy.options.debugEnabled,
       scrapeTimeoutVal = headers.scrapeTimeout,
       dashboardScrapeVal = scrape.origin == ScrapeOrigin.DASHBOARD,
+      protobufVal = scrape.protobuf,
       traceSpan = span,
       traceContextVal = span?.let { proxy.tracing?.contextOf(it) }.orEmpty(),
       identity = identity,
@@ -570,6 +579,8 @@ internal enum class ScrapeOrigin {
  * @param origin who asked for the scrape, which the agent is told
  * @param trace the trace the scrape route began for the scrape, which each agent's forward span joins; null for a
  *   scrape that isn't traced
+ * @param protobuf whether the agent may answer in protobuf, when [headers] accept it, which
+ *   [ScrapeDispatch.submitScrapeRequests] sets by the path
  */
 internal data class ScrapeSpec(
   val path: String,
@@ -578,6 +589,7 @@ internal data class ScrapeSpec(
   val timeout: Duration? = null,
   val origin: ScrapeOrigin = ScrapeOrigin.PROMETHEUS,
   val trace: TraceContext? = null,
+  val protobuf: Boolean = false,
 )
 
 /**
@@ -623,16 +635,21 @@ internal data class ScrapeRequestResponse(
   // For a body that was decoded: its size, and whether it came gzipped (ProxyMetrics.ENCODING_GZIPPED) or plain.
   val byteCount: Long = 0,
   val encoding: String? = null,
+  // A protobuf body, contentText then being empty.
+  val binary: BinaryBody? = null,
 ) {
   /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */
   fun isIn(format: ContentType): Boolean = contentType.match(format.withoutParameters())
 
   /**
-   * Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips. Read in place, since
-   * each scrape asks it of each body, and a copy of the body, as trimming it makes, is as large as the body.
+   * Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips, or, a protobuf one,
+   * any bytes. Read in place, since each scrape asks it of each body, and a copy of the body, as trimming it makes, is
+   * as large as the body.
    */
   val holdsAnything: Boolean
     get() {
+      if (binary != null)
+        return binary.bytes.isNotEmpty()
       val text = contentText
       val end = text.indexOfLast { !it.isWhitespace() } + 1
       val bodyEnd = if (Exposition.endsWithEofLine(text, end)) end - Exposition.EOF_MARKER.length else end

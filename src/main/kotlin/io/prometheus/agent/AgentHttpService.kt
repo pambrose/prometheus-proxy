@@ -48,6 +48,7 @@ import io.prometheus.Agent
 import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.agent.filter.FilterOutcome
 import io.prometheus.agent.filter.MetricFilter
+import io.prometheus.common.Exposition
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeResults.Companion.errorCode
 import io.prometheus.common.ScrapeTracing.Companion.FETCH_SPAN
@@ -296,8 +297,8 @@ internal class AgentHttpService(
     }
 
   // Reads [source], a path served in-process, whose target shows as [label], as a target's body is read: on a thread
-  // it may block, which the scrape's timeout interrupts, in a text format the scrape accepts, up to maxContentLength,
-  // and through [filter]. A source that fails fails the scrape, as a target that can't be reached does, unless it
+  // it may block, which the scrape's timeout interrupts, in a format targetAccept allows, up to maxContentLength, and
+  // through [filter]. A source that fails fails the scrape, as a target that can't be reached does, unless it
   // throws a VirtualMachineError.
   private suspend fun fetchFromSource(
     source: MetricsSource,
@@ -306,7 +307,7 @@ internal class AgentHttpService(
     filter: MetricFilter?,
   ): ScrapeResults {
     val out = CappedBytes(maxContentLength)
-    val written = runCatchingCancellable { callSource(source, req, out) }
+    val written = runCatchingCancellable { callSource(source, req, targetAccept(req, filter), out) }
     // Checked first, so a source that caught the cap's exception, or wrapped it in its own, is refused all the same.
     if (out.exceeded) {
       val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
@@ -320,15 +321,16 @@ internal class AgentHttpService(
     return scrapedResults(ScrapedBody(out.toByteArray(), contentType, HttpStatusCode.OK.value), label, req, filter)
   }
 
-  // Calls [source] for [req], writing to [out], apart from the scrape: its timeout interrupts the call and stops
-  // waiting for it, so a source stuck in a call that ignores interrupts, such as a socket read, holds a thread of its
-  // own, but not the scrape, the agent's other scrapes, or its shutdown. Until every call so abandoned returns, the
-  // source isn't called again, so stuck calls don't pile up. What the source throws, short of a VirtualMachineError,
-  // fails only the scrape (see sourceFailure). Returns what the source returned, its content type, null from a source
-  // in Java that returns it, though the interface's type says it can't.
+  // Calls [source] for [req], in a format [accept] allows, writing to [out], apart from the scrape: its timeout
+  // interrupts the call and stops waiting for it, so a source stuck in a call that ignores interrupts, such as a socket
+  // read, holds a thread of its own, but not the scrape, the agent's other scrapes, or its shutdown. Until every call
+  // so abandoned returns, the source isn't called again, so stuck calls don't pile up. What the source throws, short of
+  // a VirtualMachineError, fails only the scrape (see sourceFailure). Returns what the source returned, its content
+  // type, null from a source in Java that returns it, though the interface's type says it can't.
   private suspend fun callSource(
     source: MetricsSource,
     req: ScrapeRequest,
+    accept: String,
     out: CappedBytes,
   ): String? {
     if (stuckSources.containsKey(source))
@@ -337,7 +339,7 @@ internal class AgentHttpService(
       sourceScope.async {
         try {
           runInterruptible<String?> {
-            source.write(textOnlyAccept(req.accept), requestedNames(req.encodedQueryParams), out)
+            source.write(accept, requestedNames(req.encodedQueryParams), out)
           }
         } catch (e: Throwable) {
           throw sourceFailure(e, cancelled = !isActive)
@@ -407,7 +409,8 @@ internal class AgentHttpService(
     try {
       // A streaming request, so the body is read only by buildScrapeResults, which stops at the size limit. A plain
       // request reads the whole body into the heap before its response block runs, however large it is.
-      return entry.client.prepareGet(url, prepareRequestHeaders(scrapeRequest, span)).execute { response ->
+      val headers = prepareRequestHeaders(scrapeRequest, targetAccept(scrapeRequest, filter), span)
+      return entry.client.prepareGet(url, headers).execute { response ->
         buildScrapeResults(response, url, scrapeRequest, filter)
       }
     } finally {
@@ -417,6 +420,7 @@ internal class AgentHttpService(
 
   private fun prepareRequestHeaders(
     request: ScrapeRequest,
+    accept: String,
     span: Span?,
   ): HttpRequestBuilder.() -> Unit =
     {
@@ -431,8 +435,8 @@ internal class AgentHttpService(
       span?.also { attributes.put(FETCH_TRACE_SPAN, it) }
 
       // Set non-default headers
-      // The scrape travels to Prometheus as text, so the target is asked only for a text format; see textOnlyAccept.
-      textOnlyAccept(request.accept).takeIf { it.isNotEmpty() }?.let { header(ACCEPT, it) }
+      if (accept.isNotEmpty())
+        header(ACCEPT, accept)
       val authHeader = request.authHeader.ifBlank { null }
       authHeader?.also { header(HttpHeaders.Authorization, it) }
     }
@@ -567,7 +571,9 @@ internal class AgentHttpService(
     val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) }
     val filteredBytes = outcome?.bytes ?: contentBytes
 
-    val zipped = filteredBytes.size > agent.options.minGzipSizeBytes
+    // A protobuf body goes gzipped whatever its size: a result's plain form is a string, which can't hold its bytes.
+    val zipped =
+      filteredBytes.size > agent.options.minGzipSizeBytes || Exposition.isProtobufContentType(body.contentType)
     return ScrapeResults(
       srAgentId = scrapeRequest.agentId,
       srScrapeId = scrapeRequest.scrapeId,
@@ -776,8 +782,6 @@ internal class AgentHttpService(
     // Cap on each retry's backoff delay; the scrape timeout bounds the retries' total time (finding 28).
     private const val MAX_RETRY_DELAY_MS = 5000L
 
-    private const val PROTOBUF_MEDIA_TYPE = "application/vnd.google.protobuf"
-
     // What the agent dashboard's Scrape now asks a target for: text, which the dashboard shows, as the proxy's does.
     private const val DASHBOARD_ACCEPT = "text/plain"
 
@@ -788,18 +792,27 @@ internal class AgentHttpService(
     private fun Duration.toHeaderSeconds(): String =
       BigDecimal(inWholeMilliseconds).movePointLeft(3).stripTrailingZeros().toPlainString()
 
+    // The Accept header a scrape's target, or its source, is asked with: Prometheus's own, protobuf included, which it
+    // asks for first with native histograms enabled, when the proxy can carry protobuf for the path and no [filter]
+    // reads the body. A filter reads only text and lets any other body through whole, denied families too, so a
+    // filtered path's target is asked for text, as every target is for a proxy that can't carry protobuf.
+    private fun targetAccept(
+      request: ScrapeRequest,
+      filter: MetricFilter?,
+    ): String = if (request.protobuf && filter == null) request.accept else textOnlyAccept(request.accept)
+
     /**
-     * [accept], Prometheus's `Accept` header, without the protobuf media type.
+     * [accept], Prometheus's `Accept` header, without the protobuf media type, for a scrape whose body has to be text
+     * (see [targetAccept]).
      *
-     * The agent and proxy carry a scrape body as text: the agent decodes a small body with `decodeToString()`, and the
-     * proxy turns every body into a `String`. A target answering in binary protobuf -- which Prometheus asks for first
-     * when native histograms are enabled -- was therefore delivered corrupted, and Prometheus failed the scrape.
-     * Dropping protobuf leaves the text and OpenMetrics offers, so the target answers in one of those. Returns an empty
-     * string when nothing else was offered, in which case no `Accept` header is sent and the target uses its default.
+     * A proxy that doesn't say it can carry protobuf turns every body into a `String`, so a target answering in
+     * protobuf was delivered corrupted, and Prometheus failed the scrape. Dropping protobuf leaves the text and
+     * OpenMetrics offers, so the target answers in one of those. Returns an empty string when nothing else was offered,
+     * in which case no `Accept` header is sent and the target uses its default.
      */
     internal fun textOnlyAccept(accept: String): String =
       accept.split(',')
-        .filterNot { it.substringBefore(';').trim().equals(PROTOBUF_MEDIA_TYPE, ignoreCase = true) }
+        .filterNot { Exposition.isProtobufContentType(it) }
         .joinToString(",") { it.trim() }
 
     // The content type of a source that names none: the Prometheus text format, which a scrape always accepts.

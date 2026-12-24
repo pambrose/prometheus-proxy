@@ -78,6 +78,7 @@ import java.util.Base64
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -136,6 +137,45 @@ class AgentHttpServiceTest : StringSpec() {
     "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited;q=0.7," +
       "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.6," +
       "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.4,*/*;q=0.3"
+
+  // Scrapes a target that answers every request with [body] of [contentType], as Prometheus asks with native histograms
+  // enabled, through an agent whose filters are [filterHocon], for a proxy that can carry protobuf or can't
+  // ([protobufCarried]). Returns the Accept header the target saw, and the results.
+  private suspend fun scrapeForNativeHistograms(
+    protobufCarried: Boolean,
+    filterHocon: String = "",
+    contentType: ContentType = ContentType.Text.Plain,
+    body: ByteArray = "text_metric 1\n".encodeToByteArray(),
+  ): Pair<String, ScrapeResults> {
+    val acceptSeen = CompletableDeferred<String>()
+    val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+      routing {
+        get("/metrics") {
+          acceptSeen.complete(call.request.headers[HttpHeaders.Accept].orEmpty())
+          call.respondBytes(body, contentType)
+        }
+      }
+    }
+    try {
+      val port = server.startAndAwaitReady()
+      val mockAgent = createMockAgentWithPaths(filterHocon)
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+      val results =
+        service.fetchScrapeUrl(
+          scrapeRequest {
+            agentId = "agent-1"
+            scrapeId = 71L
+            path = "metrics"
+            accept = prometheusNativeHistogramAccept
+            protobuf = protobufCarried
+          },
+        )
+      return acceptSeen.await() to results
+    } finally {
+      server.stop(0, 0)
+    }
+  }
 
   private fun redirectScrapeRequest(scrapePath: String = "metrics") =
     scrapeRequest {
@@ -687,8 +727,9 @@ class AgentHttpServiceTest : StringSpec() {
     }
 
     // With native histograms enabled, Prometheus asks for protobuf first. The agent forwarded that Accept header, the
-    // target answered in binary protobuf, and the agent and proxy -- which carry a scrape as text -- decoded it as
-    // UTF-8, so Prometheus received a corrupted body and failed the scrape. The agent now asks only for text formats.
+    // target answered in binary protobuf, and the agent and proxy -- which carried a scrape as text -- decoded it as
+    // UTF-8, so Prometheus received a corrupted body and failed the scrape. The agent asks for protobuf only when the
+    // proxy says it can carry it, which one predating that doesn't, and only for text formats otherwise.
     "textOnlyAccept should drop the protobuf media type and keep the text formats" {
       AgentHttpService.textOnlyAccept(prometheusNativeHistogramAccept) shouldBe
         "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.6," +
@@ -706,43 +747,43 @@ class AgentHttpServiceTest : StringSpec() {
       AgentHttpService.textOnlyAccept("") shouldBe ""
     }
 
-    "fetchScrapeUrl should not ask the target for protobuf" {
-      val acceptSeen = mutableListOf<String?>()
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            synchronized(acceptSeen) { acceptSeen += call.request.headers[HttpHeaders.Accept] }
-            call.respondText("text_metric 1")
-          }
-        }
-      }
+    "fetchScrapeUrl should not ask the target for protobuf when the proxy doesn't say it can carry it" {
+      val (accept, results) = scrapeForNativeHistograms(protobufCarried = false)
 
-      try {
-        val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        val service = openService(mockAgent)
-        mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+      results.srStatusCode shouldBe 200
+      accept shouldNotContain "protobuf"
+      accept shouldContain "text/plain"
+    }
 
-        val results =
-          service.fetchScrapeUrl(
-            scrapeRequest {
-              agentId = "agent-1"
-              scrapeId = 71L
-              path = "metrics"
-              accept = prometheusNativeHistogramAccept
-              debugEnabled = false
-              encodedQueryParams = ""
-              authHeader = ""
-            },
-          )
+    "fetchScrapeUrl should ask the target for what Prometheus asks for when the proxy can carry protobuf" {
+      val (accept, results) = scrapeForNativeHistograms(protobufCarried = true)
 
-        results.srStatusCode shouldBe 200
-        val accept = synchronized(acceptSeen) { acceptSeen.single() }.orEmpty()
-        accept shouldNotContain "protobuf"
-        accept shouldContain "text/plain"
-      } finally {
-        server.stop(0, 0)
-      }
+      accept shouldBe prometheusNativeHistogramAccept
+      results.srContentAsText shouldBe "text_metric 1\n"
+    }
+
+    // The filter reads only text, and lets a body it can't read through whole: asked for protobuf, the target's denied
+    // families would all reach Prometheus.
+    "fetchScrapeUrl should ask a filtered path's target for text, whatever the proxy can carry" {
+      val filter = """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
+      val (accept, results) = scrapeForNativeHistograms(protobufCarried = true, filterHocon = filter)
+
+      accept shouldNotContain "protobuf"
+      results.srContentAsText shouldBe ""
+      results.filterLinesDropped shouldBe 1
+    }
+
+    // The plain form of a result is a protobuf string, which holds only UTF-8, so a body as small as this one, under
+    // minGzipSizeBytes, was decoded as text and lost every byte past 0x7F.
+    "a protobuf body should be sent gzipped, byte for byte, however small it is" {
+      val body = ByteArray(256) { it.toByte() }
+      val protobuf = ContentType("application", "vnd.google.protobuf").withParameter("encoding", "delimited")
+      val (_, results) = scrapeForNativeHistograms(protobufCarried = true, contentType = protobuf, body = body)
+
+      results.srZipped shouldBe true
+      results.srContentAsText shouldBe ""
+      results.srContentType shouldContain "application/vnd.google.protobuf"
+      gunzipToBytes(results.srContentAsZipped).toList() shouldBe body.toList()
     }
 
     "fetchScrapeUrl should handle 404 response" {

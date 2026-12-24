@@ -12,6 +12,13 @@ your app's agent connects to, and the standalone agents beside it, see
 
 ## Upgrading from 4.11.0
 
+- A Prometheus scrape job that sets `scrape_native_histograms: true` gets the native histograms of a
+  `PrometheusRegistry` the agent serves in-process, once the proxy is upgraded too, and stores only the native form of
+  one that has both. To keep its `_bucket`, `_sum`, and `_count` series, set `always_scrape_classic_histograms: true` on
+  the job before you upgrade ([Native Histograms](configuration/agent.md#native-histograms)).
+- For such a job, the `accept` header a `MetricsSource` of your own is given offers protobuf first, where it held only
+  text formats. One that writes only text needs no change. One that chooses its writer by that header, as with the
+  Prometheus client's `ExpositionFormats.findWriter(accept)`, must return that writer's content type, not a fixed one.
 - The agent goes out through the HTTP proxy that `HTTPS_PROXY` names in the app's environment, in capitals or lower
   case, where it ignored the variable and connected directly. An app that sets it for its own requests changes the
   agent's route too, and the agent can't connect if the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to

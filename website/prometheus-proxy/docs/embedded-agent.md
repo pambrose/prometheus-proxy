@@ -162,10 +162,10 @@ An app can still keep a `/metrics` endpoint of its own, to read its metrics dire
 never uses it: turning it off changes nothing Prometheus gets through the proxy. Keep it reachable only from where you
 debug, such as `localhost`, since nothing else needs it.
 
-- **The agent writes the format Prometheus asks for:** the Prometheus text format or OpenMetrics, as Prometheus's
-  `Accept` header allows, without the protobuf it can't carry, and only the metric families Prometheus names with
-  `name[]` parameters, if it names any. It brings the Prometheus client's text formats itself, so the app declares
-  nothing more.
+- **The agent writes the format Prometheus asks for:** the Prometheus text format, OpenMetrics, or, for a job that
+  scrapes [native histograms](configuration/agent.md#native-histograms), protobuf, as Prometheus's `Accept` header
+  allows, and only the metric families Prometheus names with `name[]` parameters, if it names any. It brings the
+  Prometheus client's writers itself, so the app declares nothing more.
 - **It's read as a target's body is,** on a thread it can block: up to `agent.http.maxContentLengthMBytes`, past which
   the scrape is refused, and through the path's [metric filter](configuration/agent.md#metric-filtering).
 - **The agent's own metrics aren't among the app's.** With its metrics on, the agent keeps them in the default
@@ -184,14 +184,14 @@ debug, such as `localhost`, since nothing else needs it.
 
 For metrics in another form, `source(path, source)` takes a `MetricsSource`, which the agent asks for the app's metrics
 on each scrape. It writes them to the stream it's given, in a format the scrape's `Accept` header allows, and returns
-the content type it wrote; an empty one, or null from Java, means the text format. Calls can overlap, as scrapes do, so
-it must be safe to call from several threads. At the scrape timeout, the agent interrupts the call; one that ignores the
-interrupt, such as one blocked on a socket read, keeps its thread, and the source isn't called again until every such
-call has returned.
-The agent's `agent_stuck_sources` gauge counts its sources with such a call ([Agent Metrics](monitoring.md#agent-metrics)).
-Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualMachineError`, such as
-`OutOfMemoryError`, isn't kept to it.
-`MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.
+the content type it wrote; an empty one, or null from Java, means the text format. The header offers protobuf first
+when the job scrapes native histograms, and text after it, so a source that writes only text can go on doing so. Calls
+can overlap, as scrapes do, so it must be safe to call from several threads. At the scrape timeout, the agent interrupts
+the call; one that ignores the interrupt, such as one blocked on a socket read, keeps its thread, and the source isn't
+called again until every such call has returned. The agent's `agent_stuck_sources` gauge counts its sources with such a
+call ([Agent Metrics](monitoring.md#agent-metrics)). Whatever it throws, an `Error` included, fails only its scrape;
+only a `VirtualMachineError`, such as `OutOfMemoryError`, isn't kept to it. `MetricsSource.of(registry)` is the source
+`source(path, registry)` gives a registry.
 
 ### Scraping the App's Endpoint { #scraping-the-apps-own-endpoint }
 

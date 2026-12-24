@@ -182,6 +182,11 @@ message ScrapeRequest {
   map<string, string> trace_context = 10;
   // Nothing to scrape: the proxy keeping the stream open (see RegisterAgentRequest.stream_keepalives).
   bool keepalive = 11;
+  // Whether the proxy can carry the target's answer in protobuf, the only format Prometheus reads native histograms in,
+  // so the agent may ask the target for it when accept does, and send it, gzipped whatever its size. Never set for a
+  // consolidated path, whose agents have to answer in one format. Additive both ways: a proxy predating it, which would
+  // decode the body as text, leaves it false, and an agent predating it asks for text whatever it says.
+  bool protobuf = 12;
 }
 
 message ScrapeResponse {

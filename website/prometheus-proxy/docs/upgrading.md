@@ -45,7 +45,14 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
 
 !!! warning "Upgrading from 4.11.0"
 
-    <span id="upgrading-from-4110"></span>The agents:
+    <span id="upgrading-from-4110"></span>Once the proxy and an agent are both upgraded, a scrape job that sets
+    `scrape_native_histograms: true` gets its targets' native histograms through them, where 4.11.0 gave it the classic
+    ones. Prometheus then stores only the native form of a histogram that has both, so queries, rules, alerts, and
+    dashboards that read its `_bucket`, `_sum`, or `_count` series find nothing new. To keep those series, set
+    `always_scrape_classic_histograms: true` on the job before you upgrade. A job that doesn't scrape native histograms,
+    the default, is unchanged. See [Native Histograms](configuration/agent.md#native-histograms).
+
+    The agents:
 
     - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and
       connected directly. An agent on a machine that sets it for other programs changes its route, and can't connect if
@@ -459,6 +466,8 @@ Each of these needs both the proxy and the agent on the release named, or later:
   gets no tab there.
 - **Retrying a path the path budgets refused, 4.11.0.** An agent from 4.10.0 or earlier tries such a path again only
   when it reconnects.
+- **[Native histograms](configuration/agent.md#native-histograms), the release after 4.11.0.** With either side older,
+  Prometheus gets classic histograms, whatever the scrape job asks for.
 
 The project names no range of releases that work together, and its tests run a proxy and agents of the same release.
 The [nginx demo](nginx-demo.md#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) does mix them: its proxy

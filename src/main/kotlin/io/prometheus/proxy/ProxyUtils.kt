@@ -8,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.prometheus.Proxy
 import io.prometheus.Proxy.ScrapeWarning
@@ -27,10 +28,14 @@ internal object ProxyUtils {
   internal const val INVALID_PATH_LABEL = "invalid_path"
   internal const val MISSING_PATH_LABEL = "missing_path"
 
-  /** Decoded scrape content plus its UTF-8 byte length, already counted during decompression. */
+  /**
+   * Decoded scrape content plus its byte length, already counted during decompression: [text], its length in UTF-8, or
+   * for a protobuf body [binary], [text] then being empty.
+   */
   data class DecodedContent(
     val text: String,
     val byteCount: Long,
+    val binary: BinaryBody? = null,
   )
 
   // How much of a body unzip decodes between the parts it gives its take, so a large body is charged as it grows in a
@@ -46,11 +51,28 @@ internal object ProxyUtils {
     maxSize: Long,
     take: (Long) -> Unit = {},
   ): DecodedContent {
-    if (isEmpty()) return DecodedContent("", 0L)
     val decoded = ByteArrayOutputStream()
-    val byteCount = GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(decoded, maxSize, take) }
+    val byteCount = unzipTo(decoded, maxSize, take)
     return DecodedContent(decoded.toString(Charsets.UTF_8), byteCount)
   }
+
+  // Decompresses a protobuf body as unzip does a text one, and returns its bytes, which no charset decodes without
+  // loss.
+  fun ByteArray.unzipBinary(
+    maxSize: Long,
+    take: (Long) -> Unit = {},
+  ): DecodedContent {
+    val decoded = ByteArrayOutputStream()
+    val byteCount = unzipTo(decoded, maxSize, take)
+    return DecodedContent("", byteCount, BinaryBody(decoded.toByteArray()))
+  }
+
+  // Decompresses into [out], as copyWithin copies, and returns how many bytes it held; an empty array holds none.
+  private fun ByteArray.unzipTo(
+    out: ByteArrayOutputStream,
+    maxSize: Long,
+    take: (Long) -> Unit,
+  ): Long = if (isEmpty()) 0L else GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(out, maxSize, take) }
 
   // Copies this stream into [out], giving each part to [take] before it's kept, and returns how many bytes it copied;
   // throws ContentTooLargeException past [maxSize], which the scrape logs, throttled (ScrapeDispatch), as an agent can
@@ -147,16 +169,45 @@ internal object ProxyUtils {
     if (type.isNotEmpty()) proxy.metrics { scrapeRequestCount.labelValues(type).inc() }
   }
 
+  // Answers with [text], or with [binary] when there is one, a protobuf body's bytes.
   suspend fun ApplicationCall.respondWith(
     text: String,
     contentType: ContentType = Text.Plain.withCharset(Charsets.UTF_8),
     status: HttpStatusCode = HttpStatusCode.OK,
+    binary: BinaryBody? = null,
   ) {
     response.header(HttpHeaders.CacheControl, CACHE_CONTROL_VALUE)
     // The scrape port serves agent-supplied bodies from the proxy's origin: a browser must not sniff one into a
     // runnable type, and one opened directly runs sandboxed, without access to that origin.
     response.header("X-Content-Type-Options", "nosniff")
     response.header("Content-Security-Policy", "sandbox")
-    respondText(text, contentType, status)
+    if (binary != null)
+      respondBytes(binary.bytes, contentType, status)
+    else
+      respondText(text, contentType, status)
+  }
+}
+
+/**
+ * A scrape's body in protobuf, the one exposition format that isn't text: [bytes], carried and served as the target
+ * wrote them. Whatever holds one holds an empty text beside it, so nothing that reads a body as text reads it.
+ */
+internal class BinaryBody(
+  val bytes: ByteArray,
+) {
+  companion object {
+    /**
+     * [bodies] as one, a single one uncopied, or null for none. The delimited format is one metric family after
+     * another, each led by its length, with nothing before the first or after the last, so bodies end to end make one.
+     * Only a consolidated path's agents give more than one, and only when their targets answer in protobuf unasked,
+     * since [ScrapeDispatch.submitScrapeRequests] asks for text there.
+     */
+    fun joined(bodies: List<BinaryBody>): BinaryBody? {
+      if (bodies.size < 2)
+        return bodies.firstOrNull()
+      val joined = ByteArrayOutputStream(bodies.sumOf { it.bytes.size })
+      bodies.forEach { joined.writeBytes(it.bytes) }
+      return BinaryBody(joined.toByteArray())
+    }
   }
 }

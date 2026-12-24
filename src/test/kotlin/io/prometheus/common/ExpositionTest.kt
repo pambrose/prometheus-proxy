@@ -34,6 +34,15 @@ class ExpositionTest : StringSpec() {
       Exposition.isTextContentType("text/plainer").shouldBeFalse()
     }
 
+    // The agent gzips a body by this, and the proxy decodes one as bytes by it, so a target's spelling mustn't matter.
+    "the protobuf media type should be protobuf, whatever its parameters and case, and nothing else" {
+      Exposition.isProtobufContentType("application/vnd.google.protobuf").shouldBeTrue()
+      Exposition.isProtobufContentType(" Application/Vnd.Google.Protobuf ; encoding=delimited").shouldBeTrue()
+      Exposition.isProtobufContentType("").shouldBeFalse()
+      Exposition.isProtobufContentType("text/plain").shouldBeFalse()
+      Exposition.isProtobufContentType("application/protobuf").shouldBeFalse()
+    }
+
     // ==================== firstNonBlank ====================
 
     "firstNonBlank should skip spaces and tabs to a line's first token" {

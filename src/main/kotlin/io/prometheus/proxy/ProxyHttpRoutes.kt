@@ -126,7 +126,7 @@ internal object ProxyHttpRoutes {
       }.onFailure { incrementScrapeRequestCount(proxy, INTERNAL_ERROR_LABEL) }.getOrThrow()
 
     responseResults.updateMsgs.forEach { incrementScrapeRequestCount(proxy, it) }
-    call.respondWith(responseResults.contentText, responseResults.contentType, responseResults.statusCode)
+    responseResults.apply { call.respondWith(contentText, contentType, statusCode, binary) }
   }
 
   private suspend fun RoutingContext.processRequestsBasedOnPath(
@@ -278,7 +278,7 @@ internal object ProxyHttpRoutes {
           statusCode = response.statusCode.value,
           outcome = response.updateMsg,
           durationMillis = response.fetchDuration.inWholeMilliseconds,
-          contentLength = response.contentText.length,
+          contentLength = response.binary?.bytes?.size ?: response.contentText.length,
         ),
       )
       proxy.eventBus.emit(
@@ -293,4 +293,6 @@ internal data class ResponseResults(
   val contentType: ContentType = Text.Plain.withCharset(Charsets.UTF_8),
   val contentText: String = "",
   val updateMsgs: List<String> = [],
+  // A protobuf body, served in place of contentText, which is then empty.
+  val binary: BinaryBody? = null,
 )

@@ -253,6 +253,21 @@ class ScrapeDispatchTest : StringSpec() {
 
   private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
 
+  private val protobuf =
+    ContentType("application", "vnd.google.protobuf")
+      .withParameter("proto", "io.prometheus.client.MetricFamily")
+      .withParameter("encoding", "delimited")
+
+  // A successful response of [bytes], a protobuf body.
+  private fun okBinary(vararg bytes: Byte) =
+    ScrapeRequestResponse(
+      statusCode = HttpStatusCode.OK,
+      updateMsg = "success",
+      contentType = protobuf,
+      binary = BinaryBody(bytes),
+      fetchDuration = 10.milliseconds,
+    )
+
   // A successful response of [body], in [contentType].
   private fun ok(
     contentType: ContentType,
@@ -624,6 +639,35 @@ class ScrapeDispatchTest : StringSpec() {
       response.statusCode shouldBe HttpStatusCode.OK
       response.updateMsg shouldBe "success"
       response.contentText shouldBe originalContent
+    }
+
+    // Decoded as UTF-8, a protobuf body lost every byte that isn't, and Prometheus failed the scrape.
+    "submitScrapeRequest should keep a protobuf body as its own bytes, and its content type's parameters" {
+      val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+      val agentContext = AgentContext("test-remote")
+      val body = ByteArray(256) { it.toByte() }
+
+      launch {
+        val wrapper = agentContext.readScrapeRequest()!!
+        val results = ScrapeResults(
+          srAgentId = agentContext.agentId,
+          srScrapeId = wrapper.scrapeId,
+          srValidResponse = true,
+          srStatusCode = 200,
+          srContentType = "$protobuf; escaping=underscores",
+          srZipped = true,
+          srContentAsZipped = body.zip(),
+        )
+        proxy.scrapeRequestManager.assignScrapeResults(results) { true }
+      }
+
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
+
+      response.updateMsg shouldBe "success"
+      response.contentType shouldBe protobuf.withParameter("escaping", "underscores")
+      response.binary?.bytes?.toList() shouldBe body.toList()
+      response.contentText shouldBe ""
+      response.byteCount shouldBe 256L
     }
 
     "submitScrapeRequest should return BadGateway for invalid gzip content" {
@@ -1513,7 +1557,54 @@ class ScrapeDispatchTest : StringSpec() {
       merged(" \n", "\n") shouldBe ""
     }
 
+    // Only a target that ignores the text it was asked for answers a consolidated path in protobuf. The delimited
+    // format is one family after another, so two bodies end to end are one, and neither agent's series are lost.
+    "mergeResponseResults should join protobuf bodies end to end, and pass a single one on as it is" {
+      val single = okBinary(1, 2)
+
+      val results = [okBinary(1, 2), okBinary(), ok(openMetrics, "a 1"), okBinary(-1)]
+
+      val joined = ScrapeDispatch.mergeResponseResults(results)
+
+      joined.contentType shouldBe protobuf
+      joined.binary?.bytes?.toList() shouldBe [1, 2, -1]
+      joined.contentText shouldBe ""
+      ScrapeDispatch.mergeResponseResults([single]).binary shouldBe single.binary
+      ScrapeDispatch.mergeResponseResults([ok(openMetrics, "a 1")]).binary shouldBe null
+    }
+
+    "a protobuf body should hold something unless it's empty, so an empty one doesn't decide the format" {
+      okBinary(0).holdsAnything shouldBe true
+      okBinary().holdsAnything shouldBe false
+      ScrapeDispatch.mergeResponseResults([okBinary(), ok(openMetrics, "a_total 1\n# EOF")]).apply {
+        contentType shouldBe openMetrics
+        contentText shouldBe "a_total 1\n# EOF"
+        binary shouldBe null
+      }
+    }
+
     // ==================== submitScrapeRequests Tests ====================
+
+    // A consolidated path's agents have to answer in one format, or the merge leaves some of them out, and an older
+    // agent, or a target with no protobuf, answers in text: so none of them is asked for protobuf. A path stays so with
+    // one agent left, or its histograms would turn from classic to native as agents come and go.
+    "submitScrapeRequests should say it can carry protobuf for an exclusive path, and not for a consolidated one" {
+      suspend fun carried(
+        isConsolidated: Boolean,
+        agents: Int,
+      ): List<Boolean> {
+        val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+        val contexts = List(agents) { AgentContext("remote-$it") }
+        val info = ProxyPathManager.AgentContextInfo(isConsolidated = isConsolidated, agentContexts = contexts)
+        val requests = contexts.map { answerOne(proxy, it) }
+        submitAll(info, proxy, ScrapeSpec("metrics"))
+        return requests.awaitAll().map { it.protobuf }
+      }
+
+      carried(isConsolidated = false, agents = 1) shouldBe [true]
+      carried(isConsolidated = true, agents = 1) shouldBe [false]
+      carried(isConsolidated = true, agents = 2) shouldBe [false, false]
+    }
 
     // The scrape route zips the responses with the path's agents to record each agent's outcome, so they must come back
     // in the agents' order, not in the order the agents answered.

@@ -23,8 +23,13 @@ import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
+import io.prometheus.metrics.config.EscapingScheme
+import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.expositionformats.ExpositionFormats
+import io.prometheus.metrics.model.registry.PrometheusRegistry
 import website.EmbeddedAgentSourceJavaExample
 import website.runWorker
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
@@ -90,6 +95,7 @@ class MetricsSourceTest : StringSpec() {
     params: String = "",
     path: String = "metrics",
     timeout: Duration = Duration.ZERO,
+    protobuf: Boolean = false,
   ) = scrapeRequest {
     agentId = "agent-1"
     scrapeId = 1L
@@ -98,6 +104,7 @@ class MetricsSourceTest : StringSpec() {
     encodedQueryParams = params
     debugEnabled = true
     scrapeTimeoutMillis = timeout.inWholeMilliseconds
+    this.protobuf = protobuf
   }
 
   // A source stuck in a call that ignores interrupts, as a socket read does, until [release] counts down, which a
@@ -177,8 +184,9 @@ class MetricsSourceTest : StringSpec() {
       }
     }
 
-    // Prometheus asks for protobuf first when native histograms are on, which the agent can't carry, and asks an
-    // exporter for some families only with name[] parameters, as the Prometheus client libraries read them.
+    // Prometheus asks for protobuf first when native histograms are on, which the agent asks for only when the proxy
+    // can carry it, and asks an exporter for some families only with name[] parameters, as the Prometheus client
+    // libraries read them.
     "the source should be asked for a text format the scrape accepts, and for the families named with name[]" {
       var accept = "?"
       var names: Set<String> = ["?"]
@@ -197,6 +205,31 @@ class MetricsSourceTest : StringSpec() {
 
       accept shouldBe "text/plain;version=0.0.4;q=0.3"
       names shouldBe ["kept_metric", "jvm_info"]
+    }
+
+    // The registry's histogram is native and classic, as the Prometheus client makes one by default; the text formats
+    // carry only its classic buckets, and the protobuf one both.
+    "a registry source should be read in protobuf when Prometheus asks for it and the proxy can carry it" {
+      val registry = PrometheusRegistry()
+      Histogram.builder().name("order_seconds").help("Orders").register(registry).observe(0.3)
+      val agent = agent()
+      agent.pathManager.registerPath(OTHER_PATH, IN_PROCESS_TARGET, metricsSource = MetricsSource.of(registry))
+      val service = AgentHttpService(agent)
+      val accept = "$PROTOBUF;q=0.7,text/plain;q=0.3"
+      val written = ByteArrayOutputStream()
+      ExpositionFormats.init().prometheusProtobufWriter.write(written, registry.scrape(), EscapingScheme.DEFAULT)
+      try {
+        val carried = service.fetchScrapeUrl(request(accept, path = OTHER_PATH, protobuf = true))
+        val notCarried = service.fetchScrapeUrl(request(accept, path = OTHER_PATH))
+
+        carried.srContentType shouldContain "application/vnd.google.protobuf"
+        carried.rawSize shouldBe written.size()
+        carried.srZipped.shouldBeTrue()
+        notCarried.srContentType shouldContain "text/plain"
+        notCarried.srContentAsText shouldContain "order_seconds_bucket"
+      } finally {
+        service.close()
+      }
     }
 
     "a scrape that names no families should ask the source for all of them" {

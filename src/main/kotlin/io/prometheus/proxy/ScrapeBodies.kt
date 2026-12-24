@@ -6,6 +6,7 @@ import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.proxy.ProxyUtils.DecodedContent
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
+import io.prometheus.proxy.ProxyUtils.unzipBinary
 import io.prometheus.proxy.relay.RelayFootprint
 
 /**
@@ -18,10 +19,10 @@ import io.prometheus.proxy.relay.RelayFootprint
  * thousand times larger once unzipped, is held until the scrape route has merged the agents' bodies and sent the
  * answer, and was held outside every budget, every agent's of a consolidated path (December 16 review, #3). Each body
  * is charged here instead, as it's decoded, to the identity its path was registered under, for what its text holds as
- * [RelayFootprint.text] counts it, two bytes a character past Latin-1, and given back only once the scrape is answered
- * ([close]), whatever ends it. [maxBytes] counts the bodies' bytes, as the setting always has. The merged body and the
- * response's bytes, which the bodies bound, aren't charged again, nor is the buffer a body is unzipped into, up to
- * twice the body until its text is made.
+ * [RelayFootprint.text] counts it, two bytes a character past Latin-1, or, for a protobuf body, for its bytes, and
+ * given back only once the scrape is answered ([close]), whatever ends it. [maxBytes] counts the bodies' bytes, as the
+ * setting always has. The merged body and the response's bytes, which the bodies bound, aren't charged again, nor is
+ * the buffer a body is unzipped into, up to twice the body until its text is made.
  *
  * Thread-safe: every call takes the object's monitor, and then the budget's, a leaf; a plain body's handover takes its
  * result's lock first ([ScrapeRequestWrapper.handOverResult]).
@@ -45,34 +46,38 @@ internal class ScrapeBodies(
    * Decodes the body of [results], the result of [scrapeRequest]'s scrape, charging it to the scrape's identity as it
    * grows. A gzipped body is unzipped with its result still charged, as both are held until the scrape's part ends;
    * a plain one is the result's own text, so it takes over the result's charge ([ScrapeRequestWrapper.handOverResult])
-   * rather than counting it twice. Throws [ProxyUtils.ContentTooLargeException] for a body past [maxBytes], alone or
-   * with the scrape's others, [RefusedException] for one the budgets refuse, and an [java.io.IOException] for a corrupt
-   * one.
+   * rather than counting it twice. A gzipped body that is [binary], protobuf, is decoded to its bytes, not to text; an
+   * agent sends one gzipped whatever its size. Throws [ProxyUtils.ContentTooLargeException] for a body past [maxBytes],
+   * alone or with the scrape's others, [RefusedException] for one the budgets refuse, and an [java.io.IOException] for
+   * a corrupt one.
    */
   fun decode(
     scrapeRequest: ScrapeRequestWrapper,
     results: ScrapeResults,
+    binary: Boolean = false,
   ): DecodedContent =
     if (results.srZipped)
-      unzipped(scrapeRequest, results.srContentAsZipped)
+      unzipped(scrapeRequest, results.srContentAsZipped, binary)
     else
       plain(scrapeRequest, results.srContentAsText)
 
   // Unzips [zipped], charging each part as it's decoded, and then what its text holds past its bytes, which a string
-  // past Latin-1 does, holding two bytes a character; a body whose decoding throws is kept by no one, so what it was
-  // charged goes back: its parts, since the charge for the rest either fits or changes nothing.
+  // past Latin-1 does, holding two bytes a character, and a [binary] body, with no text, never does; a body whose
+  // decoding throws is kept by no one, so what it was charged goes back: its parts, since the charge for the rest
+  // either fits or changes nothing.
   private fun unzipped(
     scrapeRequest: ScrapeRequestWrapper,
     zipped: ByteArray,
+    binary: Boolean,
   ): DecodedContent {
     var taken = 0L
     var kept = false
+    val take = { bytes: Long ->
+      charge(scrapeRequest, bytes = bytes, held = bytes)
+      taken += bytes
+    }
     try {
-      val decoded =
-        zipped.unzip(maxBytes) { bytes ->
-          charge(scrapeRequest, bytes = bytes, held = bytes)
-          taken += bytes
-        }
+      val decoded = if (binary) zipped.unzipBinary(maxBytes, take) else zipped.unzip(maxBytes, take)
       charge(scrapeRequest, bytes = 0L, held = (RelayFootprint.text(decoded.text) - taken).coerceAtLeast(0L))
       kept = true
       return decoded

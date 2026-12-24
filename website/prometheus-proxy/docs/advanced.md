@@ -184,6 +184,9 @@ Use cases:
 - **Redundancy** — the path keeps answering, with the remaining agents' series, while one agent is down
 - **Rolling upgrades** — new agent registers before old one deregisters
 
+A consolidated path's agents are asked for text, so Prometheus gets classic histograms from it, not
+[native ones](configuration/agent.md#native-histograms).
+
 !!! warning "Agents that scrape the same endpoint send each series twice"
 
     The proxy joins the agents' answers as they are, so when two consolidated agents scrape the same
