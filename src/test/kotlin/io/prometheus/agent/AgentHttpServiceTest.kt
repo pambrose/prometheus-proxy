@@ -86,7 +86,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeout
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
@@ -1799,8 +1800,9 @@ class AgentHttpServiceTest : StringSpec() {
         cache.onFinishedWithClient(entry)
         entry.isInUse().shouldBeFalse()
 
+        // Ktor's close() only starts the client's closing, so it's waited for: one never closed runs into the timeout.
         service.close()
-        entry.client.isActive.shouldBeFalse()
+        withTimeout(5.seconds) { entry.client.coroutineContext.job.join() }
       } finally {
         server.stop(0, 0)
       }
