@@ -802,14 +802,21 @@ internal class AgentHttpService(
     ): String = if (request.protobuf && filter == null) request.accept else textOnlyAccept(request.accept)
 
     /**
-     * [accept], Prometheus's `Accept` header, without the protobuf media type, for a scrape whose body has to be text
+     * [accept], a scrape's `Accept` header, without the protobuf media type, for a scrape whose body has to be text
      * (see [targetAccept]), so the target answers in one of the text formats left. Empty when nothing else was offered,
      * in which case no `Accept` header is sent and the target uses its default.
+     *
+     * Any client that reaches the proxy writes the header, and a target may read it loosely: the Prometheus Java client
+     * looks for the type anywhere in it. So every entry that names protobuf goes, in a parameter too, and none is left
+     * for a target to answer in protobuf, past the path's filter.
      */
     internal fun textOnlyAccept(accept: String): String =
       accept.split(',')
-        .filterNot { Exposition.isProtobufContentType(it) }
+        .filterNot { it.contains(PROTOBUF, ignoreCase = true) }
         .joinToString(",") { it.trim() }
+
+    // What names the protobuf format in an Accept entry, however the rest of its media type is written
+    private const val PROTOBUF = "protobuf"
 
     // The content type of a source that names none: the Prometheus text format, which a scrape always accepts.
     private const val TEXT_FORMAT = "text/plain; version=0.0.4; charset=utf-8"

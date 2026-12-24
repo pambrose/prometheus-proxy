@@ -41,6 +41,11 @@
   line and on its dashboard, with the cause only in the log's stack trace. Both now name the cause, and the docs site's
   Troubleshooting page says what to do about each. When the cause changes, such as a proxy that comes back with a bad
   certificate, the agent logs a warning at once, not up to 10 minutes later.
+- **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
+  could word the header so that a filtered path's target answered in protobuf, which a filter can't read and lets
+  through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always
+  filtered. A filter still saves bandwidth and storage rather than guarding secrets: don't expose a metric that nobody
+  may see.
 
 ## 4.11.0
 
