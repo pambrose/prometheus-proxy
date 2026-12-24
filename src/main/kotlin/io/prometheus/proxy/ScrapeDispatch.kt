@@ -166,7 +166,7 @@ internal object ScrapeDispatch {
    * them. The scrape route and the dashboard's scrape-now both scrape through here, so a scrape-now gets what
    * Prometheus would; neither records anything here.
    *
-   * Only an exclusive path's agent is told it may answer in protobuf ([ScrapeSpec.protobuf]). A consolidated path's
+   * Only an exclusive path's agent is told it may answer in protobuf. A consolidated path's
    * agents have to answer in one format, or [mergeResponseResults] leaves some out, and an older agent, or a target
    * with no protobuf, answers in text. It's the path's kind that decides, not how many agents it has at the moment, so
    * its histograms don't turn from classic to native and back as agents come and go.
@@ -178,10 +178,9 @@ internal object ScrapeDispatch {
     bodies: ScrapeBodies,
   ): List<ScrapeRequestResponse> =
     coroutineScope {
-      val asked = scrape.copy(protobuf = !agentContextInfo.isConsolidated)
       agentContextInfo.agentContexts
         .map { agentContext ->
-          async { submitScrapeRequest(agentContext, proxy, asked, agentContextInfo.identityName, bodies) }
+          async { submitScrapeRequest(agentContext, proxy, scrape, agentContextInfo, bodies) }
         }.awaitAll()
     }.also { warnOfOtherFormats(proxy, scrape.path, agentContextInfo.agentContexts, it) }
 
@@ -216,20 +215,21 @@ internal object ScrapeDispatch {
   }
 
   /**
-   * Sends [scrape] to [agentContext] and waits for its result, for at most the scrape's timeout, counting it against
-   * [identity], the auth identity its path was registered under, and holding its body in [bodies]. Records nothing: the
-   * scrape route records what Prometheus sees, and the dashboard's scrape-now records only in its activity feed.
+   * Sends [scrape] to [agentContext], one of the agents of [pathInfo]'s path, and waits for its result, for at most the
+   * scrape's timeout, counting it against the auth identity the path was registered under, and holding its body in
+   * [bodies]. Records nothing: the scrape route records what Prometheus sees, and the dashboard's scrape-now records
+   * only in its activity feed.
    */
   internal suspend fun submitScrapeRequest(
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
-    identity: String,
+    pathInfo: ProxyPathManager.AgentContextInfo,
     bodies: ScrapeBodies,
   ): ScrapeRequestResponse {
     val span = forwardSpan(agentContext, proxy, scrape)
     return span.traced(ended = { endedAs([it.updateMsg], it.statusCode.value) }) {
-      val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, identity, span)
+      val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, pathInfo, span)
       val timeoutTime = scrape.timeout ?: proxy.proxyConfigVals.internal.scrapeRequestTimeoutSecs.seconds
       // The response is made while the request is still tracked, so its result counts against the in-flight result
       // budgets until the body it decodes does (December 16 review, #3).
@@ -517,7 +517,7 @@ internal object ScrapeDispatch {
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
-    identity: String,
+    pathInfo: ProxyPathManager.AgentContextInfo,
     span: Span?,
   ): ScrapeRequestWrapper {
     val headers = scrape.headers
@@ -535,10 +535,10 @@ internal object ScrapeDispatch {
       debugEnabledVal = proxy.options.debugEnabled,
       scrapeTimeoutVal = headers.scrapeTimeout,
       dashboardScrapeVal = scrape.origin == ScrapeOrigin.DASHBOARD,
-      protobufVal = scrape.protobuf,
+      protobufVal = !pathInfo.isConsolidated,
       traceSpan = span,
       traceContextVal = span?.let { proxy.tracing?.contextOf(it) }.orEmpty(),
-      identity = identity,
+      identity = pathInfo.identityName,
     )
   }
 
@@ -579,8 +579,6 @@ internal enum class ScrapeOrigin {
  * @param origin who asked for the scrape, which the agent is told
  * @param trace the trace the scrape route began for the scrape, which each agent's forward span joins; null for a
  *   scrape that isn't traced
- * @param protobuf whether the agent may answer in protobuf, when [headers] accept it, which
- *   [ScrapeDispatch.submitScrapeRequests] sets by the path
  */
 internal data class ScrapeSpec(
   val path: String,
@@ -589,7 +587,6 @@ internal data class ScrapeSpec(
   val timeout: Duration? = null,
   val origin: ScrapeOrigin = ScrapeOrigin.PROMETHEUS,
   val trace: TraceContext? = null,
-  val protobuf: Boolean = false,
 )
 
 /**
@@ -635,7 +632,7 @@ internal data class ScrapeRequestResponse(
   // For a body that was decoded: its size, and whether it came gzipped (ProxyMetrics.ENCODING_GZIPPED) or plain.
   val byteCount: Long = 0,
   val encoding: String? = null,
-  // A protobuf body, contentText then being empty.
+  // A protobuf body; see BinaryBody
   val binary: BinaryBody? = null,
 ) {
   /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */

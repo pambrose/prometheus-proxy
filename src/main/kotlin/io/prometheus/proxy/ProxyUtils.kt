@@ -29,8 +29,8 @@ internal object ProxyUtils {
   internal const val MISSING_PATH_LABEL = "missing_path"
 
   /**
-   * Decoded scrape content plus its byte length, already counted during decompression: [text], its length in UTF-8, or
-   * for a protobuf body [binary], [text] then being empty.
+   * Decoded scrape content plus its byte length, already counted during decompression: a text body's length in UTF-8,
+   * or a protobuf one's as it is ([BinaryBody]).
    */
   data class DecodedContent(
     val text: String,
@@ -42,37 +42,25 @@ internal object ProxyUtils {
   // few hundred steps rather than once for each read, which can yield as little as one input buffer inflates to.
   private const val TAKE_STEP = 64L * 1024L
 
-  // Decompress and return both the text and its byte length. The byte count is the running total
+  // Decompress and return both the body and its byte length. The byte count is the running total
   // computed for the zip-bomb guard anyway, so callers can record the response-size metric without
   // re-encoding the (potentially multi-MB) decoded String with a throwaway toByteArray() call. Each part of the body is
   // given to [take] as it's decoded, before it's kept, a step at a time and the rest at the end, so a caller can
   // charge it, or stop the decoding by throwing, before the body is held whole.
+  // A [binary] body, protobuf, is returned as its bytes, since no charset decodes them without loss.
   fun ByteArray.unzip(
     maxSize: Long,
+    binary: Boolean = false,
     take: (Long) -> Unit = {},
   ): DecodedContent {
     val decoded = ByteArrayOutputStream()
-    val byteCount = unzipTo(decoded, maxSize, take)
-    return DecodedContent(decoded.toString(Charsets.UTF_8), byteCount)
+    val byteCount =
+      if (isEmpty()) 0L else GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(decoded, maxSize, take) }
+    return if (binary)
+      DecodedContent("", byteCount, BinaryBody(decoded.toByteArray()))
+    else
+      DecodedContent(decoded.toString(Charsets.UTF_8), byteCount)
   }
-
-  // Decompresses a protobuf body as unzip does a text one, and returns its bytes, which no charset decodes without
-  // loss.
-  fun ByteArray.unzipBinary(
-    maxSize: Long,
-    take: (Long) -> Unit = {},
-  ): DecodedContent {
-    val decoded = ByteArrayOutputStream()
-    val byteCount = unzipTo(decoded, maxSize, take)
-    return DecodedContent("", byteCount, BinaryBody(decoded.toByteArray()))
-  }
-
-  // Decompresses into [out], as copyWithin copies, and returns how many bytes it held; an empty array holds none.
-  private fun ByteArray.unzipTo(
-    out: ByteArrayOutputStream,
-    maxSize: Long,
-    take: (Long) -> Unit,
-  ): Long = if (isEmpty()) 0L else GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(out, maxSize, take) }
 
   // Copies this stream into [out], giving each part to [take] before it's kept, and returns how many bytes it copied;
   // throws ContentTooLargeException past [maxSize], which the scrape logs, throttled (ScrapeDispatch), as an agent can

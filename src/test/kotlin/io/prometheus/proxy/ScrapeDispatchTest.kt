@@ -46,6 +46,7 @@ import io.prometheus.grpc.chunkData
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
 import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -94,7 +95,15 @@ class ScrapeDispatchTest : StringSpec() {
     scrape: ScrapeSpec,
     identity: String = "",
   ): ScrapeRequestResponse =
-    ScrapeBodies.of(proxy).use { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, scrape, identity, it) }
+    ScrapeBodies.of(proxy).use { bodies ->
+      val pathInfo =
+        ProxyPathManager.AgentContextInfo(
+          isConsolidated = false,
+          agentContexts = [agentContext],
+          identityName = identity,
+        )
+      ScrapeDispatch.submitScrapeRequest(agentContext, proxy, scrape, pathInfo, bodies)
+    }
 
   // A scrape of [info]'s agents, as ScrapeDispatch.submitScrapeRequests sends it, its bodies given back as it returns.
   private suspend fun submitAll(
@@ -109,13 +118,14 @@ class ScrapeDispatchTest : StringSpec() {
     submitResult(contentType = contentType)
 
   // Runs one scrape whose agent answers with a result of [statusCode], [contentType], and [body], sent as text or, with
-  // [zipped], gzipped, on a proxy started with [args], and returns the proxy's response.
+  // [zipped], gzipped, as [bytes] when it isn't text, on a proxy started with [args], and returns the proxy's response.
   private suspend fun submitResult(
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
     args: List<String> = [],
     zipped: Boolean = false,
+    bytes: ByteArray = body.encodeToByteArray(),
   ): ScrapeRequestResponse =
     coroutineScope {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = args)
@@ -131,7 +141,7 @@ class ScrapeDispatchTest : StringSpec() {
             srContentType = contentType,
             srZipped = zipped,
             srContentAsText = if (zipped) "" else body,
-            srContentAsZipped = if (zipped) body.zip() else byteArrayOf(),
+            srContentAsZipped = if (zipped) bytes.zip() else byteArrayOf(),
             srUrl = "http://target/metrics",
           ),
         ) { true }
@@ -253,20 +263,10 @@ class ScrapeDispatchTest : StringSpec() {
 
   private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
 
-  private val protobuf =
-    ContentType("application", "vnd.google.protobuf")
-      .withParameter("proto", "io.prometheus.client.MetricFamily")
-      .withParameter("encoding", "delimited")
+  private val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
 
   // A successful response of [bytes], a protobuf body.
-  private fun okBinary(vararg bytes: Byte) =
-    ScrapeRequestResponse(
-      statusCode = HttpStatusCode.OK,
-      updateMsg = "success",
-      contentType = protobuf,
-      binary = BinaryBody(bytes),
-      fetchDuration = 10.milliseconds,
-    )
+  private fun okBinary(vararg bytes: Byte) = ok(protobuf, "").copy(binary = BinaryBody(bytes))
 
   // A successful response of [body], in [contentType].
   private fun ok(
@@ -643,25 +643,9 @@ class ScrapeDispatchTest : StringSpec() {
 
     // Decoded as UTF-8, a protobuf body lost every byte that isn't, and Prometheus failed the scrape.
     "submitScrapeRequest should keep a protobuf body as its own bytes, and its content type's parameters" {
-      val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
-      val agentContext = AgentContext("test-remote")
       val body = ByteArray(256) { it.toByte() }
 
-      launch {
-        val wrapper = agentContext.readScrapeRequest()!!
-        val results = ScrapeResults(
-          srAgentId = agentContext.agentId,
-          srScrapeId = wrapper.scrapeId,
-          srValidResponse = true,
-          srStatusCode = 200,
-          srContentType = "$protobuf; escaping=underscores",
-          srZipped = true,
-          srContentAsZipped = body.zip(),
-        )
-        proxy.scrapeRequestManager.assignScrapeResults(results) { true }
-      }
-
-      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitResult(contentType = "$protobuf; escaping=underscores", bytes = body, zipped = true)
 
       response.updateMsg shouldBe "success"
       response.contentType shouldBe protobuf.withParameter("escaping", "underscores")
@@ -1585,9 +1569,7 @@ class ScrapeDispatchTest : StringSpec() {
 
     // ==================== submitScrapeRequests Tests ====================
 
-    // A consolidated path's agents have to answer in one format, or the merge leaves some of them out, and an older
-    // agent, or a target with no protobuf, answers in text: so none of them is asked for protobuf. A path stays so with
-    // one agent left, or its histograms would turn from classic to native as agents come and go.
+    // One agent left on a consolidated path changes nothing: see submitScrapeRequests' KDoc for why.
     "submitScrapeRequests should say it can carry protobuf for an exclusive path, and not for a consolidated one" {
       suspend fun carried(
         isConsolidated: Boolean,

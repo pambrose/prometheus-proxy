@@ -12,7 +12,8 @@ All notable changes to this project are documented in this file.
   targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
   both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that
   has both**: set `always_scrape_classic_histograms: true` on the job to keep the `_bucket` series. A filtered path, a
-  consolidated one, and one whose agent or proxy is older still answer in text
+  consolidated one, and one whose agent or proxy is older still answer in text. The proxy dashboard's Recent scrapes
+  give each body's size, as Scrape now does, where they gave its characters
 - The agent can reach its proxy through an HTTP proxy, for a network whose only way out is one, as an HTTP `CONNECT`
   tunnel that carries TLS too, with a login or without: `agent.proxy.httpProxy` names it, or `HTTPS_PROXY`, but for the
   hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today

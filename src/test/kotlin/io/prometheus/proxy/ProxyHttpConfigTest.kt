@@ -10,7 +10,6 @@ import io.ktor.server.plugins.calllogging.CallLogging
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
-import java.util.zip.GZIPInputStream
 import java.net.Socket
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +64,7 @@ import io.prometheus.common.watchLogs
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import io.prometheus.proxy.ProxyUtils.respondWith
 import io.prometheus.common.Exposition
+import io.prometheus.common.dashboard.gunzip
 
 // Tests for ProxyHttpConfig which configures Ktor server plugins for the proxy HTTP service.
 // A few build Ktor's config objects directly; most run an embedded CIO server with the proxy's plugins installed.
@@ -139,7 +139,7 @@ class ProxyHttpConfigTest : StringSpec() {
           headers.append(HttpHeaders.AcceptEncoding, "gzip")
         }
         response.headers[HttpHeaders.ContentEncoding] shouldBe "gzip"
-        GZIPInputStream(response.bodyAsBytes().inputStream()).readBytes().toList() shouldBe body.toList()
+        gunzip(response.bodyAsBytes()).toList() shouldBe body.toList()
 
         client.close()
       } finally {

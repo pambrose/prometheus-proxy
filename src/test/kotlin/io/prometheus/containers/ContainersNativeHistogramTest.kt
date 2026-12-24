@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.http.encodeURLParameter
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
+import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.containers.support.ContainerTestSupport.LEGACY_AGENT_IMAGE
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
@@ -125,13 +126,14 @@ class ContainersNativeHistogramTest : StringSpec() {
       vararg paths: String,
       filtered: String? = null,
     ): String {
-      val pathConfigs = paths.joinToString { """{ name = $it, path = $it, url = "http://prometheus:9090/metrics" }""" }
+      val target = "http://prometheus:$PROMETHEUS_PORT/metrics"
+      val pathConfigs = paths.joinToString { """{ name = $it, path = $it, url = "$target" }""" }
       val filters =
         filtered?.let { """{ path = $it, metricNameAllow = ["$HISTOGRAM"], metricNameDeny = [] }""" }.orEmpty()
       return """
         agent {
           name = native-histogram-agent
-          proxy { hostname = proxy-host, port = 50051 }
+          proxy { hostname = proxy-host, port = $PROXY_AGENT_PORT }
           pathConfigs = [$pathConfigs]
           filters = [$filters]
           chunkContentSizeKbs = 1

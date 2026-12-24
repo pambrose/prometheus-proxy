@@ -278,7 +278,7 @@ internal object ProxyHttpRoutes {
           statusCode = response.statusCode.value,
           outcome = response.updateMsg,
           durationMillis = response.fetchDuration.inWholeMilliseconds,
-          contentLength = response.binary?.bytes?.size ?: response.contentText.length,
+          contentLength = response.byteCount,
         ),
       )
       proxy.eventBus.emit(
@@ -293,6 +293,6 @@ internal data class ResponseResults(
   val contentType: ContentType = Text.Plain.withCharset(Charsets.UTF_8),
   val contentText: String = "",
   val updateMsgs: List<String> = [],
-  // A protobuf body, served in place of contentText, which is then empty.
+  // A protobuf body; see BinaryBody
   val binary: BinaryBody? = null,
 )

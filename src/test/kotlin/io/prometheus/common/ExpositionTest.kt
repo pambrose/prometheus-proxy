@@ -34,7 +34,8 @@ class ExpositionTest : StringSpec() {
       Exposition.isTextContentType("text/plainer").shouldBeFalse()
     }
 
-    // The agent gzips a body by this, and the proxy decodes one as bytes by it, so a target's spelling mustn't matter.
+    // The agent drops the format from an Accept header by this, and gzips a body by it whatever its size, so neither
+    // Prometheus's spelling nor a target's matters.
     "the protobuf media type should be protobuf, whatever its parameters and case, and nothing else" {
       Exposition.isProtobufContentType("application/vnd.google.protobuf").shouldBeTrue()
       Exposition.isProtobufContentType(" Application/Vnd.Google.Protobuf ; encoding=delimited").shouldBeTrue()

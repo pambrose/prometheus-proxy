@@ -29,8 +29,10 @@ import io.prometheus.metrics.config.EscapingScheme
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Histogram
 import io.prometheus.metrics.expositionformats.ExpositionFormats
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.Exposition
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.Utils.causeChain
@@ -193,11 +195,12 @@ class EmbeddedAgentApiTest : StringSpec() {
       ) { _, _ ->
         HttpClient(ClientCIO).use { client ->
           val url = "http://$LOOPBACK_HOST:$HTTP_PORT/order_metrics"
-          val native = client.get(url) { header(HttpHeaders.Accept, "$PROTOBUF;q=0.6,text/plain;version=0.0.4;q=0.5") }
+          val accept = "${PrometheusProtobufWriter.CONTENT_TYPE};q=0.6,text/plain;version=0.0.4;q=0.5"
+          val native = client.get(url) { header(HttpHeaders.Accept, accept) }
           val text = client.get(url) { header(HttpHeaders.Accept, "text/plain;version=0.0.4") }
 
           native.status shouldBe HttpStatusCode.OK
-          native.headers[HttpHeaders.ContentType].orEmpty() shouldContain "application/vnd.google.protobuf"
+          native.headers[HttpHeaders.ContentType].orEmpty() shouldContain Exposition.PROTOBUF_MEDIA_TYPE
           native.bodyAsBytes().toList() shouldBe written.toByteArray().toList()
           text.headers[HttpHeaders.ContentType].orEmpty() shouldContain "text/plain"
           text.bodyAsText() shouldContain "order_seconds_bucket"
@@ -342,8 +345,6 @@ class EmbeddedAgentApiTest : StringSpec() {
     private fun configUrl(port: Int) = "http://user:$SECRET@$LOOPBACK_HOST:$port/agent.conf"
 
     private const val AGENT_NAME = "embedded-api-agent"
-    private const val PROTOBUF =
-      "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited"
 
     // Dedicated ports, following the one-off convention the other standalone harness specs use.
     private const val HTTP_PORT = TestPorts.EMBEDDED_API_HTTP_PORT

@@ -803,11 +803,7 @@ internal class AgentHttpService(
 
     /**
      * [accept], Prometheus's `Accept` header, without the protobuf media type, for a scrape whose body has to be text
-     * (see [targetAccept]).
-     *
-     * A proxy that doesn't say it can carry protobuf turns every body into a `String`, so a target answering in
-     * protobuf was delivered corrupted, and Prometheus failed the scrape. Dropping protobuf leaves the text and
-     * OpenMetrics offers, so the target answers in one of those. Returns an empty string when nothing else was offered,
+     * (see [targetAccept]), so the target answers in one of the text formats left. Empty when nothing else was offered,
      * in which case no `Accept` header is sent and the target uses its default.
      */
     internal fun textOnlyAccept(accept: String): String =

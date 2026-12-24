@@ -203,7 +203,7 @@ class ScrapeNowTest : StringSpec() {
               srZipped = true,
               srContentAsZipped = body.zip(),
             )
-          val decoded = bodies.decode(request, results).text
+          val decoded = bodies.decode(request, results, binary = false).text
           [
             spyk(DashboardFixtures.scrapeResponse(decoded)) {
               every { contentText } answers {

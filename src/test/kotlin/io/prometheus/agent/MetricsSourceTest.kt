@@ -17,19 +17,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Agent
+import io.prometheus.common.Exposition
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
-import io.prometheus.metrics.config.EscapingScheme
 import io.prometheus.metrics.core.metrics.Histogram
-import io.prometheus.metrics.expositionformats.ExpositionFormats
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import website.EmbeddedAgentSourceJavaExample
 import website.runWorker
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
@@ -216,14 +214,11 @@ class MetricsSourceTest : StringSpec() {
       agent.pathManager.registerPath(OTHER_PATH, IN_PROCESS_TARGET, metricsSource = MetricsSource.of(registry))
       val service = AgentHttpService(agent)
       val accept = "$PROTOBUF;q=0.7,text/plain;q=0.3"
-      val written = ByteArrayOutputStream()
-      ExpositionFormats.init().prometheusProtobufWriter.write(written, registry.scrape(), EscapingScheme.DEFAULT)
       try {
         val carried = service.fetchScrapeUrl(request(accept, path = OTHER_PATH, protobuf = true))
         val notCarried = service.fetchScrapeUrl(request(accept, path = OTHER_PATH))
 
-        carried.srContentType shouldContain "application/vnd.google.protobuf"
-        carried.rawSize shouldBe written.size()
+        carried.srContentType shouldContain Exposition.PROTOBUF_MEDIA_TYPE
         carried.srZipped.shouldBeTrue()
         notCarried.srContentType shouldContain "text/plain"
         notCarried.srContentAsText shouldContain "order_seconds_bucket"

@@ -41,6 +41,7 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.mockk.coEvery
@@ -61,10 +62,13 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.grpc.registerPathResponse
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.grpc.scrapeRequest
+import io.prometheus.common.serving
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
+import io.prometheus.common.Exposition
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.TAG_LINES_DROPPED
 import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
@@ -148,21 +152,17 @@ class AgentHttpServiceTest : StringSpec() {
     body: ByteArray = "text_metric 1\n".encodeToByteArray(),
   ): Pair<String, ScrapeResults> {
     val acceptSeen = CompletableDeferred<String>()
-    val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-      routing {
-        get("/metrics") {
-          acceptSeen.complete(call.request.headers[HttpHeaders.Accept].orEmpty())
-          call.respondBytes(body, contentType)
-        }
+    val target: Routing.() -> Unit = {
+      get("/metrics") {
+        acceptSeen.complete(call.request.headers[HttpHeaders.Accept].orEmpty())
+        call.respondBytes(body, contentType)
       }
     }
-    try {
-      val port = server.startAndAwaitReady()
+    return serving(target) { port ->
       val mockAgent = createMockAgentWithPaths(filterHocon)
-      val service = openService(mockAgent)
       mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
       val results =
-        service.fetchScrapeUrl(
+        openService(mockAgent).fetchScrapeUrl(
           scrapeRequest {
             agentId = "agent-1"
             scrapeId = 71L
@@ -171,9 +171,7 @@ class AgentHttpServiceTest : StringSpec() {
             protobuf = protobufCarried
           },
         )
-      return acceptSeen.await() to results
-    } finally {
-      server.stop(0, 0)
+      acceptSeen.await() to results
     }
   }
 
@@ -777,12 +775,12 @@ class AgentHttpServiceTest : StringSpec() {
     // minGzipSizeBytes, was decoded as text and lost every byte past 0x7F.
     "a protobuf body should be sent gzipped, byte for byte, however small it is" {
       val body = ByteArray(256) { it.toByte() }
-      val protobuf = ContentType("application", "vnd.google.protobuf").withParameter("encoding", "delimited")
+      val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
       val (_, results) = scrapeForNativeHistograms(protobufCarried = true, contentType = protobuf, body = body)
 
       results.srZipped shouldBe true
       results.srContentAsText shouldBe ""
-      results.srContentType shouldContain "application/vnd.google.protobuf"
+      results.srContentType shouldContain Exposition.PROTOBUF_MEDIA_TYPE
       gunzipToBytes(results.srContentAsZipped).toList() shouldBe body.toList()
     }
 

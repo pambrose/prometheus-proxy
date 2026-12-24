@@ -88,9 +88,9 @@ take the result. `scrapedResults` gzips when the body is over `minGzipSizeBytes`
 - Consumes: Task 1's field and `Exposition.PROTOBUF_MEDIA_TYPE`.
 - Produces: `class BinaryBody(val bytes: ByteArray)` in `ProxyUtils.kt`; `binary: BinaryBody? = null` on
   `DecodedContent`, `ScrapeRequestResponse`, and `ResponseResults`, whose text is then empty;
-  `ByteArray.unzipBinary(maxSize: Long, take: (Long) -> Unit): DecodedContent`;
-  `ScrapeBodies.decode(scrapeRequest, results, binary: Boolean = false)`; `ScrapeSpec.protobuf: Boolean = false`, set by
-  `submitScrapeRequests`; `ScrapeRequestWrapper(protobufVal: Boolean = false)`.
+  `ByteArray.unzip(maxSize: Long, binary: Boolean = false, take: (Long) -> Unit = {}): DecodedContent`;
+  `ScrapeBodies.decode(scrapeRequest, results, binary: Boolean)`; `ScrapeRequestWrapper(protobufVal: Boolean = false)`,
+  set in `ScrapeDispatch.createScrapeRequest` from the path's `AgentContextInfo.isConsolidated`.
 
 - [x] **Step 1: Write the failing tests**
 

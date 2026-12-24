@@ -6,7 +6,6 @@ import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.proxy.ProxyUtils.DecodedContent
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
-import io.prometheus.proxy.ProxyUtils.unzipBinary
 import io.prometheus.proxy.relay.RelayFootprint
 
 /**
@@ -54,7 +53,7 @@ internal class ScrapeBodies(
   fun decode(
     scrapeRequest: ScrapeRequestWrapper,
     results: ScrapeResults,
-    binary: Boolean = false,
+    binary: Boolean,
   ): DecodedContent =
     if (results.srZipped)
       unzipped(scrapeRequest, results.srContentAsZipped, binary)
@@ -72,12 +71,12 @@ internal class ScrapeBodies(
   ): DecodedContent {
     var taken = 0L
     var kept = false
-    val take = { bytes: Long ->
-      charge(scrapeRequest, bytes = bytes, held = bytes)
-      taken += bytes
-    }
     try {
-      val decoded = if (binary) zipped.unzipBinary(maxBytes, take) else zipped.unzip(maxBytes, take)
+      val decoded =
+        zipped.unzip(maxBytes, binary) { bytes ->
+          charge(scrapeRequest, bytes = bytes, held = bytes)
+          taken += bytes
+        }
       charge(scrapeRequest, bytes = 0L, held = (RelayFootprint.text(decoded.text) - taken).coerceAtLeast(0L))
       kept = true
       return decoded
