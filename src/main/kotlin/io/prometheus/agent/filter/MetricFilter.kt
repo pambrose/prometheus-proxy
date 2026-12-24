@@ -3,6 +3,7 @@ package io.prometheus.agent.filter
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Exposition
+import java.io.IOException
 import java.nio.charset.CharacterCodingException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
@@ -21,7 +22,7 @@ internal data class FilterResult(
 
 /** Why a filter let a scrape through unfiltered; its metricLabel is agent_filter_fail_open_total's `reason`. */
 internal enum class FailOpenReason {
-  /** The scrape's content type wasn't text. */
+  /** The scrape's content type was neither text nor protobuf. */
   NON_TEXT,
 
   /** The scrape's body wasn't valid UTF-8. */
@@ -32,25 +33,27 @@ internal enum class FailOpenReason {
  * Outcome of filtering one scraped payload's raw bytes.
  *
  * [text] is the filtered exposition text that [bytes] encodes, carried alongside so a caller that
- * needs the string form does not re-decode bytes this class just encoded.
+ * needs the string form does not re-decode bytes this class just encoded. A protobuf payload has neither text nor
+ * lines.
  *
- * @param bytes the filtered payload, UTF-8 encoded
- * @param text the filtered payload as text
- * @param linesDropped how many lines the filter removed
+ * @param bytes the filtered payload, UTF-8 encoded text or protobuf
+ * @param text the filtered payload as text, or empty for protobuf
+ * @param linesDropped how many lines the filter removed, or null for protobuf
  * @param bytesSaved how many bytes filtering removed from the raw payload
  */
 
 internal class FilterOutcome(
   val bytes: ByteArray,
   val text: String,
-  val linesDropped: Int,
+  val linesDropped: Int?,
   val bytesSaved: Int,
 )
 
 /**
- * Drops metric families from a Prometheus text exposition payload by metric name.
+ * Drops metric families from a Prometheus exposition payload by metric name, whether it's in one of the text formats or
+ * in protobuf, the only one with native histograms, whose families [ProtobufFamilies] reads.
  *
- * Stateful and family-scoped rather than a full exposition parser: a `# HELP`/`# TYPE`/`# UNIT`
+ * In text it's stateful and family-scoped rather than a full exposition parser: a `# HELP`/`# TYPE`/`# UNIT`
  * comment line opens a family and the allow/deny verdict is computed once against the family name,
  * and for a counter or an info family against its other name too, with or without its `_total` or
  * `_info`, which the Prometheus text format and OpenMetrics write differently (see [keepFamily]);
@@ -112,12 +115,16 @@ internal class MetricFilter private constructor(
   /**
    * Filters [bytes], or returns `null` when the payload was deliberately left untouched.
    *
-   * Fails open on a non-text [contentType] or a body that is not valid UTF-8, warning once per
-   * condition. A `null` return means "use the raw bytes" and is distinct from a filter that ran and
-   * happened to drop nothing, so a fail-open scrape never records filter metrics. What it drops is added to
-   * [linesDropped] and [bytesSaved]; [previewBytes] filters alike and leaves no trace. [onFailOpen] is told why each
-   * fail-open happened, every time, for agent_filter_fail_open_total; the warning is logged only the first.
-   * [ensureActive], called at each line, throws to stop the filter: the scrape's, so its timeout can.
+   * Fails open on a [contentType] that is neither text nor protobuf, or a text body that is not valid UTF-8, warning
+   * once per condition. A `null` return means "use the raw bytes" and is distinct from a filter that ran and
+   * happened to drop nothing, so a fail-open scrape never records filter metrics. A protobuf body it can't read throws
+   * an [IOException] instead, to fail the scrape: Prometheus couldn't read it either, and a scrape can ask some
+   * targets for protobuf's text encoding, which would carry the denied families out.
+   *
+   * What it drops is added to [linesDropped], for a text body, and [bytesSaved]; [previewBytes] filters alike and
+   * leaves no trace. [onFailOpen] is told why each fail-open happened, every time, for agent_filter_fail_open_total;
+   * the warning is logged only the first. [ensureActive], called at each line or protobuf family, throws to stop the
+   * filter: the scrape's, so its timeout can.
    */
   fun filterBytes(
     bytes: ByteArray,
@@ -129,7 +136,7 @@ internal class MetricFilter private constructor(
       onFailOpen(reason)
       noteFailOpen(reason, contentType)
     }?.also {
-      droppedLines += it.linesDropped.toLong()
+      droppedLines += (it.linesDropped ?: 0).toLong()
       savedBytes += it.bytesSaved.toLong()
     }
 
@@ -176,6 +183,17 @@ internal class MetricFilter private constructor(
     contentType: String,
     ensureActive: () -> Unit,
     failsOpen: (FailOpenReason) -> Unit,
+  ): FilterOutcome? =
+    if (Exposition.isProtobufContentType(contentType))
+      protobufOutcome(bytes, contentType, ensureActive)
+    else
+      textOutcome(bytes, contentType, ensureActive, failsOpen)
+
+  private fun textOutcome(
+    bytes: ByteArray,
+    contentType: String,
+    ensureActive: () -> Unit,
+    failsOpen: (FailOpenReason) -> Unit,
   ): FilterOutcome? {
     if (!isFilterableContentType(contentType)) {
       failsOpen(FailOpenReason.NON_TEXT)
@@ -204,6 +222,25 @@ internal class MetricFilter private constructor(
     // reproduces the exact bytes it was decoded from -- so bytesSaved can never go negative.
     val filtered = result.text.encodeToByteArray()
     return FilterOutcome(filtered, result.text, result.linesDropped, bytes.size - filtered.size)
+  }
+
+  // A protobuf body, filtered. The Prometheus text format gives a family the name protobuf does, so the same rules keep
+  // the same families in both; only a counter has another name here, an info family being typed a gauge in both.
+  private fun protobufOutcome(
+    bytes: ByteArray,
+    contentType: String,
+    ensureActive: () -> Unit,
+  ): FilterOutcome {
+    val filtered =
+      try {
+        ProtobufFamilies.requireDelimited(contentType)
+        ProtobufFamilies.filter(bytes, ensureActive) { name, isCounter ->
+          keepFamily(name, if (isCounter) COUNTER_TYPE else null)
+        }
+      } catch (e: IOException) {
+        throw IOException("the path's metric filter can't read the target's protobuf body: ${e.message}", e)
+      }
+    return FilterOutcome(filtered, text = "", linesDropped = null, bytesSaved = bytes.size - filtered.size)
   }
 
   // [text] filtered, calling [ensureActive] at each line, which throws to stop it: a regex can't be stopped, so a
@@ -453,9 +490,9 @@ internal class MetricFilter private constructor(
 
     /**
      * Whether a payload of [contentType] is safe to filter line-by-line. Blank, `text/plain`, and
-     * `application/openmetrics-text` are; anything else (protobuf, an HTML error body) is passed
-     * through untouched so a misconfigured filter can never corrupt a payload. The dashboard's
-     * scrape-now counts families and samples only in the same bodies.
+     * `application/openmetrics-text` are; protobuf is filtered by family instead (see [ProtobufFamilies]), and
+     * anything else (an HTML error body) is passed through untouched so a misconfigured filter can never corrupt a
+     * payload. The dashboard's scrape-now counts families and samples only in the same bodies.
      */
     internal fun isFilterableContentType(contentType: String): Boolean = Exposition.isTextContentType(contentType)
 

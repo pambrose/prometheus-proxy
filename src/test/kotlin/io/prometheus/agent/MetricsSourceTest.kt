@@ -24,6 +24,7 @@ import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
+import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.core.metrics.Histogram
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import website.EmbeddedAgentSourceJavaExample
@@ -33,6 +34,7 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.concurrent.thread
@@ -224,6 +226,23 @@ class MetricsSourceTest : StringSpec() {
         notCarried.srContentAsText shouldContain "order_seconds_bucket"
       } finally {
         service.close()
+      }
+    }
+
+    // The second header hides protobuf in another type's parameter, where the Prometheus Java client still finds it.
+    "a filtered registry source should be read in protobuf, without the families its filter drops" {
+      val registry = PrometheusRegistry()
+      Histogram.builder().name("kept_seconds").register(registry).observe(0.3)
+      Gauge.builder().name("denied_metric").register(registry).set(2.0)
+
+      ["$PROTOBUF;q=0.7,text/plain;q=0.3", "text/plain;a=$PROTOBUF"].forEach { accept ->
+        val results = scraped(request = request(accept, protobuf = true), source = MetricsSource.of(registry))
+        val names = GZIPInputStream(results.srContentAsZipped.inputStream()).use { it.readBytes() }.decodeToString()
+
+        results.srStatusCode shouldBe 200
+        results.srContentType shouldContain Exposition.PROTOBUF_MEDIA_TYPE
+        names shouldContain "kept_seconds"
+        names shouldNotContain "denied_metric"
       }
     }
 

@@ -52,6 +52,12 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     `always_scrape_classic_histograms: true` on the job before you upgrade. A job that doesn't scrape native histograms,
     the default, is unchanged. See [Native Histograms](configuration/agent.md#native-histograms).
 
+    For such a job, a path with a [metric filter](configuration/agent.md#metric-filtering) moves to protobuf, which has
+    no lines, so its `agent_filter_lines_dropped_total` stops growing. Have an alert or dashboard that reads it read
+    `agent_filter_bytes_saved_total` instead, which counts both formats. A filter rule that names an info metric without
+    its `_info`, such as `build` for `build_info`, matched it in OpenMetrics and doesn't in protobuf: write it with the
+    `_info`, which matches in every format.
+
     The agents:
 
     - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and

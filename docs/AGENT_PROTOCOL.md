@@ -148,7 +148,7 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
   keep only its entries for `text/plain`, `application/openmetrics-text`, and `*/*`, and of those none that names
   protobuf in a parameter**. The proxy then handles the body as text, and a protobuf body wouldn't survive: a release
   before native histograms never sets `protobuf`, and no proxy does for a consolidated path, whose agents' bodies it
-  joins. Do the same when the agent itself reads a path's body as text, as the JVM agent does to filter one. Taking out
+  joins. Do the same when the agent itself reads a path's body and can read only text. Taking out
   `application/vnd.google.protobuf` alone isn't enough: Spring Boot answers `application/*` in protobuf, and the
   Prometheus Java client looks for the type anywhere in the header.
 - An embedded agent runs its host's code to collect metrics. Whatever that code does, it should fail only its scrape: a

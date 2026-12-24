@@ -367,8 +367,8 @@ refusal's INFO line names the client's address and the header.
 | `agent_path_rejections_total`      | `launch_id`, `cause` | Path registrations the proxy refused, by the cause it gave                                   |
 | `agent_discovery_reconciles_total` | `launch_id`, `outcome` | Path discovery reconciles (`success`, `failure`)                                           |
 | `agent_scrape_retries_total`       | `launch_id`         | Retries of a target's request, under `agent.scrapeMaxRetries`                                 |
-| `agent_filter_lines_dropped_total` | `launch_id`, `path` | Lines removed by the path's metric filter                                                     |
-| `agent_filter_bytes_saved_total`   | `launch_id`, `path` | Bytes saved before gzip by the metric filter                                                  |
+| `agent_filter_lines_dropped_total` | `launch_id`, `path` | Lines the path's metric filter removed from text payloads; protobuf has none                  |
+| `agent_filter_bytes_saved_total`   | `launch_id`, `path` | Bytes the metric filter saved before gzip, in text and protobuf                               |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes the filter passed through unfiltered (`non_text`, `invalid_utf8`)           |
 | `agent_dashboard_scrapes_total`    | `launch_id`         | Scrapes the proxy's dashboard asked for, which the `agent_scrape_*` metrics leave out         |
 | `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The direct agent dashboard's logins (`success`, `failure`, `blocked`)                      |

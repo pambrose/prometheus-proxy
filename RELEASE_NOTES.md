@@ -11,6 +11,11 @@
   only the native form of a histogram that has both, so queries, rules, alerts, and dashboards that read its `_bucket`,
   `_sum`, or `_count` series find nothing new. To keep those series, set `always_scrape_classic_histograms: true` on the
   job before you upgrade. A job that doesn't set `scrape_native_histograms`, which is off by default, is unchanged.
+- **A path with a metric filter that such a job scrapes is now filtered in protobuf.** Protobuf has no lines, so the
+  path's `agent_filter_lines_dropped_total` stops growing: have an alert or dashboard that reads it read
+  `agent_filter_bytes_saved_total` instead, which counts both formats. A filter rule that names an info metric without
+  its `_info`, such as `build` for `build_info`, matched it in OpenMetrics and doesn't in protobuf: write it with the
+  `_info`, which matches in every format.
 - **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
   variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
@@ -25,8 +30,8 @@
 
 - **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
   the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
-  An app that embeds the agent gives the native histograms in its registry too. A path with a metric filter and a
-  consolidated path still give classic histograms, as does any path whose agent or proxy is older.
+  An app that embeds the agent gives the native histograms in its registry too, and a path with a metric filter those
+  its filter keeps. A consolidated path still gives classic histograms, as does any path whose agent or proxy is older.
 - **Reach the proxy through an HTTP proxy.** An agent on a network whose only way out is an HTTP proxy, such as Squid,
   asks it for a tunnel (HTTP `CONNECT`) that carries its connection, TLS included. It follows `HTTPS_PROXY` and
   `NO_PROXY`, as other programs do, or `agent.proxy.httpProxy` names the HTTP proxy for the agent alone, with a login in
@@ -42,10 +47,10 @@
   Troubleshooting page says what to do about each. When the cause changes, such as a proxy that comes back with a bad
   certificate, the agent logs a warning at once, not up to 10 minutes later.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
-  could word the header so that a filtered path's target answered in protobuf, which a filter can't read and lets
+  could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always
-  filtered. A filter still saves bandwidth and storage rather than guarding secrets: don't expose a metric that nobody
-  may see.
+  filtered. A filter now reads protobuf, and a protobuf answer it can't read fails the scrape. A filter still saves
+  bandwidth and storage rather than guarding secrets: don't expose a metric that nobody may see.
 
 ## 4.11.0
 

@@ -342,8 +342,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   it never committed, so the agent kept every chunk until it builds an in-process channel without retry (November
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
-  protobuf asked of a target only for a proxy that can carry it and a path with no filter, whose target is offered
-  only entries it answers in text, and such a body sent gzipped, byte for byte, however small;
+  protobuf asked of a target only for a proxy that can carry it, and a filtered path's target offered only the formats
+  a filter reads; such a body sent gzipped, byte for byte, however small, filtered whether or not it was asked for, with
+  its bytes counted and no lines, and failing the scrape when its filter can't read it;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
@@ -534,18 +535,18 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   metric groups in the default registry, even with their `agent.metrics` settings on, where one built from the same
   settings directly does
 - **MetricsSourceTest** — a path served by a `MetricsSource`: a registry's read in protobuf when the proxy can carry it,
-  and in text otherwise; scraped in-process in the content type the source names
-  (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
-  the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
-  at a time, and when the source swallows the cap's exception or wraps it in its own, interrupted at the scrape timeout,
-  failed when the source throws, an `Error` or its own cancellation or interrupt included, one with no message, or a
-  blank one, named by its class alone, and logged as a failed scrape of `in-process`, not an HTTP request, but a
-  `VirtualMachineError` propagating; every byte kept when it writes from several threads at once; read by the
-  dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither another
-  path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when overlapping
-  scrapes gave up on two calls, which stick by the family each names, until both have; the service's `stuckSourceCount`
-  counting such a source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in
-  Java, doing its work
+  without the families the path's filter drops, and in text otherwise; scraped in-process in the content type the source
+  names (the text format when it names none, or a source in Java returns null), asked in a text format the scrape
+  accepts for the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in
+  arrays or a byte at a time, and when the source swallows the cap's exception or wraps it in its own, interrupted at
+  the scrape timeout, failed when the source throws, an `Error` or its own cancellation or interrupt included, one with
+  no message, or a blank one, named by its class alone, and logged as a failed scrape of `in-process`, not an HTTP
+  request, but a `VirtualMachineError` propagating; every byte kept when it writes from several threads at once; read by
+  the dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither
+  another path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when
+  overlapping scrapes gave up on two calls, which stick by the family each names, until both have; the service's
+  `stuckSourceCount` counting such a source while its call is stuck, and not once it returns; and the docs site's
+  worker, in Kotlin and in Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
   when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a
@@ -666,6 +667,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   judged by its name; a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a
   scrape through unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a
   dashboard's preview that it lets through leaving no trace
+- **ProtobufFilterTest** (`filter/`) — the same filter on protobuf: a registry of every kind of metric keeps the same
+  families in protobuf as in the text format; a kept family's bytes are the target's, unknown fields included; a family
+  with no type is a counter, and its fields come in any order; a name past the length limit dropped, and a family with
+  neither a name nor metrics, which Prometheus skips; a body that's cut short, malformed, has metrics with no name, or
+  is in another encoding throws rather than passing through; a gauge histogram's `_gcount` and `_gsum` go with it, where
+  in text a rule drops them alone; and the filter stops when its scrape is cancelled
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its
@@ -2179,7 +2186,8 @@ mechanism that the standard suite cannot reach:
 - **AgentDiscoveryTest** — dynamic target discovery: the agent reconciles a watched file's paths, adding, editing,
   replacing and removing them with no restart, each change checked by a scrape through the proxy: a discovered path
   serves its target's body, an edited URL the new target's, and a removed path is a 404
-- **AgentMetricFilterTest** — per-path metric filtering: a denied metric family never reaches the proxy
+- **AgentMetricFilterTest** — per-path metric filtering: a denied metric family never reaches the proxy, in text or in
+  protobuf, whose kept native histogram arrives byte for byte; a filter that leaves nothing gives an empty 200
 - **AgentPathAuthTest** — per-agent identity with path-glob authorization, over Netty so the token header
   actually crosses the wire; a security boundary. A path outside the identity's globs is refused as `NOT_AUTHORIZED`,
   with the proxy's reason naming the identity. Its `proxy.auth` list is in `config/test-configs/path-auth.conf`,
@@ -2422,7 +2430,8 @@ process, which surfaces as a wait strategy timing out against a status the conta
   keepalive, and its path scrapes
 - **ContainersNativeHistogramTest** — a real Prometheus that scrapes native histograms scrapes itself through the proxy:
   it stores its HTTP request histogram in the native form alone, in both with `always_scrape_classic_histograms`, and in
-  the classic form from a filtered path, whose dropped families stay dropped, and from release 4.6.0's agent
+  the classic form from release 4.6.0's agent; a filtered path gives the native form too, and its dropped families stay
+  dropped
 - **ContainersNginxTest** — the proxy behind nginx, which ends the agent's TLS and passes its gRPC calls on
   (`grpc_pass`), with the transport filter off on both sides and nginx's stream timeouts cut to 10 seconds: a scrape
   reaches the target, and the stream keepalives then keep the idle agent connected (one connect, no stream ended,

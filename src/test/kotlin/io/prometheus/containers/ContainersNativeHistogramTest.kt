@@ -28,9 +28,9 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * A real Prometheus, told to scrape native histograms, scrapes itself through the proxy: its
  * `prometheus_http_request_duration_seconds` is native and classic at once. Prometheus's own parser and storage are the
- * check, as no other test has them: that it takes the protobuf body the agent and proxy carried, which form of the
- * histogram it keeps, and that a filtered path, and release 4.6.0's agent, which knows nothing of protobuf, still give
- * it the classic one.
+ * check, as no other test has them: that it takes the protobuf body the agent and proxy carried, filtered or not, which
+ * form of the histogram it keeps, and that release 4.6.0's agent, which knows nothing of protobuf, still gives it the
+ * classic one.
  */
 class ContainersNativeHistogramTest : StringSpec() {
   init {
@@ -81,8 +81,8 @@ class ContainersNativeHistogramTest : StringSpec() {
         }
       }
 
-      "a filtered path gives the classic histogram, and none of the families its filter drops" {
-        eventually(30.seconds) { httpClient.formsKept(prometheus, "filtered") shouldBe Forms(classic = true) }
+      "a filtered path gives the native histogram, and none of the families its filter drops" {
+        eventually(30.seconds) { httpClient.formsKept(prometheus, "filtered") shouldBe Forms(native = true) }
         httpClient.hasSeries(prometheus, """prometheus_build_info{job="filtered"}""") shouldBe false
         httpClient.hasSeries(prometheus, """prometheus_build_info{job="native"}""") shouldBe true
       }

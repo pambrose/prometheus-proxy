@@ -344,6 +344,18 @@ class AgentDashboardHtmlTest : StringSpec() {
       page(snapshot([scraped()]), selected = "orders") shouldContain "Not scraped since the agent started"
     }
 
+    // A protobuf body has no lines, so a filter that has only read protobuf would say "0 lines" of what it dropped.
+    "the detail pane should count a filter's dropped lines only when there are some" {
+      fun page(linesDropped: Long) =
+        page(snapshot([scraped().copy(filter = FilterView([], ["go_.*"], linesDropped, 120))]), selected = "orders")
+
+      page(linesDropped = 4) shouldContain ">4 lines, 120 bytes<"
+      page(linesDropped = 0).apply {
+        this shouldContain ">120 bytes<"
+        this shouldNotContain " lines, "
+      }
+    }
+
     // The button sits in the detail pane, which every push replaces, and the panel outside every pushed region, so a
     // push never clears a result someone is reading. The page's script reads the path back out of the button's id.
     "with Scrape now on, the detail pane should have its button, and the Paths view its result panel" {

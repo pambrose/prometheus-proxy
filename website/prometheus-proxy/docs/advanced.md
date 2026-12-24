@@ -328,12 +328,12 @@ span is annotated `sent to agent` once the agent's stream takes it. A scrape tha
 an agent that has stopped reading can, has the wait but not the annotation. `outcome` is the scrape counters' label (see
 [Monitoring](monitoring.md)), and a span whose scrape failed is tagged as an error, which Zipkin shows in red.
 `bytes.raw` and `bytes.filtered` are the payload's size before and after the path's
-[metric filter](configuration/agent.md#metric-filtering), and `filter.lines_dropped`, on a path with a filter, the
-lines it dropped. `retries`, on a fetch the agent retried (`agent.scrapeMaxRetries`), is how many retries it made,
-whether or not the last one succeeded. The proxy sends the trace with each request, so the agent's `fetch` span joins
-it; an agent tracing scrapes for a proxy that doesn't begins a trace for each fetch. A scrape from a dashboard's
-Scrape now isn't traced. The proxy doesn't join trace headers a scrape request carries: its scrape port takes requests
-from anyone, and a client that marked its trace sampled could make the proxy keep every one.
+[metric filter](configuration/agent.md#metric-filtering), and `filter.lines_dropped`, on a path with a filter whose
+target answered in text, the lines it dropped. `retries`, on a fetch the agent retried (`agent.scrapeMaxRetries`), is
+how many retries it made, whether or not the last one succeeded. The proxy sends the trace with each request, so the
+agent's `fetch` span joins it; an agent tracing scrapes for a proxy that doesn't begins a trace for each fetch. A scrape
+from a dashboard's Scrape now isn't traced. The proxy doesn't join trace headers a scrape request carries: its scrape
+port takes requests from anyone, and a client that marked its trace sampled could make the proxy keep every one.
 
 **The gRPC calls.** Zipkin joins the agent's client side and the proxy's server side of each call into one span, so a
 trace names both services. Connecting and registering are unary calls (`connectAgent`, `registerAgent`, and a
