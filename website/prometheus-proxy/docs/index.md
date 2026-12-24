@@ -18,8 +18,12 @@ starts the connection from inside the firewall instead. An agent there connects 
 holds that gRPC connection open. Prometheus scrapes the proxy, which sends each scrape down the connection for the
 agent to fetch.
 
-[Watch the five-minute video](https://youtu.be/jYlvJiahM5w) to see it work, with the agent beside an app in any
-language, or inside a Java or Kotlin one.
+[Watch the five-minute video][video] to see it work, with the agent beside an app in any language, or inside a Java or
+Kotlin one.
+
+[![Watch the video on YouTube: See behind the firewall](images/video-thumbnail.webp){ width=1280 height=720 style="width: 27rem" }][video]
+
+[video]: https://youtu.be/jYlvJiahM5w
 
 ## How It Works
 

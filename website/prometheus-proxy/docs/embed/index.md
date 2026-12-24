@@ -4,6 +4,10 @@ For developers whose app runs on the JVM: the agent can run inside the app inste
 the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to scrape. Set
 it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
 
+To see it first, [watch the video's two minutes on embedding](https://youtu.be/jYlvJiahM5w?t=167): the code for a plain
+Kotlin or Java app, the Ktor plugin, the Spring Boot starter, and a worker that Prometheus scrapes though it listens on
+no port.
+
 ## You Need a Proxy
 
 The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. Each guide below tells the
