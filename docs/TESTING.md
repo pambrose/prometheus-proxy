@@ -2145,13 +2145,13 @@ mechanism that the standard suite cannot reach:
   Netty, seeing the agent only as the proxy and Prometheus do. It runs the JVM's agent, which proves the suite, or, with
   `-PconformanceAgent=<program>`, a program that wraps another, which that document describes: what the agent registers;
   bodies of every size, byte for byte, one of them over gRPC's largest message even gzipped, so it has to come in
-  chunks, and scrapes at once each getting their own; the
-  `name[]` parameters, and an `Accept` header without protobuf; a slow path timing out alone at its scrape's deadline, a
-  failing one and one too large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over
-  and back; heartbeats alone keeping an idle agent from eviction; the token, refused and then taken; TLS, a certificate
-  for another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
-  consolidated agents; a prompt stop, connected or not; the transport filter disabled; and, through a reverse proxy
-  (`ReverseProxyStandIn`), streams kept open by keepalives, and a reconnect when any one of them ends
+  chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
+  for a consolidated path; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with
+  the agent still connected; a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping
+  an idle agent from eviction; the token, refused and then taken; TLS, a certificate for another host refused, and
+  mutual TLS; a held path retried on the same connection and a denied one tried once; consolidated agents; a prompt
+  stop, connected or not; the transport filter disabled; and, through a reverse proxy (`ReverseProxyStandIn`), streams
+  kept open by keepalives, and a reconnect when any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream

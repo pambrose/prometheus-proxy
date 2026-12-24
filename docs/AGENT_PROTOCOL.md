@@ -74,7 +74,7 @@ An agent can choose its own, but these work well, and the conformance suite allo
 | `agent.internal.rejectedPathRetryMaxSecs` | 300 | The longest wait between them |
 | `agent.scrapeTimeoutSecs` | 15 | Seconds a scrape may take |
 | `agent.http.maxContentLengthMBytes` | 10 | The largest body, in MiB, before gzip |
-| `agent.minGzipSizeBytes` | 512 | The largest body sent without gzip |
+| `agent.minGzipSizeBytes` | 512 | The largest text body sent without gzip |
 | `agent.chunkContentSizeKbs` | 32 | The gzipped size, in KiB, from which a body goes in chunks, and a chunk's most |
 
 ## Connecting
@@ -144,8 +144,10 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 - Stop a scrape after the agent's own timeout, or `scrape_timeout_millis` when it's set and shorter. Past that, nobody
   is waiting.
 - `encodedQueryParams` is the scrape's query string, still encoded. Pass its `name[]` parameters on.
-- `accept` is Prometheus's `Accept` header. **Remove `application/vnd.google.protobuf` from it**, since the proxy
-  handles a body as text, and a protobuf body wouldn't survive.
+- `accept` is Prometheus's `Accept` header. **Remove `application/vnd.google.protobuf` from it unless the request has
+  `protobuf` set**. Without that, the proxy handles the body as text, and a protobuf body wouldn't survive: a release
+  before native histograms never sets it, and no proxy does for a consolidated path, whose agents' bodies it joins.
+  Remove it too when the agent itself reads a path's body as text, as the JVM agent does to filter one.
 - An embedded agent runs its host's code to collect metrics. Whatever that code does, it should fail only its scrape: a
   crash is a 503, and a call that outlasts its scrape is left behind, and not made again until it returns, or each
   scrape would add another.
@@ -163,7 +165,9 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 | The body is over the agent's limit | 413 | `false` |
 | It couldn't be collected | 503 | `false` |
 
-- `content_type` is the body's. When it's unknown, send `text/plain; version=0.0.4; charset=utf-8`. The body is UTF-8.
+- `content_type` is the body's. When it's unknown, send `text/plain; version=0.0.4; charset=utf-8`. A text body is UTF-8.
+- **Send a protobuf body gzipped, whatever its size**, with its `content_type` whole. `content_as_text` is a string,
+  which can't hold its bytes.
 - The proxy decides by `status_code`, and drops the body of a result whose status isn't a success. No proxy reads
   `valid_response` today, but set it as the table says.
 - `failure_reason` goes in the proxy's logs and activity feed, so keep credentials and URLs out of it. Send `url` only
@@ -174,8 +178,8 @@ proxy's largest:
 
 | Body | How it goes |
 |:-----|:------------|
-| Small | `ScrapeResponse`, in `content_as_text` |
-| Larger | `ScrapeResponse`, gzipped, in `content_as_zipped`, with `zipped` true |
+| Small, and text | `ScrapeResponse`, in `content_as_text` |
+| Larger, or protobuf | `ScrapeResponse`, gzipped, in `content_as_zipped`, with `zipped` true |
 | Large even gzipped | In chunks, on `writeChunkedResponsesToProxy` |
 
 ### Chunks
@@ -236,6 +240,7 @@ or not: an embedded agent's host is waiting to exit.
 |:--------|:--------------------|:--------------|
 | Path takeover notices | `path_notices` false, and never call `readPathNoticesFromProxy` or set `reclaim` | An agent whose path another agent takes isn't told, and takes it back when it next reconnects |
 | Its dashboard on the proxy | `dashboard_relay` false, and never call the two dashboard streams | The proxy's screens page has no tab for it |
+| Native histograms | Remove protobuf from every `accept`, whatever the request's `protobuf` says | Prometheus, which reads them only in protobuf, gets the classic ones alone |
 | Tracing | Ignore `trace_context` | The agent's part of a scrape isn't in its trace |
 | Scrape now | Ignore `dashboard_scrape` | The agent counts the dashboard's scrapes as Prometheus's |
 | Removing a path | Never call `unregisterPath` | A path goes only when the agent disconnects |

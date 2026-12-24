@@ -29,6 +29,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
+import io.prometheus.common.Exposition.PROTOBUF_MEDIA_TYPE
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestCerts.CA_CERT
@@ -130,18 +131,26 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
-    "a path should be told which metrics the scrape names, and never offered protobuf, which can't be merged" {
+    // An agent may offer an exclusive path protobuf, as the JVM's does, or leave it out, so only the text formats are
+    // looked for there. The proxy joins a consolidated path's bodies as text.
+    "a path should be told which metrics and formats a scrape asks for, but protobuf never on a consolidated path" {
       conformance {
+        val accept = "$PROTOBUF_MEDIA_TYPE;proto=io.prometheus.client.MetricFamily;q=0.6,$TEXT_ACCEPT"
         proxy()
-        agent(AgentSettings(PROXY, echoPath = "echo"))
-        scrapeEventually("echo")
+        agent(AgentSettings(PROXY, name = "exclusive", echoPath = "echo"))
+        agent(AgentSettings(PROXY, name = "consolidated", echoPath = "shared_echo", consolidated = true))
 
-        val accept = "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;q=0.6,$TEXT_ACCEPT"
-        val asked = scrape("echo", accept, names = ["b_metric", "a metric&c"]).bodyAsText()
-        asked shouldContain "names=\"a metric&c,b_metric\""
-        asked shouldContain "text/plain"
-        asked shouldContain "application/openmetrics-text"
-        asked shouldNotContain "protobuf"
+        ["echo", "shared_echo"].forEach { path ->
+          withClue(path) {
+            scrapeEventually(path)
+            val asked = scrape(path, accept, names = ["b_metric", "a metric&c"]).bodyAsText()
+            asked shouldContain "names=\"a metric&c,b_metric\""
+            asked shouldContain "text/plain"
+            asked shouldContain "application/openmetrics-text"
+            if (path == "shared_echo")
+              asked shouldNotContain "protobuf"
+          }
+        }
       }
     }
 
