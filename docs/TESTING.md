@@ -2919,6 +2919,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   or answers with too much fails only its scrape
 - **result_test.go** — which form a body is sent in, and the chunks' counts and checksums
 - **pb_test.go** — that a program can link messages with the names of the proxy's proto's
+- **examples/docs/docs_test.go** — the code the docs show, in the examples' module, since it uses the Prometheus client:
+  that the READMEs' and the package comment's copies are the code that compiles, that the docs give the `go get` that
+  builds, and that each example's settings are ones the agent takes
 
 ### LLM Eval Check (`evals/`)
 

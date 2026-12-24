@@ -211,6 +211,25 @@ merged to `master`, `make gh-docs` deploys it.
     with-skill failure got wrong as a follow-up for the skill or the docs. A full pass costs about $13 at list price;
     `MAX_COST` caps it (`docs/llm-evals.md` has the options).
 
+## The Go Agent
+
+The Go agent (`go/`) has versions of its own, apart from the proxy's, and `make release` doesn't publish it. A tag is
+all a Go module's release takes. Once `develop` has the change, and its checks, the `go` job's among them, passed:
+
+```bash
+git fetch origin
+git tag go/v0.1.0 origin/develop
+git push origin go/v0.1.0
+# Has Go's module proxy fetch the version, and pkg.go.dev list it
+GOPROXY=https://proxy.golang.org go list -m github.com/pambrose/prometheus-proxy/go@v0.1.0
+```
+
+- A version is permanent: the module proxy keeps it, whatever becomes of its tag. Fix a bad one with a new version,
+  whose `go.mod` retracts it.
+- While the module is v0, a change to its API raises the minor version, and any other the patch.
+- Don't create a GitHub release for the tag: it could take **Latest** from the proxy's.
+- The docs site's Go Agent page, like every page, goes live only with the proxy's next release.
+
 ## Hotfixes
 
 A fix the last release can't wait for goes to `master`, since `develop` holds work the release doesn't have:

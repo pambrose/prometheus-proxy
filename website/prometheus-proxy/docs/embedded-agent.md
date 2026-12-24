@@ -5,7 +5,8 @@ icon: lucide/package
 # Embedded Agent
 
 A JVM app can run the agent inside itself instead of beside it, as a separate process. The agent then connects out to
-the proxy from within the app, and can read the app's metrics without an HTTP request.
+the proxy from within the app, and can read the app's metrics without an HTTP request. For a program written in Go, see
+[Go Agent](go-agent.md).
 
 ## When to Embed { #when-to-use }
 
@@ -23,7 +24,7 @@ Run a [standalone agent](getting-started.md#start-the-agent) beside the app inst
 
 - **One agent should scrape several services,** such as every service on a host. Embedding puts an agent in each app,
   and in each of its replicas.
-- **The app isn't on the JVM, or isn't yours to rebuild.**
+- **The app is neither on the JVM nor written in [Go](go-agent.md), or isn't yours to rebuild.**
 - **The agent should upgrade apart from the app.** An embedded agent changes only when the app is released. Its
   libraries, such as gRPC, Netty, and Ktor, share the app's classpath, so a Ktor or Spring Boot app lines their
   versions up with the agent's.
@@ -49,7 +50,7 @@ the builder, and [Every Setting, Every Way](#every-setting-every-way) gives each
 
 The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
 Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
-[JVM Embed](embed/index.md#you-need-a-proxy) gives the other ways. The builder's `proxy(...)` tells the agent where the
+[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The builder's `proxy(...)` tells the agent where the
 proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the examples below do. Without one,
 `startIfConfigured()` leaves the agent off.
 

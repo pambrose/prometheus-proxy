@@ -8,6 +8,11 @@ All notable changes to this project are documented in this file.
 
 ### Features
 
+- An embedded agent for Go programs, the module `github.com/pambrose/prometheus-proxy/go`, which serves a program's
+  metrics `http.Handler` through the proxy, with no metrics port. It has proxy failover, TLS and mutual TLS, tokens,
+  consolidated mode, and native histograms, and leaves out scraping URLs, metric filters, discovery, the dashboard, and
+  the `agent_*` metrics. It works with released proxies too. The module is v0, versioned apart from the proxy by
+  `go/v<version>` tags
 - Native histograms reach Prometheus through the proxy: a job that sets `scrape_native_histograms: true` gets its
   targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
   both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that
@@ -53,6 +58,9 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- `docs/AGENT_PROTOCOL.md` says what an agent has to do to work with the proxy, for one in any language, and
+  `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go agent with
+  `make go-conformance`, in CI's new `go` job
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is

@@ -1,0 +1,216 @@
+---
+icon: lucide/chevrons-right
+description: >-
+  Run the agent inside a Go program, so Prometheus scrapes its metrics through the proxy with no metrics port: the
+  module, its settings, how it treats the program, and what the JVM agent has that it leaves out.
+---
+
+# Go Agent
+
+A Go program can run the agent inside itself, with the module `github.com/pambrose/prometheus-proxy/go`. The agent
+connects out to the proxy, and answers each scrape by calling the program's metrics handler in-process. So the program
+needs no metrics port, and no agent runs beside it.
+
+It's a smaller agent than the JVM's: it serves the program's metrics, and [leaves out the rest](#what-it-leaves-out).
+The module is v0, so its API may still change. [When to Embed](embedded-agent.md#when-to-use) weighs embedding the agent
+against running a standalone one beside the program, which works for Go as for any language.
+
+## You Need a Proxy
+
+The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
+Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
+[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The proxy needs no setting for a Go agent. An older proxy
+works too, without the features its release lacks
+([Versions That Work Together](upgrading.md#versions-that-work-together)).
+
+## Adding the Module
+
+```bash
+go get github.com/pambrose/prometheus-proxy/go/agent
+```
+
+The agent needs Go 1.26 or later, and depends only on gRPC and protobuf. The module's versions are separate from the
+proxy's releases. Its API reference is on
+[pkg.go.dev](https://pkg.go.dev/github.com/pambrose/prometheus-proxy/go/agent).
+
+## Serving the Program's Metrics
+
+This worker has no HTTP server. The agent serves its metrics at the proxy's `/worker_metrics`:
+
+```go
+--8<-- "go/examples/docs/worker.go:worker"
+```
+
+- **`ConfigFromEnv` reads the proxy** from `PROMETHEUS_PROXY`, and a token and the proxy's certificate where they're
+  set ([Settings from the Environment](#settings-from-the-environment)).
+- **`Paths` are what the agent serves,** each a path on the proxy and the handler that answers its scrapes. Any
+  `http.Handler` works, so any metrics library does. `promhttp.Handler()` serves the Prometheus client's default
+  registry.
+- **`New` checks the settings, and connects to nothing.** Its error names every setting that can't work, such as a path
+  the proxy would refuse ([Path Rules](configuration/agent.md#path-rules)).
+- **`Run` connects, and answers scrapes until its context is done.** When it can't connect, or a connection drops, it
+  tries again every 3 seconds, and never gives up.
+
+[`go/examples/orders`](https://github.com/pambrose/prometheus-proxy/tree/master/go/examples/orders) is a whole program
+to run.
+
+### See the First Scrape
+
+Start the program with `PROMETHEUS_PROXY=localhost:50051` in its environment, for a proxy on the same machine. The agent
+logs when it has connected and registered its paths:
+
+``` { .text .pp-output .pp-output--ok title="The program's log" }
+INFO The agent is connected proxy=localhost:50051 agent_id=1 paths=1
+```
+
+Scrape the path through the proxy, as Prometheus will:
+
+```bash
+curl -i http://localhost:8080/worker_metrics
+```
+
+<span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the program's metrics, means every hop works.
+<span class="pp-status pp-status--crit">404 Not Found</span> means no agent has registered the path, so check the
+program's log ([When Something Fails](#when-something-fails)).
+
+Then give Prometheus a job for the path, with the proxy's host in place of `localhost` where Prometheus runs elsewhere,
+and have it read the job:
+
+```yaml
+scrape_configs:
+  - job_name: 'worker'
+    metrics_path: '/worker_metrics'
+    static_configs:
+      - targets: ['localhost:8080']
+```
+
+!!! success "You're done when Prometheus shows `worker` up"
+
+    After Prometheus's next scrape, its target page (Status → Target health) shows `worker` as up: Prometheus is
+    scraping the program, in-process, through the proxy.
+
+### Several Paths
+
+One agent can serve several paths, each with its handler. A path's labels go to its target in the proxy's
+[service discovery](service-discovery.md):
+
+```go
+--8<-- "go/examples/docs/paths.go:paths"
+```
+
+### Running without a Proxy { #running-without-a-proxy }
+
+`New` refuses settings with no proxy. A program that also runs where there's none, as on a developer's machine, can look
+for one first:
+
+```go
+--8<-- "go/examples/docs/optional.go:optional"
+```
+
+## Settings
+
+`Proxies` and `Paths` are required. The rest of `Config` has defaults:
+
+| Field                  | Default                 | What it sets                                                                                                                                                       |
+|:-----------------------|:------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Name`                 | `Unnamed-` and the host | The agent's name, as the proxy's dashboard and logs show it                                                                                                        |
+| `Proxies`              |                         | The proxies' agent ports, each `host:port`, or `host` for port 50051, in order of preference. The agent moves to the next when it can't register with one, and starts from the first when a connection drops |
+| `Paths`                |                         | The paths to serve, each with its `Path`, `Handler`, and `Labels`                                                                                                  |
+| `Token`                |                         | The [token](security/index.md#agent-authentication-pre-shared-token) the agent presents to the proxy. Without TLS, it crosses the network as it is                 |
+| `TLS`                  | `nil`, plaintext        | How to connect with TLS, a `*tls.Config`                                                                                                                           |
+| `Consolidated`         | `false`                 | Whether other agents that set it too can serve the same paths, in [consolidated mode](advanced.md#consolidated-mode)                                               |
+| `ScrapeTimeout`        | 15 seconds              | The longest a scrape may take. Prometheus's timeout applies when it's shorter                                                                                      |
+| `MaxConcurrentScrapes` | 4                       | How many scrapes run at once                                                                                                                                       |
+| `Logger`               | `slog.Default()`        | Where the agent logs, a `*slog.Logger`                                                                                                                             |
+
+### Settings from the Environment
+
+`ConfigFromEnv` returns a `Config` with what these variables set, for the program to add its paths to. They're the ones
+the JVM agent's [`fromEnvironment()`](embedded-agent.md#settings-from-the-environment) reads, with the same meanings:
+
+| Variable                     | Sets                                                                                                                       |
+|:-----------------------------|:---------------------------------------------------------------------------------------------------------------------------|
+| `PROMETHEUS_PROXY`           | `Proxies`, separated by commas                                                                                             |
+| `PROMETHEUS_AGENT_TOKEN`     | `Token`                                                                                                                    |
+| `PROMETHEUS_PROXY_CERT`      | `TLS`, trusting this certificate, as PEM or its base64                                                                     |
+| `PROMETHEUS_PROXY_AUTHORITY` | The name to check the proxy's certificate for, `prometheus-proxy` when unset. Read only with the certificate               |
+
+A variable that's unset, or blank, leaves its field empty. The agent reads none of the JVM agent's other variables, such
+as `PROXY_HOSTNAME` or `AGENT_TOKEN`.
+
+### TLS
+
+With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
+[Securing the Link](cloud-platforms.md#securing-the-link) makes. For a proxy whose certificate a public CA issued, set
+`config.TLS = &tls.Config{}`, which trusts the system's CAs. For one that requires
+[mutual TLS](security/tls.md#tls-with-mutual-authentication), add the agent's certificate:
+
+```go
+--8<-- "go/examples/docs/tls.go:mutual-tls"
+```
+
+### Through nginx, or an HTTP Proxy
+
+- **A proxy behind [nginx](advanced.md#nginx-reverse-proxy)** has its transport filter off, which a JVM agent has to be
+  told. A Go agent finds out as it connects. The proxy logs the one call it refuses first, and counts it in
+  `proxy_agent_connect_refusals_total`.
+- **On a network whose only way out is an HTTP proxy,** the agent follows `HTTPS_PROXY`, with a login in its URL if it
+  takes one, but for the hosts `NO_PROXY` lists. The HTTP proxy has to allow a tunnel to the proxy's agent port.
+
+## How It Treats the Program
+
+- **A handler that panics fails only its scrape.** The agent recovers the panic, logs it with its stack, and answers
+  with a 503.
+- **A handler that hangs holds up only its scrape.** At the timeout, the agent answers with a 408 and leaves the handler
+  behind, its request's context done. Until that call returns, the path's scrapes get a 503, so calls don't pile up.
+- **A handler sees the scrape's request.** It has Prometheus's query string, such as its `name[]` parameters, and its
+  `Accept` and `Authorization` headers, so a handler that checks a login goes on working.
+- **A body can be up to 10 MiB,** past which the scrape fails with a 413.
+- **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
+  `scrape_native_histograms`, through a proxy from a release after 4.11.0, for a path that isn't consolidated.
+- **`Connected` and `ProxyEndpoint` tell where the agent stands,** for a health check to show. Think twice before
+  failing a liveness check on them: restarting the program doesn't bring back its proxy.
+- **To stop the agent, cancel the context `Run` was given.** The proxy drops the agent's paths at once. `Run` returns
+  within moments, whatever a handler is doing, so a program can wait for it before it exits, as `orders` does.
+
+## What It Leaves Out
+
+The Go agent serves a program's metrics. The [JVM agent](embedded-agent.md), embedded or standalone, does more:
+
+|                                                                                 | JVM agent                                          | Go agent                          |
+|:--------------------------------------------------------------------------------|:---------------------------------------------------|:----------------------------------|
+| Metrics it serves                                                               | An app's, in-process, and any URL it can reach     | The program's, in-process         |
+| Settings                                                                        | Code, a config file, options, and the environment  | Code, and four variables          |
+| [Failover](configuration/agent.md#proxy-failover) across several proxies        | Yes                                                | Yes                               |
+| [TLS](security/tls.md), mutual TLS, and tokens                                  | Yes                                                | Yes                               |
+| [Consolidated mode](advanced.md#consolidated-mode)                              | Yes                                                | Yes                               |
+| [Native histograms](configuration/agent.md#native-histograms)                   | Yes                                                | Yes                               |
+| [Metric filtering](configuration/agent.md#metric-filtering)                     | Yes                                                | No                                |
+| [Dynamic target discovery](configuration/agent.md#dynamic-target-discovery)     | Yes                                                | No                                |
+| [Its dashboard](agent-dashboard.md), and its tab on the [screens page](screens-page.md) | Yes                                        | No                                |
+| [Its own metrics](monitoring.md#agent-metrics), the `agent_*` series            | Yes                                                | No                                |
+| [Zipkin tracing](advanced.md#zipkin-tracing)                                    | Yes                                                | No                                |
+| Learns that another agent [took its path](glossary.md#takeover)                 | Yes, and takes it back once it's free              | No                                |
+
+The proxy's dashboard and metrics show a Go agent, its paths, and their recent scrapes as they do any agent's.
+
+### When Another Agent Takes a Path
+
+Agents that register the same path don't share it unless they all set `Consolidated`: the last to register it takes it
+over. In a deploy that's what you want, as the new version takes the path from the old one. But a Go agent isn't told
+that it lost a path. It stays connected, and takes the path back only when it next reconnects, so if the agent that took
+the path goes away first, the path answers 404 until then.
+
+So give each of a program's replicas a separate path, such as one with its host name in it, or set `Consolidated` in
+all of them. The proxy's [dashboard](web-dashboard.md) shows each takeover in its Activity view.
+
+## When Something Fails
+
+The agent logs what went wrong at WARN. The same failure within 10 minutes is logged at DEBUG, but for a failed scrape,
+which is always a WARN.
+
+| The log line                                              | What to do                                                                                                                                                                                        |
+|:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `The agent isn't connected to its proxy, and tries again` | Read its `error`. `connection refused` or a timeout is the proxy's address or a firewall, `Unauthenticated` the [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token), and `x509` or `tls` the certificate ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
+| `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself ([Registration Is Rejected](troubleshooting.md#registration-is-rejected))                                            |
+| `A scrape failed`                                         | Its `status` and `reason` say what became of the handler ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error))                                             |

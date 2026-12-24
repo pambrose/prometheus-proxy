@@ -18,7 +18,8 @@ the responses back. See [Agent Configuration](configuration/agent.md).
 
 An agent run inside another JVM application rather than as a standalone process, started with `embeddedAgent { }` or
 `startAsyncAgent()`, or by the [Spring Boot Starter](spring-boot-starter.md) or the [Ktor Plugin](ktor-plugin.md). It
-can serve the app's metrics registry in-process, with no URL to scrape. See [Embedded Agent](embedded-agent.md).
+can serve the app's metrics registry in-process, with no URL to scrape. See [Embedded Agent](embedded-agent.md). A Go
+program can run a smaller one: see [Go Agent](go-agent.md).
 
 ### `launch_id`
 

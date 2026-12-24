@@ -8,7 +8,8 @@ An app on a platform such as ECS, Cloud Run, or Azure Container Apps can't be sc
 platform without opening its metrics to the internet. An [embedded agent](embedded-agent.md) reverses the direction: it
 connects to a proxy beside Prometheus, and answers each scrape by reading the app's `/metrics`. This page sets
 that up for a JVM app, with the proxy on AWS, GCP, Azure, DigitalOcean, or Railway. The
-[Ktor Demo](ktor-demo.md) runs the same setup on one machine.
+[Ktor Demo](ktor-demo.md) runs the same setup on one machine. For a Go program, the [Go Agent](go-agent.md) reads the
+same `PROMETHEUS_` variables, so everything here but the app's code applies.
 
 ```text
 App platform (ECS, Cloud Run, ...)               Proxy host (AWS, GCP, Azure, DigitalOcean, Railway)

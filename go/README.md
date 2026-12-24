@@ -5,7 +5,7 @@ can scrape a program it can't reach, such as one behind a firewall. The program 
 out to the proxy, and answers the scrapes the proxy sends back with a handler called in the program.
 
 ```bash
-go get github.com/pambrose/prometheus-proxy/go
+go get github.com/pambrose/prometheus-proxy/go/agent
 ```
 
 ```go
@@ -20,7 +20,8 @@ if err != nil {
 go a.Run(ctx)
 ```
 
-Prometheus then scrapes `/orders_metrics` on the proxy. [`examples/orders`](examples/orders/main.go) is a whole program.
+Prometheus then scrapes `/orders_metrics` on the proxy. [`examples/orders`](examples/orders/main.go) is a whole program,
+and the docs site's [Go Agent](https://prometheus-proxy.com/go-agent/) page has every setting.
 
 - **A handler is any `http.Handler`**, so the agent works with any metrics library, and depends only on gRPC and
   protobuf.
