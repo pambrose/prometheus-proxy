@@ -19,6 +19,7 @@ make ci                                  # Run the CI workflow's jobs locally (n
 ./gradlew lintKotlinMain lintKotlinTest  # Run kotlinter linter
 ./gradlew detekt                         # Run detekt static analysis
 ./gradlew formatKotlin                   # Auto-format code
+make go-check go-conformance             # Check the Go agent (go/), and run it against this checkout's proxy (needs Go)
 make zizmor                              # Audit .github/ workflows and dependabot.yml (needs Docker)
 make codescene                           # CodeScene's pull request check, run locally with its cs CLI
 ```
@@ -37,7 +38,9 @@ intended shape rather than a problem (Primitive Obsession, String Heavy Function
 Arguments, Global Conditionals), and the first two for the Spring Boot starter's `PrometheusProxyAgentProperties`, a
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
-(`website/prometheus-proxy/docs/vendor`), which `.codacy.yml` excludes too.
+(`website/prometheus-proxy/docs/vendor`) and the Go agent's generated messages, which `.codacy.yml` excludes too, and
+for the Go agent's tests, which sit beside its code; its other sources have Primitive Obsession and String Heavy
+Function Arguments off.
 
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
@@ -147,6 +150,26 @@ Ktor Plugin examples, which `KtorPluginExamplesTest` runs.
 It applies kotlinter and detekt (the root's `config/detekt/detekt.yml`), and the root aggregates its coverage
 (`kover(project(":ktor-plugin"))`), so the coverage floors cover it; `./gradlew :ktor-plugin:test` runs its Kotest
 specs, and so does `build`.
+
+The Go agent, `go/`, embeds in a Go program as the JVM's does in a JVM app, for metrics alone. It's a Go module of its
+own (`github.com/pambrose/prometheus-proxy/go`), versioned apart from the proxy by `go/v<version>` tags and outside the
+Gradle build. `agent.New(agent.Config{…})` checks the settings, and `Run(ctx)` connects (`connection.go`), reconnects,
+and fails over until its context is done; a path is an `http.Handler`, called in-process (`scrape.go`). It follows
+`docs/AGENT_PROTOCOL.md`, takes native histograms, and leaves out the rest of what that document lets an agent leave
+out. Its rules:
+
+- The module depends on gRPC and protobuf alone, so `examples/`, which use the Prometheus client, are a module of their
+  own.
+- Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
+  since the bare names would panic as a program starts that links others of the same name. That changes the service's
+  path, so `client.go` makes the calls by hand. A change to `proxy_service.proto` needs `make go-proto`, or `make
+  go-check` fails.
+- Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The token goes only in the contexts
+  `toProxy` makes, never a handler's, whose own gRPC calls would send it elsewhere.
+- A handler's panic or hang fails only its scrape, and `Run` never waits for one.
+
+`make go-check` runs its checks and tests, which run the agent at its real timings on a fake clock (`testing/synctest`),
+and `make go-conformance` runs `AgentConformanceTest` with it; CI's `go` job runs both, and a release waits for it.
 
 The plugin users' coding assistants install, `plugins/prometheus-proxy`, isn't this repository's tooling, which is
 `.claude/`: it's a Claude Code plugin the repository's `.claude-plugin/marketplace.json` lists, so

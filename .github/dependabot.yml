@@ -1,5 +1,5 @@
 # Keeps the workflow actions, the Gradle version catalog, the docs site's Python lock, the dashboards' script tests' npm
-# lock, and the Docker base images current. Actions are pinned to commit SHAs with the
+# lock, the Go agent's modules, and the Docker base images current. Actions are pinned to commit SHAs with the
 # version in a trailing comment; Dependabot updates the SHA and the comment together. Updates are grouped per
 # ecosystem so a routine week produces one PR each rather than one per dependency.
 # Each update waits 7 days after its release (zizmor's dependabot-cooldown audit), so a compromised release is usually
@@ -82,6 +82,21 @@ updates:
       default-days: 7
     groups:
       dashboard-script-tests:
+        patterns: ["*"]
+
+  # The Go agent's module (go/go.mod: gRPC and protobuf) and its examples', which the agent's own programs don't get. An
+  # update of protobuf brings its code generator with it, so when make go-check fails on one, run make go-proto.
+  - package-ecosystem: gomod
+    target-branch: develop
+    directories:
+      - /go
+      - /go/examples
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-agent:
         patterns: ["*"]
 
   # The proxy and agent images' digest-pinned bases: distroless, the OS the images run on, which has only a latest

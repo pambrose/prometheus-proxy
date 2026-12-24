@@ -212,6 +212,37 @@ jobs:
       - name: Build the docs site
         run: make build-site
 
+  # Checks the Go agent (go/), a module of its own (make go-check: its format, vet, its tests with the race detector, and
+  # that its generated messages are those of the proxy's proto), then runs the agent conformance suite with it against
+  # this commit's proxy (make go-conformance). The build job runs that suite with the JVM's agent, so only this one sees
+  # a change to the proxy that breaks the Go agent alone.
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Go go.mod asks for, the oldest the module supports, so code that needs a newer one fails here.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/**/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      # Saves the cache on develop and master only; the build job says why.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+      - name: Check the Go agent
+        run: make go-check
+      - name: Run the agent conformance suite with the Go agent
+        run: make go-conformance
+
   # Builds etc/consumer-check, a Maven project that depends only on the artifact this commit would publish, as an
   # application that embeds the agent does (`make consumer-check`). The other jobs compile and test against Gradle's
   # resolution, so only this one sees what a Maven embedder gets: it fails unless the docs site's embedded-agent

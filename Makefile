@@ -1,7 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
-        zizmor codescene \
+        zizmor codescene go-proto go-check go-conformance _go _protoc \
         container-tests scaling-tests load-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
@@ -97,7 +97,7 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 # these jobs, or adding a check a release should wait for, means updating this list (CiHygieneTest checks each is a job
 # a workflow runs). security.yml/codeql is out while security.yml skips it, until a CodeQL release reads Kotlin 2.5; it
 # comes back with that codeql-action bump.
-RELEASE_REQUIRED_JOBS := ci.yml/build;ci.yml/tla;ci.yml/rules;ci.yml/helm;ci.yml/docs-site;ci.yml/consumer-check;\
+RELEASE_REQUIRED_JOBS := ci.yml/build;ci.yml/tla;ci.yml/rules;ci.yml/helm;ci.yml/docs-site;ci.yml/consumer-check;ci.yml/go;\
 	docs.yml/build;container-tests.yml/container-tests;container-tests.yml/helm-smoke;\
 	security.yml/image-scan (proxy);security.yml/image-scan (agent);zizmor.yml/code-scanning
 WEBSITE_DIR := website
@@ -146,6 +146,18 @@ TLA_DIR := specs/tla
 TLA_JAR := $(TLA_DIR)/tla2tools.jar
 TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -workers auto -deadlock -cleanup
 
+# The Go agent (go/), a module of its own with its own tests, whose messages `make go-proto` generates from the proxy's
+# proto with this protoc, downloaded under build/ when it's missing. The SHA-256s are the release's zips', as GitHub
+# gives them; a download that doesn't match is refused. Update them together with PROTOC_VERSION, then run go-proto.
+GO_DIR := go
+PROTOC_VERSION := 36.2
+PROTOC_SHA256_osx-universal_binary := 83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b
+PROTOC_SHA256_linux-x86_64 := 121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
+PROTOC_SHA256_linux-aarch_64 := 8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a
+PROTOC_PLATFORM = $(if $(filter Darwin,$(shell uname -s)),osx-universal_binary,linux-$(patsubst aarch64,aarch_64,$(shell uname -m)))
+PROTOC_DIR = build/protoc/$(PROTOC_VERSION)-$(PROTOC_PLATFORM)
+PROTOC = $(PROTOC_DIR)/bin/protoc
+
 # The tool images below are pinned by digest as well as tag, so a re-pushed tag can't change what make and CI run
 # without a diff here. Each digest is the image's multi-platform index (`docker buildx imagetools inspect <image:tag>`
 # prints it); update the tag and digest together.
@@ -171,7 +183,7 @@ CHARTS := prometheus-proxy prometheus-agent
 
 # The jobs of the CI workflow (.github/workflows/ci.yml) that `make ci` runs, quickest first; build-site is its docs-site
 # job, and ci-build its build job. Keep the list, and ci-build's steps, in step with that workflow.
-CI_JOBS := tla-checks check-rules helm-lint build-site consumer-check spring-boot-demo-check ktor-demo-check \
+CI_JOBS := go-check tla-checks check-rules helm-lint build-site go-conformance consumer-check spring-boot-demo-check ktor-demo-check \
 	plain-kotlin-demo-check ci-build
 
 # The version consumer-check publishes to the local Maven repository and builds against. Never a released version,
@@ -364,6 +376,41 @@ tla-checks: _tla-tools  ## Model-check the TLA+ specs in specs/tla with their qu
 tla-checks-full: tla-checks  ## The quick TLA+ checks and the slower reconnect config (see specs/tla/README.md)
 	$(TLC) -metadir $(CURDIR)/build/tla/ProxyRegistryReconnect -config ProxyRegistryReconnect.cfg ProxyRegistry.tla
 
+_protoc:
+	@if ! [ -x $(PROTOC) ]; then \
+		set -e; \
+		[ -n "$(PROTOC_SHA256_$(PROTOC_PLATFORM))" ] \
+			|| { echo "Error: no protoc is pinned for $(PROTOC_PLATFORM); see PROTOC_VERSION in the Makefile" >&2; exit 1; }; \
+		echo "Downloading protoc $(PROTOC_VERSION) to $(PROTOC_DIR)"; \
+		mkdir -p $(PROTOC_DIR); \
+		curl -fsSL -o $(PROTOC_DIR)/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(PROTOC_PLATFORM).zip; \
+		echo "$(PROTOC_SHA256_$(PROTOC_PLATFORM))  $(PROTOC_DIR)/protoc.zip" | shasum -a 256 -c - >/dev/null \
+			|| { rm -f $(PROTOC_DIR)/protoc.zip; echo "Error: protoc's checksum isn't the one pinned" >&2; exit 1; }; \
+		unzip -q -o $(PROTOC_DIR)/protoc.zip -d $(PROTOC_DIR); \
+		rm $(PROTOC_DIR)/protoc.zip; \
+	fi
+
+_go:
+	@command -v go >/dev/null 2>&1 || { echo "Error: Go is not installed; see https://go.dev/dl" >&2; exit 1; }
+
+go-proto: _go _protoc  ## Regenerate the Go agent's protobuf messages from the proxy's proto (needs Go)
+	$(GO_DIR)/internal/pb/generate.sh $(PROTOC) $(GO_DIR)/internal/pb
+
+# The generated messages are compared without the comment that names the generator's version, so an update of it that
+# generates the same code passes.
+go-check: _go _protoc  ## Check the Go agent: its format, vet, its tests with the race detector, and its generated messages (needs Go)
+	@unformatted=$$(gofmt -l $(GO_DIR)); \
+	[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(GO_DIR); it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
+	cd $(GO_DIR) && go mod tidy -diff && go vet ./... && go test -race ./...
+	cd $(GO_DIR)/examples && go mod tidy -diff && go vet ./...
+	$(GO_DIR)/internal/pb/generate.sh $(PROTOC) build/go/pb
+	@diff -I '^//[[:space:]]*protoc' $(GO_DIR)/internal/pb/proxy_service.pb.go build/go/pb/proxy_service.pb.go >/dev/null \
+		|| { echo "Error: the Go agent's messages aren't those of the proxy's proto; run make go-proto" >&2; exit 1; }
+
+go-conformance: _go  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Go agent, against this checkout's proxy (needs Go)
+	cd $(GO_DIR) && go build -o ../build/go/conformance ./internal/conformance
+	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/go/conformance
+
 # Lean 4 proofs (specs/lean), which all-tests, and so make release, checks. Lake, which elan installs, is taken from the
 # PATH or, for an elan installed without changing the PATH, from ~/.elan/bin, and looked up only when a recipe asks; it
 # fetches the toolchain specs/lean/lean-toolchain pins the first time it runs. The build's files go in specs/lean/.lake,
@@ -474,7 +521,7 @@ all-tests: tests lincheck-tests container-tests tla-checks-full lean-checks ## R
 # Runs CI's jobs one after another on the working tree, uncommitted changes included. A failed job doesn't stop the
 # rest, as in CI, where they run in parallel; the failed ones are listed at the end. The Codecov upload is left out, and
 # so are the pull request's other workflows: `make container-tests` and `make zizmor` run two of them.
-ci:  ## Run the CI workflow's jobs locally: TLA+, alerting rules, Helm charts, the docs site, the consumer check, and the build (needs Docker)
+ci:  ## Run the CI workflow's jobs locally: TLA+, alerting rules, Helm charts, the docs site, the Go agent, the consumer check, and the build (needs Docker and Go)
 	@failed=; for job in $(CI_JOBS); do \
 		printf '\n\033[1;36m==> make %s\033[0m\n\n' $$job; \
 		$(MAKE) --no-print-directory $$job || failed="$$failed $$job"; \

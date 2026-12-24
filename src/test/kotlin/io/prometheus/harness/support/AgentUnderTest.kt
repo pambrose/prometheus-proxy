@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.MetricsSource
 import io.prometheus.agent.embeddedAgent
+import io.prometheus.common.Exposition.PROTOBUF_MEDIA_TYPE
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -17,6 +18,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * @param proxy the proxy's endpoints, separated by commas, in the order the agent fails over through them
  * @param bodies what the agent serves at each path
+ * @param protobufBodies what the agent serves at each path in protobuf, to a scrape that asks for it, and nothing to
+ *   one that doesn't
  * @param slowPath a path whose metrics take longer to collect than any scrape waits
  * @param failingPath a path whose metrics can't be collected
  * @param echoPath a path that serves what the scrape asked for, as that document describes
@@ -26,6 +29,7 @@ internal data class AgentSettings(
   val proxy: String,
   val name: String = "conformance-agent",
   val bodies: Map<String, String> = emptyMap(),
+  val protobufBodies: Map<String, ByteArray> = emptyMap(),
   val slowPath: String? = null,
   val failingPath: String? = null,
   val echoPath: String? = null,
@@ -105,6 +109,7 @@ private class JvmAgent(
         clientCertificatePem(settings.clientCert.readText(), settings.clientKey.readText())
 
       settings.bodies.forEach { (path, body) -> source(path, settings.labels, textSource { _, _ -> body }) }
+      settings.protobufBodies.forEach { (path, body) -> source(path, settings.labels, protobufSource(body)) }
       settings.echoPath?.also { source(it, settings.labels, textSource(::echoOf)) }
       settings.failingPath?.also { path ->
         source(path, settings.labels, textSource { _, _ -> throw IOException("The metrics can't be collected") })
@@ -146,6 +151,13 @@ private class JvmAgent(
       ""
     }
 
+  private fun protobufSource(body: ByteArray) =
+    MetricsSource { accept, _, out ->
+      val asked = PROTOBUF_MEDIA_TYPE in accept
+      if (asked) out.write(body)
+      if (asked) "$PROTOBUF_MEDIA_TYPE; proto=io.prometheus.client.MetricFamily; encoding=delimited" else ""
+    }
+
   companion object {
     private val SLOW_COLLECT = 2.minutes
   }
@@ -171,6 +183,10 @@ private class ExternalAgent(
         settings.bodies.forEach { (path, body) ->
           val file = File(dir, "$path.txt").apply { writeText(body) }
           addAll(["--path", "$path=${file.absolutePath}"])
+        }
+        settings.protobufBodies.forEach { (path, body) ->
+          val file = File(dir, "$path.pb").apply { writeBytes(body) }
+          addAll(["--protobuf", "$path=${file.absolutePath}"])
         }
         settings.slowPath?.also { addAll(["--slow", it]) }
         settings.failingPath?.also { addAll(["--failing", it]) }

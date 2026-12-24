@@ -20,3 +20,4 @@
 # Generated — collapse in diffs, exclude from language stats.
 src/main/java/io/prometheus/common/ConfigVals.java linguist-generated=true
 website/uv.lock                                    linguist-generated=true
+go/internal/pb/proxy_service.pb.go                 linguist-generated=true

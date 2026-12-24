@@ -6,7 +6,8 @@ what the proto leaves out: the order of the calls, the headers, the rules for a 
 something fails.
 
 [The conformance suite](#the-conformance-suite) runs these rules against a real proxy. The JVM agent is the reference
-implementation, and its settings are in [`config/config.conf`](../config/config.conf).
+implementation, and its settings are in [`config/config.conf`](../config/config.conf). [The Go agent](../go/README.md)
+is a smaller one, which leaves out most of what an agent may.
 
 The proxy depends on the rules in **bold**. The rest make an agent a good guest in its host, and
 [What an Agent May Leave Out](#what-an-agent-may-leave-out) lists what's optional.
@@ -264,7 +265,8 @@ It waits long enough for an agent with the JVM agent's default timings, so the p
 
 ### The Program
 
-The suite starts the program for each agent a case needs. It gives the connection in the environment:
+The suite starts the program for each agent a case needs. The Go agent's is
+[`go/internal/conformance`](../go/internal/conformance/main.go), which `make go-conformance` runs. The suite gives the connection in the environment:
 
 | Variable | Value |
 |:---------|:------|
@@ -279,6 +281,7 @@ And what the agent is and serves in its arguments, any of which may be missing b
 |:---------|:--------|
 | `--name <name>` | The agent's name |
 | `--path <path>=<file>` | Serve the file's bytes at the path. Can be repeated |
+| `--protobuf <path>=<file>` | Serve the file's bytes at the path, as protobuf, to a scrape that asks for it, and nothing to one that doesn't. Can be repeated |
 | `--slow <path>` | Serve a path that takes two minutes to collect |
 | `--failing <path>` | Serve a path that can't be collected |
 | `--echo <path>` | Serve what the scrape asked for, as described below |

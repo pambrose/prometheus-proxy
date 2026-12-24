@@ -25,11 +25,13 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
 import io.prometheus.common.Exposition.PROTOBUF_MEDIA_TYPE
+import io.prometheus.common.Exposition.isProtobufContentType
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestCerts.CA_CERT
@@ -135,7 +137,6 @@ class AgentConformanceTest : StringSpec() {
     // looked for there. The proxy joins a consolidated path's bodies as text.
     "a path should be told which metrics and formats a scrape asks for, but protobuf never on a consolidated path" {
       conformance {
-        val accept = "$PROTOBUF_MEDIA_TYPE;proto=io.prometheus.client.MetricFamily;q=0.6,$TEXT_ACCEPT"
         proxy()
         agent(AgentSettings(PROXY, name = "exclusive", echoPath = "echo"))
         agent(AgentSettings(PROXY, name = "consolidated", echoPath = "shared_echo", consolidated = true))
@@ -143,12 +144,33 @@ class AgentConformanceTest : StringSpec() {
         ["echo", "shared_echo"].forEach { path ->
           withClue(path) {
             scrapeEventually(path)
-            val asked = scrape(path, accept, names = ["b_metric", "a metric&c"]).bodyAsText()
+            val asked = scrape(path, PROTOBUF_ACCEPT, names = ["b_metric", "a metric&c"]).bodyAsText()
             asked shouldContain "names=\"a metric&c,b_metric\""
             asked shouldContain "text/plain"
             asked shouldContain "application/openmetrics-text"
             if (path == "shared_echo")
               asked shouldNotContain "protobuf"
+          }
+        }
+      }
+    }
+
+    // The proxy carries a protobuf body, which no text can hold, as the bytes it is. An agent may leave protobuf out,
+    // and then asks every path for text, which these two answer with nothing.
+    "a protobuf body of any size should arrive byte for byte, from an agent that asks for one" {
+      conformance {
+        val bodies = mapOf("a_little" to Random(1).nextBytes(20), "a_lot" to Random(2).nextBytes(100_000))
+        proxy()
+        agent(SERVING_SMALL.copy(protobufBodies = bodies))
+        scrapeEventually(SMALL)
+
+        bodies.forEach { (path, body) ->
+          withClue(path) {
+            val response = scrape(path, PROTOBUF_ACCEPT)
+            response.status shouldBe HttpStatusCode.OK
+            val isProtobuf = isProtobufContentType(response.headers[HttpHeaders.ContentType].orEmpty())
+            response.bodyAsBytes().contentEquals(if (isProtobuf) body else ByteArray(0)) shouldBe true
+            scrape(path).bodyAsText() shouldBe ""
           }
         }
       }
@@ -389,9 +411,10 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
+    // With no keepalives, whose failure would tell an agent that doesn't watch its response streams that one has ended.
     "an agent should connect again when any of its streams ends" {
       conformance {
-        val proxy = proxy("--tf_disabled")
+        val proxy = proxy("--tf_disabled", "-Dproxy.internal.streamKeepAliveSecs=0")
         ReverseProxyStandIn(REVERSE_PROXY_PORT, GRPC_PORT).use { reverseProxy ->
           agent(BEHIND_REVERSE_PROXY)
           STREAMS.forEach { stream ->
@@ -496,6 +519,9 @@ class AgentConformanceTest : StringSpec() {
     private const val SHARED = "shared_metrics"
     private const val DENIED = "a_metrics"
     private const val TEXT_ACCEPT = "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3"
+
+    private const val PROTOBUF_ACCEPT =
+      "$PROTOBUF_MEDIA_TYPE;proto=io.prometheus.client.MetricFamily;q=0.6,$TEXT_ACCEPT"
 
     private val SERVER_TLS =
       arrayOf(

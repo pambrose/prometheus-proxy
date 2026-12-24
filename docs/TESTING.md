@@ -104,10 +104,14 @@ make spring-boot-demo-check     # Build and test the Spring Boot demo's roastery
                                 #   at Spring Boot's versions (CI's consumer-check job); needs mvn
 make ktor-demo-check  # Build the Ktor demo's coffee shop against this checkout (CI's consumer-check job)
 make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against this checkout (CI's consumer-check job)
-make ci               # The CI workflow's jobs, run in turn: TLA+, alerting rules (`make check-rules`), Helm
-                      #   charts (`make helm-lint`), the docs site (`make build-site`), the consumer check and
-                      #   the demos built against it, and the build job (`make ci-build`: the scripts'
-                      #   syntax check and tests, MINI tests + coverage floors); needs Docker
+make go-check         # The Go agent (go/): gofmt, vet, its tests with the race detector, and that its protobuf
+                      #   messages are those of the proxy's proto, which `make go-proto` regenerates; needs Go
+make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
+make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
+                      #   `make go-conformance`), TLA+, alerting rules (`make check-rules`), Helm charts
+                      #   (`make helm-lint`), the docs site (`make build-site`), the consumer check and the
+                      #   demos built against it, and the build job (`make ci-build`: the scripts' syntax
+                      #   check and tests, MINI tests + coverage floors); needs Docker and Go
 ```
 
 The suite builds its proxy and agent images under stable tags, so runs reuse them and a clean run now
@@ -2154,7 +2158,7 @@ mechanism that the standard suite cannot reach:
   `-PconformanceAgent=<program>`, a program that wraps another, which that document describes: what the agent registers;
   bodies of every size, byte for byte, one of them over gRPC's largest message even gzipped, so it has to come in
   chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
-  for a consolidated path; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with
+  for a consolidated path; protobuf bodies, byte for byte, from an agent that asks for them; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with
   the agent still connected; a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping
   an idle agent from eviction; the token, refused and then taken; TLS, a certificate for another host refused, and
   mutual TLS; a held path retried on the same connection and a denied one tried once; consolidated agents; a prompt
@@ -2895,6 +2899,25 @@ there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest
 - **dashboard.test.js** — `dashboard.js`: each message the page sends numbered, with its selection, view, and filter,
   and a frame stamped below the count dropped, by the stamp on its first tag alone, which neither a later tag's nor an
   escaped one in the status region's own attributes can stand in for.
+
+### Go Agent Tests (`go/`)
+
+`make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-conformance`, at the oldest
+Go the module supports. They need no JVM: `fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as
+a test asks, which a real one can't be made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
+
+The connection's tests run in a `testing/synctest` bubble, over an in-memory network. Its clock moves only when
+everything in it waits, so they run the agent at its real timings and assert the exact moment of each call, and an hour
+of retries takes well under a second. A goroutine the agent leaves behind fails its test.
+
+- **agent_test.go** — `Run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
+  keepalives; what ends a connection; refused paths, retried or not; failover, and the pause between attempts; a prompt
+  stop, whatever it's doing; the token reaching only the proxy; and what's logged, and how often
+- **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
+- **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
+  or answers with too much fails only its scrape
+- **result_test.go** — which form a body is sent in, and the chunks' counts and checksums
+- **pb_test.go** — that a program can link messages with the names of the proxy's proto's
 
 ### LLM Eval Check (`evals/`)
 
