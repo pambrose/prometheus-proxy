@@ -58,6 +58,10 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     its `_info`, such as `build` for `build_info`, matched it in OpenMetrics and doesn't in protobuf: write it with the
     `_info`, which matches in every format.
 
+    A Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` gets a filtered path's names with underscores
+    instead, whatever the job scrapes. Change the filter rules, queries, and alerts written for those spellings, and
+    have a rule for a name with a dot match it both ways, as `billing[._]secret.*` does.
+
     The agents:
 
     - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and

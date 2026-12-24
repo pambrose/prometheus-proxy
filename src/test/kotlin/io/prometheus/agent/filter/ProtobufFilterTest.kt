@@ -15,6 +15,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.prometheus.common.protobufNames
 import io.prometheus.common.written
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
@@ -294,14 +295,6 @@ class ProtobufFilterTest : StringSpec() {
 
     private fun textNames(text: String): List<String> =
       text.lines().filter { it.startsWith("# TYPE ") }.map { it.split(' ')[2] }.sorted()
-
-    private fun protobufNames(body: ByteArray): List<String> {
-      val input = body.inputStream()
-      return generateSequence { UnknownFieldSet.newBuilder().takeIf { it.mergeDelimitedFrom(input) }?.build() }
-        .map { it.getField(NAME).lengthDelimitedList.single().toStringUtf8() }
-        .toList()
-        .sorted()
-    }
 
     private fun registryOfEveryKind() =
       PrometheusRegistry().also { registry ->

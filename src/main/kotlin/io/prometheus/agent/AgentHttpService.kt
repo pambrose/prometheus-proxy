@@ -38,6 +38,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.takeFrom
 import io.ktor.http.isSuccess
 import io.ktor.http.parseQueryString
@@ -258,12 +259,17 @@ internal class AgentHttpService(
     pathContext: AgentPathManager.PathContext,
     span: Span?,
   ): ScrapeResults {
-    // Add the incoming query params to the url; a source gets those it takes from the request (see fetchFromSource).
-    // Query params no proxy encodes fail the scrape before the target is asked (appendQueryParams).
+    // Add the incoming query params to the url, but for debug on a filtered path (see withoutDebug); a source gets
+    // those it takes from the request (see fetchFromSource). Query params no proxy encodes fail the scrape before the
+    // target is asked (appendQueryParams).
     val target = pathContext.target
     val url =
       try {
-        if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
+        when {
+          target.source != null -> target.url
+          pathContext.filter == null -> appendQueryParams(target.url, req.encodedQueryParams)
+          else -> appendQueryParams(target.url, withoutDebug(req.encodedQueryParams))
+        }
       } catch (e: IllegalArgumentException) {
         return failedResults(e, req, sanitizeUrl(target.url))
       }
@@ -797,16 +803,15 @@ internal class AgentHttpService(
 
     // The Accept header a scrape's target, or its source, is asked with: Prometheus's own, protobuf included, which it
     // asks for first with native histograms enabled, when the proxy can carry protobuf for the path, and only its text
-    // formats otherwise. A path with a [filter] is asked only for what the filter reads (see [filterableAccept]).
+    // formats otherwise. A path with a [filter] is asked only for what the filter can read and match (see
+    // [filterableAccept]).
     private fun targetAccept(
       request: ScrapeRequest,
       filter: MetricFilter?,
-    ): String =
-      when {
-        !request.protobuf -> textOnlyAccept(request.accept)
-        filter != null -> filterableAccept(request.accept)
-        else -> request.accept
-      }
+    ): String {
+      val accept = if (request.protobuf) request.accept else textOnlyAccept(request.accept)
+      return if (filter == null) accept else filterableAccept(accept)
+    }
 
     /**
      * What [accept], a scrape's `Accept` header, asks for that a target answers in text, for a scrape whose body has to
@@ -820,22 +825,54 @@ internal class AgentHttpService(
     internal fun textOnlyAccept(accept: String): String =
       entriesOf(accept) {
         (Exposition.isTextContentType(it) || isAnyType(it)) && !it.contains("protobuf", ignoreCase = true)
-      }
+      }.joinToString(",")
 
     /**
-     * What [accept], a scrape's `Accept` header, asks for in a format a path's filter reads: its entries for the text
-     * formats, for protobuf, and for any type. Named, as [textOnlyAccept]'s are, since a target asked for anything else
-     * it can write, such as JSON, would answer in a body the filter lets through whole. An entry for another of
-     * protobuf's encodings stays, and an answer in it fails the scrape.
+     * What [accept], a scrape's `Accept` header, asks for that a path's filter can read and match: its entries for the
+     * text formats, for protobuf, and for any type, in UTF-8, with metric names only as they are or with underscores.
+     *
+     * The entries to keep are named, as [textOnlyAccept]'s are, since a target asked for anything else it can write,
+     * such as JSON, would answer in a body the filter lets through whole. An entry for another of protobuf's encodings
+     * stays, and an answer in it fails the scrape.
+     *
+     * A filter matches a name as the target spells it, which the header's `escaping` parameter chooses: with `dots`,
+     * the Prometheus Java client writes internal_secret as internal__secret, which a rule for it doesn't match. Targets
+     * differ in how they read a crafted header, such as whether a quoted value hides the parameters inside it, so each
+     * entry is written afresh from the parameters the formats define, never edited. One that names no escaping still
+     * names none, for its target's default.
+     *
+     * Nor does a `charset` but UTF-8, the only one a filter reads text in, reach the target: Spring writes a handler's
+     * String in the charset the entry asks for, and the filter lets a body that isn't UTF-8 through whole.
      */
     internal fun filterableAccept(accept: String): String =
       entriesOf(accept) { MetricFilter.isFilterableContentType(it) || isAnyType(it) }
+        .joinToString(",") { entry ->
+          val parts = entry.split(';')
+          (listOf(parts.first()) + parts.drop(1).mapNotNull { filterableParameter(it) }).joinToString(";") { it.trim() }
+        }
 
     // The entries of [accept] that [keep] keeps, in their order
     private fun entriesOf(
       accept: String,
       keep: (String) -> Boolean,
-    ): String = accept.split(',').map { it.trim() }.filter(keep).joinToString(",")
+    ): List<String> = accept.split(',').map { it.trim() }.filter(keep)
+
+    // An Accept entry's [parameter] as [filterableAccept] writes it, or null to leave it out
+    private fun filterableParameter(parameter: String): String? {
+      val name = parameter.substringBefore('=').trim().lowercase()
+      val value = parameter.substringAfter('=', "").trim()
+      return when {
+        name == "escaping" -> "$name=${if (value == "allow-utf-8") value else "underscores"}"
+        name == "charset" -> "$name=utf-8".takeIf { value.equals("utf-8", ignoreCase = true) }
+        name in ACCEPT_PARAMETERS && PLAIN_VALUE.matches(value) -> "$name=$value"
+        else -> null
+      }
+    }
+
+    // The parameters of an Accept entry a filtered path's target is asked with, beside escaping and charset, and what
+    // each one's value is made of, which holds no quote or separator
+    private val ACCEPT_PARAMETERS: Set<String> = ["version", "proto", "encoding", "q"]
+    private val PLAIN_VALUE = Regex("[0-9A-Za-z._-]+")
 
     // Whether [entry], one of an Accept header's, is for any type
     private fun isAnyType(entry: String): Boolean = entry.substringBefore(';').trim() == ANY_TYPE
@@ -884,6 +921,26 @@ internal class AgentHttpService(
         emptySet()
       else
         parseQueryString(encodedQueryParams).getAll("name[]").orEmpty().toSet()
+
+    // [query], a scrape's, still encoded, without its `debug` parameter or a separator at its start, and otherwise as
+    // it came. The Prometheus Java client's scrape handler answers debug=prometheus-protobuf with protobuf's debug
+    // text, as text/plain, whose lines name no metric where a filter looks for one, so its deny rules match nothing.
+    private fun withoutDebug(query: String): String =
+      QUERY_PARAMETER.findAll(query).map { it.value }.filterNot { isDebug(it) }.joinToString("").trimStart('&', ';')
+
+    // Whether a target could read [parameter] as `debug`, with a value or none: by its decoded name, trimmed, as some
+    // servers trim it, and in either case, since the HTTP client sends a Debug as debug when the target's URL has one.
+    // A malformed escape is left as it is, for the client to refuse.
+    private fun isDebug(parameter: String): Boolean {
+      val name = parameter.trimStart('&', ';').substringBefore('=')
+      return runCatching { name.decodeURLQueryComponent(plusIsSpace = true) }
+        .getOrDefault(name)
+        .trim { it <= ' ' }
+        .equals("debug", ignoreCase = true)
+    }
+
+    // A query's parameter, with the separator before it: an &, or the ; some servers take for one
+    private val QUERY_PARAMETER = Regex("[&;]?[^&;]*")
 
     // Ktor's own default is 20; a metrics endpoint needs a hop or two at most.
     private const val MAX_REDIRECTS = 5

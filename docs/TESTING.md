@@ -347,8 +347,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
   protobuf asked of a target only for a proxy that can carry it, and a filtered path's target offered only the formats
-  a filter reads; such a body sent gzipped, byte for byte, however small, filtered whether or not it was asked for, with
-  its bytes counted and no lines, and failing the scrape when its filter can't read it;
+  a filter reads, in UTF-8, with metric names as they are or with underscores, and no denied family given by one that
+  answers in the charset it's asked for; such a body sent gzipped, byte for byte, however small, filtered whether or not
+  it was asked for, with its bytes counted and no lines, and failing the scrape when its filter can't read it; a
+  scrape's `debug` query parameter, however its name is encoded, left out of what a filtered path's target is sent and
+  the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the configured URL as they came, a
+  malformed escape treated as on an unfiltered path, and no denied family given by a target that serves the Prometheus
+  Java client's scrape handler, whatever its `debug` asks for;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
@@ -539,13 +544,16 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   metric groups in the default registry, even with their `agent.metrics` settings on, where one built from the same
   settings directly does
 - **MetricsSourceTest** — a path served by a `MetricsSource`: a registry's read in protobuf when the proxy can carry it,
-  without the families the path's filter drops, and in text otherwise; scraped in-process in the content type the source
-  names (the text format when it names none, or a source in Java returns null), asked in a text format the scrape
-  accepts for the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in
-  arrays or a byte at a time, and when the source swallows the cap's exception or wraps it in its own, interrupted at
-  the scrape timeout, failed when the source throws, an `Error` or its own cancellation or interrupt included, one with
-  no message, or a blank one, named by its class alone, and logged as a failed scrape of `in-process`, not an HTTP
-  request, but a `VirtualMachineError` propagating; every byte kept when it writes from several threads at once; read by
+  without the families the path's filter drops, and in text otherwise; none of those families given in any format,
+  however the scrape's `Accept` header asks for names to be escaped, and a filtered path's source asked for them only as
+  they are or with underscores, whatever a crafted header holds, where another path's gets the header as it came;
+  scraped in-process in the content type the source names (the text format when it names none, or a source in Java
+  returns null), asked in a text format the scrape accepts for the families named with `name[]`, filtered, refused past
+  `maxContentLengthMBytes` whether written in arrays or a byte at a time, and when the source swallows the cap's
+  exception or wraps it in its own, interrupted at the scrape timeout, failed when the source throws, an `Error` or its
+  own cancellation or interrupt included, one with no message, or a blank one, named by its class alone, and logged as a
+  failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it
+  writes from several threads at once; read by
   the dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither
   another path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when
   overlapping scrapes gave up on two calls, which stick by the family each names, until both have; the service's
@@ -1825,7 +1833,7 @@ These support helpers also live here (not test classes themselves):
   `DataPoint`); `CountingAgentMetrics`, the agent's counterpart, its collectors labeled `launch_id` first; and
   `registeredMetricNames()` / `registeredSnapshot<T>(name)` / `registeredCounts(name, label)`, what the default
   registry holds; and `written(writer)`, what a format's writer, protobuf's unless given another, writes of a registry's
-  snapshots
+  snapshots, and `protobufNames(body)`, the families in a protobuf body
 - **DeadlineExceeded** — `deadlineExceeded(elapsed)`, a `DEADLINE_EXCEEDED` `StatusException` described as
   grpc-java describes one, elapsed time included, for the specs that check a repeating failure is compared by its
   status code rather than its message

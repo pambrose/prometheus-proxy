@@ -51,6 +51,23 @@ All notable changes to this project are documented in this file.
   Boot still answered `application/*` with it, denied families included. Prometheus never sends such a header. The agent
   now asks a filtered path's target only for the formats a filter reads, the text ones and protobuf, and its default,
   and filters a protobuf answer whether or not it asked for one
+- Nor can the header's `escaping` parameter spell a denied family past the filter's rules, which match a name as the
+  target writes it. In 4.11.0 and earlier, a client that reached the scrape port could have the Prometheus Java client
+  write `internal_secret_value` as `internal__secret__value` (`dots`), and any target write a dotted name in a form its
+  rule didn't cover. The agent now asks a filtered path's target only for `allow-utf-8` or `underscores`, in a header it
+  writes afresh from the parameters it knows. **A dotted name still has two spellings**, so its rule has to cover both,
+  as `billing[._]secret.*` does. **A Prometheus set to `dots` or `values` escaping gets underscores from a filtered
+  path**: change the rules and queries written for those spellings
+- Nor can a scrape's `debug` query parameter. The Prometheus Java client's scrape handler answers
+  `debug=prometheus-protobuf` with protobuf's debug text, as `text/plain`, in which no deny rule finds a metric's name,
+  so a filter with no allow list let every family through. The agent now leaves `debug`, however its name is encoded,
+  out of the query it sends a filtered path's target, and logs the URL as sent. A `debug` in the path's configured URL
+  stays
+- Nor can the header's `charset` parameter. A filter reads text only as UTF-8, and lets any other body through whole, so
+  a target that answers in the charset it's asked for, as a Spring handler that returns a `String` does, gave every
+  family to a client that asked for `utf-16`, whatever the filter. The agent now passes a filtered path's target no
+  `charset` but `utf-8`. The query's other parameters still reach the target, so one that changes its format or names,
+  such as Netdata's `format` and `prefix`, still gets around a filter, as the docs now say
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

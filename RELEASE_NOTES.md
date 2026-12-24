@@ -16,6 +16,10 @@
   `agent_filter_bytes_saved_total` instead, which counts both formats. A filter rule that names an info metric without
   its `_info`, such as `build` for `build_info`, matched it in OpenMetrics and doesn't in protobuf: write it with the
   `_info`, which matches in every format.
+- **Check your metric filter rules for names with dots.** A name such as `billing.secret.total` reaches the filter as it
+  is or as `billing_secret_total`, whichever the scrape asks for, so a rule has to match both, as `billing[._]secret.*`
+  does. And a Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` now gets a filtered path's names with
+  underscores: change the rules, queries, and alerts written for those spellings.
 - **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
   variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
@@ -56,6 +60,15 @@
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always
   filtered. A filter now reads protobuf, and a protobuf answer it can't read fails the scrape. A filter still saves
   bandwidth and storage rather than guarding secrets: don't expose a metric that nobody may see.
+- **Three more ways around a metric filter are closed.** This affects every agent with a metric filter, in 4.11.0 and
+  earlier. A client that could reach the proxy's scrape port could ask a filtered path for its names escaped another
+  way, and get metrics the filter drops: ones with a dot in their names, and, from an app that uses the Prometheus Java
+  client, any with an underscore. From an app that serves its metrics with that client, a `debug` query parameter could
+  get every metric past a filter with no `metricNameAllow` list. And from an app that answers in the character set it's
+  asked for, as a Spring app can, asking for UTF-16 could get every metric past any filter. The agent now asks a
+  filtered path's target only for names as they are or with underscores, in UTF-8, and never passes it a scrape's
+  `debug`. A target's other query parameters still reach it, so one that changes its format can still get around a
+  filter.
 
 ## 4.11.0
 

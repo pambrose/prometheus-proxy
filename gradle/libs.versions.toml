@@ -195,6 +195,8 @@ prometheus-metrics-core = { module = "io.prometheus:prometheus-metrics-core", ve
 prometheus-metrics-model = { module = "io.prometheus:prometheus-metrics-model", version.ref = "prometheus" }
 # ExpositionFormats, which the agent writes a registry it serves in-process with (MetricsSource.of)
 prometheus-metrics-exposition-textformats = { module = "io.prometheus:prometheus-metrics-exposition-textformats", version.ref = "prometheus" }
+# The Prometheus Java client's scrape handler, as a servlet, which AgentHttpServiceTest scrapes as a target
+prometheus-metrics-exporter-servlet = { module = "io.prometheus:prometheus-metrics-exporter-servlet-jakarta", version.ref = "prometheus" }
 dropwizard-metrics = { module = "io.dropwizard.metrics:metrics-healthchecks", version.ref = "dropwizard" }
 jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
 # The Jackson modules Dropwizard metrics-json brings, at the patched `jackson` version; see build.gradle.kts

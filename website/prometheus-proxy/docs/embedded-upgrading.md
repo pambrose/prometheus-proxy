@@ -23,6 +23,9 @@ your app's agent connects to, and the standalone agents beside it, see
 - For such a job, the `accept` header a `MetricsSource` of your own is given offers protobuf first, where it held only
   text formats. One that writes only text needs no change. One that chooses its writer by that header, as with the
   Prometheus client's `ExpositionFormats.findWriter(accept)`, must return that writer's content type, not a fixed one.
+- A path with a metric filter gives a Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` its names
+  with underscores instead: change the rules, queries, and alerts written for those spellings. Have a rule for a name
+  with a dot match it both ways, as `billing[._]secret.*` does.
 - The agent goes out through the HTTP proxy that `HTTPS_PROXY` names in the app's environment, in capitals or lower
   case, where it ignored the variable and connected directly. An app that sets it for its own requests changes the
   agent's route too, and the agent can't connect if the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to
