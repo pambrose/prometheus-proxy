@@ -9,6 +9,7 @@ import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -23,6 +24,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -37,6 +39,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.server.response.header
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.request.header
+import io.ktor.server.request.uri
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondBytesWriter
@@ -64,6 +67,7 @@ import io.prometheus.common.levelsOf
 import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.metrics.core.metrics.Gauge
+import io.prometheus.metrics.exporter.servlet.jakarta.PrometheusMetricsServlet
 import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.grpc.scrapeRequest
@@ -73,6 +77,7 @@ import io.prometheus.common.written
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
 import io.prometheus.common.Exposition
+import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.TAG_LINES_DROPPED
 import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
@@ -85,6 +90,10 @@ import java.io.File
 import java.util.Base64
 import java.net.InetSocketAddress
 import java.net.Socket
+import org.eclipse.jetty.ee11.servlet.ServletContextHandler
+import org.eclipse.jetty.ee11.servlet.ServletHolder
+import org.eclipse.jetty.server.Server
+import org.eclipse.jetty.server.ServerConnector
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -179,6 +188,35 @@ class AgentHttpServiceTest : StringSpec() {
           },
         )
       acceptSeen.await() to results
+    }
+  }
+
+  // A scrape of [scrapePath] with [query], as the proxy sends it, whose results name the URL asked
+  private fun scrapeWithQuery(
+    scrapePath: String,
+    query: String,
+  ) = scrapeRequest {
+    agentId = "agent-1"
+    scrapeId = 72L
+    path = scrapePath
+    debugEnabled = true
+    encodedQueryParams = query
+  }
+
+  // Serves [registry] with the Prometheus Java client's scrape handler for the length of [block], which is given its
+  // URL
+  private suspend fun servingRegistry(
+    registry: PrometheusRegistry,
+    block: suspend (url: String) -> Unit,
+  ) {
+    val server = Server(InetSocketAddress(LOOPBACK_HOST, 0))
+    server.handler =
+      ServletContextHandler().apply { addServlet(ServletHolder(PrometheusMetricsServlet(registry)), "/metrics") }
+    server.start()
+    try {
+      block("http://$LOOPBACK_HOST:${(server.connectors.single() as ServerConnector).localPort}/metrics")
+    } finally {
+      server.stop()
     }
   }
 
@@ -800,6 +838,23 @@ class AgentHttpServiceTest : StringSpec() {
       unfiltered shouldBe asked
     }
 
+    // A filter matches a name as the target spells it, which the header's escaping parameter chooses, so one a rule
+    // denies could come in a spelling the rule doesn't match. MetricsSourceTest has the header's crafted forms.
+    "fetchScrapeUrl should ask a filtered path's target for metric names only as they are or with underscores" {
+      val asked = "text/plain;version=1.0.0;escaping=dots;q=0.5,*/*;escaping=allow-utf-8;q=0.1"
+      [true, false].forEach { carried ->
+        val (filtered, _) = scrapeForNativeHistograms(
+          carried,
+          createMockAgentWithPaths(DENY_TEXT_METRIC),
+          asked = asked,
+        )
+        val (unfiltered, _) = scrapeForNativeHistograms(carried, asked = asked)
+
+        filtered shouldBe "text/plain;version=1.0.0;escaping=underscores;q=0.5,*/*;escaping=allow-utf-8;q=0.1"
+        unfiltered shouldBe asked
+      }
+    }
+
     // A filtered path gets native histograms, as any other does, when the proxy can carry them. A target that answers
     // in protobuf though it was asked for text was let through whole, denied families included.
     "a filtered path's protobuf answer should be filtered, whether or not it was asked for" {
@@ -1011,6 +1066,129 @@ class AgentHttpServiceTest : StringSpec() {
         asked.shouldBeFalse()
       } finally {
         server.stop(0, 0)
+      }
+    }
+
+    // The Prometheus Java client's scrape handler answers debug=prometheus-protobuf with protobuf's debug text, as
+    // text/plain, whose lines give a deny rule no metric's name to match, so every family it denies came through.
+    "a scrape's debug parameter should bring no denied family from a target with the Java client's scrape handler" {
+      val registry = PrometheusRegistry()
+      Gauge.builder().name("kept_metric").register(registry).set(1.0)
+      Gauge.builder().name("text_metric").register(registry).set(2.0)
+
+      servingRegistry(registry) { url ->
+        val mockAgent = createMockAgentWithPaths(DENY_TEXT_METRIC)
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", url)
+        mockAgent.pathManager.registerPath(UNFILTERED_PATH, url)
+        val filtered = service.fetchScrapeUrl(scrapeWithQuery("metrics", "")).srContentAsText
+        filtered shouldContain "kept_metric 1.0"
+
+        [
+          "debug=prometheus-protobuf",
+          "%64ebug=prometheus-protobuf",
+          "a=1&%64%65%62%75%67=prometheus-protobuf&b=2",
+          "debug=prometheus-protobuf&debug=text",
+          "name%5B%5D=kept_metric&name%5B%5D=text_metric&debug=prometheus-protobuf",
+        ].forEach { query ->
+          withClue(query) {
+            service.fetchScrapeUrl(scrapeWithQuery("metrics", query)).srContentAsText shouldBe filtered
+            service.fetchScrapeUrl(scrapeWithQuery(UNFILTERED_PATH, query)).srContentAsText shouldContain
+              "name: \"text_metric\""
+          }
+        }
+      }
+    }
+
+    // Whatever a target could read as debug goes: servers decode a name, some trim it, some take a ; for an &, and the
+    // HTTP client sends a Debug as debug when the target's URL has one. What's left is sent as it came, and is what the
+    // agent logs and gives as the scrape's URL.
+    "fetchScrapeUrl should leave a scrape's debug parameter out of the query a filtered path's target gets" {
+      val asked = CopyOnWriteArrayList<String>()
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          asked += call.request.uri
+          call.respondText("up 1\n")
+        }
+      }
+      serving(target) { port ->
+        val origin = "http://$LOOPBACK_HOST:$port"
+        val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $DENY_ON_DEBUG_PATH")
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "$origin/metrics")
+        mockAgent.pathManager.registerPath(UNFILTERED_PATH, "$origin/metrics")
+        // The operator's debug stays
+        mockAgent.pathManager.registerPath(DEBUG_PATH, "$origin/metrics?debug=text")
+
+        [
+          "" to "",
+          "a=1&name%5B%5D=up&b=%2F+x" to "?a=1&name%5B%5D=up&b=%2F+x",
+          "debug=x" to "",
+          "debug" to "",
+          "debug=" to "",
+          "debug=x&a=1" to "?a=1",
+          "a=1&debug=x" to "?a=1",
+          "a=1&debug=x&b=2" to "?a=1&b=2",
+          "debug=x&debug=y" to "",
+          "debug=x&a=1&%64ebug=y" to "?a=1",
+          "%64ebug=x&a=1" to "?a=1",
+          "%64%65%62%75%67=x&a=1" to "?a=1",
+          "deb%75g=x&a=1" to "?a=1",
+          "%64ebu%67" to "",
+          "+debug=x&a=1" to "?a=1",
+          "%20debug%09=x&a=1" to "?a=1",
+          "%00debug=x&a=1" to "?a=1",
+          "Debug=x&%44EBUG=y&a=1" to "?a=1",
+          "a=1;debug=x&b=2" to "?a=1&b=2",
+          "debug=x;a=1" to "?a=1",
+          // Another parameter's name or value
+          "debugger=1&nodebug=2" to "?debugger=1&nodebug=2",
+          "a=debug&b=%26debug%3Dx" to "?a=debug&b=%26debug%3Dx",
+          "%2564ebug=x" to "?%2564ebug=x",
+        ].forEach { (query, sent) ->
+          withClue(query) {
+            asked.clear()
+            val logged =
+              captureLogs<AgentHttpService>(Level.DEBUG) {
+                service.fetchScrapeUrl(scrapeWithQuery("metrics", query)).apply {
+                  srStatusCode shouldBe 200
+                  srUrl shouldBe sanitizeUrl("$origin/metrics$sent")
+                }
+              }.map { it.formattedMessage }.single { it.startsWith("Fetching ") }
+            service.fetchScrapeUrl(scrapeWithQuery(UNFILTERED_PATH, query))
+            service.fetchScrapeUrl(scrapeWithQuery(DEBUG_PATH, query))
+
+            asked shouldBe
+              [
+                "/metrics$sent",
+                if (query.isEmpty()) "/metrics" else "/metrics?$query",
+                "/metrics?debug=text${sent.replace('?', '&')}",
+              ]
+            logged shouldEndWith " URL: ${sanitizeUrl("$origin/metrics$sent")}"
+          }
+        }
+      }
+    }
+
+    // The HTTP client refuses a URL with one, so such a scrape fails, filter or no filter, unless it was debug's.
+    "a malformed escape in a filtered path's query should be treated as an unfiltered path's is" {
+      serving({ get("/metrics") { call.respondText("up 1\n") } }) { port ->
+        val mockAgent = createMockAgentWithPaths(DENY_TEXT_METRIC)
+        val service = openService(mockAgent)
+        ["metrics", UNFILTERED_PATH].forEach {
+          mockAgent.pathManager.registerPath(it, "http://$LOOPBACK_HOST:$port/metrics")
+        }
+
+        ["a=%zz", "%6=1", "debu%=1", "%zzdebug=1&a=1", "a=1&debug=x&b=100%"].forEach { query ->
+          withClue(query) {
+            val filtered = service.fetchScrapeUrl(scrapeWithQuery("metrics", query))
+            val unfiltered = service.fetchScrapeUrl(scrapeWithQuery(UNFILTERED_PATH, query))
+
+            filtered.srStatusCode shouldBe 503
+            filtered.srFailureReason shouldBe unfiltered.srFailureReason
+          }
+        }
+        service.fetchScrapeUrl(scrapeWithQuery("metrics", "a=1&debug=100%")).srStatusCode shouldBe 200
       }
     }
 
@@ -3396,5 +3574,11 @@ class AgentHttpServiceTest : StringSpec() {
 
     const val DENY_TEXT_METRIC =
       """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
+
+    // A path with no filter, and one with a filter whose URL asks for debug itself
+    const val UNFILTERED_PATH = "unfiltered"
+    const val DEBUG_PATH = "debug_metrics"
+    const val DENY_ON_DEBUG_PATH =
+      """{ path = "$DEBUG_PATH", metricNameAllow = [], metricNameDeny = ["text_metric"] }"""
   }
 }

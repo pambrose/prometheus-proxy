@@ -512,6 +512,19 @@ rules keep the same families in both, with one difference. The text format gives
 which a rule can drop alone: a counter's, a histogram's, or a summary's `_created`, and a gauge histogram's `_gcount`
 and `_gsum`. In protobuf they're part of the metric, and go with it.
 
+**A name with a dot has two spellings, and a rule for it has to cover both.** A target writes a name with a character
+outside the legacy set, such as `billing.secret.total`, as it is for a scrape that allows UTF-8 names, as Prometheus 3's
+do by default, and as `billing_secret_total` for one that doesn't. A rule is matched against the spelling the scrape
+asked for, and any client that reaches the proxy's scrape port can ask for either, so deny such a name with
+`billing[._]secret.*`, which matches both.
+
+A scrape can ask for two more spellings, with `dots` or `values` escaping, and `dots` changes even an ordinary name:
+`http_requests` can come as `http__requests`. The agent never asks a filtered path's target for either, so a Prometheus
+whose `metric_name_escaping_scheme` is `dots` or `values` gets that path's names with underscores.
+
+Nor does the agent pass a scrape's `debug` query parameter to a filtered path's target, since the Prometheus Java client
+answers `debug=prometheus-protobuf` in a format a filter can't read. A `debug` in the path's `url` stays.
+
 ??? info "How each line is matched"
 
     A `# HELP` or `# TYPE` line, or `# UNIT` in OpenMetrics, opens a family, and whether it's allowed or denied is
@@ -522,7 +535,7 @@ and `_gsum`. In protobuf they're part of the metric, and go with it.
     decision instead of being matched again. A sample line with no open family, as in a payload with no `TYPE` lines
     at all, is matched on its full name. A name outside the legacy character set, which Prometheus 3 targets write
     quoted (`# TYPE "http.requests" counter`, and `{"http.requests",method="GET"} 3`), is matched without its quotes
-    or escapes, so `metricNameAllow: [ "http\\.requests" ]` matches it. A name longer than 1,024 characters, which no
+    or escapes, so `metricNameAllow: [ "http[._]requests" ]` matches it. A name longer than 1,024 characters, which no
     real metric's is, is dropped without being matched, since matching it could take longer than the scrape's timeout.
 
 **An empty `metricNameAllow` allows everything.** `metricNameDeny` is applied *after* allow, so deny

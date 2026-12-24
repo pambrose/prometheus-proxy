@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import com.google.protobuf.UnknownFieldSet
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
@@ -165,6 +166,18 @@ internal fun registeredMetricNames(): List<String> =
 /** What [writer], the protobuf format's unless another is given, writes of these metrics. */
 internal fun MetricSnapshots.written(writer: ExpositionFormatWriter = PrometheusProtobufWriter()): ByteArray =
   ByteArrayOutputStream().also { writer.write(it, this) }.toByteArray()
+
+/** The names of the metric families in [body], in protobuf, sorted; read with protobuf's own [UnknownFieldSet]. */
+internal fun protobufNames(body: ByteArray): List<String> {
+  val input = body.inputStream()
+  return generateSequence { UnknownFieldSet.newBuilder().takeIf { it.mergeDelimitedFrom(input) }?.build() }
+    .map { it.getField(METRIC_FAMILY_NAME).lengthDelimitedList.single().toStringUtf8() }
+    .toList()
+    .sorted()
+}
+
+// The number of a protobuf MetricFamily's name field
+private const val METRIC_FAMILY_NAME = 1
 
 /** The default registry's snapshot of the [T] family named [name], which must be registered. */
 internal inline fun <reified T : MetricSnapshot> registeredSnapshot(name: String): T =

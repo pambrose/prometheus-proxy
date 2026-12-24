@@ -212,6 +212,7 @@ dependencies {
   testImplementation(libs.kotest)
   testImplementation(libs.lincheck)
   testImplementation(libs.mockk)
+  testImplementation(libs.prometheus.metrics.exporter.servlet)
   testImplementation(libs.testcontainers)
 
   // The Ktor plugin's coverage counts in this project's reports, so the coverage floors cover it too. Not the Spring

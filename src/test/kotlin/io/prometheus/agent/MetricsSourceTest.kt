@@ -5,6 +5,7 @@ package io.prometheus.agent
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -21,6 +22,7 @@ import io.prometheus.common.Exposition
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.gunzip
+import io.prometheus.common.protobufNames
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.registerPathResponse
@@ -50,10 +52,11 @@ import kotlin.time.TimeSource
  * `EmbeddedAgentConfigTest`, and a scrape through a proxy in `EmbeddedAgentApiTest`.
  */
 class MetricsSourceTest : StringSpec() {
-  // A mock agent with a real path manager, whose filter on /metrics drops denied_metric.
+  // A mock agent with a real path manager, whose filter on /metrics drops [denied], a regular expression.
   private fun agent(
     maxContentLengthMBytes: Int = 10,
     scrapeTimeoutSecs: Int = 10,
+    denied: String = "denied_metric",
   ): Agent {
     val options = mockk<AgentOptions>(relaxed = true)
     every { options.maxCacheSize } returns 100
@@ -76,7 +79,7 @@ class MetricsSourceTest : StringSpec() {
         """
         agent {
           pathConfigs = []
-          filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["denied_metric"] }]
+          filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["$denied"] }]
         }
         proxy { auth = [] }
         """,
@@ -146,6 +149,34 @@ class MetricsSourceTest : StringSpec() {
       service.close()
     }
   }
+
+  // The Accept header the source of [path] is asked with for a scrape that sent [accept], through a proxy that can
+  // carry protobuf.
+  private suspend fun sentTo(
+    agent: Agent,
+    path: String,
+    accept: String,
+  ): String {
+    var sent = "?"
+    agent.pathManager.registerPath(path, IN_PROCESS_TARGET) { asked, _, _ ->
+      sent = asked
+      TEXT_FORMAT
+    }
+    val service = AgentHttpService(agent)
+    try {
+      service.fetchScrapeUrl(request(accept, path = path, protobuf = true))
+    } finally {
+      service.close()
+    }
+    return sent
+  }
+
+  // The names of the metric families in a scrape's body, in either form
+  private fun ScrapeResults.familyNames(): List<String> =
+    if (srZipped)
+      protobufNames(gunzip(srContentAsZipped))
+    else
+      srContentAsText.lines().mapNotNull { Exposition.commentFamily(it) }.distinct().sorted()
 
   init {
     "a path served by a MetricsSource should be scraped in-process, in the content type the source wrote" {
@@ -229,20 +260,100 @@ class MetricsSourceTest : StringSpec() {
       }
     }
 
-    // The second header hides protobuf in another type's parameter, where the Prometheus Java client still finds it.
+    // The second header hides protobuf in another type's parameter, where the Prometheus Java client would find it.
     "a filtered registry source should be read in protobuf, without the families its filter drops" {
       val registry = PrometheusRegistry()
       Histogram.builder().name("kept_seconds").register(registry).observe(0.3)
       Gauge.builder().name("denied_metric").register(registry).set(2.0)
 
-      ["$PROTOBUF;q=0.7,text/plain;q=0.3", "text/plain;a=$PROTOBUF"].forEach { accept ->
+      [
+        "$PROTOBUF;q=0.7,text/plain;q=0.3" to Exposition.PROTOBUF_MEDIA_TYPE,
+        "text/plain;a=$PROTOBUF" to "text/plain",
+      ].forEach { (accept, mediaType) ->
         val results = scraped(request = request(accept, protobuf = true), source = MetricsSource.of(registry))
-        val names = gunzip(results.srContentAsZipped).decodeToString()
 
         results.srStatusCode shouldBe 200
-        results.srContentType shouldContain Exposition.PROTOBUF_MEDIA_TYPE
-        names shouldContain "kept_seconds"
-        names shouldNotContain "denied_metric"
+        results.srContentType shouldContain mediaType
+        results.familyNames() shouldBe ["kept_seconds"]
+      }
+    }
+
+    // A target spells its metric names as the header's escaping parameter asks, and a filter matches them as they're
+    // spelled. For dots, the Prometheus Java client doubles the underscores of even an ordinary name, so a denied
+    // family got through as internal__secret__value. A dotted name keeps two spellings, which its rule covers.
+    "a filtered registry source should give no denied family, however the scrape asks for names to be escaped" {
+      val registry = PrometheusRegistry()
+      ["kept_metric", "orders.open", "internal_secret_value", "billing.secret.value"].forEach { name ->
+        Gauge.builder().name(name).register(registry).set(1.0)
+      }
+      val source = MetricsSource.of(registry)
+      val agent = agent(denied = "(internal_|billing[._])secret.*")
+
+      ["text/plain", "application/openmetrics-text;version=1.0.0", PROTOBUF].forEach { format ->
+        [
+          format to ["kept_metric", "orders_open"],
+          "$format;escaping=allow-utf-8" to ["kept_metric", "orders.open"],
+          "$format;escaping=underscores" to ["kept_metric", "orders_open"],
+          // Asked with any of these as it is, the client writes names for dots or values escaping
+          "$format;escaping=dots" to ["kept_metric", "orders_open"],
+          "$format;escaping=values" to ["kept_metric", "orders_open"],
+          "$format; escaping = dots ;q=0.5" to ["kept_metric", "orders_open"],
+          "$format;escaping=dots=" to ["kept_metric", "orders_open"],
+          "$format;escaping=dots;escaping=allow-utf-8" to ["kept_metric", "orders_open"],
+          "$format,*/*;escaping=values;q=0.1" to ["kept_metric", "orders_open"],
+          "$format;a=\"b,text/plain;escaping=dots;c=d\"" to ["kept_metric", "orders_open"],
+          "$format;${Char(1)}escaping=dots" to ["kept_metric", "orders_open"],
+        ].forEach { (accept, expected) ->
+          withClue(accept) {
+            val results = scraped(agent, request(accept, protobuf = true), source)
+
+            results.srStatusCode shouldBe 200
+            results.srContentType shouldContain format.substringBefore(';')
+            results.familyNames() shouldBe expected
+          }
+        }
+      }
+    }
+
+    // Targets read the header differently: in which case a parameter's name counts, whether a quoted value ends at a
+    // comma or semicolon inside it, and which of two parameters wins. So what a filtered path's source is asked with is
+    // written afresh from what the agent knows, and reads the same to all of them.
+    "a filtered path's source should be asked for names only as they are or with underscores" {
+      val agent = agent()
+      val prometheus =
+        "$PROTOBUF;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
+          "application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.3," +
+          "text/plain;version=0.0.4;q=0.2,*/*;q=0.1"
+      [
+        prometheus to prometheus,
+        prometheus.replace("allow-utf-8", "dots") to prometheus.replace("allow-utf-8", "underscores"),
+        "text/plain;escaping=underscores" to "text/plain;escaping=underscores",
+        "text/plain" to "text/plain",
+        "" to "",
+        "text/plain;escaping=values" to "text/plain;escaping=underscores",
+        "text/plain;escaping=other" to "text/plain;escaping=underscores",
+        "text/plain;escaping=" to "text/plain;escaping=underscores",
+        "text/plain;escaping" to "text/plain;escaping=underscores",
+        "text/plain;Escaping=Dots" to "text/plain;escaping=underscores",
+        "text/plain ; escaping = dots ; q = 0.5" to "text/plain;escaping=underscores;q=0.5",
+        "text/plain;escaping=\"dots\"" to "text/plain;escaping=underscores",
+        "text/plain;escaping=\"allow-utf-8\"" to "text/plain;escaping=underscores",
+        "text/plain;escaping=dots=" to "text/plain;escaping=underscores",
+        "text/plain;escaping=dots;escaping=values" to "text/plain;escaping=underscores;escaping=underscores",
+        "text/plain;escaping=allow-utf-8;escaping=dots" to "text/plain;escaping=allow-utf-8;escaping=underscores",
+        "*/*;escaping=dots" to "*/*;escaping=underscores",
+        "text/plain,application/json;escaping=dots" to "text/plain",
+        "text/plain;version=\"1;escaping=dots\"" to "text/plain;escaping=underscores",
+        "text/plain;a=\"b,text/plain;escaping=dots\"" to "text/plain,text/plain;escaping=underscores",
+        "text/plain;a=\"b,c;escaping=dots\"" to "text/plain",
+        "text/plain;a=escaping=dots;version=1.0.0" to "text/plain;version=1.0.0",
+        "text/plain;${Char(1)}escaping=dots" to "text/plain",
+      ].forEach { (accept, expected) ->
+        withClue(accept) {
+          sentTo(agent, "metrics", accept) shouldBe expected
+          // A path with no filter is asked with the scrape's header as it is
+          sentTo(agent, OTHER_PATH, accept) shouldBe accept
+        }
       }
     }
 
