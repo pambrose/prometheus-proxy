@@ -6,7 +6,8 @@ what the proto leaves out: the order of the calls, the headers, the rules for a 
 something fails.
 
 [The conformance suite](#the-conformance-suite) runs these rules against a real proxy. The JVM agent is the reference
-implementation, and its settings are in [`config/config.conf`](../config/config.conf).
+implementation, and its settings are in [`config/config.conf`](../config/config.conf). [The Go agent](../go/README.md)
+is a smaller one, which leaves out most of what an agent may.
 
 The proxy depends on the rules in **bold**. The rest make an agent a good guest in its host, and
 [What an Agent May Leave Out](#what-an-agent-may-leave-out) lists what's optional.
@@ -80,13 +81,17 @@ An agent can choose its own, but these work well, and the conformance suite allo
 ## Connecting
 
 The proxy gives the agent an ID, which every later request carries as `agent_id`. How it arrives depends on whether the
-proxy's operator turned the transport filter off, as they must with nginx in between. The agent has to be told, since
-each side refuses the other's call with `FAILED_PRECONDITION`.
+proxy's operator turned the transport filter off, as they must with nginx in between:
 
 | Transport filter | Call | Where the ID is |
 |:-----------------|:-----|:----------------|
 | On, the default | `connectAgent` | The `agent-id` **response header** |
 | Disabled | `connectAgentWithTransportFilterDisabled` | `AgentInfo.agent_id` in the answer |
+
+The proxy refuses the other call with `FAILED_PRECONDITION`, a status it answers neither call with for any other reason.
+So an agent can be told which to make, as the JVM's is by `agent.transportFilterDisabled`, or find out, as the Go agent
+does: when the first is refused so, make the other on the same connection. Remember the answer for each proxy, since a
+proxy logs and counts every call it refuses.
 
 - **Take a new ID on every connection.** With the filter on, the ID belongs to the connection, and a call that names
   another is refused. The proxy forgets it when the connection closes.
@@ -111,8 +116,9 @@ An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` f
 
 ### `registerPath`
 
-- `path` has no leading slash. It's one segment, with no whitespace, control or invisible formatting character, `?`,
-  or `#`. Check each path when the agent starts, where a mistake can be fixed.
+- `path` has no leading slash. The proxy refuses one with whitespace, a control or invisible formatting character, `?`,
+  or `#`; one that isn't a single segment, a `\`, `%2F`, and `%5C` counting as a slash; and `.` or `..`, with either dot
+  as `%2E` and whatever follows a `;`. Check each path when the agent starts, where a mistake can be fixed.
 - `labels` is a JSON object of strings, in a string: `{"team":"orders"}`, or `{}`.
 - `target_url` is shown on the dashboard. The JVM agent sends `in-process` for metrics its host serves directly.
 - `path_source` is `STATIC` for a path the agent was configured with.
@@ -260,18 +266,20 @@ agent unless it's given a program that wraps another:
 ./gradlew harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=path/to/program
 ```
 
-It waits long enough for an agent with the JVM agent's default timings, so the program needs no settings for them.
+It waits long enough for an agent with the JVM agent's default timings, so the program needs no settings for them. For
+an agent that leaves out native histograms, add `-PconformanceLeavesOut=protobuf`, or the suite's protobuf case fails.
 
 ### The Program
 
-The suite starts the program for each agent a case needs. It gives the connection in the environment:
+The suite starts the program for each agent a case needs. The Go agent's is
+[`go/internal/conformance`](../go/internal/conformance/main.go), which `make go-conformance` runs. The suite gives the connection in the environment:
 
 | Variable | Value |
 |:---------|:------|
 | `PROMETHEUS_PROXY` | The proxies, as `host:port`, separated by commas |
 | `PROMETHEUS_AGENT_TOKEN` | The agent's token, when it has one |
 | `PROMETHEUS_PROXY_CERT` | The certificate to trust, as PEM. Set, the agent connects with TLS |
-| `PROMETHEUS_PROXY_AUTHORITY` | The name to check the proxy's certificate for, when it isn't the endpoint's host |
+| `PROMETHEUS_PROXY_AUTHORITY` | The name to check the proxy's certificate for, set whenever `PROMETHEUS_PROXY_CERT` is |
 
 And what the agent is and serves in its arguments, any of which may be missing but `--name`:
 
@@ -279,13 +287,14 @@ And what the agent is and serves in its arguments, any of which may be missing b
 |:---------|:--------|
 | `--name <name>` | The agent's name |
 | `--path <path>=<file>` | Serve the file's bytes at the path. Can be repeated |
+| `--protobuf <path>=<file>` | Serve the file's bytes at the path, as protobuf, to a scrape that asks for it, and nothing to one that doesn't. Can be repeated |
 | `--slow <path>` | Serve a path that takes two minutes to collect |
 | `--failing <path>` | Serve a path that can't be collected |
 | `--echo <path>` | Serve what the scrape asked for, as described below |
 | `--label <name>=<value>` | Give every path the label. Can be repeated |
 | `--client-cert <file>`, `--client-key <file>` | Present this certificate, PEM files both |
 | `--consolidated` | Share its paths |
-| `--transport-filter-disabled` | Connect to a proxy with its transport filter disabled |
+| `--transport-filter-disabled` | Connect to a proxy with its transport filter disabled. An agent that finds out by itself can ignore it |
 
 The echo path serves one metric, with the `Accept` header and the `name[]` parameters its source was given, the names
 sorted and separated by commas:

@@ -1,0 +1,281 @@
+// Package agent serves a Go program's metrics through a Prometheus Proxy, which lets Prometheus scrape a program it
+// can't reach, such as one behind a firewall. The program needs no metrics port: the agent connects out to the proxy,
+// which sends each scrape down the connection, and the agent answers it with an http.Handler, called in the program.
+//
+//	a, err := agent.New(agent.Config{
+//		Name:    "orders",
+//		Proxies: []string{"proxy.example.com:50051"},
+//		Paths:   []agent.Path{{Path: "orders_metrics", Handler: promhttp.Handler()}},
+//	})
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	go a.Run(ctx)
+//
+// Prometheus then scrapes /orders_metrics on the proxy.
+package agent
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+
+	"github.com/pambrose/prometheus-proxy/go/internal/pb"
+)
+
+const (
+	// The least time from one attempt to connect to the next.
+	reconnectPause = 3 * time.Second
+	// The most a call to the proxy may take, but for the streams.
+	unaryDeadline = 30 * time.Second
+	// How long a failure that repeats is logged only at DEBUG after a warning of it.
+	warningInterval = 10 * time.Minute
+)
+
+// Agent connects to a proxy, and answers the scrapes the proxy sends it with its paths' handlers.
+type Agent struct {
+	config      Config // With its defaults filled in
+	hostName    string
+	launchID    string
+	endpoints   []string
+	paths       []*servedPath
+	dialOptions []grpc.DialOption
+
+	running   atomic.Bool
+	connected atomic.Bool
+	current   atomic.Int32 // The index of the endpoint it's connected to, or tries next
+	// The endpoints whose proxies said their transport filter is off, for the next attempt. Only Run's goroutine uses it.
+	filterOff map[string]bool
+
+	mu     sync.Mutex
+	warned map[warning]time.Time // When it last warned of each failure, since Run began
+}
+
+// New returns an agent with the settings in config, or an error that names every one that can't work. It connects to
+// nothing: Run does.
+func New(config Config) (*Agent, error) {
+	hostName, err := os.Hostname()
+	if err != nil {
+		hostName = "unknown"
+	}
+	if config.Name == "" {
+		config.Name = "Unnamed-" + hostName
+	}
+	// Neither has to be UTF-8, which a message's strings do
+	config.Name, hostName = strings.ToValidUTF8(config.Name, "?"), strings.ToValidUTF8(hostName, "?")
+	config.ScrapeTimeout = cmp.Or(config.ScrapeTimeout, defaultScrapeTimeout)
+	config.MaxConcurrentScrapes = cmp.Or(config.MaxConcurrentScrapes, defaultMaxConcurrentScrapes)
+	config.Logger = cmp.Or(config.Logger, slog.Default())
+	a := &Agent{
+		config:      config,
+		hostName:    hostName,
+		launchID:    rand.Text(),
+		dialOptions: dialOptions(config),
+		filterOff:   map[string]bool{},
+	}
+	if err := errors.Join(checkSettings(config), a.addEndpoints(config.Proxies), a.addPaths(config.Paths)); err != nil {
+		return nil, fmt.Errorf("agent: %w", err)
+	}
+	if config.Token != "" && config.TLS == nil {
+		config.Logger.Warn("The agent has a token but not TLS, so anyone who can see its traffic can read the token")
+	}
+	return a, nil
+}
+
+func checkSettings(config Config) error {
+	var problems []error
+	if !isHeaderValue(config.Token) {
+		problems = append(problems, errors.New("the token has a character a header can't"))
+	}
+	if config.ScrapeTimeout < 0 {
+		problems = append(problems, fmt.Errorf("ScrapeTimeout is negative: %v", config.ScrapeTimeout))
+	}
+	if config.MaxConcurrentScrapes < 0 {
+		problems = append(problems, fmt.Errorf("MaxConcurrentScrapes is negative: %d", config.MaxConcurrentScrapes))
+	}
+	return errors.Join(problems...)
+}
+
+func (a *Agent) addEndpoints(proxies []string) error {
+	if len(proxies) == 0 {
+		return errors.New("no proxy to connect to")
+	}
+	var problems []error
+	for _, proxy := range proxies {
+		endpoint, err := parseEndpoint(proxy)
+		if err != nil {
+			problems = append(problems, err)
+		}
+		a.endpoints = append(a.endpoints, endpoint)
+	}
+	return errors.Join(problems...)
+}
+
+func (a *Agent) addPaths(paths []Path) error {
+	if len(paths) == 0 {
+		return errors.New("no path to serve")
+	}
+	var problems []error
+	for _, path := range paths {
+		name := strings.TrimPrefix(path.Path, "/")
+		if problem := pathProblem(name); problem != "" {
+			problems = append(problems, fmt.Errorf("the path %q %s", path.Path, problem))
+		}
+		if a.servedPath(name) != nil {
+			problems = append(problems, fmt.Errorf("the path %q is given twice", name))
+		}
+		if path.Handler == nil {
+			problems = append(problems, fmt.Errorf("the path %q has no handler", path.Path))
+		}
+		labels, err := labelsJSON(path.Labels)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("the path %q: %w", path.Path, err))
+		}
+		a.paths = append(a.paths, &servedPath{name: name, handler: path.Handler, labels: labels})
+	}
+	return errors.Join(problems...)
+}
+
+func dialOptions(config Config) []grpc.DialOption {
+	transport := insecure.NewCredentials()
+	if config.TLS != nil {
+		transport = credentials.NewTLS(config.TLS)
+	}
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(transport),
+		// The proxy publishes no service config, so gRPC needn't look in DNS for one
+		grpc.WithDisableServiceConfig(),
+		grpc.WithUnaryInterceptor(func(
+			ctx context.Context, method string, request, answer any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker,
+			options ...grpc.CallOption,
+		) error {
+			ctx, cancel := context.WithTimeout(toProxy(ctx, config.Token), unaryDeadline)
+			defer cancel()
+			return invoke(ctx, method, request, answer, conn, options...)
+		}),
+		grpc.WithStreamInterceptor(func(
+			ctx context.Context, stream *grpc.StreamDesc, conn *grpc.ClientConn, method string, open grpc.Streamer,
+			options ...grpc.CallOption,
+		) (grpc.ClientStream, error) {
+			return open(toProxy(ctx, config.Token), stream, conn, method, options...)
+		}),
+	}
+}
+
+// toProxy returns ctx for a call to the proxy, with the agent's token and none of the metadata the program put in the
+// context it gave Run. Only the channel's interceptors use it: a handler gets its request's context from Run's, and
+// with the token in that one, the handler's own gRPC calls would send it elsewhere.
+func toProxy(ctx context.Context, token string) context.Context {
+	md := metadata.MD{}
+	if token != "" {
+		md.Set(pb.AgentTokenHeader, token)
+	}
+	return metadata.NewOutgoingContext(ctx, md)
+}
+
+// Run connects the agent to a proxy and answers the proxy's scrapes until ctx is done, then disconnects and returns nil.
+// It never gives up: when it can't connect, or a connection drops, it tries again every 3 seconds, and logs why.
+//
+// It returns an error only when the agent is already running. A handler that hasn't returned by the time Run does is
+// left behind, its request's context done.
+func (a *Agent) Run(ctx context.Context) error {
+	if !a.running.CompareAndSwap(false, true) {
+		return errors.New("agent: the agent is already running")
+	}
+	defer a.running.Store(false)
+	defer a.config.Logger.Info("The agent stopped")
+
+	a.current.Store(0)
+	a.warned = map[warning]time.Time{}
+	for {
+		started := time.Now()
+		registered, err := a.connect(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		a.warnOfFailure(err)
+		// The list is an order of preference, so a connection that worked and dropped starts it again
+		next := 0
+		if !registered || errors.Is(err, errNothingToServe) {
+			next = (int(a.current.Load()) + 1) % len(a.endpoints)
+		}
+		a.current.Store(int32(next))
+		if !sleep(ctx, reconnectPause-time.Since(started)) {
+			return nil
+		}
+	}
+}
+
+// Connected says whether the agent is registered with a proxy, for a health check. A program can do its work without
+// its metrics, so think twice before failing its liveness check on it.
+func (a *Agent) Connected() bool { return a.connected.Load() }
+
+// ProxyEndpoint returns the proxy the agent is connected to or, when Connected is false, the one it's trying.
+func (a *Agent) ProxyEndpoint() string { return a.endpoints[a.current.Load()] }
+
+// connect makes one attempt at a proxy, on a connection of its own, and returns why it ended, and whether the agent had
+// registered. The connection isn't kept for the next attempt: gRPC would dial again only after a backoff, which grows to
+// 2 minutes.
+func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
+	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), a.dialOptions...)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = conn.Close() }()
+	return newConnection(a, conn).run(ctx)
+}
+
+// warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.
+type warning struct {
+	endpoint string
+	of       string // The call or the path that failed
+	cause    any    // A gRPC status code, or the proxy's reason to refuse a path
+}
+
+func (a *Agent) warnOfFailure(err error) {
+	call := ""
+	if step, ok := errors.AsType[*stepError](err); ok {
+		call = step.step
+	}
+	a.warn(call, status.Code(err), "The agent isn't connected to its proxy, and tries again", "error", shown(err.Error()))
+}
+
+// warn logs that a call failed, or that the proxy refused a path. An agent that can't connect tries every 3 seconds and
+// can fail the same way each time, so what it warned of less than 10 minutes ago it logs at DEBUG.
+func (a *Agent) warn(of string, cause any, message string, args ...any) {
+	failure := warning{endpoint: a.ProxyEndpoint(), of: of, cause: cause}
+	level := slog.LevelDebug
+	a.mu.Lock()
+	if last, warned := a.warned[failure]; !warned || time.Since(last) >= warningInterval {
+		level = slog.LevelWarn
+		a.warned[failure] = time.Now()
+	}
+	a.mu.Unlock()
+	a.config.Logger.Log(context.Background(), level, message, append(args, "proxy", failure.endpoint)...)
+}
+
+// sleep waits for d, and returns false at once if ctx is done first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
