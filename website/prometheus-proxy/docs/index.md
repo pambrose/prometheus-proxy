@@ -18,6 +18,13 @@ starts the connection from inside the firewall instead. An agent there connects 
 holds that gRPC connection open. Prometheus scrapes the proxy, which sends each scrape down the connection for the
 agent to fetch.
 
+[Watch the five-minute video][video] to see it work, with the agent beside an app in any language, or inside a Java or
+Kotlin one.
+
+[![Watch the video on YouTube: See behind the firewall](images/video-thumbnail.webp){ width=1280 height=720 style="width: 27rem" }][video]
+
+[video]: https://youtu.be/jYlvJiahM5w
+
 ## How It Works
 
 ``` mermaid
@@ -95,8 +102,8 @@ its target URL, and how its recent scrapes went.
 
 ## Why Prometheus Proxy
 
-- **No inbound ports.** The agent dials out to the proxy, and nothing outside can reach in. It works across a
-  corporate firewall, between clouds or VPCs, and out of a Kubernetes cluster.
+- **No inbound firewall ports.** The agent initiates a gRPC connection to the proxy, and nothing outside can reach in.
+  It works across a corporate firewall, between clouds or VPCs, and out of a Kubernetes cluster.
 - **Prometheus still pulls.** Prometheus scrapes the proxy like any other target, on its own intervals and timeouts:
   no push gateway, no VPN. You point a scrape job at the proxy, and an inner Prometheus's `/federate` can be scraped
   the same way.
