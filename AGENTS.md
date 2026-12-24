@@ -161,7 +161,8 @@ out. Its rules:
 - The module depends on gRPC and protobuf alone, so `examples/`, which use the Prometheus client, are a module of their
   own. `examples/orders` is the program for users to run; `examples/docs` holds the code the docs show, whose sections
   the docs site's Go Agent page includes. Both READMEs and the package comment copy its `quick` section, and
-  `docs_test.go` fails a copy that isn't the section as it is.
+  `GoAgentDocsTest` fails a copy that isn't the section as it is, and a setting, limit, or log line the page gives that
+  isn't the agent's.
 - Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
   and `client.go` makes the calls by hand; `generate.sh` says why. A change to `proxy_service.proto` needs `make
   go-proto`, or `make go-check` fails.

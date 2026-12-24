@@ -213,8 +213,8 @@ merged to `master`, `make gh-docs` deploys it.
 
 ## The Go Agent
 
-The Go agent (`go/`) has versions of its own, apart from the proxy's, and `make release` doesn't publish it. A tag is
-all a Go module's release takes. Once `develop` has the change, and its checks, the `go` job's among them, passed:
+The Go agent (`go/`) is versioned apart from the proxy, and `make release` doesn't publish it. Pushing a tag does, once
+`develop` has the change and its checks, the `go` job's among them, have passed:
 
 ```bash
 git fetch origin

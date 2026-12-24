@@ -81,8 +81,7 @@ What Prometheus Proxy costs:
 - **Each target needs a path.** It's listed in the agent's config or watched file, so Prometheus's own service
   discovery, of a cloud API, Consul, or DNS, can't name the targets behind an agent, as it can through PushProx or a
   tunnel.
-- **A JVM's memory and startup time,** for the proxy and a standalone agent, where PushProx's binaries are small. An
-  agent [in a Go program](go-agent.md) adds no JVM, but serves only that program's metrics.
+- **A JVM's memory and startup time,** for the proxy and a standalone agent, where PushProx's binaries are small.
 - **HTTP/2 end to end.** PushProx's plain HTTP gets through more middleboxes.
 
 ## Tunnels

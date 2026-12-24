@@ -1,6 +1,6 @@
-// Package docs holds the code the Go agent's docs show, so what they show compiles. The docs site's Go Agent page takes
-// each section between two markers as it builds, and docs_test.go checks the copies in the READMEs and in the agent's
-// package comment. Command orders is the example to run.
+// Package docs holds the code the Go agent's docs show, so what they show compiles. The docs site's Go Agent page
+// includes its sections, but for quick's, which the READMEs and the agent's package comment copy: the proxy's
+// GoAgentDocsTest checks the copies. Command orders is the example to run.
 package docs
 
 import (

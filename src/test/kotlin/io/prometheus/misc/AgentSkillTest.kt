@@ -28,51 +28,11 @@ import java.io.File
 // WebsitePages adds its pages to those whose config keys, defaults, and metric names the website's specs check, and
 // ConfigFileKeysTest checks its HOCON blocks.
 class AgentSkillTest : StringSpec() {
-  // A fenced code block of a skill file, with the snippet the comment on the line above it names, if any.
-  private class CodeBlock(
-    val location: String,
-    val source: String?,
-    val code: String,
-  )
-
   private val skillFiles get() = WebsitePages.skillFiles
 
   private fun json(path: String): JsonObject = Json.parseToJsonElement(File(path).readText()).jsonObject
 
   private fun JsonObject.string(key: String): String? = get(key)?.jsonPrimitive?.content
-
-  // Each fenced code block in [file], at any indent, as a list item's is, its lines without the fence's indent: read
-  // only unindented, a block in a list item went unchecked.
-  private fun codeBlocks(file: File): List<CodeBlock> {
-    val lines = file.readLines()
-    val blocks = mutableListOf<CodeBlock>()
-    var index = 0
-    while (index < lines.size) {
-      val indent = OPENING_FENCE.matchEntire(lines[index])?.groupValues?.get(1)
-      if (indent != null) {
-        val end = (index + 1 until lines.size).firstOrNull { lines[it] == indent + FENCE } ?: lines.size
-        val source = lines.getOrNull(index - 1)?.let { SNIPPET_COMMENT.matchEntire(it.trim())?.groupValues?.get(1) }
-        val code = lines.subList(index + 1, end).joinToString("\n") { it.removePrefix(indent) }
-        blocks += CodeBlock("${file.invariantSeparatorsPath}:${index + 1}", source, code)
-        index = end
-      }
-      index++
-    }
-    return blocks
-  }
-
-  // The section a snippet names, file:section, as the docs site resolves it: the lines between its start and end
-  // markers, without the markers of the sections inside it. The file is found from the snippet base paths, in order.
-  private fun snippet(source: String): String? {
-    val path = source.substringBeforeLast(':')
-    val section = source.substringAfterLast(':')
-    val file = SNIPPET_BASES.map { File(it, path) }.firstOrNull { it.isFile } ?: return null
-    val lines = file.readLines()
-    val start = lines.indexOfFirst { "--8<-- [start:$section]" in it }
-    val end = lines.indexOfFirst { "--8<-- [end:$section]" in it }
-    if (start < 0 || end < start) return null
-    return lines.subList(start + 1, end).filterNot { SECTION_MARKER.containsMatchIn(it) }.joinToString("\n")
-  }
 
   // The skill's front matter, between the --- lines that open SKILL.md.
   private fun frontMatter(): YamlMap {
@@ -87,13 +47,13 @@ class AgentSkillTest : StringSpec() {
 
   init {
     "every code block in the skill should be the section of a compiled or tested example the comment above it names" {
-      val blocks = skillFiles.flatMap(::codeBlocks)
+      val blocks = skillFiles.flatMap(WebsitePages::codeBlocks)
       blocks.shouldNotBeEmpty()
 
       blocks.filter { it.source == null }.map { it.location }.shouldBeEmpty()
       blocks
         .filter { it.source != null }
-        .filterNot { block -> snippet(block.source!!)?.trimIndent() == block.code.trimIndent() }
+        .filterNot { block -> WebsitePages.snippet(block.source!!)?.trimIndent() == block.code.trimIndent() }
         .map { "${it.location}: not ${it.source} as it is" }
         .shouldBeEmpty()
     }
@@ -116,7 +76,7 @@ class AgentSkillTest : StringSpec() {
         ).joinToString("\n"),
       )
 
-      val blocks = codeBlocks(file)
+      val blocks = WebsitePages.codeBlocks(file)
       blocks.map { it.source } shouldBe ["Example.kt:add-agent", null]
       blocks.map { it.code } shouldBe ["val agent = 1\n  .start()", "unindented"]
     }
@@ -183,17 +143,9 @@ class AgentSkillTest : StringSpec() {
     private const val DEPENDENCY_SNIPPETS = "src/test/kotlin/website/EmbeddedAgentExamples.txt"
     private const val KDOCS = "kdocs"
     private const val FENCE = "```"
-    private val OPENING_FENCE = Regex("""( *)```.*""")
     private const val MAX_NAME_LENGTH = 64
     private const val MAX_DESCRIPTION_LENGTH = 1024
     private const val MAX_SKILL_LINES = 500
-
-    // Where a snippet's file is found, as zensical.toml's pymdownx.snippets base_path has it.
-    private val SNIPPET_BASES: List<String> = ["src/test/kotlin/website", "src/test/java/website", "."]
-
-    // The comment that names a code block's snippet: <!-- snippet: GettingStarted.txt:quick-start-agent -->
-    private val SNIPPET_COMMENT = Regex("""<!-- snippet: (\S+:[a-z0-9-]+) -->""")
-    private val SECTION_MARKER = Regex("""--8<-- \[(start|end):""")
 
     // A link to a Markdown file of the skill's, perhaps to a section of it: references/embedding.md#ktor
     private val LOCAL_LINK = Regex("""]\((?!https?:)([^)#\s]+\.md)(?:#([A-Za-z0-9_-]+))?\)""")

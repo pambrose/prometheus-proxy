@@ -598,8 +598,8 @@ fun Project.checkedFiles(): FileCollection =
     fileTree("src/test/js/fixtures"),
     fileTree("ktor-plugin/src"),
     fileTree("spring-boot-starter/src"),
-    // The Go agent's, whose retryable causes AgentProtocolDocTest checks
-    fileTree("go") { include("**/*.go") },
+    // The Go agent's, whose retryable causes AgentProtocolDocTest checks, and whose docs GoAgentDocsTest does
+    fileTree("go") { include("**/*.go", "README.md", "go.mod") },
   )
 
 // The harness specs bind fixed ports (TestPorts' HARNESS_* ports, and each spec's own), so they run one at a time; the

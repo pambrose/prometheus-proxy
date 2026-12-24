@@ -29,7 +29,7 @@ instructions are for release 4.11.0, `com.pambrose:prometheus-proxy:4.11.0`.
 | A JVM app without Ktor or Spring Boot | The embedded agent, `com.pambrose:prometheus-proxy:4.11.0`: `embeddedAgent { }` in Kotlin, `EmbeddedAgentConfig.builder()` in Java | The builder's typed methods and `fromEnvironment()`                  |
 | A Ktor app                   | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.11.0`: `install(PrometheusProxyAgent)`               | `prometheus-proxy.agent` in the app's config file, and the install block |
 | A Spring Boot app            | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.11.0`                        | The `prometheus-proxy.agent.*` properties, and a customizer bean      |
-| A Go program                 | The Go agent, the module `github.com/pambrose/prometheus-proxy/go`                                        | Its `Config` struct, and `ConfigFromEnv`                             |
+| A Go program                 | The Go agent, the package `github.com/pambrose/prometheus-proxy/go/agent`                                 | Its `Config` struct, and `ConfigFromEnv`                             |
 
 Embed the agent in an app you build and deploy yourself, when it has nothing else to deploy beside it, can't open a
 metrics port, or should keep its secrets in code. Run a standalone agent when one agent scrapes several services, the

@@ -8,8 +8,8 @@ description: >-
 # Go Agent
 
 A Go program can run the agent inside itself, with the module `github.com/pambrose/prometheus-proxy/go`. The agent
-connects out to the proxy, and answers each scrape by calling the program's metrics handler in-process. So the program
-needs no metrics port, and no agent runs beside it.
+connects out to the proxy, and answers each scrape by calling the program's metrics handler, so the program needs no
+metrics port.
 
 It's a smaller agent than the JVM's: it serves the program's metrics, and [leaves out the rest](#what-it-leaves-out).
 The module is v0, so its API may still change. [When to Embed](embedded-agent.md#when-to-use) weighs embedding the agent
@@ -154,8 +154,10 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
 - **A proxy behind [nginx](advanced.md#nginx-reverse-proxy)** has its transport filter off, which a JVM agent has to be
   told. A Go agent finds out as it connects. The proxy logs the one call it refuses first, and counts it in
   `proxy_agent_connect_refusals_total`.
-- **On a network whose only way out is an HTTP proxy,** the agent follows `HTTPS_PROXY`, with a login in its URL if it
-  takes one, but for the hosts `NO_PROXY` lists. The HTTP proxy has to allow a tunnel to the proxy's agent port.
+- **On a network whose only way out is an HTTP proxy,** the agent follows `HTTPS_PROXY` and `NO_PROXY`. The login, the
+  port the HTTP proxy has to allow, and what `NO_PROXY` takes are as in
+  [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy), but the Go agent has no
+  setting that names an HTTP proxy.
 
 ## How It Treats the Program
 
@@ -167,7 +169,7 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
   `Accept` and `Authorization` headers, so a handler that checks a login goes on working.
 - **A body can be up to 10 MiB,** past which the scrape fails with a 413.
 - **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
-  `scrape_native_histograms`, through a proxy from a release after 4.11.0, for a path that isn't consolidated.
+  `scrape_native_histograms`, for a path that isn't consolidated.
 - **`Connected` and `ProxyEndpoint` tell where the agent stands,** for a health check to show. Think twice before
   failing a liveness check on them: restarting the program doesn't bring back its proxy.
 - **To stop the agent, cancel the context `Run` was given.** The proxy drops the agent's paths at once. `Run` returns
@@ -196,13 +198,14 @@ The proxy's dashboard and metrics show a Go agent, its paths, and their recent s
 
 ### When Another Agent Takes a Path
 
-Agents that register the same path don't share it unless they all set `Consolidated`: the last to register it takes it
-over. In a deploy that's what you want, as the new version takes the path from the old one. But a Go agent isn't told
-that it lost a path. It stays connected, and takes the path back only when it next reconnects, so if the agent that took
-the path goes away first, the path answers 404 until then.
+Unless they all set `Consolidated`, the last agent to register a path [takes it over](glossary.md#takeover), as a
+deploy's new version should. But a Go agent isn't told that it lost a path. It stays connected, and takes the path back
+only when it next reconnects, so if the agent that took the path goes away first, the path answers 404 until then.
 
-So give each of a program's replicas a separate path, such as one with its host name in it, or set `Consolidated` in
-all of them. The proxy's [dashboard](web-dashboard.md) shows each takeover in its Activity view.
+So give each of a program's replicas a separate path, such as one with its host name in it. Or set `Consolidated` in all
+of them, and give each one's series a label that tells them apart
+([One instance per path](cloud-platforms.md#what-the-app-platform-must-give-it)). The proxy's
+[dashboard](web-dashboard.md) shows each takeover in its Activity view.
 
 ## When Something Fails
 

@@ -31,7 +31,7 @@ Copyright &copy; 2026 Paul Ambrose
 # alike behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
 # section's label reads alike; a subsection's page has one, so its label lines up with the pages beside it. A subsection
 # keeps a level to about five entries: Security holds TLS Setup, and Dashboards the four dashboard pages. Embed holds the
-# JVM's pages and the Go Agent, after the ways a JVM app embeds the agent; it was JVM Embed until there was a Go agent.
+# JVM's pages and the Go Agent, after the ways a JVM app embeds the agent.
 # Its debugging and upgrading entries name the embedded agent, since the footer's previous and next links show a label
 # on its own, and Operate has an Upgrading of its own. The home page stands above the sections, a page with an icon like
 # the rest: as Get Started's first entry, it was that section's own page, and its label, shown as the current page, had

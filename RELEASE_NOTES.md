@@ -28,12 +28,11 @@
 
 ### New Features
 
-- **Embed the agent in a Go program.** A Go program can now serve its metrics through the proxy with no metrics port,
-  and no agent to run beside it: `go get github.com/pambrose/prometheus-proxy/go/agent`, then give the agent the
-  program's metrics handler, such as `promhttp.Handler()`. It fails over between proxies, connects with TLS and a token,
-  and carries native histograms. It's a smaller agent than the JVM's, which it doesn't replace: the docs site's
-  [Go Agent](https://prometheus-proxy.com/go-agent/) page lists what it leaves out. Its versions are separate from the
-  proxy's, and at v0 its API may still change.
+- **Embed the agent in a Go program,** which then needs no metrics port. Run
+  `go get github.com/pambrose/prometheus-proxy/go/agent`, and give the agent the program's metrics handler, such as
+  `promhttp.Handler()`. It's a smaller agent than the JVM's, with failover, TLS, tokens, and native histograms; the docs
+  site's [Go Agent](https://prometheus-proxy.com/go-agent/) page lists what it leaves out. Its versions are separate
+  from the proxy's, and at v0 its API may still change.
 - **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
   the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
   An app that embeds the agent gives the native histograms in its registry too, and a path with a metric filter those

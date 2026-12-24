@@ -45,7 +45,7 @@ Prometheus --> proxy's scrape port (:8080) /<path> --> the agent serving <path>,
 | A JVM app you build                    | The embedded agent, `com.pambrose:prometheus-proxy:4.11.0`, with `embeddedAgent { }` (Kotlin) or `EmbeddedAgentConfig.builder()` (Java) | The builder's typed methods and `fromEnvironment()`                 |
 | A Ktor app                             | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.11.0`, `install(PrometheusProxyAgent)` | `prometheus-proxy.agent` in the app's config file, and the install block |
 | A Spring Boot app                      | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.11.0`        | The `prometheus-proxy.agent.*` properties, and a customizer bean     |
-| A Go program you build                 | The Go agent, the module `github.com/pambrose/prometheus-proxy/go`, with `agent.New(agent.Config{...})` and `Run(ctx)` | The `Config` struct, and `agent.ConfigFromEnv()` |
+| A Go program you build                 | The Go agent, the package `github.com/pambrose/prometheus-proxy/go/agent`, with `agent.New(agent.Config{...})` and `Run(ctx)` | The `Config` struct, and `agent.ConfigFromEnv()` |
 
 The proxy always runs standalone. Pages:
 [Embedded Agent](https://prometheus-proxy.com/embedded-agent/index.md),
