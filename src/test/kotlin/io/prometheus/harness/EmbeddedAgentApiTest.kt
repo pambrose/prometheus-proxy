@@ -13,6 +13,8 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -23,9 +25,14 @@ import io.ktor.server.routing.routing
 import io.prometheus.Agent
 import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.embeddedAgent
+import io.prometheus.metrics.config.EscapingScheme
 import io.prometheus.metrics.core.metrics.Counter
+import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.expositionformats.ExpositionFormats
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.Exposition
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.Utils.causeChain
@@ -33,6 +40,7 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.withEmbeddedAgentScraped
+import java.io.ByteArrayOutputStream
 import kotlin.io.path.createTempFile
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.engine.cio.CIO as ClientCIO
@@ -165,6 +173,37 @@ class EmbeddedAgentApiTest : StringSpec() {
           response.status shouldBe HttpStatusCode.OK
           response.bodyAsText() shouldContain "in_process_metric 42.0"
           response.headers[HttpHeaders.ContentType].orEmpty() shouldContain "version=0.0.4"
+        }
+      }
+    }
+
+    // Prometheus reads native histograms only in protobuf, which it asks for first when a job scrapes them. The body
+    // has to reach it as the registry's writer wrote it, through both hops, whose text path lost every byte that isn't
+    // UTF-8; a scrape that doesn't ask for protobuf still gets text.
+    "a source's native histogram reaches a scrape that asks for protobuf, byte for byte" {
+      val registry = PrometheusRegistry()
+      Histogram.builder().name("order_seconds").help("Order times").register(registry).apply {
+        [0.003, 0.2, 0.3, 45.0].forEach { observe(it) }
+      }
+      val written = ByteArrayOutputStream()
+      ExpositionFormats.init().prometheusProtobufWriter.write(written, registry.scrape(), EscapingScheme.DEFAULT)
+
+      withEmbeddedAgentScraped(
+        httpPort = HTTP_PORT,
+        agentPort = GRPC_PORT,
+        configure = { source(path = "order_metrics", registry = registry) },
+      ) { _, _ ->
+        HttpClient(ClientCIO).use { client ->
+          val url = "http://$LOOPBACK_HOST:$HTTP_PORT/order_metrics"
+          val accept = "${PrometheusProtobufWriter.CONTENT_TYPE};q=0.6,text/plain;version=0.0.4;q=0.5"
+          val native = client.get(url) { header(HttpHeaders.Accept, accept) }
+          val text = client.get(url) { header(HttpHeaders.Accept, "text/plain;version=0.0.4") }
+
+          native.status shouldBe HttpStatusCode.OK
+          native.headers[HttpHeaders.ContentType].orEmpty() shouldContain Exposition.PROTOBUF_MEDIA_TYPE
+          native.bodyAsBytes().toList() shouldBe written.toByteArray().toList()
+          text.headers[HttpHeaders.ContentType].orEmpty() shouldContain "text/plain"
+          text.bodyAsText() shouldContain "order_seconds_bucket"
         }
       }
     }

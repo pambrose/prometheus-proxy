@@ -28,7 +28,9 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.ContentType.Text
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -60,6 +62,9 @@ import io.prometheus.common.proxyOptions
 import io.prometheus.common.captureLogs
 import io.prometheus.common.watchLogs
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
+import io.prometheus.proxy.ProxyUtils.respondWith
+import io.prometheus.common.Exposition
+import io.prometheus.common.dashboard.gunzip
 
 // Tests for ProxyHttpConfig which configures Ktor server plugins for the proxy HTTP service.
 // A few build Ktor's config objects directly; most run an embedded CIO server with the proxy's plugins installed.
@@ -105,6 +110,36 @@ class ProxyHttpConfigTest : StringSpec() {
         }
         response.status shouldBe HttpStatusCode.OK
         response.headers[HttpHeaders.ContentEncoding] shouldBe "gzip"
+
+        client.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // Prometheus takes a protobuf scrape gzipped as it does a text one; served as bytes, it goes through the same
+    // compression.
+    "a large protobuf body should be gzipped too, and unzip to its own bytes" {
+      val proxy = createTestProxy()
+      val body = ByteArray(4096) { it.toByte() }
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        configureKtorServer(proxy, isTestMode = true)
+        routing {
+          get("/protobuf") {
+            call.respondWith("", ContentType.parse(Exposition.PROTOBUF_MEDIA_TYPE), binary = BinaryBody(body))
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val client = newHttpClient()
+
+        val response = client.get("http://localhost:$port/protobuf") {
+          headers.append(HttpHeaders.AcceptEncoding, "gzip")
+        }
+        response.headers[HttpHeaders.ContentEncoding] shouldBe "gzip"
+        gunzip(response.bodyAsBytes()).toList() shouldBe body.toList()
 
         client.close()
       } finally {

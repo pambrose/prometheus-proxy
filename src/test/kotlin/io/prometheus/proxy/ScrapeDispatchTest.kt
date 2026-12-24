@@ -46,6 +46,7 @@ import io.prometheus.grpc.chunkData
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
 import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -94,7 +95,15 @@ class ScrapeDispatchTest : StringSpec() {
     scrape: ScrapeSpec,
     identity: String = "",
   ): ScrapeRequestResponse =
-    ScrapeBodies.of(proxy).use { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, scrape, identity, it) }
+    ScrapeBodies.of(proxy).use { bodies ->
+      val pathInfo =
+        ProxyPathManager.AgentContextInfo(
+          isConsolidated = false,
+          agentContexts = [agentContext],
+          identityName = identity,
+        )
+      ScrapeDispatch.submitScrapeRequest(agentContext, proxy, scrape, pathInfo, bodies)
+    }
 
   // A scrape of [info]'s agents, as ScrapeDispatch.submitScrapeRequests sends it, its bodies given back as it returns.
   private suspend fun submitAll(
@@ -109,13 +118,14 @@ class ScrapeDispatchTest : StringSpec() {
     submitResult(contentType = contentType)
 
   // Runs one scrape whose agent answers with a result of [statusCode], [contentType], and [body], sent as text or, with
-  // [zipped], gzipped, on a proxy started with [args], and returns the proxy's response.
+  // [zipped], gzipped, as [bytes] when it isn't text, on a proxy started with [args], and returns the proxy's response.
   private suspend fun submitResult(
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
     args: List<String> = [],
     zipped: Boolean = false,
+    bytes: ByteArray = body.encodeToByteArray(),
   ): ScrapeRequestResponse =
     coroutineScope {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = args)
@@ -131,7 +141,7 @@ class ScrapeDispatchTest : StringSpec() {
             srContentType = contentType,
             srZipped = zipped,
             srContentAsText = if (zipped) "" else body,
-            srContentAsZipped = if (zipped) body.zip() else byteArrayOf(),
+            srContentAsZipped = if (zipped) bytes.zip() else byteArrayOf(),
             srUrl = "http://target/metrics",
           ),
         ) { true }
@@ -252,6 +262,11 @@ class ScrapeDispatchTest : StringSpec() {
   }
 
   private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
+
+  private val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
+
+  // A successful response of [bytes], a protobuf body.
+  private fun okBinary(vararg bytes: Byte) = ok(protobuf, "").copy(binary = BinaryBody(bytes))
 
   // A successful response of [body], in [contentType].
   private fun ok(
@@ -624,6 +639,19 @@ class ScrapeDispatchTest : StringSpec() {
       response.statusCode shouldBe HttpStatusCode.OK
       response.updateMsg shouldBe "success"
       response.contentText shouldBe originalContent
+    }
+
+    // Decoded as UTF-8, a protobuf body lost every byte that isn't, and Prometheus failed the scrape.
+    "submitScrapeRequest should keep a protobuf body as its own bytes, and its content type's parameters" {
+      val body = ByteArray(256) { it.toByte() }
+
+      val response = submitResult(contentType = "$protobuf; escaping=underscores", bytes = body, zipped = true)
+
+      response.updateMsg shouldBe "success"
+      response.contentType shouldBe protobuf.withParameter("escaping", "underscores")
+      response.binary?.bytes?.toList() shouldBe body.toList()
+      response.contentText shouldBe ""
+      response.byteCount shouldBe 256L
     }
 
     "submitScrapeRequest should return BadGateway for invalid gzip content" {
@@ -1513,7 +1541,52 @@ class ScrapeDispatchTest : StringSpec() {
       merged(" \n", "\n") shouldBe ""
     }
 
+    // Only a target that ignores the text it was asked for answers a consolidated path in protobuf. The delimited
+    // format is one family after another, so two bodies end to end are one, and neither agent's series are lost.
+    "mergeResponseResults should join protobuf bodies end to end, and pass a single one on as it is" {
+      val single = okBinary(1, 2)
+
+      val results = [okBinary(1, 2), okBinary(), ok(openMetrics, "a 1"), okBinary(-1)]
+
+      val joined = ScrapeDispatch.mergeResponseResults(results)
+
+      joined.contentType shouldBe protobuf
+      joined.binary?.bytes?.toList() shouldBe [1, 2, -1]
+      joined.contentText shouldBe ""
+      ScrapeDispatch.mergeResponseResults([single]).binary shouldBe single.binary
+      ScrapeDispatch.mergeResponseResults([ok(openMetrics, "a 1")]).binary shouldBe null
+    }
+
+    "a protobuf body should hold something unless it's empty, so an empty one doesn't decide the format" {
+      okBinary(0).holdsAnything shouldBe true
+      okBinary().holdsAnything shouldBe false
+      ScrapeDispatch.mergeResponseResults([okBinary(), ok(openMetrics, "a_total 1\n# EOF")]).apply {
+        contentType shouldBe openMetrics
+        contentText shouldBe "a_total 1\n# EOF"
+        binary shouldBe null
+      }
+    }
+
     // ==================== submitScrapeRequests Tests ====================
+
+    // One agent left on a consolidated path changes nothing: see submitScrapeRequests' KDoc for why.
+    "submitScrapeRequests should say it can carry protobuf for an exclusive path, and not for a consolidated one" {
+      suspend fun carried(
+        isConsolidated: Boolean,
+        agents: Int,
+      ): List<Boolean> {
+        val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+        val contexts = List(agents) { AgentContext("remote-$it") }
+        val info = ProxyPathManager.AgentContextInfo(isConsolidated = isConsolidated, agentContexts = contexts)
+        val requests = contexts.map { answerOne(proxy, it) }
+        submitAll(info, proxy, ScrapeSpec("metrics"))
+        return requests.awaitAll().map { it.protobuf }
+      }
+
+      carried(isConsolidated = false, agents = 1) shouldBe [true]
+      carried(isConsolidated = true, agents = 1) shouldBe [false]
+      carried(isConsolidated = true, agents = 2) shouldBe [false, false]
+    }
 
     // The scrape route zips the responses with the path's agents to record each agent's outcome, so they must come back
     // in the agents' order, not in the order the agents answered.

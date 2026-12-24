@@ -123,7 +123,7 @@ internal object DashboardFixtures {
     statusCode: Int = 200,
     outcome: String = "success",
     durationMillis: Long = 41,
-    contentLength: Int = 1800,
+    contentLength: Long = 1800,
     at: Instant = Clock.System.now(),
     agentName: String = "agent-$agentId",
     identity: String = "",

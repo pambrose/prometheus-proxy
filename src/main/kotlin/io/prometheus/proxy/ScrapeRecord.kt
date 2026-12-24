@@ -28,7 +28,7 @@ import kotlin.time.Instant
  * @param durationMillis how long this agent's leg took as the proxy saw it: from when the proxy built the request
  *   until it completed, so queueing and transport count as well as the agent's fetch. For `client_cancelled`, the time
  *   until the client hung up (November #6)
- * @param contentLength size of the returned body, in characters
+ * @param contentLength size of the returned body, unzipped, in bytes
  */
 internal data class ScrapeRecord(
   val agentId: String,
@@ -38,7 +38,7 @@ internal data class ScrapeRecord(
   val statusCode: Int,
   val outcome: String,
   val durationMillis: Long,
-  val contentLength: Int,
+  val contentLength: Long,
   val at: Instant = Clock.System.now(),
 ) {
   val isSuccess: Boolean get() = statusCode in 200..299

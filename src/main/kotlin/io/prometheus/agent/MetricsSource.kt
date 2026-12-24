@@ -27,8 +27,10 @@ fun interface MetricsSource {
   /**
    * Writes the metrics to [out], in a format [accept] allows, and returns the content type written.
    *
-   * @param accept Prometheus's `Accept` header, without the protobuf the agent can't carry: the Prometheus text format,
-   *   OpenMetrics, or both, with their weights. Empty when Prometheus named neither, for the text format.
+   * @param accept Prometheus's `Accept` header: the Prometheus text format, OpenMetrics, or both, with their weights.
+   *   Protobuf comes first when Prometheus scrapes native histograms, unless the proxy can't carry it, the path has a
+   *   metric filter, or the path is consolidated, when it's left out. A source that doesn't write protobuf can ignore
+   *   it. Empty when Prometheus named no format the agent can carry, for the text format.
    * @param names the metric families Prometheus asked for, with `name[]` parameters, as the Prometheus client libraries
    *   read them; empty for all of them.
    * @param out where the metrics go. The agent closes nothing: it reads what was written once [write] returns.
@@ -51,9 +53,10 @@ fun interface MetricsSource {
   companion object {
     /**
      * A source of [registry]'s metrics, such as Micrometer's `PrometheusMeterRegistry.prometheusRegistry` or the
-     * Prometheus Java client's `PrometheusRegistry.defaultRegistry`, read for each scrape: written in the text format
-     * the scrape accepts, Prometheus's or OpenMetrics, with its names escaped as the scrape asks, as the client's own
-     * scrape handler writes them, and only the families it names, when it names any.
+     * Prometheus Java client's `PrometheusRegistry.defaultRegistry`, read for each scrape: written in the format the
+     * scrape accepts, the Prometheus text format, OpenMetrics, or, for native histograms, protobuf, with its names
+     * escaped as the scrape asks, as the client's own scrape handler writes them, and only the families it names, when
+     * it names any.
      *
      * It leaves out the agent's own metrics, which an agent with its metrics on puts in the default registry: they're
      * served at the path [agentMetricsAt][EmbeddedAgentConfig.Builder.agentMetricsAt] gives them, or on the agent's

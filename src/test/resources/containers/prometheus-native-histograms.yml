@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+  scrape_native_histograms: true
+
+# Prometheus scraping itself through the proxy, as its HTTP request histogram is both native and classic
+# (ContainersNativeHistogramTest).
+scrape_configs:
+  - job_name: 'native'
+    metrics_path: /native_metrics
+    static_configs:
+      - targets: ['proxy-host:8080']
+
+  - job_name: 'native-and-classic'
+    metrics_path: /native_metrics
+    always_scrape_classic_histograms: true
+    static_configs:
+      - targets: ['proxy-host:8080']
+
+  - job_name: 'filtered'
+    metrics_path: /filtered_metrics
+    static_configs:
+      - targets: ['proxy-host:8080']
+
+  - job_name: 'legacy-agent'
+    metrics_path: /legacy_metrics
+    static_configs:
+      - targets: ['proxy-host:8080']
