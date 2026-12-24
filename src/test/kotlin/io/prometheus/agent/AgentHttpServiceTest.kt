@@ -805,7 +805,7 @@ class AgentHttpServiceTest : StringSpec() {
     "filterableAccept should keep the formats a filter reads, and no entry a target could answer in another" {
       AgentHttpService.filterableAccept(prometheusNativeHistogramAccept) shouldBe prometheusNativeHistogramAccept
       AgentHttpService.filterableAccept(" Application/Vnd.Google.Protobuf ; encoding=delimited , text/plain") shouldBe
-        "Application/Vnd.Google.Protobuf ; encoding=delimited,text/plain"
+        "Application/Vnd.Google.Protobuf;encoding=delimited,text/plain"
       ["application/*", "application/json", "text/html", "text/*"].forEach { entry ->
         AgentHttpService.filterableAccept("$entry,*/*;q=0.1") shouldBe "*/*;q=0.1"
       }
@@ -838,8 +838,7 @@ class AgentHttpServiceTest : StringSpec() {
       unfiltered shouldBe asked
     }
 
-    // A filter matches a name as the target spells it, which the header's escaping parameter chooses, so one a rule
-    // denies could come in a spelling the rule doesn't match. MetricsSourceTest has the header's crafted forms.
+    // MetricsSourceTest has the header's crafted forms.
     "fetchScrapeUrl should ask a filtered path's target for metric names only as they are or with underscores" {
       val asked = "text/plain;version=1.0.0;escaping=dots;q=0.5,*/*;escaping=allow-utf-8;q=0.1"
       [true, false].forEach { carried ->
@@ -1069,8 +1068,7 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
-    // The Prometheus Java client's scrape handler answers debug=prometheus-protobuf with protobuf's debug text, as
-    // text/plain, whose lines give a deny rule no metric's name to match, so every family it denies came through.
+    // The unfiltered path shows the form of answer that carried the denied families out.
     "a scrape's debug parameter should bring no denied family from a target with the Java client's scrape handler" {
       val registry = PrometheusRegistry()
       Gauge.builder().name("kept_metric").register(registry).set(1.0)

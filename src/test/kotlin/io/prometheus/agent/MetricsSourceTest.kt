@@ -135,13 +135,13 @@ class MetricsSourceTest : StringSpec() {
     }
   }
 
-  // A scrape of /metrics, served by [source], as the proxy asks for it with [request].
+  // A scrape of [request]'s path, served by [source], as the proxy asks for it.
   private suspend fun scraped(
     agent: Agent = agent(),
     request: ScrapeRequest = request(),
     source: MetricsSource,
   ): ScrapeResults {
-    agent.pathManager.registerPath("metrics", IN_PROCESS_TARGET, metricsSource = source)
+    agent.pathManager.registerPath(request.path, IN_PROCESS_TARGET, metricsSource = source)
     val service = AgentHttpService(agent)
     return try {
       service.fetchScrapeUrl(request)
@@ -158,15 +158,9 @@ class MetricsSourceTest : StringSpec() {
     accept: String,
   ): String {
     var sent = "?"
-    agent.pathManager.registerPath(path, IN_PROCESS_TARGET) { asked, _, _ ->
+    scraped(agent, request(accept, path = path, protobuf = true)) { asked, _, _ ->
       sent = asked
       TEXT_FORMAT
-    }
-    val service = AgentHttpService(agent)
-    try {
-      service.fetchScrapeUrl(request(accept, path = path, protobuf = true))
-    } finally {
-      service.close()
     }
     return sent
   }
@@ -278,9 +272,8 @@ class MetricsSourceTest : StringSpec() {
       }
     }
 
-    // A target spells its metric names as the header's escaping parameter asks, and a filter matches them as they're
-    // spelled. For dots, the Prometheus Java client doubles the underscores of even an ordinary name, so a denied
-    // family got through as internal__secret__value. A dotted name keeps two spellings, which its rule covers.
+    // For dots, the Prometheus Java client doubles the underscores of even an ordinary name, so a denied family got
+    // through as internal__secret__value. A dotted name keeps two spellings, which its rule covers.
     "a filtered registry source should give no denied family, however the scrape asks for names to be escaped" {
       val registry = PrometheusRegistry()
       ["kept_metric", "orders.open", "internal_secret_value", "billing.secret.value"].forEach { name ->

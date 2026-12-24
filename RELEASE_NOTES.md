@@ -60,7 +60,7 @@
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always
   filtered. A filter now reads protobuf, and a protobuf answer it can't read fails the scrape. A filter still saves
   bandwidth and storage rather than guarding secrets: don't expose a metric that nobody may see.
-- **A client can no longer ask for metrics in a form a filter misses.** This affects every agent with a metric filter,
+- **Two more ways around a metric filter are closed.** This affects every agent with a metric filter,
   in 4.11.0 and earlier. A client that could reach the proxy's scrape port could ask a filtered path for its names
   escaped another way, and get metrics the filter drops: ones with a dot in their names, and, from an app that uses the
   Prometheus Java client, any with an underscore. From an app that serves its metrics with that client, a `debug` query
