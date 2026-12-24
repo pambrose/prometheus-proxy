@@ -460,7 +460,10 @@ class ProxyHttpRoutesTest : StringSpec() {
         eventually(5.seconds) { cancelled.get() shouldBe 1.0 }
       }
 
-      verify(exactly = 1) { metrics.observeLatency("test-metrics", ProxyHttpRoutes.CLIENT_CANCELLED_LABEL, any()) }
+      // The route records the latency just after the count.
+      eventually(5.seconds) {
+        verify(exactly = 1) { metrics.observeLatency("test-metrics", ProxyHttpRoutes.CLIENT_CANCELLED_LABEL, any()) }
+      }
       verify(exactly = 1) {
         proxy.recordScrape(match { it.path == "test-metrics" && it.outcome == ProxyHttpRoutes.CLIENT_CANCELLED_LABEL })
       }
