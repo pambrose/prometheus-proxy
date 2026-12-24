@@ -11,16 +11,13 @@ import io.grpc.Metadata
 import io.grpc.MethodDescriptor
 import io.grpc.Server
 import io.grpc.ServerCall
-import io.grpc.ServerCallHandler
 import io.grpc.ServerMethodDefinition
 import io.grpc.Status
 import io.prometheus.common.LOOPBACK_HOST
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.timer
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
@@ -39,8 +36,7 @@ internal class ReverseProxyStandIn(
   private val idleTimeout: Duration = Duration.INFINITE,
 ) : AutoCloseable {
   private val calls: MutableSet<RelayedCall> = ConcurrentHashMap.newKeySet()
-  private val sent = ConcurrentHashMap<String, AtomicInteger>()
-  private val quiet = CopyOnWriteArrayList<String>()
+  private val sent = ConcurrentHashMap<String, Int>()
   private val channel: ManagedChannel =
     Grpc.newChannelBuilderForAddress(LOOPBACK_HOST, proxyPort, InsecureChannelCredentials.create()).build()
   private val server: Server =
@@ -48,33 +44,22 @@ internal class ReverseProxyStandIn(
       .fallbackHandlerRegistry(Registry())
       .build()
       .start()
-  private val timer =
-    Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "relay-idle").apply { isDaemon = true } }
-
-  /** The methods of the calls ended for being quiet, in the order they were. */
-  val endedForQuiet: List<String> get() = quiet
-
-  init {
-    timer.scheduleWithFixedDelay(::endQuietCalls, CHECK_MILLIS, CHECK_MILLIS, TimeUnit.MILLISECONDS)
-  }
+  private val idleCheck =
+    timer("relay-idle", daemon = true, period = CHECK_MILLIS) {
+      calls.filter { it.quietFor > idleTimeout }.forEach { it.end() }
+    }
 
   /** Ends the calls to [method] that are open, and returns how many there were. */
   fun end(method: String): Int = calls.filter { it.method == method }.onEach { it.end() }.size
 
   /** How many messages agents have sent on calls to [method]. */
-  fun sentByAgent(method: String): Int = sent[method]?.get() ?: 0
+  fun sentByAgent(method: String): Int = sent[method] ?: 0
 
   override fun close() {
-    timer.shutdownNow()
+    idleCheck.cancel()
     server.shutdownNow().awaitTermination(CLOSE_WAIT_SECS, TimeUnit.SECONDS)
     channel.shutdownNow().awaitTermination(CLOSE_WAIT_SECS, TimeUnit.SECONDS)
   }
-
-  private fun endQuietCalls() =
-    calls.filter { it.quietFor > idleTimeout }.forEach {
-      quiet += it.method
-      it.end()
-    }
 
   // Takes a call to any method, its messages as bytes.
   private inner class Registry : HandlerRegistry() {
@@ -88,20 +73,9 @@ internal class ReverseProxyStandIn(
           .setFullMethodName(methodName)
           .setType(MethodDescriptor.MethodType.UNKNOWN)
           .build(),
-        Handler(),
-      )
-  }
-
-  private inner class Handler : ServerCallHandler<ByteArray, ByteArray> {
-    override fun startCall(
-      call: ServerCall<ByteArray, ByteArray>,
-      headers: Metadata,
-    ): ServerCall.Listener<ByteArray> {
-      val relayed = RelayedCall(call, channel.newCall(call.methodDescriptor, CallOptions.DEFAULT))
-      calls += relayed
-      relayed.start(headers)
-      return relayed.fromAgent
-    }
+      ) { call, headers ->
+        RelayedCall(call, channel.newCall(call.methodDescriptor, CallOptions.DEFAULT)).start(headers)
+      }
   }
 
   // One call, relayed: what the agent sends goes to [toProxy], and what the proxy answers to [toAgent]. Only the
@@ -120,11 +94,11 @@ internal class ReverseProxyStandIn(
 
     val quietFor: Duration get() = lastMessage.elapsedNow()
 
-    val fromAgent =
+    private val fromAgent =
       object : ServerCall.Listener<ByteArray>() {
         override fun onMessage(message: ByteArray) {
           lastMessage = TimeSource.Monotonic.markNow()
-          sent.computeIfAbsent(method) { AtomicInteger() }.incrementAndGet()
+          sent.merge(method, 1, Int::plus)
           unlessEnded { sendMessage(message) }
           toAgent.request(1)
         }
@@ -154,10 +128,13 @@ internal class ReverseProxyStandIn(
         }
       }
 
-    fun start(headers: Metadata) {
+    // Begins the call at the proxy, and returns what takes the agent's side of it
+    fun start(headers: Metadata): ServerCall.Listener<ByteArray> {
+      calls += this
       toProxy.start(fromProxy, headers)
       toProxy.request(1)
       toAgent.request(1)
+      return fromAgent
     }
 
     fun end() =

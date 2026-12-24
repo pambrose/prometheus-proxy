@@ -9,6 +9,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * What an agent under test connects to and serves, in terms every implementation of the agent has, whatever its
@@ -18,7 +19,7 @@ import kotlin.time.Duration.Companion.minutes
  * @param bodies what the agent serves at each path
  * @param slowPath a path whose metrics take longer to collect than any scrape waits
  * @param failingPath a path whose metrics can't be collected
- * @param echoPath a path that serves what the scrape asked for ([echoOf])
+ * @param echoPath a path that serves what the scrape asked for, as that document describes
  * @param labels every path's labels
  */
 internal data class AgentSettings(
@@ -42,15 +43,32 @@ internal data class AgentSettings(
  * An agent `AgentConformanceTest` runs against a real proxy: the JVM's own, or, with `-PconformanceAgent=<program>`, a
  * program that wraps another implementation of the agent.
  */
-internal interface AgentUnderTest {
+internal abstract class AgentUnderTest {
+  private var stopped = false
+
   /** Where the agent logs, for a failure's message. */
-  val log: String
+  abstract val log: String
+
+  /** How the agent ended, once it has, or null while it runs. */
+  protected abstract fun ended(): String?
+
+  /** Stops the agent and waits for it to end, for [STOP_LIMIT] at most. */
+  protected abstract fun shutDown()
 
   /** Throws an [AgentEndedException] if the agent ended by itself: whatever it meets, it runs until it's stopped. */
-  fun checkRunning()
+  fun checkRunning() {
+    if (!stopped)
+      ended()?.let { throw AgentEndedException("The agent ended by itself: $it") }
+  }
 
   /** Stops the agent, as its host does, and waits for it to end, after [checkRunning]. A second call does nothing. */
-  fun stop()
+  fun stop() {
+    if (stopped)
+      return
+    checkRunning()
+    stopped = true
+    shutDown()
+  }
 
   companion object {
     // Set from the conformanceAgent Gradle property (build.gradle.kts)
@@ -59,14 +77,8 @@ internal interface AgentUnderTest {
     fun start(settings: AgentSettings): AgentUnderTest =
       if (program == null) JvmAgent(settings) else ExternalAgent(program, settings)
 
-    /** The metric [AgentSettings.echoPath] serves: the scrape's `Accept` header and its `name[]` parameters. */
-    fun echoOf(
-      accept: String,
-      names: Collection<String>,
-    ): String {
-      val escaped = accept.replace("\\", "\\\\").replace("\"", "\\\"")
-      return """conformance_request{accept="$escaped",names="${names.sorted().joinToString(",")}"} 1""" + "\n"
-    }
+    /** How long an agent may take to stop, which `docs/AGENT_PROTOCOL.md` gives. */
+    val STOP_LIMIT = 10.seconds
   }
 }
 
@@ -79,7 +91,7 @@ internal class AgentEndedException(
 // shorter: each case waits long enough for an agent at the defaults.
 private class JvmAgent(
   settings: AgentSettings,
-) : AgentUnderTest {
+) : AgentUnderTest() {
   override val log = "the test's own output"
 
   private val agent: EmbeddedAgentInfo =
@@ -93,7 +105,7 @@ private class JvmAgent(
         clientCertificatePem(settings.clientCert.readText(), settings.clientKey.readText())
 
       settings.bodies.forEach { (path, body) -> source(path, settings.labels, textSource { _, _ -> body }) }
-      settings.echoPath?.also { source(it, settings.labels, textSource(AgentUnderTest::echoOf)) }
+      settings.echoPath?.also { source(it, settings.labels, textSource(::echoOf)) }
       settings.failingPath?.also { path ->
         source(path, settings.labels, textSource { _, _ -> throw IOException("The metrics can't be collected") })
       }
@@ -115,19 +127,17 @@ private class JvmAgent(
       setting("internal.rejectedPathRetryMaxSecs", 2)
     }.start(logBanner = false)
 
-  private var stopped = false
+  override fun ended() = if (agent.isRunning) null else "${agent.failure}"
 
-  override fun checkRunning() {
-    if (!stopped && !agent.isRunning)
-      throw AgentEndedException("The agent stopped by itself: ${agent.failure}")
-  }
+  override fun shutDown() = agent.shutdown()
 
-  override fun stop() {
-    if (stopped)
-      return
-    checkRunning()
-    stopped = true
-    agent.shutdown()
+  // The metric the echo path serves: the scrape's Accept header and its name[] parameters
+  private fun echoOf(
+    accept: String,
+    names: Set<String>,
+  ): String {
+    val escaped = accept.replace("\\", "\\\\").replace("\"", "\\\"")
+    return """conformance_request{accept="$escaped",names="${names.sorted().joinToString(",")}"} 1""" + "\n"
   }
 
   private fun textSource(body: (accept: String, names: Set<String>) -> String) =
@@ -146,11 +156,10 @@ private class JvmAgent(
 private class ExternalAgent(
   program: String,
   settings: AgentSettings,
-) : AgentUnderTest {
+) : AgentUnderTest() {
   private val dir = File(REPORT_DIR, "${settings.name}-${STARTED.incrementAndGet()}").apply { mkdirs() }
   private val logFile = File(dir, "agent.log")
   private val process: Process
-  private var stopped = false
 
   override val log: String get() = logFile.path
 
@@ -188,21 +197,14 @@ private class ExternalAgent(
         .start()
   }
 
-  override fun checkRunning() {
-    if (!stopped && !process.isAlive)
-      throw AgentEndedException("The agent exited by itself, with ${process.exitValue()}; its log is $logFile")
-  }
+  override fun ended() = if (process.isAlive) null else "it exited with ${process.exitValue()}; its log is $logFile"
 
   // SIGTERM, as a container's platform stops it
-  override fun stop() {
-    if (stopped)
-      return
-    checkRunning()
-    stopped = true
+  override fun shutDown() {
     process.destroy()
-    if (!process.waitFor(EXIT_WAIT_SECS, TimeUnit.SECONDS)) {
+    if (!process.waitFor(STOP_LIMIT.inWholeSeconds, TimeUnit.SECONDS)) {
       process.destroyForcibly().waitFor()
-      error("The agent hadn't exited $EXIT_WAIT_SECS seconds after SIGTERM; its log is $logFile")
+      error("The agent hadn't exited $STOP_LIMIT after SIGTERM; its log is $logFile")
     }
     check(process.exitValue() == 0) { "The agent exited with ${process.exitValue()}; its log is $logFile" }
   }
@@ -211,6 +213,5 @@ private class ExternalAgent(
     private val logger = logger {}
     private val STARTED = AtomicInteger()
     private const val REPORT_DIR = "build/reports/conformance"
-    private const val EXIT_WAIT_SECS = 10L
   }
 }

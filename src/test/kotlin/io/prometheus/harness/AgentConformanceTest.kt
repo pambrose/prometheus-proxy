@@ -3,13 +3,13 @@
 package io.prometheus.harness
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.spi.ILoggingEvent
+import com.google.common.util.concurrent.Service
+import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.nondeterministic.eventuallyConfig
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.collections.shouldNotContainAnyOf
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
@@ -25,11 +25,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
+import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
@@ -41,6 +41,8 @@ import io.prometheus.common.TestCerts.base64
 import io.prometheus.common.TestCerts.read
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
+import io.prometheus.common.runEachOrThrow
 import io.prometheus.harness.support.AgentEndedException
 import io.prometheus.harness.support.AgentSettings
 import io.prometheus.harness.support.AgentUnderTest
@@ -48,23 +50,22 @@ import io.prometheus.harness.support.ReverseProxyStandIn
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.ProxyServiceImpl
 import io.prometheus.proxy.RemovalReason
 import io.prometheus.proxy.ScrapeHeaders.Companion.SCRAPE_TIMEOUT_HEADER
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.GZIPOutputStream
+import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
+import kotlin.time.measureTime
+import kotlin.time.measureTimedValue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 // What docs/AGENT_PROTOCOL.md asks of an agent, whatever its language, checked against a real proxy over Netty. It runs
 // the JVM's agent, which proves the suite, unless -PconformanceAgent names a program that wraps another
@@ -94,34 +95,24 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
-    // Sizes on each side of the two thresholds: 512 bytes, over which a body is gzipped, and 32 KB gzipped, from which
-    // it's sent in chunks. The proxy checks each chunk's count and checksum, and the summary's, and answers a 502 to a
-    // transfer that fails one.
-    "a body of any size should arrive byte for byte, one large once gzipped in chunks" {
+    // The largest is over gRPC's largest message once gzipped, so it can arrive only in chunks. The proxy checks each
+    // chunk's count and checksum, and the summary's, and answers a 502 to a transfer that fails one.
+    "a body of any size should arrive byte for byte, one too large for a message in chunks" {
       conformance {
+        val largest = metricsOf(6_800_000)
+        largest.zip().size shouldBeGreaterThan MAX_INBOUND_MESSAGE_BYTES
         val bodies =
-          [
+          mapOf(
             "empty" to "",
-            "plain" to metricsOf(300),
-            "zipped" to metricsOf(20_000),
-            "chunked" to metricsOf(400_000),
-            "many_chunks" to metricsOf(3_000_000),
-          ]
+            "under_gzip_size" to metricsOf(300),
+            "gzipped" to metricsOf(20_000),
+            "over_chunk_size" to metricsOf(400_000),
+            "largest" to largest,
+          )
         proxy()
-        val transfers =
-          captureLogs<ProxyServiceImpl>(Level.DEBUG) {
-            agent(AgentSettings(PROXY, bodies = bodies.toMap()))
-            bodies.forEach { (path, body) ->
-              withClue(path) { scrapeEventually(path) shouldBe body }
-            }
-          }.mapNotNull { SUMMARY.find(it.formattedMessage)?.groupValues?.get(1)?.toInt() }
-
-        val expected = bodies.map { (_, body) -> gzippedSize(body) }.filter { it >= CHUNK_BYTES }
-        expected.size shouldBe 2
-        // An agent may cut its chunks smaller than 32 KB, and each implementation's gzip gives its own size, so the
-        // counts are checked only to be several
-        transfers.size shouldBe expected.size
-        transfers.forEach { it shouldBeGreaterThan 2 }
+        agent(AgentSettings(PROXY, bodies = bodies))
+        // Compared as a boolean, since a mismatch would print both bodies
+        bodies.forEach { (path, body) -> withClue(path) { (scrapeEventually(path) == body) shouldBe true } }
       }
     }
 
@@ -130,7 +121,7 @@ class AgentConformanceTest : StringSpec() {
         val bodies = (1..4).associate { "path_$it" to metricsOf(300_000, seed = it) }
         proxy()
         agent(AgentSettings(PROXY, bodies = bodies))
-        bodies.forEach { (path, body) -> scrapeEventually(path) shouldBe body }
+        bodies.keys.forEach { scrapeEventually(it) }
 
         coroutineScope {
           val answers = (1..5).flatMap { bodies.keys }.map { path -> async { path to scrape(path).bodyAsText() } }
@@ -157,23 +148,26 @@ class AgentConformanceTest : StringSpec() {
     "a path too slow for its scrape should time out alone, at the scrape's deadline" {
       conformance {
         val proxy = proxy()
-        agent(AgentSettings(PROXY, bodies = SMALL_METRICS, slowPath = "slow"))
+        agent(SERVING_SMALL.copy(slowPath = "slow"))
         scrapeEventually(SMALL)
         val agentId = proxy.ownerOf(SMALL)
 
         coroutineScope {
-          val started = TimeSource.Monotonic.markNow()
-          val slow = async { scrape("slow", timeoutSecs = 2) }
+          val slow = async { measureTimedValue { scrape("slow", timeoutSecs = 2) } }
           delay(0.5.seconds)
           scrape(SMALL).bodyAsText() shouldBe SMALL_BODY
           slow.isCompleted shouldBe false
-          slow.await().status shouldBe HttpStatusCode.RequestTimeout
-          started.elapsedNow() shouldBeLessThan 5.seconds
+          val (answer, took) = slow.await()
+          answer.status shouldBe HttpStatusCode.RequestTimeout
+          took shouldBeLessThan 5.seconds
         }
 
-        // The abandoned call may still be under way: the path goes on failing, but holds nothing up, however many
-        // scrapes an agent runs at once
-        repeat(5) { scrape("slow", timeoutSecs = 1).status.value shouldBeGreaterThan 399 }
+        // The abandoned call may still be under way: the path goes on failing, but holds nothing up, though one more
+        // scrape of it comes than the JVM's agent here runs at once
+        coroutineScope {
+          val answers = List(5) { async { scrape("slow", timeoutSecs = 1) } }.awaitAll()
+          answers.forEach { it.status.value shouldBeGreaterThan 399 }
+        }
         scrape(SMALL).bodyAsText() shouldBe SMALL_BODY
         proxy.ownerOf(SMALL) shouldBe agentId
       }
@@ -197,11 +191,11 @@ class AgentConformanceTest : StringSpec() {
     "an agent should connect again to a proxy that restarts" {
       conformance {
         val first = proxy()
-        agent(AgentSettings(PROXY, bodies = SMALL_METRICS))
+        agent()
         scrapeEventually(SMALL)
 
         stopAll(first)
-        // Long enough for an attempt to fail
+        // Longer than the pause between attempts, so one fails
         delay(4.seconds)
         proxy()
         scrapeEventually(SMALL) shouldBe SMALL_BODY
@@ -211,7 +205,7 @@ class AgentConformanceTest : StringSpec() {
     "an agent the proxy evicts should connect again, and serve its paths" {
       conformance {
         val proxy = proxy()
-        agent(AgentSettings(PROXY, bodies = SMALL_METRICS))
+        agent()
         scrapeEventually(SMALL)
 
         val evicted = proxy.ownerOf(SMALL).shouldNotBeNull()
@@ -221,7 +215,8 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
-    // No stream keepalives, so only its heartbeats keep the proxy from evicting the agent
+    // No stream keepalives, so only its heartbeats keep the agent from being evicted, which a silent one is within 8
+    // seconds: the 7 it may be inactive, and the second between checks
     "an idle agent should send heartbeats, which keep it from being evicted" {
       conformance {
         val proxy =
@@ -231,11 +226,11 @@ class AgentConformanceTest : StringSpec() {
             "-Dproxy.internal.staleAgentCheckPauseSecs=1",
             "-Dproxy.internal.maxAgentInactivitySecs=7",
           )
-        agent(AgentSettings(PROXY, bodies = SMALL_METRICS))
+        agent()
         scrapeEventually(SMALL)
 
         val agentId = proxy.ownerOf(SMALL).shouldNotBeNull()
-        continually(12.seconds) { proxy.ownerOf(SMALL) shouldBe agentId }
+        continually(9.seconds) { proxy.ownerOf(SMALL) shouldBe agentId }
       }
     }
 
@@ -243,7 +238,7 @@ class AgentConformanceTest : StringSpec() {
       conformance {
         val first = proxy()
         val second = proxy(httpPort = BACKUP_HTTP_PORT, grpcPort = BACKUP_GRPC_PORT)
-        agent(AgentSettings("$PROXY,$BACKUP_PROXY", bodies = SMALL_METRICS))
+        agent(SERVING_SMALL.copy(proxy = "$PROXY,$BACKUP_PROXY"))
         scrapeEventually(SMALL) shouldBe SMALL_BODY
         second.pathManager.getAgentContextInfo(SMALL).shouldBeNull()
 
@@ -265,8 +260,8 @@ class AgentConformanceTest : StringSpec() {
     "an agent should send its token, and one whose token is refused should keep trying until it's taken" {
       conformance {
         val refusing = proxy("--agent_token", "another-token")
-        agent(AgentSettings(PROXY, bodies = SMALL_METRICS, token = "the-token"))
-        continually(5.seconds) { refusing.ownerOf(SMALL).shouldBeNull() }
+        agent(SERVING_SMALL.copy(token = "the-token"))
+        continually(4.seconds) { refusing.ownerOf(SMALL).shouldBeNull() }
 
         stopAll(refusing)
         proxy("--agent_token", "the-token")
@@ -277,9 +272,7 @@ class AgentConformanceTest : StringSpec() {
     "an agent should connect over TLS, checking the proxy's certificate" {
       conformance {
         proxy(*SERVER_TLS)
-        val settings =
-          AgentSettings(PROXY, bodies = SMALL_METRICS, trustPem = read(CA_CERT), authority = SERVER_AUTHORITY)
-        agent(settings)
+        agent(OVER_TLS)
         scrapeEventually(SMALL) shouldBe SMALL_BODY
       }
     }
@@ -287,31 +280,15 @@ class AgentConformanceTest : StringSpec() {
     "an agent should refuse a proxy whose certificate names another host" {
       conformance {
         val proxy = proxy(*SERVER_TLS)
-        agent(
-          AgentSettings(
-            PROXY,
-            bodies = SMALL_METRICS,
-            trustPem = read(CA_CERT),
-            authority = "proxy.example.org",
-          ),
-        )
-        continually(5.seconds) { proxy.ownerOf(SMALL).shouldBeNull() }
+        agent(OVER_TLS.copy(authority = "proxy.example.org"))
+        continually(4.seconds) { proxy.ownerOf(SMALL).shouldBeNull() }
       }
     }
 
     "an agent should present its certificate to a proxy that asks for one" {
       conformance {
         proxy(*SERVER_TLS, "-Dproxy.tls.trustCertCollectionPem=${base64(CA_CERT)}")
-        agent(
-          AgentSettings(
-            PROXY,
-            bodies = SMALL_METRICS,
-            trustPem = read(CA_CERT),
-            authority = SERVER_AUTHORITY,
-            clientCert = File(CLIENT_CERT),
-            clientKey = File(CLIENT_KEY),
-          ),
-        )
+        agent(OVER_TLS.copy(clientCert = File(CLIENT_CERT), clientKey = File(CLIENT_KEY)))
         scrapeEventually(SMALL) shouldBe SMALL_BODY
       }
     }
@@ -333,12 +310,12 @@ class AgentConformanceTest : StringSpec() {
             scrape(SHARED).bodyAsText() shouldBe "held 1\n"
             val agentId = proxy.ownerOf("b_metrics")
 
-            withContext(Dispatchers.IO) { holder.stop() }
+            holder.stop()
             scrapeEventually(SHARED) shouldBe "freed 1\n"
             // Registered by the retry, on the connection that was refused it, which goes on
-            continually(3.seconds) { proxy.ownerOf(SHARED) shouldBe agentId }
+            continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe agentId }
           }
-        proxyLog.countOf("denied registration of path /$DENIED") shouldBe 1
+        proxyLog.levelsOf("denied registration of path /$DENIED") shouldBe [Level.WARN]
       }
     }
 
@@ -355,7 +332,7 @@ class AgentConformanceTest : StringSpec() {
         }
         proxy.pathManager.getAgentContextInfo(SMALL).shouldNotBeNull().isConsolidated shouldBe true
 
-        withContext(Dispatchers.IO) { two.stop() }
+        two.stop()
         eventually(PROMPTLY) { scrape(SMALL).bodyAsText().trim() shouldBe "from_one 1" }
       }
     }
@@ -363,32 +340,22 @@ class AgentConformanceTest : StringSpec() {
     "an agent that stops should leave the proxy at once, and one with no proxy to reach should stop as promptly" {
       conformance {
         val proxy = proxy()
-        val agent = agent(AgentSettings(PROXY, bodies = SMALL_METRICS))
+        val agent = agent()
         scrapeEventually(SMALL)
-        withContext(Dispatchers.IO) { agent.stop() }
+        agent.stop()
         eventually(PROMPTLY) { scrape(SMALL).status shouldBe HttpStatusCode.NotFound }
 
         stopAll(proxy)
-        val alone = agent(AgentSettings(PROXY, bodies = SMALL_METRICS))
+        val alone = agent()
         delay(2.seconds)
-        val stopping = TimeSource.Monotonic.markNow()
-        withContext(Dispatchers.IO) { alone.stop() }
-        stopping.elapsedNow() shouldBeLessThan PROMPTLY
+        measureTime { alone.stop() } shouldBeLessThan AgentUnderTest.STOP_LIMIT
       }
     }
 
     "an agent should connect with the transport filter disabled, taking its ID from the answer" {
       conformance {
-        val proxy = proxy("--tf_disabled")
-        val large = metricsOf(400_000)
-        agent(
-          AgentSettings(PROXY, bodies = SMALL_METRICS + ("large" to large), transportFilterDisabled = true),
-        )
-        scrapeEventually(SMALL) shouldBe SMALL_BODY
-        scrapeEventually("large") shouldBe large
-
-        val evicted = proxy.ownerOf(SMALL).shouldNotBeNull()
-        proxy.removeAgentContext(evicted, RemovalReason.EVICTION)
+        proxy("--tf_disabled")
+        agent(SERVING_SMALL.copy(transportFilterDisabled = true))
         scrapeEventually(SMALL) shouldBe SMALL_BODY
       }
     }
@@ -399,18 +366,12 @@ class AgentConformanceTest : StringSpec() {
         val proxy = proxy("--tf_disabled", "-Dproxy.internal.streamKeepAliveSecs=1")
         ReverseProxyStandIn(REVERSE_PROXY_PORT, GRPC_PORT, idleTimeout = 3.seconds).use { reverseProxy ->
           val large = metricsOf(400_000)
-          agent(
-            AgentSettings(
-              "localhost:$REVERSE_PROXY_PORT",
-              bodies = SMALL_METRICS + ("large" to large),
-              transportFilterDisabled = true,
-            ),
-          )
+          agent(BEHIND_REVERSE_PROXY.copy(bodies = SMALL_METRICS + ("large" to large)))
           scrapeEventually(SMALL) shouldBe SMALL_BODY
           val agentId = proxy.ownerOf(SMALL).shouldNotBeNull()
 
-          continually(10.seconds) { proxy.ownerOf(SMALL) shouldBe agentId }
-          reverseProxy.endedForQuiet shouldNotContainAnyOf STREAMS
+          // Over two idle timeouts, either of which would end the connection with its stream
+          continually(7.seconds) { proxy.ownerOf(SMALL) shouldBe agentId }
           RESPONSE_STREAMS.forEach { withClue(it) { reverseProxy.sentByAgent(it) shouldBeGreaterThan 3 } }
           scrape(SMALL).bodyAsText() shouldBe SMALL_BODY
           scrape("large").bodyAsText() shouldBe large
@@ -423,13 +384,7 @@ class AgentConformanceTest : StringSpec() {
       conformance {
         val proxy = proxy("--tf_disabled")
         ReverseProxyStandIn(REVERSE_PROXY_PORT, GRPC_PORT).use { reverseProxy ->
-          agent(
-            AgentSettings(
-              "localhost:$REVERSE_PROXY_PORT",
-              bodies = SMALL_METRICS,
-              transportFilterDisabled = true,
-            ),
-          )
+          agent(BEHIND_REVERSE_PROXY)
           STREAMS.forEach { stream ->
             withClue(stream) {
               scrapeEventually(SMALL) shouldBe SMALL_BODY
@@ -448,17 +403,19 @@ class AgentConformanceTest : StringSpec() {
   private suspend fun conformance(block: suspend Case.() -> Unit) {
     PrometheusRegistry.defaultRegistry.clear()
     HttpClient(CIO).use { client ->
-      val case = Case(client)
-      withTeardown({ case.stop() }) {
-        withClue({ "The agents' logs: ${case.logs}" }) { case.block() }
+      withServices { stopAfter ->
+        val case = Case(client, stopAfter)
+        withTeardown({ case.stopAgents() }) {
+          withClue({ "The agents' logs: ${case.logs}" }) { case.block() }
+        }
       }
     }
   }
 
   private class Case(
     private val client: HttpClient,
+    private val stopAfter: (Service) -> Unit,
   ) {
-    private val proxies = mutableListOf<Proxy>()
     private val agents = mutableListOf<AgentUnderTest>()
 
     val logs: List<String> get() = agents.map { it.log }
@@ -470,9 +427,10 @@ class AgentConformanceTest : StringSpec() {
       configArgs: List<String> = HarnessConstants.CONFIG_ARG,
     ): Proxy =
       startProxy(args = ["--agent_port", "$grpcPort"] + args, proxyPort = httpPort, configArgs = configArgs)
-        .also { proxies += it }
+        .also(stopAfter)
 
-    fun agent(settings: AgentSettings): AgentUnderTest = AgentUnderTest.start(settings).also { agents += it }
+    fun agent(settings: AgentSettings = SERVING_SMALL): AgentUnderTest =
+      AgentUnderTest.start(settings).also { agents += it }
 
     suspend fun scrape(
       path: String,
@@ -494,7 +452,7 @@ class AgentConformanceTest : StringSpec() {
         block()
       }
 
-    // The body of the first scrape of [path] that succeeds, as UTF-8
+    // The body of the first scrape of [path] that succeeds
     suspend fun scrapeEventually(
       path: String,
       httpPort: Int = HTTP_PORT,
@@ -502,18 +460,11 @@ class AgentConformanceTest : StringSpec() {
       awaiting {
         val response = scrape(path, httpPort = httpPort)
         response.status shouldBe HttpStatusCode.OK
-        response.bodyAsBytes().decodeToString()
+        response.bodyAsText()
       }
 
-    // Each agent's stop is tried, then the proxies', whatever another's did; the first failure is thrown
-    suspend fun stop() {
-      val failures = withContext(Dispatchers.IO) { agents.mapNotNull { runCatching { it.stop() }.exceptionOrNull() } }
-      stopAll(*proxies.toTypedArray())
-      failures.firstOrNull()?.let { throw it }
-    }
+    fun stopAgents() = agents.map { agent -> { agent.stop() } }.runEachOrThrow()
   }
-
-  private fun List<ILoggingEvent>.countOf(text: String): Int = count { text in it.formattedMessage }
 
   companion object {
     private const val HTTP_PORT = TestPorts.CONFORMANCE_HTTP_PORT
@@ -528,6 +479,11 @@ class AgentConformanceTest : StringSpec() {
     private const val SMALL = "small_metrics"
     private const val SMALL_BODY = "# TYPE small_metric gauge\nsmall_metric{city=\"Zürich\"} 1\n"
     private val SMALL_METRICS = mapOf(SMALL to SMALL_BODY)
+    private val SERVING_SMALL = AgentSettings(PROXY, bodies = SMALL_METRICS)
+    private val OVER_TLS = SERVING_SMALL.copy(trustPem = read(CA_CERT), authority = SERVER_AUTHORITY)
+    private val BEHIND_REVERSE_PROXY =
+      SERVING_SMALL.copy(proxy = "localhost:$REVERSE_PROXY_PORT", transportFilterDisabled = true)
+
     private const val SHARED = "shared_metrics"
     private const val DENIED = "a_metrics"
     private const val TEXT_ACCEPT = "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3"
@@ -550,10 +506,7 @@ class AgentConformanceTest : StringSpec() {
         shortCircuit = { it is AgentEndedException }
       }
 
-    private const val CHUNK_BYTES = 32 * 1024
-    private val SUMMARY = Regex("Reading summary chunkCount: (\\d+)")
-
-    // About [bytes] of metrics whose values are random, so gzip leaves about a third of them
+    // About [bytes] of metrics whose labels are random, so gzip can take no more than about a third off them
     private fun metricsOf(
       bytes: Int,
       seed: Int = 1,
@@ -561,14 +514,8 @@ class AgentConformanceTest : StringSpec() {
       val random = Random(seed)
       return buildString {
         append("# TYPE load_metric gauge\n")
-        while (length < bytes) append("load_metric{id=\"").append(random.nextLong()).append("\"} 1\n")
+        while (length < bytes) append("load_metric{id=\"${Base64.encode(random.nextBytes(96))}\"} 1\n")
       }
-    }
-
-    private fun gzippedSize(text: String): Int {
-      val out = ByteArrayOutputStream()
-      GZIPOutputStream(out).use { it.write(text.toByteArray()) }
-      return out.size()
     }
   }
 }

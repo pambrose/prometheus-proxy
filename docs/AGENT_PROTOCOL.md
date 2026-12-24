@@ -8,8 +8,8 @@ something fails.
 [The conformance suite](#the-conformance-suite) runs these rules against a real proxy. The JVM agent is the reference
 implementation, and its settings are in [`config/config.conf`](../config/config.conf).
 
-An agent **must** follow a rule in bold for the proxy to work with it. It **should** follow one to behave well for its
-host, and **may** leave out whatever the last section lists.
+The proxy depends on the rules in **bold**. The rest make an agent a good guest in its host, and
+[What an Agent May Leave Out](#what-an-agent-may-leave-out) lists what's optional.
 
 ## An Agent's Life
 
@@ -35,21 +35,47 @@ The agent opens the connection, never the proxy, and the proxy sends its scrape 
 - The agent port takes gRPC over HTTP/2: plaintext, TLS, or TLS with a client certificate. The proxy's operator chooses.
 - **Send the agent's token, when it has one, as the `agent-token` request header on every call**, streams included. A
   missing or unknown token is refused with `UNAUTHENTICATED`.
-- Give each unary call a deadline. The JVM agent uses 30 seconds.
+- Give each unary call a deadline.
 - Never log the token, a certificate, or a scrape request's `authHeader`.
 
 ### The Proxy's Limits
+
+These are the same on every proxy, though the last two apply only with the transport filter on, where a connection is
+one agent:
 
 | Limit | Value |
 |:------|:------|
 | Largest message | 4 MiB |
 | Open calls on a connection | 64 |
 | Stream resets on a connection | 200 in 30 seconds |
-| Zipped result | `proxy.internal.maxZippedContentSizeMBytes`, 5 MiB |
-| Unzipped result | `proxy.internal.maxUnzippedContentSizeMBytes`, 10 MiB |
-| Path, and its labels | `maxPathLength`, 512 characters, and `maxLabelsSizeBytes`, 8 KiB |
 
-The limits on calls and resets apply with the transport filter on, where a connection is one agent.
+And these its operator can change:
+
+| Setting | Default | What it limits |
+|:--------|:--------|:---------------|
+| `proxy.internal.maxZippedContentSizeMBytes` | 5 | A result's gzipped bytes, in MiB |
+| `proxy.internal.maxUnzippedContentSizeMBytes` | 10 | Its bytes once unzipped, in MiB |
+| `proxy.internal.maxPathLength` | 512 | A path's characters |
+| `proxy.internal.maxLabelsSizeBytes` | 8192 | The bytes of a path's labels |
+| `proxy.internal.maxLabelsPerPath` | 64 | How many labels a path has |
+| `proxy.internal.maxAgentInactivitySecs` | 60 | Seconds without a word from an agent before the proxy evicts it |
+| `proxy.internal.scrapeRequestBacklogUnhealthySize` | 25 | Half the scrape requests the proxy queues for an agent |
+
+### The JVM Agent's Timings and Sizes
+
+An agent can choose its own, but these work well, and the conformance suite allows for them:
+
+| Setting | Default | What it sets |
+|:--------|:--------|:-------------|
+| `agent.grpc.unaryDeadlineSecs` | 30 | Seconds a unary call may take |
+| `agent.internal.reconnectPauseSecs` | 3 | Seconds from one attempt to connect to the next |
+| `agent.internal.heartbeatMaxInactivitySecs` | 5 | Seconds without sending before a heartbeat, and the most one may take |
+| `agent.internal.rejectedPathRetrySecs` | 10 | Seconds before a refused path's retries |
+| `agent.internal.rejectedPathRetryMaxSecs` | 300 | The longest wait between them |
+| `agent.scrapeTimeoutSecs` | 15 | Seconds a scrape may take |
+| `agent.http.maxContentLengthMBytes` | 10 | The largest body, in MiB, before gzip |
+| `agent.minGzipSizeBytes` | 512 | The largest body sent without gzip |
+| `agent.chunkContentSizeKbs` | 32 | The gzipped size, in KiB, from which a body goes in chunks, and a chunk's most |
 
 ## Connecting
 
@@ -100,7 +126,7 @@ The answer's `rejection_cause` says whether a refused path is worth another try 
 
 - A refused path doesn't end the connection while the agent serves another, or has one to retry. An agent left with
   neither should fail the attempt, so it moves on to its next proxy.
-- Pace the retries. The JVM agent tries again after 10 seconds, then doubles the wait for that path, up to 5 minutes.
+- Pace the retries. At its defaults, the JVM agent waits 10 seconds twice, then 20, 40, and so on, up to 5 minutes.
 - Register every path again after a reconnect, refused ones included.
 
 ## While Connected
@@ -113,10 +139,10 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 ### Scrape Requests
 
 - **Skip a `ScrapeRequest` with `keepalive` set.** It names no scrape.
-- Answer several at once, up to a limit, so one slow path doesn't hold up the others. The proxy queues at most 50 for
+- Answer several at once, up to a limit, so one slow path doesn't hold up the others. The proxy queues only so many for
   an agent, and answers a scrape past them with a 503.
-- Stop a scrape after the agent's own timeout, 15 seconds in the JVM agent, or `scrape_timeout_millis` when it's set
-  and shorter. Past that, nobody is waiting.
+- Stop a scrape after the agent's own timeout, or `scrape_timeout_millis` when it's set and shorter. Past that, nobody
+  is waiting.
 - `encodedQueryParams` is the scrape's query string, still encoded. Pass its `name[]` parameters on.
 - `accept` is Prometheus's `Accept` header. **Remove `application/vnd.google.protobuf` from it**, since the proxy
   handles a body as text, and a protobuf body wouldn't survive.
@@ -134,7 +160,7 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 | The target answered with an error | The target's status | `false` |
 | The agent has no such path | 404 | `false` |
 | It took too long | 408 | `false` |
-| The body is over the agent's limit, 10 MB in the JVM agent | 413 | `false` |
+| The body is over the agent's limit | 413 | `false` |
 | It couldn't be collected | 503 | `false` |
 
 - `content_type` is the body's. When it's unknown, send `text/plain; version=0.0.4; charset=utf-8`. The body is UTF-8.
@@ -143,13 +169,14 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 - `failure_reason` goes in the proxy's logs and activity feed, so keep credentials and URLs out of it. Send `url` only
   when the request has `debug_enabled`.
 
-How the body goes depends on its size, before and after gzip. The sizes are the JVM agent's defaults:
+A body can go in three ways. Where one gives way to the next is up to the agent, as long as every message fits the
+proxy's largest:
 
 | Body | How it goes |
 |:-----|:------------|
-| Up to 512 bytes | `ScrapeResponse`, in `content_as_text` |
+| Small | `ScrapeResponse`, in `content_as_text` |
 | Larger | `ScrapeResponse`, gzipped, in `content_as_zipped`, with `zipped` true |
-| 32 KB or more once gzipped | In chunks, on `writeChunkedResponsesToProxy` |
+| Large even gzipped | In chunks, on `writeChunkedResponsesToProxy` |
 
 ### Chunks
 
@@ -157,7 +184,7 @@ A chunked result is one header, its chunks in order, and one summary, each a `Ch
 
 1. `HeaderData`: the fields a `ScrapeResponse` has, without a body. **`header_zipped` must be `true`**: the proxy reads
    the chunks as gzip.
-2. `ChunkData`, for each part of the gzipped bytes, 32 KB at most in the JVM agent:
+2. `ChunkData`, for each part of the gzipped bytes:
    - `chunk_count` is the chunk's number, **from 1**.
    - `chunk_byte_count` is the length of `chunk_bytes`.
    - `chunk_checksum` is the CRC-32 of **all the gzipped bytes so far**, this chunk's included, not of the chunk alone.
@@ -171,27 +198,27 @@ simpler, and all the JVM agent does.
 
 ### Heartbeats
 
-The proxy evicts an agent it hasn't heard from for `proxy.internal.maxAgentInactivitySecs`, 60 seconds by default.
+The proxy evicts an agent it hasn't heard from for a while, a minute unless its operator set another time.
 
-- **Send a heartbeat after 5 seconds in which the agent sent nothing.** The proxy's operator may have set a shorter
-  limit than 60 seconds, so don't stretch the interval.
+- **Send a heartbeat after 5 seconds in which the agent sent nothing.** The operator's time may be shorter than a
+  minute, so don't stretch the interval.
 - **An answer with `valid` false means the proxy no longer knows the agent.** End the connection and start again.
 - A heartbeat that fails may be a passing problem. Three in a row are a connection that's gone, though nothing closed
-  it, so give each a short deadline. The JVM agent's is 5 seconds.
+  it, so give each a short deadline.
 
 ### Keepalives
 
 Heartbeats keep the connection busy but not its streams, and a reverse proxy such as nginx closes a stream that has been
 quiet for its timeout. So each side also sends keepalives: messages with only `keepalive` set.
 
-- An agent that registered with `stream_keepalives` gets them on `readRequestsFromProxy`, and **must skip them**.
+- An agent that registered with `stream_keepalives` gets them on `readRequestsFromProxy`, and skips them there.
 - **When `stream_keepalive_millis` isn't 0, send one on each of the two response streams once it has been quiet that
   long.** Count each stream's quiet by itself: results on one don't keep the other open.
 - **When it's 0, send none.** The proxy may be one that would take a keepalive for a result.
 
 ## Reconnecting
 
-- Pause between attempts. The JVM agent starts one every 3 seconds at most.
+- Pause between attempts.
 - Never give up, whatever the failure. A refused token may be taken after the proxy's next restart.
 - Dial again on each attempt. gRPC channels back off by themselves, for up to 2 minutes, so an agent that keeps one
   channel must reset its backoff, or make a new channel each time.

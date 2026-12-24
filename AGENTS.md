@@ -603,9 +603,10 @@ Integration tests in `src/test/kotlin/io/prometheus/harness/`:
 
 `docs/AGENT_PROTOCOL.md` is what an agent in any language must do, and `AgentConformanceTest` checks one against a real
 proxy: the JVM's agent, or with `-PconformanceAgent=<program>` a program wrapping another, whose arguments and
-environment that document gives. A change to what the proxy expects of an agent, or to a timing or limit the document
-quotes, changes both. Its cases see an agent only as the proxy and Prometheus do, and wait long enough for one at the
-default timings, so don't reach into the JVM agent from one, or shorten a wait to suit it.
+environment that document gives. A change to what the proxy expects of an agent changes both; `AgentProtocolDocTest` and
+`WebsiteConfigKeysTest` fail on a retryable cause, limit, or default the document gives that the code doesn't. The
+suite's cases see an agent only as the proxy and Prometheus do, and wait long enough for one at the default timings, so
+don't reach into the JVM agent from one, or shorten a wait to suit it.
 
 A run of every spec splits them between two Test tasks Gradle runs at once, each in its own JVM
 (`configureTestPartitions` in `build.gradle.kts`): `harnessTest`, the `harness/` specs, which bind fixed ports and so run

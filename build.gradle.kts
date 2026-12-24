@@ -399,9 +399,10 @@ fun Project.configureTesting() {
 
     // The agent AgentConformanceTest runs, a program that wraps another implementation of it, in place of the JVM's own
     // (docs/AGENT_PROTOCOL.md): `./gradlew harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=<program>`.
-    providers.gradleProperty("conformanceAgent").orNull?.let { program ->
-      systemProperty("conformanceAgent", program)
-      inputs.file(program).withPropertyName("conformanceAgent").withPathSensitivity(PathSensitivity.NONE)
+    val conformanceAgent = providers.gradleProperty("conformanceAgent").orNull
+    if (conformanceAgent != null && name != UNIT_TEST_TASK) {
+      systemProperty("conformanceAgent", conformanceAgent)
+      alwaysRun("the conformance suite runs a program whose sources, or libraries, aren't inputs")
     }
 
     // Nor does it count the files a spec opens, only the classpath, so a change that edited only a workflow, the
