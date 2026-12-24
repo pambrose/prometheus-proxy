@@ -311,7 +311,7 @@ class MetricsSourceTest : StringSpec() {
     // Targets read the header differently: in which case a parameter's name counts, whether a quoted value ends at a
     // comma or semicolon inside it, and which of two parameters wins. So what a filtered path's source is asked with is
     // written afresh from what the agent knows, and reads the same to all of them.
-    "a filtered path's source should be asked for names only as they are or with underscores" {
+    "a filtered path's source should be asked for names only as they are or with underscores, and only in UTF-8" {
       val agent = agent()
       val prometheus =
         "$PROTOBUF;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
@@ -341,6 +341,14 @@ class MetricsSourceTest : StringSpec() {
         "text/plain;a=\"b,c;escaping=dots\"" to "text/plain",
         "text/plain;a=escaping=dots;version=1.0.0" to "text/plain;version=1.0.0",
         "text/plain;${Char(1)}escaping=dots" to "text/plain",
+        // The filter reads text only as UTF-8
+        "text/plain;version=0.0.4;charset=utf-8;q=0.5" to "text/plain;version=0.0.4;charset=utf-8;q=0.5",
+        "text/plain; Charset = UTF-8" to "text/plain;charset=utf-8",
+        "text/plain;version=0.0.4;charset=utf-16" to "text/plain;version=0.0.4",
+        "text/plain;charset=utf-8;charset=utf-16le" to "text/plain;charset=utf-8",
+        "text/plain;charset=ibm037,*/*;charset=utf-32;q=0.1" to "text/plain,*/*;q=0.1",
+        "text/plain;charset=\"utf-16\"" to "text/plain",
+        "text/plain;charset=" to "text/plain",
       ].forEach { (accept, expected) ->
         withClue(accept) {
           sentTo(agent, "metrics", accept) shouldBe expected

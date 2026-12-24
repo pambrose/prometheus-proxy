@@ -314,7 +314,8 @@ A client of the scrape port can:
   answered.
 - **Choose the query string.** The request's query parameters are appended to the path's `url`, after any
   it already has. Every parameter reaches the target, but for `debug` on a path with a
-  [metric filter](../configuration/agent.md#metric-filtering).
+  [metric filter](../configuration/agent.md#metric-filtering), so one that changes the target's format can get around
+  the filter.
 - **Choose the `Authorization` header.** The proxy forwards it to the agent, which sends it to the target
   ahead of any credentials in the path's `url` (see [Credentials in URLs](#credentials-in-urls)).
 - **List the paths.** With [service discovery](../service-discovery.md) enabled, its endpoint on this port

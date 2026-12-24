@@ -347,12 +347,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
   protobuf asked of a target only for a proxy that can carry it, and a filtered path's target offered only the formats
-  a filter reads, with metric names as they are or with underscores; such a body sent gzipped, byte for byte, however
-  small, filtered whether or not it was asked for, with its bytes counted and no lines, and failing the scrape when its
-  filter can't read it; a scrape's `debug` query parameter, however its name is encoded, left out of what a filtered
-  path's target is sent and the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the
-  configured URL as they came, a malformed escape treated as on an unfiltered path, and no denied family given by a
-  target that serves the Prometheus Java client's scrape handler, whatever its `debug` asks for;
+  a filter reads, in UTF-8, with metric names as they are or with underscores, and no denied family given by one that
+  answers in the charset it's asked for; such a body sent gzipped, byte for byte, however small, filtered whether or not
+  it was asked for, with its bytes counted and no lines, and failing the scrape when its filter can't read it; a
+  scrape's `debug` query parameter, however its name is encoded, left out of what a filtered path's target is sent and
+  the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the configured URL as they came, a
+  malformed escape treated as on an unfiltered path, and no denied family given by a target that serves the Prometheus
+  Java client's scrape handler, whatever its `debug` asks for;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted

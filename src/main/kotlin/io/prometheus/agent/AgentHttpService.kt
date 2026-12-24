@@ -829,7 +829,7 @@ internal class AgentHttpService(
 
     /**
      * What [accept], a scrape's `Accept` header, asks for that a path's filter can read and match: its entries for the
-     * text formats, for protobuf, and for any type, with metric names only as they are or with underscores.
+     * text formats, for protobuf, and for any type, in UTF-8, with metric names only as they are or with underscores.
      *
      * The entries to keep are named, as [textOnlyAccept]'s are, since a target asked for anything else it can write,
      * such as JSON, would answer in a body the filter lets through whole. An entry for another of protobuf's encodings
@@ -840,6 +840,9 @@ internal class AgentHttpService(
      * differ in how they read a crafted header, such as whether a quoted value hides the parameters inside it, so each
      * entry is written afresh from the parameters the formats define, never edited. One that names no escaping still
      * names none, for its target's default.
+     *
+     * Nor does a `charset` but UTF-8, the only one a filter reads text in, reach the target: Spring writes a handler's
+     * String in the charset the entry asks for, and the filter lets a body that isn't UTF-8 through whole.
      */
     internal fun filterableAccept(accept: String): String =
       entriesOf(accept) { MetricFilter.isFilterableContentType(it) || isAnyType(it) }
@@ -860,14 +863,15 @@ internal class AgentHttpService(
       val value = parameter.substringAfter('=', "").trim()
       return when {
         name == "escaping" -> "$name=${if (value == "allow-utf-8") value else "underscores"}"
+        name == "charset" -> "$name=utf-8".takeIf { value.equals("utf-8", ignoreCase = true) }
         name in ACCEPT_PARAMETERS && PLAIN_VALUE.matches(value) -> "$name=$value"
         else -> null
       }
     }
 
-    // The parameters of an Accept entry a filtered path's target is asked with, beside escaping, and what each one's
-    // value is made of, which holds no quote or separator
-    private val ACCEPT_PARAMETERS: Set<String> = ["version", "charset", "proto", "encoding", "q"]
+    // The parameters of an Accept entry a filtered path's target is asked with, beside escaping and charset, and what
+    // each one's value is made of, which holds no quote or separator
+    private val ACCEPT_PARAMETERS: Set<String> = ["version", "proto", "encoding", "q"]
     private val PLAIN_VALUE = Regex("[0-9A-Za-z._-]+")
 
     // Whether [entry], one of an Accept header's, is for any type

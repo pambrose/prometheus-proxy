@@ -63,6 +63,11 @@ All notable changes to this project are documented in this file.
   so a filter with no allow list let every family through. The agent now leaves `debug`, however its name is encoded,
   out of the query it sends a filtered path's target, and logs the URL as sent. A `debug` in the path's configured URL
   stays
+- Nor can the header's `charset` parameter. A filter reads text only as UTF-8, and lets any other body through whole, so
+  a target that answers in the charset it's asked for, as a Spring handler that returns a `String` does, gave every
+  family to a client that asked for `utf-16`, whatever the filter. The agent now passes a filtered path's target no
+  `charset` but `utf-8`. The query's other parameters still reach the target, so one that changes its format or names,
+  such as Netdata's `format` and `prefix`, still gets around a filter, as the docs now say
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

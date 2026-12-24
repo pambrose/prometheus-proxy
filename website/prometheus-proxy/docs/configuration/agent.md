@@ -523,7 +523,15 @@ A scrape can ask for two more spellings, with `dots` or `values` escaping, and `
 whose `metric_name_escaping_scheme` is `dots` or `values` gets that path's names with underscores.
 
 Nor does the agent pass a scrape's `debug` query parameter to a filtered path's target, since the Prometheus Java client
-answers `debug=prometheus-protobuf` in a format a filter can't read. A `debug` in the path's `url` stays.
+answers `debug=prometheus-protobuf` in a format a filter can't read. A `debug` in the path's `url` stays. And it asks
+such a target only for UTF-8, the one character set a filter reads, since a Spring app, for one, can answer in the
+`charset` a scrape asks for.
+
+**A target's other query parameters can get around a filter.** They reach the target, so a client of the scrape port can
+send one that changes the answer's format or its names. Netdata's `/api/v1/allmetrics?format=prometheus`, for example,
+answers a scrape that adds `format=json` in JSON, which a filter lets through whole, and one that adds `prefix=x` with
+names the rules don't match. If that matters, limit
+[who can reach the scrape port](../security/index.md#scrape-port-access).
 
 ??? info "How each line is matched"
 

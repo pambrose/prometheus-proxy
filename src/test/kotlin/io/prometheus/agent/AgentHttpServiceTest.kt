@@ -65,6 +65,7 @@ import io.prometheus.common.TestCerts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.agent.HttpClientCache.ClientKey
+import io.prometheus.grpc.copy
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.exporter.servlet.jakarta.PrometheusMetricsServlet
@@ -87,6 +88,7 @@ import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.io.File
+import java.nio.charset.Charset
 import java.util.Base64
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -851,6 +853,33 @@ class AgentHttpServiceTest : StringSpec() {
 
         filtered shouldBe "text/plain;version=1.0.0;escaping=underscores;q=0.5,*/*;escaping=allow-utf-8;q=0.1"
         unfiltered shouldBe asked
+      }
+    }
+
+    // A Spring handler that returns a String writes it in the charset of the Accept entry it answers. A filter reads
+    // text only as UTF-8: it let UTF-16 with a byte order mark through whole, allow list or not, and found no name in
+    // UTF-16 without one.
+    "a filtered path's target that answers in the charset it's asked for should give no denied family" {
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          val asked = Regex("charset=([^;,]+)").find(call.request.headers[HttpHeaders.Accept].orEmpty())
+          val charset = Charset.forName(asked?.groupValues?.get(1) ?: "UTF-8")
+          call.respondBytes("kept_metric 1\ntext_metric 2\n".toByteArray(charset), ContentType.Text.Plain)
+        }
+      }
+      serving(target) { port ->
+        val allowKept = """{ path = "allowed", metricNameAllow = ["kept_metric"], metricNameDeny = [] }"""
+        val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $allowKept")
+        val service = openService(mockAgent)
+        ["metrics", "allowed"].forEach { path ->
+          mockAgent.pathManager.registerPath(path, "http://$LOOPBACK_HOST:$port/metrics")
+          ["utf-8", "utf-16", "utf-16le", "utf-32", "ibm037"].forEach { charset ->
+            withClue("$path $charset") {
+              val request = scrapeWithQuery(path, "").copy { accept = "text/plain;version=0.0.4;charset=$charset" }
+              service.fetchScrapeUrl(request).srContentAsText shouldBe "kept_metric 1\n"
+            }
+          }
+        }
       }
     }
 
