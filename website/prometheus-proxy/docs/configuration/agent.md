@@ -550,8 +550,20 @@ A target such as Netdata reads an encoded `&` in a value as the start of another
 leaves out a parameter that holds one a scrape can't send. If a job sends a value with an `&` in it, such as a `target`
 of `http://app/?a=1&b=2`, list the name after the `&` as well: `[ "target", "b" ]`.
 
-The setting needs a metric name rule beside it, and an entry without one fails at startup. It limits the query alone: see
-[Scrape Port Access](../security/index.md#scrape-port-access) for what else a client of that port can do.
+**The list works on a path with no metric name rules too,** such as an exporter's that takes the host to probe as a
+parameter. With blackbox_exporter, for example, give the path a `url` that names the module and the target,
+`http://blackbox:9115/probe?module=http_2xx&target=https://app.example.org`, and an empty list:
+
+```hocon
+{ path: "app_probe", metricNameAllow: [], metricNameDeny: [], allowedQueryParams: [] }
+```
+
+A scrape then gets that probe and no other. Without the list, it could add `hostname`, which changes the probe's `Host`
+header, or `debug`, which shows the probe's log and settings. The path's metrics aren't filtered, and a `debug` on its
+list is sent.
+
+The list limits the query alone: see [Scrape Port Access](../security/index.md#scrape-port-access) for what else a client
+of that port can do.
 
 ??? info "How each line is matched"
 
@@ -625,13 +637,15 @@ scrape time.
 !!! tip "Confirming a filter attached"
 
     A filter whose `path` matches no registered path says nothing: it never runs. The agent's
-    registration log line for each path reports whether a filter attached:
+    registration log line for each path reports whether a filter attached, and whether its entry has
+    `allowedQueryParams`:
 
     ```text
     Registered http://app1:9090/metrics as /app1_metrics with labels {} (static) with a metric filter
+    Registered http://app2:9090/metrics as /app2_metrics with labels {} (static) with allowedQueryParams
     ```
 
-    If the line for your path does not end with `with a metric filter`, the `path` in your `filters`
+    If the line for your path has neither at its end, the `path` in your `filters`
     entry does not match the registered path. The `agent_filter_*` counters below are the other way to
     tell: they are only ever created for paths whose filter actually ran.
 

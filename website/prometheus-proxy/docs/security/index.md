@@ -324,8 +324,9 @@ For most exporters that is a read of metrics Prometheus already collects. An exp
 as a query parameter is different: blackbox_exporter's and snmp_exporter's `/probe?target=…`, for example,
 turn the query string into a choice of host, so a client of the scrape port can have the exporter probe any
 address it can reach, from inside the agent's network, and read the result. The `target` in the path's `url`
-doesn't prevent that unless the path has a [metric filter](../configuration/agent.md#filter-query-params):
-without one, the client's `target` is sent too, and which of the two an exporter uses is up to the exporter.
+doesn't prevent that by itself: the client's `target` is sent too, and which of the two an exporter uses is up to
+the exporter. An empty [`allowedQueryParams`](../configuration/agent.md#filter-query-params) for the path does, as no
+parameter of the client's is sent.
 
 To keep the port to Prometheus:
 
@@ -336,9 +337,11 @@ To keep the port to Prometheus:
   Kubernetes the scrape port stays inside the cluster unless you expose it; its `networkPolicy` value adds a
   `NetworkPolicy` that admits it only from Prometheus, not the cluster's other pods.
 - **Firewall it** so that only Prometheus can connect.
-- **Take care with exporters that take a target parameter.** Serve them only through a proxy whose scrape
-  port nothing but Prometheus can reach, and limit what the exporter can reach, with its settings or
-  the network around it, to the hosts it should probe.
+- **Take care with exporters that take a target parameter.** Give each target a path of its own, with the
+  `target` in its `url` and an empty [`allowedQueryParams`](../configuration/agent.md#filter-query-params). Where
+  Prometheus has to choose the target, serve them only through a proxy whose scrape port nothing but Prometheus can
+  reach, and limit what the exporter can reach, with its settings or the network around it, to the hosts it should
+  probe.
 
 ## Scrape Port Responses
 

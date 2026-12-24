@@ -50,10 +50,11 @@
   the URL if it takes one. The agent logs the HTTP proxy it goes through as it starts, and when it can't connect, why: a
   407 for a missing login, or a 403 for a port the HTTP proxy doesn't tunnel to. Only the connection to the Prometheus
   Proxy goes through it; the agent scrapes its targets directly.
-- **Limit the query a scrape sends to a filtered path.** Some targets take a query parameter that changes the format or
+- **Limit the query a scrape sends to a target.** Some targets take a query parameter that changes the format or
   names of their metrics, such as Netdata's `prefix`, and any client of the scrape port can add one to get around a
   metric filter. Set the filter's new `allowedQueryParams` to the only parameters a scrape may send, or to an empty list
-  for none.
+  for none. It works with no metric name rules too: for an exporter that takes the host to probe as a parameter, such as
+  blackbox_exporter, name the host in the path's `url`, and an empty list keeps a scrape from changing the probe.
 
 ### Bug Fixes
 

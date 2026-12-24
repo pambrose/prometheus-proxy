@@ -26,7 +26,8 @@ All notable changes to this project are documented in this file.
 - A metric filter can name the only query parameters a scrape may send the path's target, in `allowedQueryParams`, an
   empty list for none. A target can answer a parameter in a format, or with names, the filter's rules don't match, such
   as Netdata's `prefix`, and any client of the scrape port can send one. Without the list, any parameter still reaches
-  the target but `debug` and those the path's URL sets
+  the target but `debug` and those the path's URL sets. The list works with no metric name rules too, such as for
+  blackbox_exporter, whose URL can name the host to probe, so a scrape can't change the probe
 - The agent can reach its proxy through an HTTP proxy, for a network whose only way out is one, as an HTTP `CONNECT`
   tunnel that carries TLS too, with a login or without: `agent.proxy.httpProxy` names it, or `HTTPS_PROXY`, but for the
   hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today

@@ -1190,13 +1190,17 @@ class AgentHttpServiceTest : StringSpec() {
         val limited =
           """{ path = "limited", metricNameAllow = [], metricNameDeny = ["x"], allowedQueryParams = ["name[]"] }"""
         val none = """{ path = "none", metricNameAllow = [], metricNameDeny = ["x"], allowedQueryParams = [] }"""
-        val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $limited, $none")
+        val alone =
+          """{ path = "alone", metricNameAllow = [], metricNameDeny = [], allowedQueryParams = ["prefix"] }"""
+        val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $limited, $none, $alone")
         val service = openService(mockAgent)
         val query = "name%5B%5D=up&format=json&prefix=x&a=1%26format%3Djson"
         [
           "metrics" to "&name%5B%5D=up&prefix=x",
           "limited" to "&name%5B%5D=up",
           "none" to "",
+          // Its metrics aren't filtered
+          "alone" to "&prefix=x",
           // Every one, with the values of a name together, as the HTTP client writes them
           UNFILTERED_PATH to "&format=json&name%5B%5D=up&prefix=x&a=1%26format%3Djson",
         ].forEach { (path, sent) ->
