@@ -342,8 +342,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   it never committed, so the agent kept every chunk until it builds an in-process channel without retry (November
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
-  protobuf asked of a target only for a proxy that can carry it and a path with no filter, and such a body sent gzipped,
-  byte for byte, however small;
+  protobuf asked of a target only for a proxy that can carry it and a path with no filter, whose target is offered
+  only entries it answers in text, and such a body sent gzipped, byte for byte, however small;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted

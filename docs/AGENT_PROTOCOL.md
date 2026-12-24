@@ -144,10 +144,13 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 - Stop a scrape after the agent's own timeout, or `scrape_timeout_millis` when it's set and shorter. Past that, nobody
   is waiting.
 - `encodedQueryParams` is the scrape's query string, still encoded. Pass its `name[]` parameters on.
-- `accept` is Prometheus's `Accept` header. **Remove `application/vnd.google.protobuf` from it unless the request has
-  `protobuf` set**. Without that, the proxy handles the body as text, and a protobuf body wouldn't survive: a release
-  before native histograms never sets it, and no proxy does for a consolidated path, whose agents' bodies it joins.
-  Remove it too when the agent itself reads a path's body as text, as the JVM agent does to filter one.
+- `accept` is the scrape's `Accept` header, Prometheus's or any other client's. **Unless the request has `protobuf` set,
+  keep only its entries for `text/plain`, `application/openmetrics-text`, and `*/*`, and of those none that names
+  protobuf in a parameter**. The proxy then handles the body as text, and a protobuf body wouldn't survive: a release
+  before native histograms never sets `protobuf`, and no proxy does for a consolidated path, whose agents' bodies it
+  joins. Do the same when the agent itself reads a path's body as text, as the JVM agent does to filter one. Taking out
+  `application/vnd.google.protobuf` alone isn't enough: Spring Boot answers `application/*` in protobuf, and the
+  Prometheus Java client looks for the type anywhere in the header.
 - An embedded agent runs its host's code to collect metrics. Whatever that code does, it should fail only its scrape: a
   crash is a 503, and a call that outlasts its scrape is left behind, and not made again until it returns, or each
   scrape would add another.
@@ -240,7 +243,7 @@ or not: an embedded agent's host is waiting to exit.
 |:--------|:--------------------|:--------------|
 | Path takeover notices | `path_notices` false, and never call `readPathNoticesFromProxy` or set `reclaim` | An agent whose path another agent takes isn't told, and takes it back when it next reconnects |
 | Its dashboard on the proxy | `dashboard_relay` false, and never call the two dashboard streams | The proxy's screens page has no tab for it |
-| Native histograms | Remove protobuf from every `accept`, whatever the request's `protobuf` says | Prometheus, which reads them only in protobuf, gets the classic ones alone |
+| Native histograms | Keep only the text formats in every `accept`, whatever the request's `protobuf` says | Prometheus, which reads them only in protobuf, gets the classic ones alone |
 | Tracing | Ignore `trace_context` | The agent's part of a scrape isn't in its trace |
 | Scrape now | Ignore `dashboard_scrape` | The agent counts the dashboard's scrapes as Prometheus's |
 | Removing a path | Never call `unregisterPath` | A path goes only when the agent disconnects |

@@ -740,6 +740,18 @@ class AgentHttpServiceTest : StringSpec() {
         "text/plain"
     }
 
+    // Any client that reaches the proxy writes the header, and a target that answered it in protobuf would get past its
+    // path's filter. The Prometheus Java client looks for the type anywhere in the header, and Spring Boot answers
+    // application/* with it.
+    "textOnlyAccept should keep no entry a target could answer in anything but text" {
+      val hidden = "text/plain;a=${PrometheusProtobufWriter.CONTENT_TYPE}"
+      PrometheusProtobufWriter().accepts(hidden).shouldBeTrue()
+
+      [hidden, hidden.uppercase(), "application/*", "application/json"].forEach { entry ->
+        AgentHttpService.textOnlyAccept("$entry,*/*;q=0.1") shouldBe "*/*;q=0.1"
+      }
+    }
+
     "textOnlyAccept should leave nothing when only protobuf was accepted, and keep a text-only header" {
       AgentHttpService.textOnlyAccept("application/vnd.google.protobuf;encoding=delimited") shouldBe ""
       AgentHttpService.textOnlyAccept("text/plain;version=0.0.4") shouldBe "text/plain;version=0.0.4"
