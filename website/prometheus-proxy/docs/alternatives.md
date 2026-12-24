@@ -17,7 +17,7 @@ below say which.
 ## PushProx
 
 PushProx, a prometheus-community project that Prometheus's [guide](https://prometheus.io/docs/practices/pushing/)
-suggests for a firewall or NAT, works on the same idea: a client inside the firewall dials out to a proxy outside it,
+suggests for a firewall or NAT, works on the same idea: a client inside the firewall connects out to a proxy outside it,
 and Prometheus scrapes through the proxy. How the two do it differs in almost every respect. What this section says
 about PushProx comes from its README and source, as of its 0.2.0 release.
 
@@ -85,7 +85,7 @@ What Prometheus Proxy costs:
 
 ## Tunnels
 
-A tunnel's client also dials out from inside the network, so nothing there listens for Prometheus, but a tunnel
+A tunnel's client also connects out from inside the network, so nothing there listens for Prometheus, but a tunnel
 carries whatever traffic its rules allow, not just scrapes. Prometheus scrapes each target by a name or address the
 tunnel gives it, so its scrape configs name the targets, not proxy paths.
 
@@ -118,7 +118,7 @@ token.
 ### Self-Hosted Tunnels
 
 [frp](https://github.com/fatedier/frp), [Chisel](https://github.com/jpillora/chisel), and [inlets](https://inlets.dev/)
-need no vendor's service: the client inside dials out to a server you run outside, which exposes services the client
+need no vendor's service: the client inside connects out to a server you run outside, which exposes services the client
 can reach.
 
 - **frp**'s client, `frpc`, connects to its server, `frps`, and proxies TCP, UDP, HTTP, and HTTPS, authenticated by a
