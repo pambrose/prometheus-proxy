@@ -56,7 +56,8 @@ pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `dem
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources,
 main and test, both subprojects' included, and of the docs site's snippet files beside the test sources. An edit to
-any of them reruns `unitTest`, but not the harness specs. A spec that reads a file outside those needs it added there;
+any of them reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent`
+always runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file outside those needs it added there;
 `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
 ### Test Environment
@@ -1828,6 +1829,9 @@ These support helpers also live here (not test classes themselves):
 
 ### Unit Tests — Misc (`misc/`)
 
+- **AgentProtocolDocTest** — `docs/AGENT_PROTOCOL.md`, which an agent in another language is written from, gives the
+  causes the agent retries a refused path for (`AgentPathManager.RETRYABLE_CAUSES`), the limits every proxy has, and the
+  time the conformance suite allows a program to exit. `WebsiteConfigKeysTest` checks the settings and defaults it gives
 - **AgentSkillTest** — the plugin users' coding assistants install (`plugins/prometheus-proxy`): every fenced code
   block of its skill, at any indent, as a list item's, is the snippet section the `<!-- snippet: file:section -->`
   comment above it names, found from the docs site's snippet base paths, so it shows what the build compiles or tests;
@@ -2078,8 +2082,8 @@ These support helpers also live here (not test classes themselves):
   its subproject's section, and every support file under `src/test`, the subprojects' included, somewhere in it.
   Every `make` target it names is in the `Makefile`, or, for a demo's own (`make up`), in every demo's; every job
   `make ci` runs (`CI_JOBS`) is named here, and `make all-tests`' entry names every target it runs
-- **WebsiteConfigKeysTest** — every `proxy.` and `agent.` config key the website's pages name is in
-  `config/config.conf`, since HOCON ignores a key it doesn't know; and the default the pages' tables give for a key is
+- **WebsiteConfigKeysTest** — every `proxy.` and `agent.` config key the website's pages, or
+  `docs/AGENT_PROTOCOL.md`, name is in `config/config.conf`, since HOCON ignores a key it doesn't know; and the default the pages' tables give for a key is
   the number, boolean, or string `config/config.conf` declares, or a tscfg spec's default (`double | 1.0`), and, for a
   setting it leaves to gRPC (`long | -1`), gRPC's own: `GrpcUtil`'s server and client keepalive defaults, the server
   builder's handshake timeout, and `INT_MAX` for a limit that's off; and the two gRPC defaults `ProxyOptions` names for
@@ -2137,6 +2141,17 @@ mechanism that the standard suite cannot reach:
 - **AdminDefaultPathTest** — Admin endpoints with default paths (ping, version, health, thread dump)
 - **AdminEmptyPathTest** — Admin endpoints with empty paths (disables endpoints)
 - **AdminNonDefaultPathTest** — Admin endpoints with custom paths
+- **AgentConformanceTest** — what [`docs/AGENT_PROTOCOL.md`](AGENT_PROTOCOL.md) asks of an agent in any language, over
+  Netty, seeing the agent only as the proxy and Prometheus do. It runs the JVM's agent, which proves the suite, or, with
+  `-PconformanceAgent=<program>`, a program that wraps another, which that document describes: what the agent registers;
+  bodies of every size, byte for byte, one of them over gRPC's largest message even gzipped, so it has to come in
+  chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
+  for a consolidated path; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with
+  the agent still connected; a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping
+  an idle agent from eviction; the token, refused and then taken; TLS, a certificate for another host refused, and
+  mutual TLS; a held path retried on the same connection and a denied one tried once; consolidated agents; a prompt
+  stop, connected or not; the transport filter disabled; and, through a reverse proxy (`ReverseProxyStandIn`), streams
+  kept open by keepalives, and a reconnect when any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -2329,6 +2344,11 @@ mechanism that the standard suite cannot reach:
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
+- **AgentUnderTest** — the agent `AgentConformanceTest` runs, started from an `AgentSettings`: the JVM's, embedded, or
+  the program `-PconformanceAgent` names, whose log goes to `build/reports/conformance`. Its `stop()` fails for an agent
+  that had already ended, or a program that takes longer than `STOP_LIMIT` to exit or exits with other than 0
+- **ReverseProxyStandIn** — a gRPC relay standing in for nginx, which passes on any call without knowing its messages,
+  ends one that has been quiet for its idle timeout, and can end a method's calls and count what agents sent on them
 - **AbstractHarnessTests** — Abstract base defining the standard 9-test suite
 - **BasicHarnessTests** — Reusable test implementations (missing path, invalid path, add/remove paths, the TLS
   certificate expiry series on `/metrics`, etc.)

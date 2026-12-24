@@ -19,6 +19,11 @@ import java.util.concurrent.TimeUnit.NANOSECONDS
 class WebsiteConfigKeysTest : StringSpec() {
   private val reference by lazy { ConfigFactory.parseFile(File(REFERENCE_CONFIG)) }
 
+  // The website's pages, and the agent protocol, which gives the settings an agent has to know as the pages do
+  private val pages by lazy {
+    WebsitePages.prose + (AGENT_PROTOCOL to WebsitePages.withoutCode(File(AGENT_PROTOCOL)))
+  }
+
   // The config key an inline code span or a table cell names, if it names one, alone or with a value assigned to it.
   private fun keyNamedIn(code: String): String? = CONFIG_KEY.matchEntire(code.trim())?.groupValues?.get(1)
 
@@ -118,8 +123,11 @@ class WebsiteConfigKeysTest : StringSpec() {
   init {
     "every proxy and agent config key named on the website should be in config/config.conf" {
       val named =
-        WebsitePages.inlineCode.mapValues { (page, code) ->
-          code.mapNotNull(::keyNamedIn).filterNot { it in NOT_KEYS + NOT_KEYS_ON_PAGE[page].orEmpty() }
+        pages.mapValues { (page, prose) ->
+          WebsitePages
+            .inlineCodeIn(prose)
+            .mapNotNull(::keyNamedIn)
+            .filterNot { it in NOT_KEYS + NOT_KEYS_ON_PAGE[page].orEmpty() }
         }
       named.values.flatten().shouldNotBeEmpty()
       named
@@ -131,7 +139,7 @@ class WebsiteConfigKeysTest : StringSpec() {
     // default.
     "every proxy and agent config key default in the website's tables should be the one config/config.conf has" {
       val defaults =
-        WebsitePages.prose.mapValues { (page, prose) ->
+        pages.mapValues { (page, prose) ->
           documentedDefaults(prose).filter { (key, _) ->
             reference.hasPath(key) && key !in NOT_CONFIG_DEFAULTS_ON_PAGE[page].orEmpty()
           }
@@ -161,6 +169,7 @@ class WebsiteConfigKeysTest : StringSpec() {
 
   companion object {
     private const val REFERENCE_CONFIG = "config/config.conf"
+    private const val AGENT_PROTOCOL = "docs/AGENT_PROTOCOL.md"
 
     // A dotted proxy. or agent. path, optionally followed by "= value".
     private val CONFIG_KEY = Regex("""((?:proxy|agent)(?:\.[A-Za-z][A-Za-z0-9]*)+)(?:\s*=.*)?""")

@@ -1010,8 +1010,9 @@ internal class AgentPathManager(
 
     // The rejection causes that clear while the agent stays connected: a live agent holds the path, or fills it, and it
     // leaves eventually, or the proxy's path budget is full, and other paths go. No other cause does, including none (a
-    // proxy predating the field) and one this agent doesn't know.
-    private val RETRYABLE_CAUSES: Set<PathRejectionCause> =
+    // proxy predating the field) and one this agent doesn't know. docs/AGENT_PROTOCOL.md lists them, for an agent in
+    // another language (AgentProtocolDocTest).
+    internal val RETRYABLE_CAUSES: Set<PathRejectionCause> =
       [HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH, HELD_BY_ANOTHER_AGENT, PATH_FULL, PATH_BUDGET_FULL]
 
     // How soon after a path that's due the others are tried in its pass; see reclaimTakenOverPaths.
