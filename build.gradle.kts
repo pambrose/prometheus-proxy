@@ -397,6 +397,13 @@ fun Project.configureTesting() {
     // images Gradle can't see.
     inputs.property(harnessConfigEnv, harnessConfig.orEmpty())
 
+    // The agent AgentConformanceTest runs, a program that wraps another implementation of it, in place of the JVM's own
+    // (docs/AGENT_PROTOCOL.md): `./gradlew harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=<program>`.
+    providers.gradleProperty("conformanceAgent").orNull?.let { program ->
+      systemProperty("conformanceAgent", program)
+      inputs.file(program).withPropertyName("conformanceAgent").withPathSensitivity(PathSensitivity.NONE)
+    }
+
     // Nor does it count the files a spec opens, only the classpath, so a change that edited only a workflow, the
     // Makefile, or docs/TESTING.md passed on the result of the run before it, up to date, or from the build cache after
     // a clean. The files the specs read are inputs of the tasks that run those specs; the docs, CI, and demo files only

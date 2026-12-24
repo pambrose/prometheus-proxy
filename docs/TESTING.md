@@ -56,7 +56,8 @@ pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `dem
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources,
 main and test, both subprojects' included, and of the docs site's snippet files beside the test sources. An edit to
-any of them reruns `unitTest`, but not the harness specs. A spec that reads a file outside those needs it added there;
+any of them reruns `unitTest`, but not the harness specs. The program `-PconformanceAgent` names is an input of every
+`Test` task, so a rebuilt one reruns `AgentConformanceTest`. A spec that reads a file outside those needs it added there;
 `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
 ### Test Environment
@@ -2129,6 +2130,16 @@ mechanism that the standard suite cannot reach:
 - **AdminDefaultPathTest** — Admin endpoints with default paths (ping, version, health, thread dump)
 - **AdminEmptyPathTest** — Admin endpoints with empty paths (disables endpoints)
 - **AdminNonDefaultPathTest** — Admin endpoints with custom paths
+- **AgentConformanceTest** — what [`docs/AGENT_PROTOCOL.md`](AGENT_PROTOCOL.md) asks of an agent in any language, over
+  Netty, seeing the agent only as the proxy and Prometheus do. It runs the JVM's agent, which proves the suite, or, with
+  `-PconformanceAgent=<program>`, a program that wraps another, which that document describes: what the agent registers;
+  bodies on each side of the gzip and chunk thresholds, byte for byte, and scrapes at once each getting their own; the
+  `name[]` parameters, and an `Accept` header without protobuf; a slow path timing out alone at its scrape's deadline, a
+  failing one and one too large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over
+  and back; heartbeats alone keeping an idle agent from eviction; the token, refused and then taken; TLS, a certificate
+  for another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
+  consolidated agents; a prompt stop, connected or not; the transport filter disabled; and, through a reverse proxy
+  (`ReverseProxyStandIn`), streams kept open by keepalives, and a reconnect when any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -2321,6 +2332,11 @@ mechanism that the standard suite cannot reach:
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
+- **AgentUnderTest** — the agent `AgentConformanceTest` runs, started from an `AgentSettings`: the JVM's, embedded, or
+  the program `-PconformanceAgent` names, whose log goes to `build/reports/conformance`. Its `stop()` fails for an agent
+  that had already ended, or a program that takes over 10 seconds to exit or exits with other than 0
+- **ReverseProxyStandIn** — a gRPC relay standing in for nginx, which passes on any call without knowing its messages,
+  ends one that has been quiet for its idle timeout, and can end a method's calls or count what agents sent on them
 - **AbstractHarnessTests** — Abstract base defining the standard 9-test suite
 - **BasicHarnessTests** — Reusable test implementations (missing path, invalid path, add/remove paths, the TLS
   certificate expiry series on `/metrics`, etc.)
