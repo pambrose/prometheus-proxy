@@ -5,17 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -24,7 +21,6 @@ import (
 
 // The timings of a connection, which are the JVM agent's defaults (docs/AGENT_PROTOCOL.md).
 const (
-	unaryDeadline = 30 * time.Second
 	// How long the agent sends nothing before a heartbeat, and the most one may take.
 	heartbeatInterval = 5 * time.Second
 	// How many heartbeats in a row fail before the connection is taken for gone.
@@ -56,31 +52,24 @@ func (e *stepError) Unwrap() error { return e.err }
 
 // connection is an agent's connection to a proxy, from its first call to the end of any of its streams.
 type connection struct {
-	agent    *Agent
-	client   pb.Client
-	endpoint string
-	started  time.Time
+	agent  *Agent
+	client pb.Client
 
 	agentID   string        // The ID the proxy gave the agent, for this connection
 	keepalive time.Duration // How long a response stream may be quiet, or 0 for as long as it likes
 	served    int           // How many paths the proxy has taken
 
 	tasks     sync.WaitGroup
-	scrapes   chan scrape  // Those to run
-	responses chan answer  // Those to send whole
-	chunked   chan answer  // Those to send in chunks
-	lastSent  atomic.Int64 // When the agent last sent word the proxy counts, as a time.Duration since started
+	scrapes   chan scrape          // Those to run
+	responses chan []proto.Message // Results to send whole, each one message
+	chunked   chan []proto.Message // Results to send in chunks
+	heartbeat *time.Timer          // Fires once the agent has sent nothing the proxy counts as word from it for a while
 	refused   []*refusedPath
 }
 
 type scrape struct {
 	request *pb.ScrapeRequest
 	arrived time.Time
-}
-
-type answer struct {
-	scrapeID int64
-	result   *result
 }
 
 // refusedPath is a path the proxy refused for a cause that can clear, and when to try it again.
@@ -99,27 +88,27 @@ func (r *refusedPath) backOff() {
 	r.nextWait = min(r.nextWait*2, maxPathRetryWait)
 }
 
-func newConnection(a *Agent, conn grpc.ClientConnInterface, endpoint string) *connection {
+func newConnection(a *Agent, conn grpc.ClientConnInterface) *connection {
 	return &connection{
 		agent:     a,
 		client:    pb.NewClient(conn),
-		endpoint:  endpoint,
-		started:   time.Now(),
 		scrapes:   make(chan scrape, maxWaitingScrapes),
-		responses: make(chan answer),
-		chunked:   make(chan answer),
+		responses: make(chan []proto.Message),
+		chunked:   make(chan []proto.Message),
+		heartbeat: time.NewTimer(heartbeatInterval),
 	}
 }
 
 // run registers the agent, then answers the proxy's scrapes until a stream ends, or ctx is done. It returns whether the
 // agent had registered, and why the connection ended.
 func (c *connection) run(ctx context.Context) (registered bool, err error) {
-	if err := c.register(c.toProxy(ctx)); err != nil {
+	if err := c.register(ctx); err != nil {
 		return false, err
 	}
 	c.agent.connected.Store(true)
 	defer c.agent.connected.Store(false)
-	c.agent.log.Info("The agent is connected", "proxy", c.endpoint, "agent_id", c.agentID, "paths", c.served)
+	c.agent.config.Logger.Info("The agent is connected",
+		"proxy", c.agent.ProxyEndpoint(), "agent_id", c.agentID, "paths", c.served)
 
 	// The first task to end ends the rest, and says why
 	ctx, end := context.WithCancelCause(ctx)
@@ -131,23 +120,13 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 		"sendHeartBeat":                c.sendHeartbeats,
 		"registerPath":                 c.retryPaths,
 	} {
-		c.tasks.Go(func() { end(&stepError{step, task(c.toProxy(ctx))}) })
+		c.tasks.Go(func() { end(&stepError{step, task(ctx)}) })
 	}
-	for range c.agent.maxConcurrentScrapes {
+	for range c.agent.config.MaxConcurrentScrapes {
 		c.tasks.Go(func() { c.runScrapes(ctx) })
 	}
 	c.tasks.Wait()
 	return true, context.Cause(ctx)
-}
-
-// toProxy returns ctx for calls to the proxy, with the agent's token and none of the metadata the program put in the
-// context it gave Run. A handler is never given it, since its own calls would then send the token elsewhere.
-func (c *connection) toProxy(ctx context.Context) context.Context {
-	md := metadata.MD{}
-	if c.agent.token != "" {
-		md.Set("agent-token", c.agent.token)
-	}
-	return metadata.NewOutgoingContext(ctx, md)
 }
 
 func (c *connection) register(ctx context.Context) error {
@@ -171,10 +150,10 @@ func (c *connection) register(ctx context.Context) error {
 // connectAgent gets the agent's ID from the proxy.
 func (c *connection) connectAgent(ctx context.Context) error {
 	connect, step := c.client.ConnectAgent, "connectAgent"
-	if c.agent.transportFilterDisabled {
+	if c.agent.config.TransportFilterDisabled {
 		connect, step = c.client.ConnectAgentWithTransportFilterDisabled, "connectAgentWithTransportFilterDisabled"
 	}
-	id, err := withDeadline(ctx, unaryDeadline, connect)
+	id, err := connect(ctx)
 	if err != nil {
 		return &stepError{step, err}
 	}
@@ -186,17 +165,15 @@ func (c *connection) connectAgent(ctx context.Context) error {
 }
 
 func (c *connection) registerAgent(ctx context.Context) error {
-	answer, err := withDeadline(ctx, unaryDeadline, func(ctx context.Context) (*pb.RegisterAgentResponse, error) {
-		return c.client.RegisterAgent(ctx, &pb.RegisterAgentRequest{
-			AgentId:              c.agentID,
-			LaunchId:             c.agent.launchID,
-			AgentName:            c.agent.name,
-			HostName:             c.agent.hostName,
-			Consolidated:         c.agent.consolidated,
-			ProxyEndpoints:       c.agent.endpoints,
-			CurrentEndpointIndex: c.agent.current.Load(),
-			StreamKeepalives:     true,
-		})
+	answer, err := c.client.RegisterAgent(ctx, &pb.RegisterAgentRequest{
+		AgentId:              c.agentID,
+		LaunchId:             c.agent.launchID,
+		AgentName:            c.agent.config.Name,
+		HostName:             c.agent.hostName,
+		Consolidated:         c.agent.config.Consolidated,
+		ProxyEndpoints:       c.agent.endpoints,
+		CurrentEndpointIndex: c.agent.current.Load(),
+		StreamKeepalives:     true,
 	})
 	if err != nil {
 		return err
@@ -219,7 +196,7 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 		return nil
 	}
 	cause := answer.GetRejectionCause()
-	c.agent.log.Warn("The proxy refused a path",
+	c.agent.config.Logger.Warn("The proxy refused a path",
 		"path", path.name, "cause", cause, "reason", shown(answer.GetReason()), "retried", isRetryable(cause))
 	if isRetryable(cause) {
 		c.refused = append(c.refused, newRefusedPath(path))
@@ -228,14 +205,12 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 }
 
 func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.RegisterPathResponse, error) {
-	answer, err := withDeadline(ctx, unaryDeadline, func(ctx context.Context) (*pb.RegisterPathResponse, error) {
-		return c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
-			AgentId:    c.agentID,
-			Path:       path.name,
-			Labels:     path.labels,
-			TargetUrl:  inProcess,
-			PathSource: "STATIC",
-		})
+	answer, err := c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
+		AgentId:    c.agentID,
+		Path:       path.name,
+		Labels:     path.labels,
+		TargetUrl:  inProcess,
+		PathSource: "STATIC",
 	})
 	if err == nil {
 		c.noteSent()
@@ -283,14 +258,14 @@ func (c *connection) retryPaths(ctx context.Context) error {
 func (c *connection) retry(ctx context.Context, refused *refusedPath) (settled bool) {
 	answer, err := c.registerPath(ctx, refused.path)
 	cause := answer.GetRejectionCause()
-	log := c.agent.log.With("path", refused.path.name)
+	log := c.agent.config.Logger.With("path", refused.path.name)
 	switch {
 	case answer.GetValid():
 		log.Info("The proxy took a path it had refused")
 		return true
 	case err != nil || isRetryable(cause):
 		// A call that failed says nothing of the path, and if the connection is gone, its streams say so
-		log.Debug("A refused path isn't registered yet", "cause", cause, "error", err)
+		log.Debug("A refused path isn't registered yet", "cause", cause, "error", shown(fmt.Sprint(err)))
 		refused.backOff()
 		return false
 	default:
@@ -327,12 +302,12 @@ func (c *connection) runScrapes(ctx context.Context) {
 		select {
 		case s := <-c.scrapes:
 			r := c.agent.scrape(ctx, s.request, s.arrived)
-			answers := c.responses
+			results := c.responses
 			if r.isChunked() {
-				answers = c.chunked
+				results = c.chunked
 			}
 			select {
-			case answers <- answer{scrapeID: s.request.GetScrapeId(), result: r}:
+			case results <- r.messages(c.agentID, s.request.GetScrapeId()):
 			case <-ctx.Done():
 				return
 			}
@@ -343,31 +318,19 @@ func (c *connection) runScrapes(ctx context.Context) {
 }
 
 func (c *connection) writeResponses(ctx context.Context) error {
-	return c.write(ctx, c.client.WriteResponses, c.responses, &pb.ScrapeResponse{Keepalive: true},
-		func(a answer) iter.Seq[proto.Message] {
-			return func(yield func(proto.Message) bool) { yield(a.result.response(c.agentID, a.scrapeID)) }
-		})
+	return c.write(ctx, c.client.WriteResponses, c.responses, &pb.ScrapeResponse{Keepalive: true})
 }
 
 // Sends one result's chunks after another's, never mixed.
 func (c *connection) writeChunkedResponses(ctx context.Context) error {
-	return c.write(ctx, c.client.WriteChunkedResponses, c.chunked, &pb.ChunkedScrapeResponse{Keepalive: true},
-		func(a answer) iter.Seq[proto.Message] {
-			return func(yield func(proto.Message) bool) {
-				for chunk := range a.result.chunks(c.agentID, a.scrapeID) {
-					if !yield(chunk) {
-						return
-					}
-				}
-			}
-		})
+	return c.write(ctx, c.client.WriteChunkedResponses, c.chunked, &pb.ChunkedScrapeResponse{Keepalive: true})
 }
 
-// write sends each of answers, as messages gives it, on the stream that open opens, and keepalive whenever the stream
-// has been quiet for as long as the proxy said.
+// write sends the messages of each of results on the stream that open opens, and keepalive whenever the stream has been
+// quiet for as long as the proxy said.
 func (c *connection) write(
-	ctx context.Context, open func(context.Context) (grpc.ClientStream, error), answers <-chan answer,
-	keepalive proto.Message, messages func(answer) iter.Seq[proto.Message],
+	ctx context.Context, open func(context.Context) (grpc.ClientStream, error), results <-chan []proto.Message,
+	keepalive proto.Message,
 ) error {
 	stream, err := open(ctx)
 	if err != nil {
@@ -384,8 +347,8 @@ func (c *connection) write(
 			return streamError(err)
 		case <-c.quiet():
 			err = stream.SendMsg(keepalive)
-		case a := <-answers:
-			err = c.send(stream, messages(a))
+		case messages := <-results:
+			err = c.send(stream, messages)
 		}
 		if errors.Is(err, io.EOF) {
 			// All SendMsg says of a stream that has ended; the proxy's answer says why
@@ -406,8 +369,8 @@ func (c *connection) quiet() <-chan time.Time {
 	return time.After(c.keepalive)
 }
 
-func (c *connection) send(stream grpc.ClientStream, messages iter.Seq[proto.Message]) error {
-	for message := range messages {
+func (c *connection) send(stream grpc.ClientStream, messages []proto.Message) error {
+	for _, message := range messages {
 		if err := stream.SendMsg(message); err != nil {
 			return err
 		}
@@ -428,16 +391,12 @@ func streamError(err error) error {
 func (c *connection) sendHeartbeats(ctx context.Context) error {
 	failures := 0
 	for {
-		if wait := heartbeatInterval - (time.Since(c.started) - time.Duration(c.lastSent.Load())); wait > 0 {
-			if !sleep(ctx, wait) {
-				return ctx.Err()
-			}
-			continue
+		select {
+		case <-c.heartbeat.C:
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		c.noteSent()
-		answer, err := withDeadline(ctx, heartbeatInterval, func(ctx context.Context) (*pb.HeartBeatResponse, error) {
-			return c.client.SendHeartBeat(ctx, &pb.HeartBeatRequest{AgentId: c.agentID})
-		})
+		answer, err := c.sendHeartbeat(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -454,15 +413,16 @@ func (c *connection) sendHeartbeats(ctx context.Context) error {
 	}
 }
 
+func (c *connection) sendHeartbeat(ctx context.Context) (*pb.HeartBeatResponse, error) {
+	c.noteSent()
+	ctx, cancel := context.WithTimeout(ctx, heartbeatInterval)
+	defer cancel()
+	return c.client.SendHeartBeat(ctx, &pb.HeartBeatRequest{AgentId: c.agentID})
+}
+
 // noteSent puts off the next heartbeat, for a message the proxy counts as word from the agent. A stream's keepalive
 // isn't one.
-func (c *connection) noteSent() { c.lastSent.Store(int64(time.Since(c.started))) }
-
-func withDeadline[A any](ctx context.Context, d time.Duration, call func(context.Context) (A, error)) (A, error) {
-	ctx, cancel := context.WithTimeout(ctx, d)
-	defer cancel()
-	return call(ctx)
-}
+func (c *connection) noteSent() { c.heartbeat.Reset(heartbeatInterval) }
 
 // agentIDProblem returns why the agent can't take id as its ID, or "" when it can. The ID goes in the agent's log, and
 // in every message.

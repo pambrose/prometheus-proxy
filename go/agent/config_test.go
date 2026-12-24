@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,16 +67,11 @@ func TestNewRefusesASettingThatCannotWork(t *testing.T) {
 		"path taken twice": {func(c *Config) {
 			c.Paths = append(c.Paths, Path{Path: "/orders_metrics", Handler: http.HandlerFunc(noMetrics)})
 		}, `"orders_metrics" is given twice`},
-		"path of two segments":   {func(c *Config) { c.Paths[0].Path = "a/b" }, "one segment"},
-		"label name":             {func(c *Config) { c.Paths[0].Labels = map[string]string{"a-b": "c"} }, `label name "a-b"`},
-		"token with a line":      {func(c *Config) { c.Token = "secret\n" }, "token"},
-		"negative timeout":       {func(c *Config) { c.ScrapeTimeout = -time.Second }, "ScrapeTimeout"},
-		"negative concurrency":   {func(c *Config) { c.MaxConcurrentScrapes = -1 }, "MaxConcurrentScrapes"},
-		"authority with a break": {func(c *Config) { c.Authority = "a\nb" }, "Authority"},
-		"authority not the TLS server name": {func(c *Config) {
-			c.TLS = &tls.Config{ServerName: "one"}
-			c.Authority = "two"
-		}, "authority"},
+		"path of two segments": {func(c *Config) { c.Paths[0].Path = "a/b" }, "one segment"},
+		"label name":           {func(c *Config) { c.Paths[0].Labels = map[string]string{"a-b": "c"} }, `label name "a-b"`},
+		"token with a line":    {func(c *Config) { c.Token = "secret\n" }, "token"},
+		"negative timeout":     {func(c *Config) { c.ScrapeTimeout = -time.Second }, "ScrapeTimeout"},
+		"negative concurrency": {func(c *Config) { c.MaxConcurrentScrapes = -1 }, "MaxConcurrentScrapes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			config := validConfig()
@@ -142,11 +139,39 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, _ := os.Hostname()
-	if want := "Unnamed-" + host; a.name != want {
-		t.Errorf("got the name %q, want %q", a.name, want)
+	if want := "Unnamed-" + host; a.config.Name != want {
+		t.Errorf("got the name %q, want %q", a.config.Name, want)
 	}
-	if a.scrapeTimeout != 15*time.Second || a.maxConcurrentScrapes != 4 {
-		t.Errorf("got %v and %d scrapes at once, want 15s and 4", a.scrapeTimeout, a.maxConcurrentScrapes)
+	if a.config.ScrapeTimeout != 15*time.Second || a.config.MaxConcurrentScrapes != 4 {
+		t.Errorf("got %v and %d scrapes at once, want 15s and 4", a.config.ScrapeTimeout, a.config.MaxConcurrentScrapes)
+	}
+}
+
+// The JVM agent warns of it too.
+func TestATokenWithoutTLSIsWarnedOf(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*Config)
+		warned bool
+	}{
+		"token":         {func(c *Config) { c.Token = "secret" }, true},
+		"token and TLS": {func(c *Config) { c.Token, c.TLS = "secret", &tls.Config{MinVersion: tls.VersionTLS12} }, false},
+		"no token":      {func(*Config) {}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged bytes.Buffer
+			config := validConfig()
+			config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+			c.change(&config)
+			if _, err := New(config); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(logged.String(), "level=WARN"); got != c.warned {
+				t.Errorf("warned: %t, want %t: %s", got, c.warned, logged.String())
+			}
+			if strings.Contains(logged.String(), "secret") {
+				t.Errorf("the log has the token: %s", logged.String())
+			}
+		})
 	}
 }
 
@@ -187,12 +212,12 @@ func TestConfigFromEnv(t *testing.T) {
 				t.Fatal("it doesn't trust the certificate, and that one alone")
 			}
 			// As the JVM agent's fromEnvironment() has it, the name the docs' certificate is issued to
-			if config.Authority != "prometheus-proxy" {
-				t.Errorf("got the authority %q", config.Authority)
+			if config.TLS.ServerName != "prometheus-proxy" {
+				t.Errorf("got the server name %q", config.TLS.ServerName)
 			}
 			t.Setenv("PROMETHEUS_PROXY_AUTHORITY", "proxy.example.com")
-			if config, _ = ConfigFromEnv(); config.Authority != "proxy.example.com" {
-				t.Errorf("got the authority %q", config.Authority)
+			if config, _ = ConfigFromEnv(); config.TLS.ServerName != "proxy.example.com" {
+				t.Errorf("got the server name %q", config.TLS.ServerName)
 			}
 		})
 	}
@@ -205,7 +230,7 @@ func TestConfigFromEnvWithNothingSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Proxies) != 0 || config.Token != "" || config.TLS != nil || config.Authority != "" {
+	if len(config.Proxies) != 0 || config.Token != "" || config.TLS != nil {
 		t.Errorf("got %+v, want nothing set", config)
 	}
 }

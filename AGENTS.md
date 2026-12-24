@@ -161,11 +161,11 @@ out. Its rules:
 - The module depends on gRPC and protobuf alone, so `examples/`, which use the Prometheus client, are a module of their
   own.
 - Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
-  since the bare names would panic as a program starts that links others of the same name. That changes the service's
-  path, so `client.go` makes the calls by hand. A change to `proxy_service.proto` needs `make go-proto`, or `make
-  go-check` fails.
-- Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The token goes only in the contexts
-  `toProxy` makes, never a handler's, whose own gRPC calls would send it elsewhere.
+  and `client.go` makes the calls by hand; `generate.sh` says why. A change to `proxy_service.proto` needs `make
+  go-proto`, or `make go-check` fails.
+- Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
+  token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
+  elsewhere.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one.
 
 `make go-check` runs its checks and tests, which run the agent at its real timings on a fake clock (`testing/synctest`),

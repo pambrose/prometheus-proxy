@@ -30,7 +30,6 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
-import io.prometheus.common.Exposition.PROTOBUF_MEDIA_TYPE
 import io.prometheus.common.Exposition.isProtobufContentType
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.LOOPBACK_HOST
@@ -49,12 +48,14 @@ import io.prometheus.common.runEachOrThrow
 import io.prometheus.harness.support.AgentEndedException
 import io.prometheus.harness.support.AgentSettings
 import io.prometheus.harness.support.AgentUnderTest
+import io.prometheus.harness.support.AgentUnderTest.Companion.leavesOutProtobuf
 import io.prometheus.harness.support.ReverseProxyStandIn
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.ProxyServiceImpl
 import io.prometheus.proxy.RemovalReason
@@ -155,8 +156,8 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
-    // The proxy carries a protobuf body, which no text can hold, as the bytes it is. An agent may leave protobuf out,
-    // and then asks every path for text, which these two answer with nothing.
+    // The proxy carries a protobuf body, which no text can hold, as the bytes it is. An agent that leaves protobuf out
+    // asks every path for text, which these two answer with nothing.
     "a protobuf body of any size should arrive byte for byte, from an agent that asks for one" {
       conformance {
         val bodies = mapOf("a_little" to Random(1).nextBytes(20), "a_lot" to Random(2).nextBytes(100_000))
@@ -168,8 +169,8 @@ class AgentConformanceTest : StringSpec() {
           withClue(path) {
             val response = scrape(path, PROTOBUF_ACCEPT)
             response.status shouldBe HttpStatusCode.OK
-            val isProtobuf = isProtobufContentType(response.headers[HttpHeaders.ContentType].orEmpty())
-            response.bodyAsBytes().contentEquals(if (isProtobuf) body else ByteArray(0)) shouldBe true
+            isProtobufContentType(response.headers[HttpHeaders.ContentType].orEmpty()) shouldBe !leavesOutProtobuf
+            response.bodyAsBytes().contentEquals(if (leavesOutProtobuf) ByteArray(0) else body) shouldBe true
             scrape(path).bodyAsText() shouldBe ""
           }
         }
@@ -520,8 +521,7 @@ class AgentConformanceTest : StringSpec() {
     private const val DENIED = "a_metrics"
     private const val TEXT_ACCEPT = "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3"
 
-    private const val PROTOBUF_ACCEPT =
-      "$PROTOBUF_MEDIA_TYPE;proto=io.prometheus.client.MetricFamily;q=0.6,$TEXT_ACCEPT"
+    private const val PROTOBUF_ACCEPT = "${PrometheusProtobufWriter.CONTENT_TYPE};q=0.6,$TEXT_ACCEPT"
 
     private val SERVER_TLS =
       arrayOf(

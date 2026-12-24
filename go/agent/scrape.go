@@ -52,7 +52,7 @@ func (a *Agent) scrape(ctx context.Context, request *pb.ScrapeRequest, arrived t
 	}
 	// One the connection's end stopped is answered to nobody
 	if !r.succeeded() && ctx.Err() == nil {
-		a.log.Warn("A scrape failed", "path", shown(request.GetPath()), "status", r.status, "reason", r.reason)
+		a.config.Logger.Warn("A scrape failed", "path", shown(request.GetPath()), "status", r.status, "reason", r.reason)
 	}
 	return r
 }
@@ -69,7 +69,7 @@ func (a *Agent) servedPath(name string) *servedPath {
 func (a *Agent) runScrape(
 	ctx context.Context, path *servedPath, request *pb.ScrapeRequest, arrived time.Time,
 ) *result {
-	timeout := a.scrapeTimeout
+	timeout := a.config.ScrapeTimeout
 	// Compared in milliseconds, since a Duration can't hold every number of them
 	if millis := request.GetScrapeTimeoutMillis(); millis > 0 && millis < timeout.Milliseconds() {
 		timeout = time.Duration(millis) * time.Millisecond
@@ -78,7 +78,7 @@ func (a *Agent) runScrape(
 	defer cancel()
 
 	answer := &answerWriter{ctx: ctx, header: http.Header{}}
-	err := path.call(answer, handlerRequest(ctx, path, request, timeout), a.log)
+	err := path.call(answer, handlerRequest(ctx, path, request, timeout), a.config.Logger)
 	switch {
 	// First, as a handler left behind may still be writing its answer
 	case ctx.Err() != nil:

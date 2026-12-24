@@ -5,6 +5,7 @@ import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.MetricsSource
 import io.prometheus.agent.embeddedAgent
 import io.prometheus.common.Exposition.PROTOBUF_MEDIA_TYPE
+import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -77,6 +78,12 @@ internal abstract class AgentUnderTest {
   companion object {
     // Set from the conformanceAgent Gradle property (build.gradle.kts)
     private val program: String? = System.getProperty("conformanceAgent")?.ifBlank { null }
+
+    /** Whether the program leaves protobuf out, as an agent may, which `-PconformanceLeavesOut=protobuf` says. */
+    val leavesOutProtobuf: Boolean =
+      System.getProperty("conformanceLeavesOut")?.also {
+        require(it == "protobuf") { "conformanceLeavesOut is $it, and an agent can leave out only protobuf" }
+      } != null
 
     fun start(settings: AgentSettings): AgentUnderTest =
       if (program == null) JvmAgent(settings) else ExternalAgent(program, settings)
@@ -153,9 +160,12 @@ private class JvmAgent(
 
   private fun protobufSource(body: ByteArray) =
     MetricsSource { accept, _, out ->
-      val asked = PROTOBUF_MEDIA_TYPE in accept
-      if (asked) out.write(body)
-      if (asked) "$PROTOBUF_MEDIA_TYPE; proto=io.prometheus.client.MetricFamily; encoding=delimited" else ""
+      if (PROTOBUF_MEDIA_TYPE in accept) {
+        out.write(body)
+        PrometheusProtobufWriter.CONTENT_TYPE
+      } else {
+        ""
+      }
     }
 
   companion object {

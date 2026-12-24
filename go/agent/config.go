@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -29,7 +30,7 @@ const (
 
 // The name a proxy's certificate is checked for when PROMETHEUS_PROXY_AUTHORITY doesn't give one, as the JVM agent's
 // fromEnvironment() has it.
-const defaultAuthority = "prometheus-proxy"
+const defaultServerName = "prometheus-proxy"
 
 // Config is an agent's settings. Proxies and Paths are required.
 type Config struct {
@@ -48,12 +49,10 @@ type Config struct {
 	// Token is the agent's token, for a proxy that asks for one. Without TLS, it crosses the network as it is.
 	Token string
 
-	// TLS is how to connect with TLS, and with a client certificate if it has one. Without it, the agent connects in
-	// plaintext.
+	// TLS is how to connect with TLS, and with a client certificate if it has one. Its ServerName is the name to check
+	// the proxy's certificate for, when that isn't the host the agent connects to. Without TLS, the agent connects in
+	// plaintext, even to a proxy given with https://.
 	TLS *tls.Config
-
-	// Authority is the name to check the proxy's certificate for, when that isn't the host the agent connects to.
-	Authority string
 
 	// Consolidated lets other agents that set it too serve the same paths, and the proxy joins their metrics.
 	Consolidated bool
@@ -94,7 +93,7 @@ type Path struct {
 //   - PROMETHEUS_PROXY sets Proxies, separated by commas.
 //   - PROMETHEUS_AGENT_TOKEN sets Token.
 //   - PROMETHEUS_PROXY_CERT, a certificate to trust, as PEM or its base64, sets TLS, with
-//     PROMETHEUS_PROXY_AUTHORITY as Authority, or "prometheus-proxy" without one.
+//     PROMETHEUS_PROXY_AUTHORITY as its ServerName, or "prometheus-proxy" without one.
 //
 // These are the variables, with the meanings, that the JVM agent's fromEnvironment() reads. One that isn't set, or is
 // blank, leaves its field empty, so a program that is meant to run without a proxy can look for one in Proxies.
@@ -108,11 +107,8 @@ func ConfigFromEnv() (Config, error) {
 		if !ok {
 			return Config{}, errors.New("agent: PROMETHEUS_PROXY_CERT holds no certificate, as PEM or its base64")
 		}
-		config.TLS = &tls.Config{RootCAs: trusted, MinVersion: tls.VersionTLS12}
-		config.Authority = strings.TrimSpace(os.Getenv("PROMETHEUS_PROXY_AUTHORITY"))
-		if config.Authority == "" {
-			config.Authority = defaultAuthority
-		}
+		serverName := cmp.Or(strings.TrimSpace(os.Getenv("PROMETHEUS_PROXY_AUTHORITY")), defaultServerName)
+		config.TLS = &tls.Config{RootCAs: trusted, ServerName: serverName, MinVersion: tls.VersionTLS12}
 	}
 	return config, nil
 }

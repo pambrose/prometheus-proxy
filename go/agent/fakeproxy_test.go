@@ -37,7 +37,7 @@ type fakeNet struct {
 	mu        sync.Mutex
 	started   time.Time
 	listeners map[string]*bufconn.Listener
-	dials     []call
+	dials     int
 }
 
 func newFakeNet() *fakeNet {
@@ -46,7 +46,7 @@ func newFakeNet() *fakeNet {
 
 func (n *fakeNet) dial(ctx context.Context, address string) (net.Conn, error) {
 	n.mu.Lock()
-	n.dials = append(n.dials, call{name: address, at: time.Since(n.started)})
+	n.dials++
 	listener := n.listeners[address]
 	n.mu.Unlock()
 	if listener == nil {
@@ -60,7 +60,7 @@ func (n *fakeNet) dialed() int {
 	synctest.Wait()
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return len(n.dials)
+	return n.dials
 }
 
 // elapse lets d pass, and then everything due by the end of it happen.
@@ -69,13 +69,11 @@ func elapse(d time.Duration) {
 	synctest.Wait()
 }
 
-// call is a call an agent made, or an address it dialed, and when.
+// call is a call an agent made, and when.
 type call struct {
-	name    string
-	at      time.Duration
-	token   string
-	message proto.Message
-
+	name     string
+	at       time.Duration
+	message  proto.Message
 	metadata metadata.MD
 }
 
@@ -120,14 +118,8 @@ func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
 	network.listeners[address] = listener
 	network.mu.Unlock()
 	go func() { _ = p.server.Serve(listener) }()
+	t.Cleanup(p.server.Stop)
 	return p
-}
-
-func (p *fakeProxy) stop(address string) {
-	p.net.mu.Lock()
-	delete(p.net.listeners, address)
-	p.net.mu.Unlock()
-	p.server.Stop()
 }
 
 func (p *fakeProxy) change(change func()) {
@@ -138,13 +130,9 @@ func (p *fakeProxy) change(change func()) {
 
 func (p *fakeProxy) keep(ctx context.Context, name string, message proto.Message) {
 	incoming, _ := metadata.FromIncomingContext(ctx)
-	token := ""
-	if tokens := incoming.Get("agent-token"); len(tokens) > 0 {
-		token = tokens[0]
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.calls = append(p.calls, call{name: name, at: time.Since(p.net.started), token: token, message: message, metadata: incoming})
+	p.calls = append(p.calls, call{name: name, at: time.Since(p.net.started), message: message, metadata: incoming})
 }
 
 // seen returns the calls of a method, and the messages of a stream, that the proxy has got.
@@ -253,10 +241,13 @@ var fakeService = grpc.ServiceDesc{
 		}),
 		unary(registerPath, func(p *fakeProxy, _ context.Context, r *pb.RegisterPathRequest) (proto.Message, error) {
 			p.mu.Lock()
-			defer p.mu.Unlock()
-			if err := p.pathError(r.GetPath()); err != nil {
+			pathError := p.pathError
+			p.mu.Unlock()
+			if err := pathError(r.GetPath()); err != nil {
 				return nil, err
 			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
 			cause := p.pathCause(r.GetPath())
 			accepted := cause == pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED
 			return &pb.RegisterPathResponse{Valid: accepted, RejectionCause: cause}, nil

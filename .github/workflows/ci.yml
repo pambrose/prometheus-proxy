@@ -212,8 +212,7 @@ jobs:
       - name: Build the docs site
         run: make build-site
 
-  # Checks the Go agent (go/), a module of its own (make go-check: its format, vet, its tests with the race detector, and
-  # that its generated messages are those of the proxy's proto), then runs the agent conformance suite with it against
+  # Checks the Go agent (go/), a module of its own (make go-check), then runs the agent conformance suite with it against
   # this commit's proxy (make go-conformance). The build job runs that suite with the JVM's agent, so only this one sees
   # a change to the proxy that breaks the Go agent alone.
   go:

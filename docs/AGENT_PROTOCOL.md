@@ -261,7 +261,8 @@ agent unless it's given a program that wraps another:
 ./gradlew harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=path/to/program
 ```
 
-It waits long enough for an agent with the JVM agent's default timings, so the program needs no settings for them.
+It waits long enough for an agent with the JVM agent's default timings, so the program needs no settings for them. For
+an agent that leaves out native histograms, add `-PconformanceLeavesOut=protobuf`, or the suite's protobuf case fails.
 
 ### The Program
 

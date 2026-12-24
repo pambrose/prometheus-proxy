@@ -16,6 +16,9 @@ import (
 // AgentIDHeader is the response header of ConnectAgent that holds the agent's ID.
 const AgentIDHeader = "agent-id"
 
+// AgentTokenHeader is the request header of every call that holds the agent's token, when it has one.
+const AgentTokenHeader = "agent-token"
+
 // ServiceName is the name the proxy serves its calls under: the proto's service, which is in no package.
 const ServiceName = "ProxyService"
 

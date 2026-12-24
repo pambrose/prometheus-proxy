@@ -10,8 +10,9 @@ exclude_paths:
   - "go/internal/pb/proxy_service.pb.go"
 
 engines:
-  # Kotest specs repeat their setup by design, so duplication is measured on main code only.
+  # Tests repeat their setup by design, so duplication is measured on main code only. Go's sit beside the code.
   # Test code is still analyzed for issues and complexity.
   duplication:
     exclude_paths:
       - "src/test/**"
+      - "go/**/*_test.go"

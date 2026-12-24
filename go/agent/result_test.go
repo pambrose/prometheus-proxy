@@ -34,11 +34,8 @@ func unzipped(t *testing.T, zipped []byte) []byte {
 
 // Bytes gzip can't make smaller
 func randomBytes(size int) []byte {
-	random := rand.New(rand.NewPCG(1, 2))
 	body := make([]byte, size)
-	for i := range body {
-		body[i] = byte(random.UintN(256))
-	}
+	_, _ = rand.NewChaCha8([32]byte{}).Read(body)
 	return body
 }
 
@@ -94,8 +91,8 @@ func TestChunks(t *testing.T) {
 	body := randomBytes(3*chunkSize + 1000)
 	r := newResult(200, textFormat, body)
 	var messages []*pb.ChunkedScrapeResponse
-	for message := range r.chunks("7", 42) {
-		messages = append(messages, message)
+	for _, message := range r.chunks("7", 42) {
+		messages = append(messages, message.(*pb.ChunkedScrapeResponse))
 	}
 
 	header := messages[0].GetHeader()

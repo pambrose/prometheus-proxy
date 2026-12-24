@@ -382,12 +382,15 @@ _protoc:
 		[ -n "$(PROTOC_SHA256_$(PROTOC_PLATFORM))" ] \
 			|| { echo "Error: no protoc is pinned for $(PROTOC_PLATFORM); see PROTOC_VERSION in the Makefile" >&2; exit 1; }; \
 		echo "Downloading protoc $(PROTOC_VERSION) to $(PROTOC_DIR)"; \
-		mkdir -p $(PROTOC_DIR); \
-		curl -fsSL -o $(PROTOC_DIR)/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(PROTOC_PLATFORM).zip; \
-		echo "$(PROTOC_SHA256_$(PROTOC_PLATFORM))  $(PROTOC_DIR)/protoc.zip" | shasum -a 256 -c - >/dev/null \
-			|| { rm -f $(PROTOC_DIR)/protoc.zip; echo "Error: protoc's checksum isn't the one pinned" >&2; exit 1; }; \
-		unzip -q -o $(PROTOC_DIR)/protoc.zip -d $(PROTOC_DIR); \
-		rm $(PROTOC_DIR)/protoc.zip; \
+		rm -rf $(PROTOC_DIR).tmp; \
+		mkdir -p $(PROTOC_DIR).tmp; \
+		curl -fsSL -o $(PROTOC_DIR).tmp/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(PROTOC_PLATFORM).zip; \
+		echo "$(PROTOC_SHA256_$(PROTOC_PLATFORM))  $(PROTOC_DIR).tmp/protoc.zip" | shasum -a 256 -c - >/dev/null \
+			|| { rm -rf $(PROTOC_DIR).tmp; echo "Error: protoc's checksum isn't the one pinned" >&2; exit 1; }; \
+		unzip -q $(PROTOC_DIR).tmp/protoc.zip -d $(PROTOC_DIR).tmp; \
+		rm $(PROTOC_DIR).tmp/protoc.zip; \
+		rm -rf $(PROTOC_DIR); \
+		mv $(PROTOC_DIR).tmp $(PROTOC_DIR); \
 	fi
 
 _go:

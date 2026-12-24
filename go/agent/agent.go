@@ -16,6 +16,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -30,30 +31,29 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/pambrose/prometheus-proxy/go/internal/pb"
 )
 
 const (
 	// The least time from one attempt to connect to the next.
 	reconnectPause = 3 * time.Second
+	// The most a call to the proxy may take, but for the streams.
+	unaryDeadline = 30 * time.Second
 	// How long a failure that repeats is logged only at DEBUG after a warning of it.
 	warningInterval = 10 * time.Minute
 )
 
 // Agent connects to a proxy, and answers the scrapes the proxy sends it with its paths' handlers.
 type Agent struct {
-	name                    string
-	hostName                string
-	launchID                string
-	endpoints               []string
-	paths                   []*servedPath
-	token                   string
-	consolidated            bool
-	transportFilterDisabled bool
-	scrapeTimeout           time.Duration
-	maxConcurrentScrapes    int
-	dialOptions             []grpc.DialOption
-	log                     *slog.Logger
+	config      Config // With its defaults filled in
+	hostName    string
+	launchID    string
+	endpoints   []string
+	paths       []*servedPath
+	dialOptions []grpc.DialOption
 
 	running   atomic.Bool
 	connected atomic.Bool
@@ -67,45 +67,28 @@ func New(config Config) (*Agent, error) {
 	if err != nil {
 		hostName = "unknown"
 	}
-	a := &Agent{
-		name:                    config.Name,
-		hostName:                hostName,
-		launchID:                rand.Text(),
-		token:                   config.Token,
-		consolidated:            config.Consolidated,
-		transportFilterDisabled: config.TransportFilterDisabled,
-		scrapeTimeout:           config.ScrapeTimeout,
-		maxConcurrentScrapes:    config.MaxConcurrentScrapes,
-		dialOptions:             dialOptions(config),
-		log:                     config.Logger,
-	}
-	if a.name == "" {
-		a.name = "Unnamed-" + hostName
+	if config.Name == "" {
+		config.Name = "Unnamed-" + hostName
 	}
 	// Neither has to be UTF-8, which a message's strings do
-	a.name, a.hostName = strings.ToValidUTF8(a.name, "?"), strings.ToValidUTF8(a.hostName, "?")
-	if a.scrapeTimeout == 0 {
-		a.scrapeTimeout = defaultScrapeTimeout
-	}
-	if a.maxConcurrentScrapes == 0 {
-		a.maxConcurrentScrapes = defaultMaxConcurrentScrapes
-	}
-	if a.log == nil {
-		a.log = slog.Default()
-	}
-	if err := errors.Join(a.checkSettings(config), a.addEndpoints(config.Proxies), a.addPaths(config.Paths)); err != nil {
+	config.Name, hostName = strings.ToValidUTF8(config.Name, "?"), strings.ToValidUTF8(hostName, "?")
+	config.ScrapeTimeout = cmp.Or(config.ScrapeTimeout, defaultScrapeTimeout)
+	config.MaxConcurrentScrapes = cmp.Or(config.MaxConcurrentScrapes, defaultMaxConcurrentScrapes)
+	config.Logger = cmp.Or(config.Logger, slog.Default())
+	a := &Agent{config: config, hostName: hostName, launchID: rand.Text(), dialOptions: dialOptions(config)}
+	if err := errors.Join(checkSettings(config), a.addEndpoints(config.Proxies), a.addPaths(config.Paths)); err != nil {
 		return nil, fmt.Errorf("agent: %w", err)
+	}
+	if config.Token != "" && config.TLS == nil {
+		config.Logger.Warn("The agent has a token but not TLS, so anyone who can see its traffic can read the token")
 	}
 	return a, nil
 }
 
-func (a *Agent) checkSettings(config Config) error {
+func checkSettings(config Config) error {
 	var problems []error
 	if !isHeaderValue(config.Token) {
 		problems = append(problems, errors.New("the token has a character a header can't"))
-	}
-	if !isHeaderValue(config.Authority) || strings.ContainsAny(config.Authority, " /") {
-		problems = append(problems, fmt.Errorf("the Authority %q isn't a host name", config.Authority))
 	}
 	if config.ScrapeTimeout < 0 {
 		problems = append(problems, fmt.Errorf("ScrapeTimeout is negative: %v", config.ScrapeTimeout))
@@ -123,14 +106,6 @@ func (a *Agent) addEndpoints(proxies []string) error {
 	var problems []error
 	for _, proxy := range proxies {
 		endpoint, err := parseEndpoint(proxy)
-		if err == nil {
-			// Connects to nothing, but refuses settings that contradict each other, such as an authority that isn't the
-			// TLS server name
-			var conn *grpc.ClientConn
-			if conn, err = a.dial(endpoint); err == nil {
-				err = conn.Close()
-			}
-		}
 		if err != nil {
 			problems = append(problems, err)
 		}
@@ -171,16 +146,36 @@ func dialOptions(config Config) []grpc.DialOption {
 	if config.TLS != nil {
 		transport = credentials.NewTLS(config.TLS)
 	}
-	// The proxy publishes no service config, so gRPC needn't look in DNS for one
-	options := []grpc.DialOption{grpc.WithTransportCredentials(transport), grpc.WithDisableServiceConfig()}
-	if config.Authority != "" {
-		options = append(options, grpc.WithAuthority(config.Authority))
+	return []grpc.DialOption{
+		grpc.WithTransportCredentials(transport),
+		// The proxy publishes no service config, so gRPC needn't look in DNS for one
+		grpc.WithDisableServiceConfig(),
+		grpc.WithUnaryInterceptor(func(
+			ctx context.Context, method string, request, answer any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker,
+			options ...grpc.CallOption,
+		) error {
+			ctx, cancel := context.WithTimeout(toProxy(ctx, config.Token), unaryDeadline)
+			defer cancel()
+			return invoke(ctx, method, request, answer, conn, options...)
+		}),
+		grpc.WithStreamInterceptor(func(
+			ctx context.Context, stream *grpc.StreamDesc, conn *grpc.ClientConn, method string, open grpc.Streamer,
+			options ...grpc.CallOption,
+		) (grpc.ClientStream, error) {
+			return open(toProxy(ctx, config.Token), stream, conn, method, options...)
+		}),
 	}
-	return options
 }
 
-func (a *Agent) dial(endpoint string) (*grpc.ClientConn, error) {
-	return grpc.NewClient("dns:///"+endpoint, a.dialOptions...)
+// toProxy returns ctx for a call to the proxy, with the agent's token and none of the metadata the program put in the
+// context it gave Run. Only the channel's interceptors use it: a handler gets its request's context from Run's, and
+// with the token in that one, the handler's own gRPC calls would send it elsewhere.
+func toProxy(ctx context.Context, token string) context.Context {
+	md := metadata.MD{}
+	if token != "" {
+		md.Set(pb.AgentTokenHeader, token)
+	}
+	return metadata.NewOutgoingContext(ctx, md)
 }
 
 // Run connects the agent to a proxy and answers the proxy's scrapes until ctx is done, then disconnects and returns nil.
@@ -193,7 +188,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		return errors.New("agent: the agent is already running")
 	}
 	defer a.running.Store(false)
-	defer a.log.Info("The agent stopped")
+	defer a.config.Logger.Info("The agent stopped")
 
 	a.current.Store(0)
 	warnings := map[warning]time.Time{}
@@ -227,12 +222,12 @@ func (a *Agent) ProxyEndpoint() string { return a.endpoints[a.current.Load()] }
 // registered. The connection isn't kept for the next attempt: gRPC would dial again only after a backoff, which grows to
 // 2 minutes.
 func (a *Agent) connect(ctx context.Context, endpoint string) (registered bool, err error) {
-	conn, err := a.dial(endpoint)
+	conn, err := grpc.NewClient("dns:///"+endpoint, a.dialOptions...)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = conn.Close() }()
-	return newConnection(a, conn, endpoint).run(ctx)
+	return newConnection(a, conn).run(ctx)
 }
 
 // warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.
@@ -243,15 +238,15 @@ type warning struct {
 
 func (a *Agent) logFailure(warnings map[warning]time.Time, endpoint string, err error) {
 	failure := warning{endpoint: endpoint, code: status.Code(err)}
-	if step := (*stepError)(nil); errors.As(err, &step) {
-		failure.step, failure.code = step.step, status.Code(step.err)
+	if step, ok := errors.AsType[*stepError](err); ok {
+		failure.step = step.step
 	}
 	level := slog.LevelDebug
 	if last, warned := warnings[failure]; !warned || time.Since(last) >= warningInterval {
 		level = slog.LevelWarn
 		warnings[failure] = time.Now()
 	}
-	a.log.Log(context.Background(), level, "The agent isn't connected to its proxy, and tries again",
+	a.config.Logger.Log(context.Background(), level, "The agent isn't connected to its proxy, and tries again",
 		"proxy", endpoint, "error", shown(err.Error()))
 }
 

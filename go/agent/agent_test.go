@@ -38,6 +38,19 @@ type running struct {
 	ended  chan error
 }
 
+type dialer func(ctx context.Context, address string) (net.Conn, error)
+
+// newAgent returns an agent that dials with dial, not the network.
+func newAgent(t *testing.T, config Config, dial dialer) *Agent {
+	t.Helper()
+	a, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.dialOptions = append(a.dialOptions, grpc.WithContextDialer(dial))
+	return a
+}
+
 // start runs an agent on network, serving "up" at the path "metrics" unless change says otherwise.
 func start(t *testing.T, network *fakeNet, change func(*Config)) *running {
 	t.Helper()
@@ -51,11 +64,7 @@ func start(t *testing.T, network *fakeNet, change func(*Config)) *running {
 	if change != nil {
 		change(&config)
 	}
-	a, err := New(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.dialOptions = append(a.dialOptions, grpc.WithContextDialer(network.dial))
+	a := newAgent(t, config, network.dial)
 	ctx, cancel := context.WithCancel(t.Context())
 	r := &running{Agent: a, t: t, net: network, logged: logged, cancel: cancel, ended: make(chan error, 1)}
 	go func() { r.ended <- a.Run(ctx) }()
@@ -94,7 +103,6 @@ func onNetwork(t *testing.T, test func(t *testing.T, network *fakeNet, proxy *fa
 	synctest.Test(t, func(t *testing.T) {
 		network := newFakeNet()
 		proxy := startFakeProxy(t, network, firstProxy)
-		defer proxy.stop(firstProxy)
 		test(t, network, proxy)
 	})
 }
@@ -144,8 +152,8 @@ func TestTheAgentSaysWhoItIs(t *testing.T) {
 		elapse(6 * second)
 		for _, name := range []string{connectAgent, registerAgent, registerPath, readRequests, sendHeartBeat} {
 			for _, c := range proxy.seen(name) {
-				if c.token != "secret" {
-					t.Errorf("%s has the token %q", name, c.token)
+				if got := c.metadata.Get(pb.AgentTokenHeader); !slices.Equal(got, []string{"secret"}) {
+					t.Errorf("%s has the token %q", name, got)
 				}
 			}
 		}
@@ -249,16 +257,12 @@ func TestTheTokenGoesOnlyToTheProxy(t *testing.T) {
 		type key struct{}
 		var sent metadata.MD
 		var value any
-		a, err := New(Config{Token: "secret", Proxies: []string{firstProxy}, Paths: []Path{{
+		a := newAgent(t, Config{Token: "secret", Proxies: []string{firstProxy}, Paths: []Path{{
 			Path: "metrics", Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				sent, _ = metadata.FromOutgoingContext(r.Context())
 				value = r.Context().Value(key{})
 			}),
-		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.dialOptions = append(a.dialOptions, grpc.WithContextDialer(network.dial))
+		}}}, network.dial)
 		ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), key{}, "the program's"), second)
 		defer cancel()
 		ctx = metadata.AppendToOutgoingContext(ctx, "agent-token", "the program's", "authorization", "the program's")
@@ -269,11 +273,12 @@ func TestTheTokenGoesOnlyToTheProxy(t *testing.T) {
 		if value != "the program's" {
 			t.Errorf("the handler's context isn't Run's: %v", value)
 		}
-		if got := sent.Get("agent-token"); slices.Contains(got, "secret") {
+		if got := sent.Get(pb.AgentTokenHeader); slices.Contains(got, "secret") {
 			t.Errorf("a call the handler makes would send %v", got)
 		}
-		if got := proxy.seen(registerAgent)[0]; got.token != "secret" || len(got.metadata.Get("authorization")) != 0 {
-			t.Errorf("the proxy got the token %q, and %v", got.token, got.metadata)
+		if got := proxy.seen(registerAgent)[0]; !slices.Equal(got.metadata.Get(pb.AgentTokenHeader), []string{"secret"}) ||
+			len(got.metadata.Get("authorization")) != 0 {
+			t.Errorf("the proxy got %v", got.metadata)
 		}
 	})
 }
@@ -493,8 +498,7 @@ func TestTheAgentTriesEveryThreeSecondsForAsLongAsItTakes(t *testing.T) {
 		if got, want := network.dialed(), 60*60/3+1; got != want {
 			t.Errorf("dialed %d times in an hour, want %d", got, want)
 		}
-		proxy := startFakeProxy(t, network, firstProxy)
-		defer proxy.stop(firstProxy)
+		startFakeProxy(t, network, firstProxy)
 		defer a.stop()
 		elapse(3 * second)
 		if !a.Connected() {
@@ -520,8 +524,6 @@ func TestFailover(t *testing.T) {
 		network := newFakeNet()
 		// The first is down, and the second refuses the agent
 		backup, third := startFakeProxy(t, network, secondProxy), startFakeProxy(t, network, thirdProxy)
-		defer backup.stop(secondProxy)
-		defer third.stop(thirdProxy)
 		backup.refusal = "not welcome"
 		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy, thirdProxy} })
 		defer a.stop()
@@ -545,14 +547,11 @@ func TestADroppedConnectionGoesBackToTheFirstProxy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		network := newFakeNet()
 		backup, third := startFakeProxy(t, network, secondProxy), startFakeProxy(t, network, thirdProxy)
-		defer backup.stop(secondProxy)
-		defer third.stop(thirdProxy)
 		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy, thirdProxy} })
 		defer a.stop()
 		elapse(3 * second)
 
 		first := startFakeProxy(t, network, firstProxy)
-		defer first.stop(firstProxy)
 		elapse(time.Minute)
 		if len(first.seen(connectAgent)) != 0 || a.ProxyEndpoint() != secondProxy {
 			t.Errorf("connected to %s, want the second, for as long as it works", a.ProxyEndpoint())
@@ -564,7 +563,7 @@ func TestADroppedConnectionGoesBackToTheFirstProxy(t *testing.T) {
 	})
 }
 
-// retryable are the causes docs/AGENT_PROTOCOL.md says to retry, and AgentProtocolDocTest checks against the JVM agent's.
+// retryable are the causes docs/AGENT_PROTOCOL.md says to retry, to which AgentProtocolDocTest holds isRetryable.
 var retryable = []pb.PathRejectionCause{
 	pb.PathRejectionCause_HELD_BY_ANOTHER_IDENTITY, pb.PathRejectionCause_CONSOLIDATION_MISMATCH,
 	pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT, pb.PathRejectionCause_PATH_FULL, pb.PathRejectionCause_PATH_BUDGET_FULL,
@@ -641,6 +640,18 @@ func TestARetryThatFailsIsTriedAgain(t *testing.T) {
 	})
 }
 
+func TestACallTheProxyNeverAnswersEndsTheAttempt(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		answer := make(chan struct{})
+		defer close(answer)
+		proxy.pathError = func(string) error { <-answer; return nil }
+		a := start(t, network, nil)
+		defer a.stop()
+		elapse(35 * second)
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 30*second)
+	})
+}
+
 func TestARegistrationThatFailsEndsTheAttempt(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.pathError = func(path string) error {
@@ -690,8 +701,7 @@ func TestAnAgentLeftWithNothingToServeTriesItsNextProxy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-				backup := startFakeProxy(t, network, secondProxy)
-				defer backup.stop(secondProxy)
+				startFakeProxy(t, network, secondProxy)
 				proxy.pathCause = func(string) pb.PathRejectionCause {
 					cause := causes[0]
 					if len(causes) > 1 {
@@ -716,9 +726,6 @@ func TestAnAgentLeftWithNothingToServeTriesItsNextProxy(t *testing.T) {
 }
 
 func TestStoppingIsPrompt(t *testing.T) {
-	stuck := func(c *Config) {
-		c.Paths[0].Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(time.Minute) })
-	}
 	t.Run("between attempts", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a := start(t, newFakeNet(), nil)
@@ -731,14 +738,11 @@ func TestStoppingIsPrompt(t *testing.T) {
 	})
 	t.Run("while it dials", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			a, err := New(Config{Proxies: []string{firstProxy}, Paths: validConfig().Paths})
-			if err != nil {
-				t.Fatal(err)
-			}
-			a.dialOptions = append(a.dialOptions, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			config := Config{Proxies: []string{firstProxy}, Paths: validConfig().Paths}
+			a := newAgent(t, config, func(ctx context.Context, _ string) (net.Conn, error) {
 				<-ctx.Done() // No answer, as from an address nothing is at
 				return nil, ctx.Err()
-			}))
+			})
 			ctx, cancel := context.WithCancel(t.Context())
 			time.AfterFunc(second, cancel)
 			started := time.Now()
@@ -747,18 +751,11 @@ func TestStoppingIsPrompt(t *testing.T) {
 			}
 		})
 	})
-	t.Run("connected", func(t *testing.T) {
-		onNetwork(t, func(t *testing.T, network *fakeNet, _ *fakeProxy) {
-			a := start(t, network, nil)
-			if !a.Connected() {
-				t.Fatal("the agent isn't connected")
-			}
-			a.stop()
-		})
-	})
 	t.Run("with a handler that won't return", func(t *testing.T) {
 		onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-			a := start(t, network, stuck)
+			a := start(t, network, func(c *Config) {
+				c.Paths[0].Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(time.Minute) })
+			})
 			proxy.requests <- &pb.ScrapeRequest{ScrapeId: 1, Path: "metrics"}
 			synctest.Wait()
 			a.stop()
@@ -808,13 +805,29 @@ func TestAnAgentRunsOnceAtATime(t *testing.T) {
 func TestAFailureThatRepeatsIsAWarningOnceInTenMinutes(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.refusal = "not welcome"
-		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy} })
+		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy, thirdProxy} })
 		elapse(25 * time.Minute)
 		a.stop()
-		for _, want := range []string{"not welcome", "connection refused"} {
-			if got := strings.Count(a.logged.String(), want); got != 3 {
-				t.Errorf("%q is in the log %d times, want 3", want, got)
+		// The other two are down
+		for text, want := range map[string]int{"not welcome": 3, "connection refused": 6} {
+			if got := strings.Count(a.logged.String(), text); got != want {
+				t.Errorf("%q is in the log %d times, want %d", text, got, want)
 			}
+		}
+	})
+}
+
+func TestAFailureAtAnotherStepIsAWarningAtOnce(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.refusal = "not welcome"
+		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_NOT_AUTHORIZED }
+		a := start(t, network, nil)
+		elapse(second)
+		proxy.change(func() { proxy.refusal = "" })
+		elapse(3 * second)
+		a.stop()
+		if !strings.Contains(a.logged.String(), errNothingToServe.Error()) {
+			t.Errorf("the log doesn't say the proxy takes the agent now, but none of its paths: %s", a.logged)
 		}
 	})
 }
@@ -829,6 +842,24 @@ func TestTheProxysWordsCannotFloodTheLog(t *testing.T) {
 		}
 		if a.logged.Len() > 2000 || strings.Contains(a.logged.String(), "\nlevel=INFO msg=forged") {
 			t.Errorf("got %d bytes of log: %.300s", a.logged.Len(), a.logged)
+		}
+	})
+}
+
+func TestTheProxysWordsCannotFloodTheLogOnARetryEither(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_PATH_FULL }
+		var logged bytes.Buffer
+		a := start(t, network, func(c *Config) {
+			c.Logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		})
+		proxy.change(func() {
+			proxy.pathError = func(string) error { return status.Error(codes.Internal, strings.Repeat("x", 100_000)) }
+		})
+		elapse(15 * second)
+		a.stop()
+		if !strings.Contains(logged.String(), "xxx") || logged.Len() > 5000 {
+			t.Errorf("got %d bytes of log: %.300s", logged.Len(), logged.String())
 		}
 	})
 }

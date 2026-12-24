@@ -402,6 +402,7 @@ fun Project.configureTesting() {
     val conformanceAgent = providers.gradleProperty("conformanceAgent").orNull
     if (conformanceAgent != null && name != UNIT_TEST_TASK) {
       systemProperty("conformanceAgent", conformanceAgent)
+      providers.gradleProperty("conformanceLeavesOut").orNull?.also { systemProperty("conformanceLeavesOut", it) }
       alwaysRun("the conformance suite runs a program whose sources, or libraries, aren't inputs")
     }
 
@@ -597,6 +598,8 @@ fun Project.checkedFiles(): FileCollection =
     fileTree("src/test/js/fixtures"),
     fileTree("ktor-plugin/src"),
     fileTree("spring-boot-starter/src"),
+    // The Go agent's, whose retryable causes AgentProtocolDocTest checks
+    fileTree("go") { include("**/*.go") },
   )
 
 // The harness specs bind fixed ports (TestPorts' HARNESS_* ports, and each spec's own), so they run one at a time; the

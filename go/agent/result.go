@@ -5,11 +5,13 @@ import (
 	"compress/gzip"
 	"fmt"
 	"hash/crc32"
-	"iter"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/pambrose/prometheus-proxy/go/internal/pb"
 )
@@ -63,10 +65,15 @@ func failure(status int, reason string) *result {
 	return &result{status: status, reason: reason}
 }
 
+// A gzip.Writer takes about a megabyte, which would be the program's garbage after every scrape.
+var zippers = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
+
 func zip(body []byte) []byte {
 	var zipped bytes.Buffer
+	writer := zippers.Get().(*gzip.Writer)
+	defer zippers.Put(writer)
+	writer.Reset(&zipped)
 	// Neither call fails: a Buffer takes every write
-	writer := gzip.NewWriter(&zipped)
 	_, _ = writer.Write(body)
 	_ = writer.Close()
 	return zipped.Bytes()
@@ -76,6 +83,14 @@ func (r *result) succeeded() bool { return r.reason == "" }
 
 // isChunked says whether the result goes in chunks, not in one message.
 func (r *result) isChunked() bool { return len(r.zipped) >= chunkSize }
+
+// messages returns the messages that carry the result to the proxy, in order.
+func (r *result) messages(agentID string, scrapeID int64) []proto.Message {
+	if r.isChunked() {
+		return r.chunks(agentID, scrapeID)
+	}
+	return []proto.Message{r.response(agentID, scrapeID)}
+}
 
 // response returns the message that carries the whole result.
 func (r *result) response(agentID string, scrapeID int64) *pb.ScrapeResponse {
@@ -99,42 +114,35 @@ func (r *result) response(agentID string, scrapeID int64) *pb.ScrapeResponse {
 
 // chunks returns the messages that carry the result in parts: a header, the gzipped bytes, and a summary. Each part has
 // the checksum of every byte so far, not of the part alone.
-func (r *result) chunks(agentID string, scrapeID int64) iter.Seq[*pb.ChunkedScrapeResponse] {
-	return func(yield func(*pb.ChunkedScrapeResponse) bool) {
-		header := &pb.HeaderData{
-			HeaderValidResponse: r.succeeded(),
-			HeaderAgentId:       agentID,
-			HeaderScrapeId:      scrapeID,
-			HeaderStatusCode:    int32(r.status),
-			HeaderFailureReason: r.reason,
-			HeaderUrl:           r.url,
-			HeaderContentType:   r.contentType,
-			HeaderZipped:        true,
-		}
-		if !yield(&pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Header{Header: header}}) {
-			return
-		}
-		count, checksum := 0, uint32(0)
-		for part := range slices.Chunk(r.zipped, chunkSize) {
-			count++
-			checksum = crc32.Update(checksum, crc32.IEEETable, part)
-			chunk := &pb.ChunkData{
-				ChunkScrapeId:  scrapeID,
-				ChunkCount:     int32(count),
-				ChunkByteCount: int32(len(part)),
-				ChunkChecksum:  int64(checksum),
-				ChunkBytes:     part,
-			}
-			if !yield(&pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Chunk{Chunk: chunk}}) {
-				return
-			}
-		}
-		summary := &pb.SummaryData{
-			SummaryScrapeId:   scrapeID,
-			SummaryChunkCount: int32(count),
-			SummaryByteCount:  int32(len(r.zipped)),
-			SummaryChecksum:   int64(checksum),
-		}
-		yield(&pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Summary{Summary: summary}})
+func (r *result) chunks(agentID string, scrapeID int64) []proto.Message {
+	header := &pb.HeaderData{
+		HeaderValidResponse: true, // A failure has no body to send in chunks
+		HeaderAgentId:       agentID,
+		HeaderScrapeId:      scrapeID,
+		HeaderStatusCode:    int32(r.status),
+		HeaderUrl:           r.url,
+		HeaderContentType:   r.contentType,
+		HeaderZipped:        true,
 	}
+	messages := []proto.Message{&pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Header{Header: header}}}
+	count, checksum := 0, uint32(0)
+	for part := range slices.Chunk(r.zipped, chunkSize) {
+		count++
+		checksum = crc32.Update(checksum, crc32.IEEETable, part)
+		chunk := &pb.ChunkData{
+			ChunkScrapeId:  scrapeID,
+			ChunkCount:     int32(count),
+			ChunkByteCount: int32(len(part)),
+			ChunkChecksum:  int64(checksum),
+			ChunkBytes:     part,
+		}
+		messages = append(messages, &pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Chunk{Chunk: chunk}})
+	}
+	summary := &pb.SummaryData{
+		SummaryScrapeId:   scrapeID,
+		SummaryChunkCount: int32(count),
+		SummaryByteCount:  int32(len(r.zipped)),
+		SummaryChecksum:   int64(checksum),
+	}
+	return append(messages, &pb.ChunkedScrapeResponse{ChunkOneOf: &pb.ChunkedScrapeResponse_Summary{Summary: summary}})
 }

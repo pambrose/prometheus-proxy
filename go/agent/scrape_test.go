@@ -129,9 +129,7 @@ func TestAScrapeAnswersAsItsHandlerDoes(t *testing.T) {
 		text        string
 	}{
 		"nothing written": {noMetrics, 200, defaultContentType, ""},
-		"no content type": {func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, "up 1\n")
-		}, 200, defaultContentType, "up 1\n"},
+		"no content type": {serveUp, 200, defaultContentType, "up 1\n"},
 		"several writes": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/openmetrics-text; version=1.0.0")
 			_, _ = io.WriteString(w, "up 1\n")
