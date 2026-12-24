@@ -355,6 +355,12 @@ llm-evals-check:  ## Compile and check what the newest eval pass wrote (needs mv
 		--kubeconform-image $(KUBECONFORM_IMAGE) --kubernetes-version $(KUBERNETES_VERSION) \
 		--crd-schemas '$(CRD_SCHEMAS)' --prometheus-image $(PROMETHEUS_IMAGE) --compose-image $(COMPOSE_IMAGE)"
 
+# $(call fetch_pinned,URL,SHA-256,FILE): downloads the URL to the file, and refuses, and removes, one whose SHA-256 isn't
+# the one given. For a recipe that has run `set -e`.
+fetch_pinned = curl -fsSL -o $(3) $(1); \
+	echo "$(2)  $(3)" | shasum -a 256 -c - >/dev/null 2>&1 \
+		|| { rm -f $(3); echo "Error: $(1) doesn't have the SHA-256 pinned for it, $(2)" >&2; exit 1; }
+
 # Checks the jar on every run, not only after a download: as a plain file target, the jar an earlier TLA_VERSION left
 # stayed in use after TLA_VERSION and TLA_SHA256 moved on, while CI downloaded the new one. A jar that doesn't match,
 # or is missing, is fetched again.
@@ -362,9 +368,7 @@ _tla-tools:
 	@if ! echo "$(TLA_SHA256)  $(TLA_JAR)" | shasum -a 256 -c - >/dev/null 2>&1; then \
 		set -e; \
 		echo "Downloading the TLA+ tools $(TLA_VERSION) to $(TLA_JAR)"; \
-		curl -fsSL -o $(TLA_JAR).tmp https://github.com/tlaplus/tlaplus/releases/download/v$(TLA_VERSION)/tla2tools.jar; \
-		echo "$(TLA_SHA256)  $(TLA_JAR).tmp" | shasum -a 256 -c - >/dev/null \
-			|| { rm -f $(TLA_JAR).tmp; echo "Error: $(TLA_JAR) checksum mismatch; expected $(TLA_SHA256)" >&2; exit 1; }; \
+		$(call fetch_pinned,https://github.com/tlaplus/tlaplus/releases/download/v$(TLA_VERSION)/tla2tools.jar,$(TLA_SHA256),$(TLA_JAR).tmp); \
 		mv $(TLA_JAR).tmp $(TLA_JAR); \
 	fi
 
@@ -384,9 +388,7 @@ _protoc:
 		echo "Downloading protoc $(PROTOC_VERSION) to $(PROTOC_DIR)"; \
 		rm -rf $(PROTOC_DIR).tmp; \
 		mkdir -p $(PROTOC_DIR).tmp; \
-		curl -fsSL -o $(PROTOC_DIR).tmp/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(PROTOC_PLATFORM).zip; \
-		echo "$(PROTOC_SHA256_$(PROTOC_PLATFORM))  $(PROTOC_DIR).tmp/protoc.zip" | shasum -a 256 -c - >/dev/null \
-			|| { rm -rf $(PROTOC_DIR).tmp; echo "Error: protoc's checksum isn't the one pinned" >&2; exit 1; }; \
+		$(call fetch_pinned,https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(PROTOC_PLATFORM).zip,$(PROTOC_SHA256_$(PROTOC_PLATFORM)),$(PROTOC_DIR).tmp/protoc.zip); \
 		unzip -q $(PROTOC_DIR).tmp/protoc.zip -d $(PROTOC_DIR).tmp; \
 		rm $(PROTOC_DIR).tmp/protoc.zip; \
 		rm -rf $(PROTOC_DIR); \

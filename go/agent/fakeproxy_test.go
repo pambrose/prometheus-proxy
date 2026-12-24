@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -84,13 +86,15 @@ type fakeProxy struct {
 	server *grpc.Server
 
 	// How it answers; a test sets them before the agent runs, or with change.
-	agentID   string
-	refusal   string                                                   // Why it refuses an agent, when it does
-	keepalive int64                                                    // How often it asks for keepalives, in milliseconds
-	pathError func(path string) error                                  // How a path's registration fails, when it does
-	stalled   bool                                                     // Whether it leaves what the agent streams to it unread
-	pathCause func(path string) pb.PathRejectionCause                  // Why it refuses a path, unspecified when it doesn't
-	heartBeat func(ctx context.Context) (*pb.HeartBeatResponse, error) // Its answer to a heartbeat
+	agentID      string
+	filterOff    bool                                                     // Whether its transport filter is off
+	connectError error                                                    // How the call to connect fails, when it does
+	refusal      string                                                   // Why it refuses an agent, when it does
+	keepalive    int64                                                    // How often it asks for keepalives, in milliseconds
+	pathError    func(path string) error                                  // How a path's registration fails, when it does
+	stalled      bool                                                     // Whether it leaves what the agent streams to it unread
+	pathCause    func(path string) pb.PathRejectionCause                  // Why it refuses a path, unspecified when it doesn't
+	heartBeat    func(ctx context.Context) (*pb.HeartBeatResponse, error) // Its answer to a heartbeat
 
 	mu       sync.Mutex
 	calls    []call
@@ -225,11 +229,20 @@ var fakeService = grpc.ServiceDesc{
 		unary(connectAgent, func(p *fakeProxy, ctx context.Context, _ *emptypb.Empty) (proto.Message, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
+			if p.connectError != nil {
+				return nil, p.connectError
+			}
+			if p.filterOff {
+				return nil, status.Error(codes.FailedPrecondition, "the filter is off")
+			}
 			return &emptypb.Empty{}, grpc.SetHeader(ctx, metadata.Pairs(pb.AgentIDHeader, p.agentID))
 		}),
 		unary(connectAgentNoFilt, func(p *fakeProxy, _ context.Context, _ *emptypb.Empty) (proto.Message, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
+			if !p.filterOff {
+				return nil, status.Error(codes.FailedPrecondition, "the filter is on")
+			}
 			return &pb.AgentInfo{AgentId: p.agentID}, nil
 		}),
 		unary(registerAgent, func(p *fakeProxy, _ context.Context, _ *pb.RegisterAgentRequest) (proto.Message, error) {

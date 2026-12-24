@@ -43,8 +43,7 @@ func run() error {
 	}
 	flag.StringVar(&config.Name, "name", "", "the agent's `name`")
 	flag.BoolVar(&config.Consolidated, "consolidated", false, "share the paths")
-	flag.BoolVar(&config.TransportFilterDisabled, "transport-filter-disabled", false,
-		"connect to a proxy with its transport filter disabled")
+	flag.Bool("transport-filter-disabled", false, "taken and not used, since the agent finds out from the proxy")
 	clientCert := flag.String("client-cert", "", "the `file` of the certificate to present")
 	clientKey := flag.String("client-key", "", "the `file` of its key")
 	pair("label", "give every path the label `name=value`", func(name, value string) error {

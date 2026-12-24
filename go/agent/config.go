@@ -57,10 +57,6 @@ type Config struct {
 	// Consolidated lets other agents that set it too serve the same paths, and the proxy joins their metrics.
 	Consolidated bool
 
-	// TransportFilterDisabled has to be set for a proxy started with its transport filter disabled, as one behind nginx
-	// is, and for no other.
-	TransportFilterDisabled bool
-
 	// ScrapeTimeout is the longest a scrape may take, 15 seconds by default. A scrape stops sooner when Prometheus's own
 	// timeout is shorter.
 	ScrapeTimeout time.Duration
@@ -165,7 +161,10 @@ func splitEndpoint(address string) (host, port string, err error) {
 	}
 }
 
-func unusableInHost(r rune) bool { return r == '/' || r == '@' || unusableInPath(r) }
+// A byte that isn't UTF-8, which the endpoints an agent tells its proxy have to be, comes as a RuneError.
+func unusableInHost(r rune) bool {
+	return r == '/' || r == '@' || r == utf8.RuneError || unusableInPath(r)
+}
 
 // The names every Prometheus version takes in service discovery: one it refuses would fail the proxy's whole response.
 var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -211,7 +210,7 @@ func pathProblem(path string) string {
 }
 
 func unusableInPath(r rune) bool {
-	return r == '?' || r == '#' || unicode.IsSpace(r) || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Z)
+	return r == '?' || r == '#' || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Z)
 }
 
 // Whether a gRPC header takes value: it takes printable ASCII alone, and fails the call otherwise.

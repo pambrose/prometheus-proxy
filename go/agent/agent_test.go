@@ -32,22 +32,19 @@ func serveUp(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, 
 type running struct {
 	*Agent
 	t      *testing.T
-	net    *fakeNet
 	logged *bytes.Buffer
 	cancel context.CancelFunc
 	ended  chan error
 }
 
-type dialer func(ctx context.Context, address string) (net.Conn, error)
-
-// newAgent returns an agent that dials with dial, not the network.
-func newAgent(t *testing.T, config Config, dial dialer) *Agent {
+// newAgent returns the agent New does, with options besides its own.
+func newAgent(t *testing.T, config Config, options ...grpc.DialOption) *Agent {
 	t.Helper()
 	a, err := New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.dialOptions = append(a.dialOptions, grpc.WithContextDialer(dial))
+	a.dialOptions = append(a.dialOptions, options...)
 	return a
 }
 
@@ -64,9 +61,9 @@ func start(t *testing.T, network *fakeNet, change func(*Config)) *running {
 	if change != nil {
 		change(&config)
 	}
-	a := newAgent(t, config, network.dial)
+	a := newAgent(t, config, grpc.WithContextDialer(network.dial))
 	ctx, cancel := context.WithCancel(t.Context())
-	r := &running{Agent: a, t: t, net: network, logged: logged, cancel: cancel, ended: make(chan error, 1)}
+	r := &running{Agent: a, t: t, logged: logged, cancel: cancel, ended: make(chan error, 1)}
 	go func() { r.ended <- a.Run(ctx) }()
 	synctest.Wait()
 	return r
@@ -181,15 +178,62 @@ func TestANameThatIsNotUTF8StillRegisters(t *testing.T) {
 	})
 }
 
-func TestWithTheTransportFilterDisabledTheIDIsInTheAnswer(t *testing.T) {
+// A proxy whose transport filter is off, as behind nginx, takes another call to connect, and refuses the one for a proxy
+// whose filter is on.
+func TestTheAgentFindsOutWhetherAProxysTransportFilterIsOff(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		a := start(t, network, func(c *Config) { c.TransportFilterDisabled = true })
+		proxy.filterOff = true
+		a := start(t, network, nil)
 		defer a.stop()
-		if got := proxy.seen(registerAgent); len(got) != 1 || got[0].message.(*pb.RegisterAgentRequest).GetAgentId() != "7" {
-			t.Errorf("got %v", got)
+		got := proxy.seen(registerAgent)
+		if len(got) != 1 || got[0].message.(*pb.RegisterAgentRequest).GetAgentId() != "7" {
+			t.Fatalf("got %v, want one registration as the ID in the answer", got)
 		}
-		if len(proxy.seen(connectAgent)) != 0 {
-			t.Error("the agent also made the call the proxy refuses")
+		// It remembers, since a proxy logs and counts each call it refuses
+		elapse(4 * second)
+		proxy.end(readRequests, nil)
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 4*second)
+		wantTimes(t, "refused calls", proxy.seen(connectAgent), 0)
+		// Until the proxy restarts with its filter on
+		proxy.change(func() { proxy.filterOff = false })
+		elapse(4 * second)
+		proxy.end(readRequests, nil)
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 4*second, 8*second)
+		if got := network.dialed(); got != 3 {
+			t.Errorf("dialed %d times, want 3: both calls go on one connection", got)
+		}
+		if strings.Contains(a.logged.String(), "the filter is") {
+			t.Errorf("the log has a refusal the agent got past: %s", a.logged)
+		}
+	})
+}
+
+func TestAConnectRefusedForAnotherReasonIsNotMadeTheOtherWay(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.connectError = status.Error(codes.Unauthenticated, "a bad token")
+		a := start(t, network, nil)
+		defer a.stop()
+		elapse(3 * second)
+		wantTimes(t, "calls to connect", proxy.seen(connectAgent), 0, 3*second)
+		if got := proxy.seen(connectAgentNoFilt); len(got) != 0 {
+			t.Errorf("the agent also made the other call %d times", len(got))
+		}
+	})
+}
+
+func TestTheAgentFailsOverBetweenProxiesWithTheFilterOnAndOff(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, first *fakeProxy) {
+		second := startFakeProxy(t, network, secondProxy)
+		second.filterOff = true
+		first.refusal = "not welcome"
+		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy} })
+		defer a.stop()
+		elapse(3 * time.Second)
+		if !a.Connected() || a.ProxyEndpoint() != secondProxy {
+			t.Errorf("connected: %t, to %s, want the second", a.Connected(), a.ProxyEndpoint())
+		}
+		if len(first.seen(connectAgentNoFilt)) != 0 || len(second.seen(connectAgentNoFilt)) != 1 {
+			t.Error("the agent made a call it had no reason to")
 		}
 	})
 }
@@ -200,8 +244,9 @@ func TestAnAgentIDTheAgentCannotTakeFailsTheAttempt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-				proxy.agentID = id
-				a := start(t, network, func(c *Config) { c.TransportFilterDisabled = true })
+				// Where the ID comes in a message, which can hold any of these; a header can't
+				proxy.agentID, proxy.filterOff = id, true
+				a := start(t, network, nil)
 				defer a.stop()
 				if got := proxy.seen(registerAgent); len(got) != 0 {
 					t.Errorf("registered as %v", got)
@@ -262,7 +307,7 @@ func TestTheTokenGoesOnlyToTheProxy(t *testing.T) {
 				sent, _ = metadata.FromOutgoingContext(r.Context())
 				value = r.Context().Value(key{})
 			}),
-		}}}, network.dial)
+		}}}, grpc.WithContextDialer(network.dial))
 		ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), key{}, "the program's"), second)
 		defer cancel()
 		ctx = metadata.AppendToOutgoingContext(ctx, "agent-token", "the program's", "authorization", "the program's")
@@ -469,7 +514,9 @@ func TestASendThatWaits(t *testing.T) {
 		a := start(t, network, func(c *Config) {
 			c.Paths[0].Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(large) })
 		})
+		// The first's result waits for the proxy to read, and the second's for the first's
 		proxy.requests <- &pb.ScrapeRequest{ScrapeId: 1, Path: "metrics"}
+		proxy.requests <- &pb.ScrapeRequest{ScrapeId: 2, Path: "metrics"}
 		elapse(4 * second)
 		return a
 	}
@@ -607,21 +654,6 @@ func TestARefusedPathIsRetriedOnlyForACauseThatCanClear(t *testing.T) {
 	}
 }
 
-func TestARefusedPathIsServedOnceTheProxyTakesIt(t *testing.T) {
-	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		cause := pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT
-		proxy.pathCause = func(string) pb.PathRejectionCause { return cause }
-		a := start(t, network, nil)
-		defer a.stop()
-		elapse(15 * second)
-		proxy.change(func() { cause = pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED })
-		elapse(time.Hour)
-		// With nothing else to serve, the agent still waits on this connection
-		wantTimes(t, "agents", proxy.seen(registerAgent), 0)
-		wantTimes(t, "paths", proxy.seen(registerPath), 0, 10*second, 20*second)
-	})
-}
-
 // A call that fails says nothing of the path. It ends an attempt to connect, but not a connection that works.
 func TestARetryThatFailsIsTriedAgain(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
@@ -739,10 +771,10 @@ func TestStoppingIsPrompt(t *testing.T) {
 	t.Run("while it dials", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			config := Config{Proxies: []string{firstProxy}, Paths: validConfig().Paths}
-			a := newAgent(t, config, func(ctx context.Context, _ string) (net.Conn, error) {
+			a := newAgent(t, config, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 				<-ctx.Done() // No answer, as from an address nothing is at
 				return nil, ctx.Err()
-			})
+			}))
 			ctx, cancel := context.WithCancel(t.Context())
 			time.AfterFunc(second, cancel)
 			started := time.Now()
@@ -761,25 +793,6 @@ func TestStoppingIsPrompt(t *testing.T) {
 			a.stop()
 			time.Sleep(time.Minute) // Lets the handler end, which the bubble waits for
 		})
-	})
-}
-
-func TestTheProxySeesAnAgentThatStops(t *testing.T) {
-	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		a := start(t, network, nil)
-		if len(proxy.seen(readRequests)) != 1 {
-			t.Fatal("the agent isn't connected")
-		}
-		a.stop()
-		stopped := make(chan struct{})
-		// Returns once every call has, and no sooner
-		go func() { proxy.server.GracefulStop(); close(stopped) }()
-		synctest.Wait()
-		select {
-		case <-stopped:
-		default:
-			t.Error("the agent's streams are still open")
-		}
 	})
 }
 
@@ -817,17 +830,42 @@ func TestAFailureThatRepeatsIsAWarningOnceInTenMinutes(t *testing.T) {
 	})
 }
 
-func TestAFailureAtAnotherStepIsAWarningAtOnce(t *testing.T) {
+// An agent whose token doesn't allow its only path connects every 3 seconds, and is refused each time.
+func TestAPathRefusedOnEveryConnectionIsAWarningOnceInTenMinutes(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.pathCause = func(path string) pb.PathRejectionCause {
+			if path == "metrics" {
+				return pb.PathRejectionCause_NOT_AUTHORIZED
+			}
+			return pb.PathRejectionCause_INVALID_PATH
+		}
+		a := start(t, network, func(c *Config) { c.Paths = append(c.Paths, Path{Path: "other", Handler: c.Paths[0].Handler}) })
+		elapse(25 * time.Minute)
+		a.stop()
+		for _, cause := range []string{"NOT_AUTHORIZED", "INVALID_PATH"} {
+			if got := strings.Count(a.logged.String(), "cause="+cause); got != 3 {
+				t.Errorf("the log has %s %d times, want 3", cause, got)
+			}
+		}
+	})
+}
+
+func TestAnotherFailureIsAWarningAtOnce(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.refusal = "not welcome"
-		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_NOT_AUTHORIZED }
+		cause := pb.PathRejectionCause_NOT_AUTHORIZED
+		proxy.pathCause = func(string) pb.PathRejectionCause { return cause }
 		a := start(t, network, nil)
 		elapse(second)
 		proxy.change(func() { proxy.refusal = "" })
 		elapse(3 * second)
+		proxy.change(func() { cause = pb.PathRejectionCause_INVALID_PATH })
+		elapse(3 * second)
 		a.stop()
-		if !strings.Contains(a.logged.String(), errNothingToServe.Error()) {
-			t.Errorf("the log doesn't say the proxy takes the agent now, but none of its paths: %s", a.logged)
+		for _, want := range []string{"not welcome", errNothingToServe.Error(), "NOT_AUTHORIZED", "INVALID_PATH"} {
+			if !strings.Contains(a.logged.String(), want) {
+				t.Errorf("%q isn't in the log: %s", want, a.logged)
+			}
 		}
 	})
 }

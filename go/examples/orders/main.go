@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -51,14 +52,11 @@ func main() {
 		slog.Error("The agent can't start", "error", err)
 		os.Exit(1)
 	}
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		_ = a.Run(ctx)
-	}()
+	var running sync.WaitGroup
+	running.Go(func() { _ = a.Run(ctx) })
 
 	fillOrders(ctx)
-	<-stopped // So the proxy sees the agent leave, rather than a connection that drops
+	running.Wait() // So the proxy sees the agent leave, rather than a connection that drops
 }
 
 func fillOrders(ctx context.Context) {

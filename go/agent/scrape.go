@@ -37,6 +37,8 @@ type servedPath struct {
 	// How many calls to the handler outlasted their scrapes and haven't returned. While there are any it isn't called,
 	// or each scrape would leave another behind.
 	stuck atomic.Int32
+	// How large the last scrape's body was, which the next one's is likely to be
+	lastSize atomic.Int64
 }
 
 // scrape runs the scrape the proxy sent in request, which the agent got at arrived, and returns what to answer.
@@ -78,6 +80,8 @@ func (a *Agent) runScrape(
 	defer cancel()
 
 	answer := &answerWriter{ctx: ctx, header: http.Header{}}
+	lastSize := int(path.lastSize.Load())
+	answer.body.Grow(lastSize + lastSize/8)
 	err := path.call(answer, handlerRequest(ctx, path, request, timeout), a.config.Logger)
 	switch {
 	// First, as a handler left behind may still be writing its answer
@@ -88,6 +92,7 @@ func (a *Agent) runScrape(
 	case err != nil:
 		return failure(http.StatusServiceUnavailable, err.Error())
 	}
+	path.lastSize.Store(int64(answer.body.Len()))
 	answer.WriteHeader(http.StatusOK)
 	return newResult(answer.status, answer.contentType, answer.body.Bytes())
 }

@@ -29,6 +29,8 @@ Prometheus then scrapes `/orders_metrics` on the proxy. [`examples/orders`](exam
 - **It leaves the program alone.** A handler that panics fails only its scrape, and one that outlasts its scrape isn't
   called again until it returns.
 - **Native histograms** reach Prometheus when its job has `scrape_native_histograms`.
+- **It works with a proxy behind nginx**, whose transport filter is off, with no setting for it: the agent finds out as it
+  connects.
 - **It goes through an HTTP proxy** when `HTTPS_PROXY` names one and `NO_PROXY` doesn't leave the proxy out.
 - **`ConfigFromEnv`** reads the proxy, the token, and a certificate to trust from the variables the JVM agent's
   `fromEnvironment()` does.

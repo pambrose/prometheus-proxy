@@ -65,17 +65,18 @@ func failure(status int, reason string) *result {
 	return &result{status: status, reason: reason}
 }
 
-// A gzip.Writer takes about a megabyte, which would be the program's garbage after every scrape.
+// A gzip.Writer takes about a megabyte, so scrapes at once, or soon after one another, share them.
 var zippers = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
 
 func zip(body []byte) []byte {
 	var zipped bytes.Buffer
 	writer := zippers.Get().(*gzip.Writer)
-	defer zippers.Put(writer)
 	writer.Reset(&zipped)
 	// Neither call fails: a Buffer takes every write
 	_, _ = writer.Write(body)
 	_ = writer.Close()
+	writer.Reset(nil) // Or it would keep zipped for as long as it's in the pool
+	zippers.Put(writer)
 	return zipped.Bytes()
 }
 

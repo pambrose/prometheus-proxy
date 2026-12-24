@@ -15,6 +15,7 @@ out=$2
 here=$(cd "$(dirname "$0")" && pwd)
 source=$here/../../../src/main/proto/proxy_service.proto
 copy=prometheus_proxy/goagent/proxy_service.proto
+package=github.com/pambrose/prometheus-proxy/go/internal/pb
 
 if grep -q '^package ' "$source"; then
   echo "Error: $source has a package now, so the calls' paths in client.go have changed" >&2
@@ -23,10 +24,8 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/proto/$(dirname "$copy")" "$work/out" "$out"
-awk '{ print } /^syntax = / { print "\npackage prometheus_proxy.goagent;" }' "$source" > "$work/proto/$copy"
+mkdir -p "$work/$(dirname "$copy")" "$out"
+awk '{ print } /^syntax = / { print "\npackage prometheus_proxy.goagent;" }' "$source" > "$work/$copy"
 (cd "$here" && go build -o "$work/protoc-gen-go" google.golang.org/protobuf/cmd/protoc-gen-go)
-"$protoc" --plugin="protoc-gen-go=$work/protoc-gen-go" --proto_path="$work/proto" \
-  --go_out="$work/out" --go_opt=paths=source_relative \
-  --go_opt="M$copy=github.com/pambrose/prometheus-proxy/go/internal/pb" "$copy"
-cp "$work/out/${copy%.proto}.pb.go" "$out/"
+"$protoc" --plugin="protoc-gen-go=$work/protoc-gen-go" --proto_path="$work" \
+  --go_out="$out" --go_opt=module=$package --go_opt="M$copy=$package" "$copy"

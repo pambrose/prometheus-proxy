@@ -61,6 +61,7 @@ func TestNewRefusesASettingThatCannotWork(t *testing.T) {
 		"port out of range":    {func(c *Config) { c.Proxies = []string{"host:65536"} }, `port "65536"`},
 		"no host":              {func(c *Config) { c.Proxies = []string{":50051"} }, "no host"},
 		"address after a host": {func(c *Config) { c.Proxies = []string{"host/path:50051"} }, `"host/path:50051"`},
+		"host not UTF-8":       {func(c *Config) { c.Proxies = []string{"host", "h\xffst"} }, `"h\xffst"`},
 		"second proxy":         {func(c *Config) { c.Proxies = []string{"host", "host:"} }, `"host:"`},
 		"no path":              {func(c *Config) { c.Paths = nil }, "no path"},
 		"no handler":           {func(c *Config) { c.Paths[0].Handler = nil }, `"orders_metrics" has no handler`},
@@ -119,10 +120,7 @@ func TestPathLabelsAreSentAsJSON(t *testing.T) {
 	config := validConfig()
 	config.Paths[0].Labels = map[string]string{"team": `a "b" é`, "env": "prod"}
 	config.Paths = append(config.Paths, Path{Path: "/other", Handler: http.HandlerFunc(noMetrics)})
-	a, err := New(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := newAgent(t, config)
 	if got, want := a.paths[0].labels, `{"env":"prod","team":"a \"b\" é"}`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
@@ -134,10 +132,7 @@ func TestPathLabelsAreSentAsJSON(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	config := validConfig()
 	config.Name = ""
-	a, err := New(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := newAgent(t, config)
 	host, _ := os.Hostname()
 	if want := "Unnamed-" + host; a.config.Name != want {
 		t.Errorf("got the name %q, want %q", a.config.Name, want)
@@ -162,9 +157,7 @@ func TestATokenWithoutTLSIsWarnedOf(t *testing.T) {
 			config := validConfig()
 			config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
 			c.change(&config)
-			if _, err := New(config); err != nil {
-				t.Fatal(err)
-			}
+			newAgent(t, config)
 			if got := strings.Contains(logged.String(), "level=WARN"); got != c.warned {
 				t.Errorf("warned: %t, want %t: %s", got, c.warned, logged.String())
 			}

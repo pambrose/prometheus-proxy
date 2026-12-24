@@ -24,11 +24,11 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -58,6 +58,11 @@ type Agent struct {
 	running   atomic.Bool
 	connected atomic.Bool
 	current   atomic.Int32 // The index of the endpoint it's connected to, or tries next
+	// The endpoints whose proxies said their transport filter is off, for the next attempt. Only Run's goroutine uses it.
+	filterOff map[string]bool
+
+	mu     sync.Mutex
+	warned map[warning]time.Time // When it last warned of each failure, since Run began
 }
 
 // New returns an agent with the settings in config, or an error that names every one that can't work. It connects to
@@ -75,7 +80,13 @@ func New(config Config) (*Agent, error) {
 	config.ScrapeTimeout = cmp.Or(config.ScrapeTimeout, defaultScrapeTimeout)
 	config.MaxConcurrentScrapes = cmp.Or(config.MaxConcurrentScrapes, defaultMaxConcurrentScrapes)
 	config.Logger = cmp.Or(config.Logger, slog.Default())
-	a := &Agent{config: config, hostName: hostName, launchID: rand.Text(), dialOptions: dialOptions(config)}
+	a := &Agent{
+		config:      config,
+		hostName:    hostName,
+		launchID:    rand.Text(),
+		dialOptions: dialOptions(config),
+		filterOff:   map[string]bool{},
+	}
 	if err := errors.Join(checkSettings(config), a.addEndpoints(config.Proxies), a.addPaths(config.Paths)); err != nil {
 		return nil, fmt.Errorf("agent: %w", err)
 	}
@@ -119,16 +130,14 @@ func (a *Agent) addPaths(paths []Path) error {
 		return errors.New("no path to serve")
 	}
 	var problems []error
-	taken := map[string]bool{}
 	for _, path := range paths {
 		name := strings.TrimPrefix(path.Path, "/")
 		if problem := pathProblem(name); problem != "" {
 			problems = append(problems, fmt.Errorf("the path %q %s", path.Path, problem))
 		}
-		if taken[name] {
+		if a.servedPath(name) != nil {
 			problems = append(problems, fmt.Errorf("the path %q is given twice", name))
 		}
-		taken[name] = true
 		if path.Handler == nil {
 			problems = append(problems, fmt.Errorf("the path %q has no handler", path.Path))
 		}
@@ -191,14 +200,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer a.config.Logger.Info("The agent stopped")
 
 	a.current.Store(0)
-	warnings := map[warning]time.Time{}
+	a.warned = map[warning]time.Time{}
 	for {
-		started, endpoint := time.Now(), a.ProxyEndpoint()
-		registered, err := a.connect(ctx, endpoint)
+		started := time.Now()
+		registered, err := a.connect(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
-		a.logFailure(warnings, endpoint, err)
+		a.warnOfFailure(err)
 		// The list is an order of preference, so a connection that worked and dropped starts it again
 		next := 0
 		if !registered || errors.Is(err, errNothingToServe) {
@@ -221,8 +230,8 @@ func (a *Agent) ProxyEndpoint() string { return a.endpoints[a.current.Load()] }
 // connect makes one attempt at a proxy, on a connection of its own, and returns why it ended, and whether the agent had
 // registered. The connection isn't kept for the next attempt: gRPC would dial again only after a backoff, which grows to
 // 2 minutes.
-func (a *Agent) connect(ctx context.Context, endpoint string) (registered bool, err error) {
-	conn, err := grpc.NewClient("dns:///"+endpoint, a.dialOptions...)
+func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
+	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), a.dialOptions...)
 	if err != nil {
 		return false, err
 	}
@@ -232,22 +241,31 @@ func (a *Agent) connect(ctx context.Context, endpoint string) (registered bool, 
 
 // warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.
 type warning struct {
-	endpoint, step string
-	code           codes.Code
+	endpoint string
+	of       string // The call or the path that failed
+	cause    any    // A gRPC status code, or the proxy's reason to refuse a path
 }
 
-func (a *Agent) logFailure(warnings map[warning]time.Time, endpoint string, err error) {
-	failure := warning{endpoint: endpoint, code: status.Code(err)}
+func (a *Agent) warnOfFailure(err error) {
+	call := ""
 	if step, ok := errors.AsType[*stepError](err); ok {
-		failure.step = step.step
+		call = step.step
 	}
+	a.warn(call, status.Code(err), "The agent isn't connected to its proxy, and tries again", "error", shown(err.Error()))
+}
+
+// warn logs that a call failed, or that the proxy refused a path. An agent that can't connect tries every 3 seconds and
+// can fail the same way each time, so what it warned of less than 10 minutes ago it logs at DEBUG.
+func (a *Agent) warn(of string, cause any, message string, args ...any) {
+	failure := warning{endpoint: a.ProxyEndpoint(), of: of, cause: cause}
 	level := slog.LevelDebug
-	if last, warned := warnings[failure]; !warned || time.Since(last) >= warningInterval {
+	a.mu.Lock()
+	if last, warned := a.warned[failure]; !warned || time.Since(last) >= warningInterval {
 		level = slog.LevelWarn
-		warnings[failure] = time.Now()
+		a.warned[failure] = time.Now()
 	}
-	a.config.Logger.Log(context.Background(), level, "The agent isn't connected to its proxy, and tries again",
-		"proxy", endpoint, "error", shown(err.Error()))
+	a.mu.Unlock()
+	a.config.Logger.Log(context.Background(), level, message, append(args, "proxy", failure.endpoint)...)
 }
 
 // sleep waits for d, and returns false at once if ctx is done first.

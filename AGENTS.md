@@ -167,6 +167,8 @@ out. Its rules:
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one.
+- A failure that every connection can repeat is logged with `Agent.warn`, at DEBUG for 10 minutes after a warning of it,
+  since an agent that can't connect, or is refused its paths, tries every 3 seconds.
 
 `make go-check` runs its checks and tests, which run the agent at its real timings on a fake clock (`testing/synctest`),
 and `make go-conformance` runs `AgentConformanceTest` with it; CI's `go` job runs both, and a release waits for it.

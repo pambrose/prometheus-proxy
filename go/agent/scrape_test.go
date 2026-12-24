@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -45,15 +47,11 @@ func TestTextOnlyAccept(t *testing.T) {
 func serving(t *testing.T, handler http.HandlerFunc) (*Agent, *bytes.Buffer) {
 	t.Helper()
 	var logged bytes.Buffer
-	a, err := New(Config{
+	return newAgent(t, Config{
 		Proxies: []string{"localhost"},
 		Paths:   []Path{{Path: "metrics", Handler: handler}},
 		Logger:  slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, &logged
+	}), &logged
 }
 
 func scrapeOf(path string) *pb.ScrapeRequest {
@@ -273,31 +271,7 @@ func TestAScrapeStopsAtTheShorterTimeout(t *testing.T) {
 	}
 }
 
-func TestAHandlerThatOutlastsItsScrapeIsNotCalledAgainUntilItReturns(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var calls atomic.Int32
-		a, _ := serving(t, func(w http.ResponseWriter, _ *http.Request) {
-			if calls.Add(1) == 1 {
-				time.Sleep(time.Minute) // Ignores its context
-			}
-			_, _ = io.WriteString(w, "up 1\n")
-		})
-		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != http.StatusRequestTimeout {
-			t.Errorf("got %d", r.status)
-		}
-		started := time.Now()
-		r := a.scrape(t.Context(), scrapeOf("metrics"), started)
-		if r.status != http.StatusServiceUnavailable || time.Since(started) != 0 || calls.Load() != 1 {
-			t.Errorf("got %d after %v and %d calls, want 503 at once after 1", r.status, time.Since(started), calls.Load())
-		}
-		time.Sleep(time.Minute)
-		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != 200 || r.text != "up 1\n" {
-			t.Errorf("once it returned, got %d %q", r.status, r.text)
-		}
-	})
-}
-
-// Two scrapes can be waiting on a path at once, and it's stuck until both calls return.
+// Two scrapes can be waiting on a path at once, and its handler isn't called again until both calls return.
 func TestAPathIsStuckUntilEveryCallLeftBehindReturns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var calls atomic.Int32
@@ -315,12 +289,33 @@ func TestAPathIsStuckUntilEveryCallLeftBehindReturns(t *testing.T) {
 			synctest.Wait()
 		}
 		time.Sleep(30 * time.Second)
-		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != http.StatusServiceUnavailable {
-			t.Errorf("with one of two returned, got %d", r.status)
+		asked := time.Now()
+		r := a.scrape(t.Context(), scrapeOf("metrics"), asked)
+		if r.status != http.StatusServiceUnavailable || time.Since(asked) != 0 || calls.Load() != 2 {
+			t.Errorf("with one of two returned, got %d after %v and %d calls, want 503 at once after 2",
+				r.status, time.Since(asked), calls.Load())
 		}
 		time.Sleep(20 * time.Second)
 		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != http.StatusOK {
 			t.Errorf("with both returned, got %d", r.status)
+		}
+	})
+}
+
+// Nobody reads what it writes from then on, so an error tells it to stop.
+func TestAHandlerCannotWriteOnceItsScrapeIsOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var before, after error
+		a, _ := serving(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, before = io.WriteString(w, "up 1\n")
+			time.Sleep(20 * time.Second) // Ignores its context
+			_, after = io.WriteString(w, "up 1\n")
+		})
+		a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if before != nil || !errors.Is(after, context.DeadlineExceeded) {
+			t.Errorf("writes returned %v, then %v", before, after)
 		}
 	})
 }

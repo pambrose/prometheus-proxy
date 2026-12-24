@@ -36,68 +36,7 @@
       ]
     },
     {
-      "matching_content_path": "website/prometheus-proxy/docs/vendor/**",
-      "rules": [
-        {
-          "name": "Complex Method",
-          "weight": 0.0
-        },
-        {
-          "name": "Complex Conditional",
-          "weight": 0.0
-        },
-        {
-          "name": "Bumpy Road Ahead",
-          "weight": 0.0
-        },
-        {
-          "name": "Deep, Nested Complexity",
-          "weight": 0.0
-        },
-        {
-          "name": "Excess Number of Function Arguments",
-          "weight": 0.0
-        },
-        {
-          "name": "Overall Code Complexity",
-          "weight": 0.0
-        },
-        {
-          "name": "Large Method",
-          "weight": 0.0
-        },
-        {
-          "name": "Code Duplication",
-          "weight": 0.0
-        },
-        {
-          "name": "Lines of Code in a Single File",
-          "weight": 0.0
-        },
-        {
-          "name": "Low Cohesion",
-          "weight": 0.0
-        },
-        {
-          "name": "Brain Method",
-          "weight": 0.0
-        },
-        {
-          "name": "Primitive Obsession",
-          "weight": 0.0
-        },
-        {
-          "name": "String Heavy Function Arguments",
-          "weight": 0.0
-        },
-        {
-          "name": "Global Conditionals",
-          "weight": 0.0
-        }
-      ]
-    },
-    {
-      "matching_content_path": "go/**/*{_test,.pb}.go",
+      "matching_content_path": "{website/prometheus-proxy/docs/vendor/**/*,go/**/*_test.go,go/**/*.pb.go}",
       "rules": [
         {
           "name": "Complex Method",
