@@ -690,7 +690,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **QueryFilterTest** (`filter/`) — which of a scrape's query parameters a filtered path's target is sent: any but
   `debug` and those its URL sets, however either writes a name (encoded, padded, in capitals, or after a `;`), and with
   `allowedQueryParams`, only the names it lists, each whole and in its own case, or none for an empty list, and `debug`
-  and the URL's not even then
+  and the URL's not even then; and neither one hidden behind an encoded `&` in another parameter, as Netdata reads it,
+  nor one spelled as PHP reads the URL's
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its

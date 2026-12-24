@@ -13,6 +13,9 @@ import io.ktor.http.decodeURLQueryComponent
  * - One the target's URL sets, which a scrape could override: Netdata takes the last format it's given, so a scrape's
  *   format=json after the URL's format=prometheus got its metrics in JSON, which a filter lets through whole.
  *
+ * Targets differ in how they read a query, so a parameter is left out when any reading of it known here is one of
+ * these. That can't cover every target, so only [allowed] limits a scrape to what an operator expects.
+ *
  * @param allowed the names of the only parameters a target is sent, or null for any
  */
 internal class QueryFilter(
@@ -24,9 +27,12 @@ internal class QueryFilter(
     query: String,
   ): String {
     val urlQuery = targetUrl.substringBefore('#').substringAfter('?', "")
-    val refused = parametersOf(urlQuery).map { looseName(it) }.toSet() + DEBUG
+    val refused = parametersOf(urlQuery).flatMap { namesIn(it) }.flatMap { readingsOf(it) }.toSet() + DEBUG
     return parametersOf(query)
-      .filter { looseName(it) !in refused && (allowed == null || nameOf(it) in allowed) }
+      .filter { parameter ->
+        val names = namesIn(parameter)
+        names.flatMap { readingsOf(it) }.none { it in refused } && (allowed == null || allowed.containsAll(names))
+      }
       .joinToString("")
       .trimStart('&', ';')
   }
@@ -37,16 +43,30 @@ internal class QueryFilter(
     // A query's parameter, with the separator before it: an &, or the ; some servers take for one
     val PARAMETER = Regex("[&;][^&;]*|[^&;]+")
 
+    // What PHP reads as an underscore in a parameter's name
+    val PHP_UNDERSCORE = Regex("[ .\\[]")
+
     fun parametersOf(query: String): Sequence<String> = PARAMETER.findAll(query).map { it.value }
 
-    // The name of [parameter], decoded. One with a malformed escape is left as it is, for the HTTP client to refuse.
-    fun nameOf(parameter: String): String {
-      val name = parameter.trimStart('&', ';').substringBefore('=')
-      return runCatching { name.decodeURLQueryComponent(plusIsSpace = true) }.getOrDefault(name)
-    }
+    // The names [parameter] gives, decoded: its own, and any after an encoded separator in it, since Netdata decodes a
+    // query before it splits it, and so reads a=1%26format%3Djson as an a and a format.
+    fun namesIn(parameter: String): List<String> =
+      parameter.trimStart('&', ';')
+        .split('=', limit = 2)
+        .joinToString("=") { decoded(it) }
+        .split('&', ';')
+        .map { it.substringBefore('=') }
 
-    // What any target could read [parameter]'s name as: trimmed, as some servers trim it, and in lower case, since the
-    // HTTP client sends a Debug as debug when the target's URL has one.
-    fun looseName(parameter: String): String = nameOf(parameter).trim { it <= ' ' }.lowercase()
+    // [text] as it is when it has a malformed escape, which the HTTP client refuses
+    fun decoded(text: String): String =
+      runCatching { text.decodeURLQueryComponent(plusIsSpace = true) }.getOrDefault(text)
+
+    // What a target could read [name] as: trimmed, as some servers trim it, and in lower case, since the HTTP client
+    // sends a Debug as debug when the target's URL has one. PHP also ends a name at a NUL, reads x[y] as a part of x,
+    // and reads a space, a dot, or a [ with no ] as an underscore.
+    fun readingsOf(name: String): List<String> {
+      val loose = name.trim { it <= ' ' }.lowercase().substringBefore('\u0000')
+      return [loose, loose.substringBefore('[')].map { it.replace(PHP_UNDERSCORE, "_") }
+    }
   }
 }

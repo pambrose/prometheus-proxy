@@ -73,8 +73,9 @@ All notable changes to this project are documented in this file.
   `charset` but `utf-8`
 - Nor can a scrape override a query parameter the path's configured URL sets, such as Netdata's `format=prometheus`: a
   scrape that added `format=json` got every metric in JSON, which a filter lets through whole. The agent now leaves such
-  a parameter out of the query it sends a filtered path's target. **A job whose `params` adds to one in the URL, such as
-  `collect[]`, has to set it in only one of the two**
+  a parameter out of the query it sends a filtered path's target, even when it's hidden behind an encoded `&`, which
+  Netdata splits on, or spelled another way that PHP reads as the same name. **A job whose `params` adds to one in the
+  URL, such as `collect[]`, has to set it in only one of the two**
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

@@ -532,18 +532,24 @@ The agent never sends a filtered path's target these from a scrape:
 
 - `debug`, since the Prometheus Java client answers `debug=prometheus-protobuf` in a format a filter can't read. A
   `debug` in the path's `url` stays.
-- A parameter the path's `url` sets, so a scrape can't change it. With Netdata's
-  `/api/v1/allmetrics?format=prometheus`, a scrape's `format=json` would get JSON, which a filter lets through whole.
+- A parameter the path's `url` sets. With Netdata's `/api/v1/allmetrics?format=prometheus`, a scrape's `format=json`
+  would get JSON, which a filter lets through whole.
 
-Any other parameter reaches the target, such as Netdata's `prefix`, which gives its metrics names the rules don't match.
-To send only the ones your scrape job needs, name them in the filter's `allowedQueryParams`, or give it an empty list if
-the job sends none:
+That covers the other ways Netdata and PHP are known to read such a name, such as `format[x]`, but another target may
+have its own. Any other parameter reaches the target, such as Netdata's `prefix`, which gives its metrics names the rules
+don't match. **So for a filter that has to hold, name the only parameters your scrape job needs** in the filter's
+`allowedQueryParams`, or give it an empty list if the job sends none:
 
 ```hocon
 { path: "netdata", metricNameAllow: [], metricNameDeny: [ "netdata_secret.*" ], allowedQueryParams: [] }
 ```
 
 The names aren't regexes: write each one whole, in its own case and not URL-encoded, as in `[ "name[]", "collect[]" ]`.
+
+A target such as Netdata reads an encoded `&` in a value as the start of another parameter, so the agent does too, and
+leaves out a parameter that holds one a scrape can't send. If a job sends a value with an `&` in it, such as a `target`
+of `http://app/?a=1&b=2`, list the name after the `&` as well: `[ "target", "b" ]`.
+
 The setting needs a metric name rule beside it, and an entry without one fails at startup. It limits the query alone: see
 [Scrape Port Access](../security/index.md#scrape-port-access) for what else a client of that port can do.
 
