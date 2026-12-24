@@ -1197,6 +1197,41 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // Netdata's metrics are at a URL that sets their format, which a client could change to one a filter can't read,
+    // and a prefix parameter renames them.
+    "fetchScrapeUrl should send a filtered path's target only the query parameters its filter lets through" {
+      val asked = CopyOnWriteArrayList<String>()
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          asked += call.request.uri
+          call.respondText("up 1\n")
+        }
+      }
+      serving(target) { port ->
+        val url = "http://$LOOPBACK_HOST:$port/metrics?format=prometheus"
+        val limited =
+          """{ path = "limited", metricNameAllow = [], metricNameDeny = ["x"], allowedQueryParams = ["name[]"] }"""
+        val none = """{ path = "none", metricNameAllow = [], metricNameDeny = ["x"], allowedQueryParams = [] }"""
+        val mockAgent = createMockAgentWithPaths("$DENY_TEXT_METRIC, $limited, $none")
+        val service = openService(mockAgent)
+        val query = "name%5B%5D=up&format=json&prefix=x"
+        [
+          "metrics" to "&name%5B%5D=up&prefix=x",
+          "limited" to "&name%5B%5D=up",
+          "none" to "",
+          // Every one, with the values of a name together, as the HTTP client writes them
+          UNFILTERED_PATH to "&format=json&name%5B%5D=up&prefix=x",
+        ].forEach { (path, sent) ->
+          withClue(path) {
+            asked.clear()
+            mockAgent.pathManager.registerPath(path, url)
+            service.fetchScrapeUrl(scrapeWithQuery(path, query)).srStatusCode shouldBe 200
+            asked shouldBe ["/metrics?format=prometheus$sent"]
+          }
+        }
+      }
+    }
+
     // The HTTP client refuses a URL with one, so such a scrape fails, filter or no filter, unless it was debug's.
     "a malformed escape in a filtered path's query should be treated as an unfiltered path's is" {
       serving({ get("/metrics") { call.respondText("up 1\n") } }) { port ->

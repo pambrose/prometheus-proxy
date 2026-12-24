@@ -38,7 +38,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
-import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.takeFrom
 import io.ktor.http.isSuccess
 import io.ktor.http.parseQueryString
@@ -68,6 +67,7 @@ import io.prometheus.common.summary
 import io.prometheus.common.warnThrottled
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.grpc.ScrapeRequest
+import io.prometheus.grpc.copy
 import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -255,21 +255,22 @@ internal class AgentHttpService(
   }
 
   private suspend fun fetchContentFromUrl(
-    req: ScrapeRequest,
+    scrapeRequest: ScrapeRequest,
     pathContext: AgentPathManager.PathContext,
     span: Span?,
   ): ScrapeResults {
-    // Add the incoming query params to the url, but for debug on a filtered path (see withoutDebug); a source gets
-    // those it takes from the request (see fetchFromSource). Query params no proxy encodes fail the scrape before the
-    // target is asked (appendQueryParams).
+    // Add the incoming query params to the url, on a filtered path only those its QueryFilter lets through; a source
+    // gets those it takes from the request (see fetchFromSource). Query params no proxy encodes fail the scrape before
+    // the target is asked (appendQueryParams).
     val target = pathContext.target
+    val req =
+      when (val queryFilter = pathContext.filter?.queryFilter) {
+        null -> scrapeRequest
+        else -> scrapeRequest.copy { encodedQueryParams = queryFilter.sentTo(target.url, encodedQueryParams) }
+      }
     val url =
       try {
-        when {
-          target.source != null -> target.url
-          pathContext.filter == null -> appendQueryParams(target.url, req.encodedQueryParams)
-          else -> appendQueryParams(target.url, withoutDebug(req.encodedQueryParams))
-        }
+        if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
       } catch (e: IllegalArgumentException) {
         return failedResults(e, req, sanitizeUrl(target.url))
       }
@@ -921,26 +922,6 @@ internal class AgentHttpService(
         emptySet()
       else
         parseQueryString(encodedQueryParams).getAll("name[]").orEmpty().toSet()
-
-    // [query], a scrape's, still encoded, without its `debug` parameter or a separator at its start, and otherwise as
-    // it came. The Prometheus Java client's scrape handler answers debug=prometheus-protobuf with protobuf's debug
-    // text, as text/plain, whose lines name no metric where a filter looks for one, so its deny rules match nothing.
-    private fun withoutDebug(query: String): String =
-      QUERY_PARAMETER.findAll(query).map { it.value }.filterNot { isDebug(it) }.joinToString("").trimStart('&', ';')
-
-    // Whether a target could read [parameter] as `debug`, with a value or none: by its decoded name, trimmed, as some
-    // servers trim it, and in either case, since the HTTP client sends a Debug as debug when the target's URL has one.
-    // A malformed escape is left as it is, for the client to refuse.
-    private fun isDebug(parameter: String): Boolean {
-      val name = parameter.trimStart('&', ';').substringBefore('=')
-      return runCatching { name.decodeURLQueryComponent(plusIsSpace = true) }
-        .getOrDefault(name)
-        .trim { it <= ' ' }
-        .equals("debug", ignoreCase = true)
-    }
-
-    // A query's parameter, with the separator before it: an &, or the ; some servers take for one
-    private val QUERY_PARAMETER = Regex("[&;]?[^&;]*")
 
     // Ktor's own default is 20; a metrics endpoint needs a hop or two at most.
     private const val MAX_REDIRECTS = 5

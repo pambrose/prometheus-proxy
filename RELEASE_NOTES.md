@@ -20,6 +20,9 @@
   is or as `billing_secret_total`, whichever the scrape asks for, so a rule has to match both, as `billing[._]secret.*`
   does. And a Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` now gets a filtered path's names with
   underscores: change the rules, queries, and alerts written for those spellings.
+- **A scrape can't change a query parameter that a filtered path's `url` sets.** On a path with a metric filter, the
+  agent now leaves such a parameter out of what it adds from the scrape. If a job's `params` changes or adds to one,
+  such as `collect[]`, set it in only one of the two. A path with no filter is unchanged.
 - **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
   variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
@@ -47,6 +50,10 @@
   the URL if it takes one. The agent logs the HTTP proxy it goes through as it starts, and when it can't connect, why: a
   407 for a missing login, or a 403 for a port the HTTP proxy doesn't tunnel to. Only the connection to the Prometheus
   Proxy goes through it; the agent scrapes its targets directly.
+- **Limit the query a scrape sends to a filtered path.** Some targets take a query parameter that changes the format or
+  names of their metrics, such as Netdata's `prefix`, and any client of the scrape port can add one to get around a
+  metric filter. Set the filter's new `allowedQueryParams` to the only parameters a scrape may send, or to an empty list
+  for none.
 
 ### Bug Fixes
 
@@ -67,8 +74,7 @@
   get every metric past a filter with no `metricNameAllow` list. And from an app that answers in the character set it's
   asked for, as a Spring app can, asking for UTF-16 could get every metric past any filter. The agent now asks a
   filtered path's target only for names as they are or with underscores, in UTF-8, and never passes it a scrape's
-  `debug`. A target's other query parameters still reach it, so one that changes its format can still get around a
-  filter.
+  `debug`. For a target that takes other parameters like it, set the filter's new `allowedQueryParams`.
 
 ## 4.11.0
 

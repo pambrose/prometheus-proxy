@@ -244,7 +244,7 @@ internal class AgentPathManager(
       }
       .mapNotNull { cfg ->
         val path = cfg.path.removePrefix("/")
-        MetricFilter.createOrNull(cfg.metricNameAllow, cfg.metricNameDeny, path) { reason ->
+        MetricFilter.createOrNull(cfg.metricNameAllow, cfg.metricNameDeny, path, cfg.allowedQueryParams) { reason ->
           agent.activityLog?.record(AgentActivityKind.FILTER_FAILED_OPEN, path, reason, reason)
         }?.let { path to it }
       }
