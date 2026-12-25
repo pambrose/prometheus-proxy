@@ -4,7 +4,7 @@ name: Documentation
 # default branch, as the release left it. A push to develop or master builds the site and the KDocs without deploying
 # them, so the live site keeps describing the release its visitors can install, never features merged since; and the
 # build is a check on each commit, which make release-check requires to have passed on develop's. CI's consumer-check
-# job builds the KDocs too, on every pull request, for the javadoc jar it publishes to the local Maven repository. A
+# job builds the KDocs too, for the javadoc jar it publishes to the local Maven repository. A
 # fix the live site can't wait for goes to master as a hotfix (docs/RELEASE.md), and `make gh-docs` then deploys it.
 on:
   push:

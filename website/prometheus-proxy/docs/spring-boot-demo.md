@@ -172,7 +172,7 @@ library it knows, whatever version a dependency asks for. Some of the agent's li
 roastery runs some of those older than the agent is built with. `./demo.sh versions` prints both, from the jars the
 running roastery holds and the project's version catalog, and marks each of the roastery's older, the same, or newer.
 
-The agent runs with Spring Boot's versions, as the roastery shows. On every pull request, the project builds the
+The agent runs with Spring Boot's versions, as the roastery shows. On every merge, the project builds the
 roastery and runs its
 [`RoasteryAgentTest`](https://github.com/pambrose/prometheus-proxy/blob/master/demos/spring-boot/app/src/test/java/roastery/RoasteryAgentTest.java),
 which starts the agent against a proxy and scrapes through it, so a Spring Boot release that breaks the agent fails

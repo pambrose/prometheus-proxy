@@ -225,8 +225,8 @@ It first runs `make go-release-check`, which publishes nothing, and fails unless
 - `GO_VERSION` is a release version of v0 or v1, as `v0.1.0`; v2 would need another module path;
 - the checkout is `origin`'s `develop` (`RELEASE_BRANCH`), with no change of its own;
 - no other commit has the version's tag, here or on `origin`;
-- CI's `go` job, which runs `make go-check` and `make go-conformance`, passed for the commit itself, not only for the
-  pull request that brought it.
+- CI's `go` job, which runs `make go-check` and `make go-conformance`, passed for the commit itself, as the
+  pull request that brought it may have skipped the job.
 
 It then asks before it pushes the tag, and has Go's module proxy fetch the version, so `go get` finds it and pkg.go.dev
 lists it. If that last step fails, the version is published all the same: run the `go list` command it prints. Don't ask

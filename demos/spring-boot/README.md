@@ -147,7 +147,7 @@ Spring Boot sets the version of every library it knows, some of the agent's amon
 asks for, so some run older than the agent's. `./demo.sh versions` prints the versions the roastery runs beside
 the ones the agent is built with, and marks each one older, the same, or newer.
 
-The agent runs with Spring Boot's versions, as the roastery shows. On every pull request,
+The agent runs with Spring Boot's versions, as the roastery shows. On every merge,
 `make spring-boot-demo-check` builds the roastery and runs its `RoasteryAgentTest`, which starts the agent against a
 proxy and scrapes through it, so a Spring Boot release that breaks the agent fails there. Were one to break it, the pom
 sets that library to the agent's version with the property Spring Boot names it by, such as
@@ -211,7 +211,7 @@ tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
 | `app/` | The roastery: a separate Maven project, outside the repository's Gradle build, whose parent is Spring Boot's `spring-boot-starter-parent`, and which depends on the project's Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter`. Its `Dockerfile` builds it with Maven inside Docker (`make up`) or copies a jar built on the host (`make up-local`), and runs Spring Boot's extracted layout on a JRE. |
 | `app/src/main/java/roastery/` | The roastery itself: its meters and schedule (`Roastery`), its status page, and its main class. It has no code for the agent, which the starter runs. |
 | `app/src/main/resources/application.yml` | The starter's `prometheus-proxy.agent` properties, read from the environment, and the details Actuator's health shows. |
-| `app/src/test/java/roastery/RoasteryAgentTest.java` | Starts the roastery and a proxy in one JVM, and scrapes through the proxy: the agent at the versions Spring Boot picks, which `make spring-boot-demo-check` runs on every pull request. |
+| `app/src/test/java/roastery/RoasteryAgentTest.java` | Starts the roastery and a proxy in one JVM, and scrapes through the proxy: the agent at the versions Spring Boot picks, which `make spring-boot-demo-check` runs on every merge. |
 | `config/proxy.conf` | The proxy's settings: its metrics, its dashboard, and the screens its screens page holds. Its TLS material and token come from the environment. |
 | `docker/compose.yml` | The services above, with the direct agent dashboard turned on in the roastery's environment, and each screen's address in the proxy's. |
 | `prometheus/prometheus.yml` | Prometheus's scrape config. |

@@ -5,9 +5,9 @@ name: Container Tests
 # endpoint scrape path across every spec in that package, from smoke, HTTP-surface, consolidated,
 # large-payload, reconnect, failover, discovery, auth, TLS/HTTPS, nginx, dashboard, and packaging
 # specs to the parameter-driven scaling one. The scaling spec runs its small default table here
-# (no SCALE_* overrides). Runs on pull requests, so a change that breaks the fat JARs,
-# the images, or the scrape path shows up before it merges, and on push to develop or master and on demand. No untrusted
-# event payloads are referenced.
+# (no SCALE_* overrides). Runs on push to develop or master, on demand, and on pull requests, so a change that breaks
+# the fat JARs, the images, or the scrape path shows up before it merges, but for the repository owner's own into
+# develop, which skip both jobs (ci.yml says why). No untrusted event payloads are referenced.
 on:
   push:
     branches: [ develop, master ]
@@ -25,6 +25,9 @@ concurrency:
 
 jobs:
   container-tests:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -69,6 +72,9 @@ jobs:
   # Installs the Helm charts into a kind cluster with this commit's images, and checks that a scrape of the proxy's
   # Service goes through the agent (scripts/helm-smoke-test.sh).
   helm-smoke:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

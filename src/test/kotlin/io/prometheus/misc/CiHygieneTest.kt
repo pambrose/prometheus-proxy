@@ -12,6 +12,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -336,6 +337,26 @@ class CiHygieneTest : StringSpec() {
         .shouldBeEmpty()
     }
 
+    // The slow jobs' checks run locally before each commit (AGENTS.md's Before Each Commit), so the repository owner's
+    // own pull requests into develop skip them, and the push to develop runs them once merged. A release requires each,
+    // so a merge that broke one can't be published. The branch protection takes a skipped job for a passed one, but a
+    // skipped matrix job reports under its unexpanded name, which would leave its required checks waiting forever.
+    "only the slow jobs should skip the owner's own pull requests into develop, and a release should require each" {
+      val skipping = jobs.filter { (_, job) -> job.get<YamlScalar>("if")?.content == SKIPS_OWNERS_PULL_REQUESTS }
+
+      skipping.map { (name, _) -> name } shouldContainExactlyInAnyOrder
+        [
+          "ci.yml/build",
+          "ci.yml/tla",
+          "ci.yml/go",
+          "ci.yml/consumer-check",
+          "container-tests.yml/container-tests",
+          "container-tests.yml/helm-smoke",
+        ]
+      skipping.filter { (_, job) -> job.has("strategy") }.map { (name, _) -> name }.shouldBeEmpty()
+      requiredJobs shouldContainAll skipping.map { (name, _) -> name }
+    }
+
     // A Gradle dependency Dependabot ignores outright gets no update, a security fix's included, unless someone tracks
     // it by hand, as netty-tcnative's were (December 4 audit, #29). Each Gradle ignore names the update types or
     // versions it skips, so the others still come.
@@ -502,6 +523,9 @@ class CiHygieneTest : StringSpec() {
     private const val DOCS_WORKFLOW = "docs.yml"
     private const val UPLOAD_PAGES = "actions/upload-pages-artifact@"
     private const val DISPATCH_ONLY = "github.event_name == 'workflow_dispatch'"
+    private const val SKIPS_OWNERS_PULL_REQUESTS =
+      "github.event_name != 'pull_request' || github.base_ref != 'develop' || " +
+        "github.event.pull_request.user.login != github.repository_owner"
     private const val DEPENDABOT = ".github/dependabot.yml"
     private const val GRADLE_ECOSYSTEM = "gradle"
     private const val WRAPPER_PROPERTIES = "gradle/wrapper/gradle-wrapper.properties"
