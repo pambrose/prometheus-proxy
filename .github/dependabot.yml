@@ -126,39 +126,29 @@ updates:
     cooldown:
       default-days: 7
 
-  # The basics demo's third-party images (demos/basics/docker/compose.yml): Grafana and the Python image its
-  # simulated services run on, each pinned by tag and digest. Its proxy and agent images are the latest release's or
-  # built from this checkout, so there's nothing to update for them here.
+  # The third-party images of the demos that run Grafana (each one's docker/compose.yml), pinned by tag and digest:
+  # Grafana, and what else each runs, such as Toxiproxy, Zipkin, Caddy, Redis, Squid, or the Python image of its
+  # simulated services. The demos update together, so an image several of them run arrives in one PR, not one for each
+  # demo. Their proxy and agent images are the latest release's or built from this checkout, and their apps are built,
+  # so there's nothing to update for those here.
   - package-ecosystem: docker-compose
     target-branch: develop
-    directory: /demos/basics/docker
+    directories:
+      - /demos/basics/docker
+      - /demos/go/docker
+      - /demos/ktor/docker
+      - /demos/network/docker
+      - /demos/plain-kotlin/docker
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
-      dashboard-demo:
+      demo-images:
         patterns: ["*"]
     ignore:
-      # The demo runs the Prometheus the Makefile's PROMETHEUS_IMAGE pins, which check-rules validates its config with
-      # and CiHygieneTest holds it to; it moves with that pin, by hand, not on its own.
-      - dependency-name: "prom/prometheus"
-
-  # The network demo's third-party images (demos/network/docker/compose.yml): Toxiproxy, Grafana, Zipkin, and the
-  # Python image its simulated services run on, each pinned by tag and digest. Like the basics demo's, its proxy and
-  # agent images are the latest release's or built from this checkout.
-  - package-ecosystem: docker-compose
-    target-branch: develop
-    directory: /demos/network/docker
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      network-demo:
-        patterns: ["*"]
-    ignore:
-      # As in the basics demo, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
+      # The demos run the Prometheus the Makefile's PROMETHEUS_IMAGE pins, which check-rules validates their configs
+      # with and CiHygieneTest holds them to; it moves with that pin, by hand, not on its own.
       - dependency-name: "prom/prometheus"
 
   # The nginx demo's third-party images (demos/nginx/docker/compose.yml): nginx and the Python image its simulated
@@ -175,27 +165,10 @@ updates:
       nginx-demo:
         patterns: ["*"]
     ignore:
-      # As in the basics demo, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
+      # As in the other demos, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
       - dependency-name: "prom/prometheus"
       # agent-legacy is release 4.6.0 on purpose: it predates the stream keepalives the demo shows.
       - dependency-name: "pambrose/prometheus-agent"
-
-  # The Ktor demo's third-party images (demos/ktor/docker/compose.yml): Grafana and Caddy, the coffee shop's
-  # load balancer, each pinned by tag and digest. Its proxy image is the latest release's or one built from this
-  # checkout, and its coffee shop is built, so there's nothing to update for them here.
-  - package-ecosystem: docker-compose
-    target-branch: develop
-    directory: /demos/ktor/docker
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      ktor-demo:
-        patterns: ["*"]
-    ignore:
-      # As in the other demos, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
-      - dependency-name: "prom/prometheus"
 
   # The images the Ktor demo's coffee shop is built and runs on (demos/ktor/app/Dockerfile): Gradle, on the
   # JDK the runtime ships, and eclipse-temurin's JRE, both pinned by tag and digest. Its Kotlin, Ktor, and Micrometer
@@ -259,23 +232,6 @@ updates:
       # The release the demo builds against with make up, which each release bumps (docs/RELEASE.md step 2).
       - dependency-name: "com.pambrose:prometheus-proxy-spring-boot-starter"
 
-  # The plain Kotlin demo's third-party images (demos/plain-kotlin/docker/compose.yml): Grafana, and Redis, the bakery's
-  # order queue and the image its counter runs on, each pinned by tag and digest. Its proxy image is the latest
-  # release's or one built from this checkout, and its oven is built, so there's nothing to update for them here.
-  - package-ecosystem: docker-compose
-    target-branch: develop
-    directory: /demos/plain-kotlin/docker
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      plain-kotlin-demo:
-        patterns: ["*"]
-    ignore:
-      # As in the other demos, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
-      - dependency-name: "prom/prometheus"
-
   # The images the plain Kotlin demo's oven is built and runs on (demos/plain-kotlin/app/Dockerfile): Gradle, on the JDK
   # the runtime ships, and eclipse-temurin's JRE, both pinned by tag and digest. Its Kotlin and Jedis come from the
   # repository's version catalog, which the gradle entry above keeps up to date.
@@ -294,23 +250,6 @@ updates:
       # change, and the Gradle image's JDK goes with it.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-
-  # The Go demo's third-party images (demos/go/docker/compose.yml): Squid and Grafana, each pinned by tag and digest.
-  # Its proxy image is the latest release's or one built from this checkout, and its truck is built, so there's nothing
-  # to update for them here.
-  - package-ecosystem: docker-compose
-    target-branch: develop
-    directory: /demos/go/docker
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      go-demo:
-        patterns: ["*"]
-    ignore:
-      # As in the other demos, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
-      - dependency-name: "prom/prometheus"
 
   # The image the Go demo's truck is built in (demos/go/app/Dockerfile), Go's, pinned by tag and digest. The truck runs
   # in an empty image.
