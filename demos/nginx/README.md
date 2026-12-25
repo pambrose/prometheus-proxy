@@ -334,3 +334,5 @@ In the order the docs site's [Demos](https://prometheus-proxy.com/demos/) page g
   properties
 - [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
+- [Go demo](../go): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in a few
+  lines of its `main`

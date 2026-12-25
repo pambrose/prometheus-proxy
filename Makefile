@@ -3,7 +3,7 @@
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
         zizmor codescene go-proto go-check go-conformance _go _protoc \
         container-tests helm-smoke scaling-tests load-tests all-tests ci ci-build pre-merge js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
-        plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
+        plain-kotlin-demo-check go-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
         all-scaling scaling-paths scaling-agents scaling-payload scaling-consolidated scaling-concurrency scaling-soak \
@@ -82,10 +82,11 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 	plugins/prometheus-proxy/evals/spring-boot-starter/graders/criteria-build.md \
 	demos/basics/README.md demos/network/README.md demos/nginx/README.md demos/kubernetes/README.md \
 	demos/ktor/README.md demos/spring-boot/README.md demos/spring-boot/app/pom.xml demos/plain-kotlin/README.md \
+	demos/go/README.md \
 	website/prometheus-proxy/docs/basics-demo.md website/prometheus-proxy/docs/network-demo.md \
 	website/prometheus-proxy/docs/nginx-demo.md website/prometheus-proxy/docs/kubernetes-demo.md \
 	website/prometheus-proxy/docs/ktor-demo.md website/prometheus-proxy/docs/spring-boot-demo.md \
-	website/prometheus-proxy/docs/plain-kotlin-demo.md
+	website/prometheus-proxy/docs/plain-kotlin-demo.md website/prometheus-proxy/docs/go-demo.md
 # The CI jobs that must have passed for the release commit, as workflow-file/job-name, separated by semicolons since job
 # names can hold spaces. make release itself runs only the tests (all-tests, which takes in the container suite, the
 # full TLA+ checks, and the Lean proofs) and the distro build, so these are what cover the coverage floors, the alerting
@@ -112,9 +113,9 @@ SITE_VERSION_SOURCES := $(SITE_DIR)/docs src/test/kotlin/website src/test/java/w
 
 # The customer demos, whose Prometheus configs and rules check-rules validates: the basics demo, with the proxy's
 # dashboard and Grafana; the network between the agents and the proxies; nginx between them; the Helm charts deployed on
-# two kind clusters; and the agent embedded in a Ktor app, in a Spring Boot app, and in a plain Kotlin program with no
-# HTTP server. Each demo under demos/ is self-contained, with its own Makefile for starting and stopping it
-# (`make -C demos/<name> help`); this one's only demo targets, demos-up, demos-up-local, and demos-down, run those
+# two kind clusters; and the agent embedded in a Ktor app, in a Spring Boot app, in a plain Kotlin program with no HTTP
+# server, and in a Go program. Each demo under demos/ is self-contained, with its own Makefile for starting and stopping
+# it (`make -C demos/<name> help`); this one's only demo targets, demos-up, demos-up-local, and demos-down, run those
 # Makefiles' up, up-local, and down for every demo.
 BASICS_DEMO_DIR := demos/basics
 NETWORK_DEMO_DIR := demos/network
@@ -123,9 +124,10 @@ KUBERNETES_DEMO_DIR := demos/kubernetes
 KTOR_DEMO_DIR := demos/ktor
 SPRING_BOOT_DEMO_DIR := demos/spring-boot
 PLAIN_KOTLIN_DEMO_DIR := demos/plain-kotlin
+GO_DEMO_DIR := demos/go
 # The demos demos-up, demos-up-local, and demos-down run, in that order: the Kubernetes demo, which needs kind, kubectl,
 # and Helm too, last.
-DEMOS := basics network nginx ktor spring-boot plain-kotlin kubernetes
+DEMOS := basics network nginx ktor spring-boot plain-kotlin go kubernetes
 
 # Runs a target of every demo's own Makefile, one after another: $(call run_demos,<target>). A demo that fails doesn't
 # stop the rest; the failed ones are listed at the end.
@@ -188,8 +190,8 @@ CHARTS := prometheus-proxy prometheus-agent
 
 # The jobs of the CI workflow (.github/workflows/ci.yml) that `make ci` runs, quickest first; build-site is its docs-site
 # job, and ci-build its build job. Keep the list, and ci-build's steps, in step with that workflow.
-CI_JOBS := go-check tla-checks check-rules helm-lint build-site go-conformance consumer-check spring-boot-demo-check ktor-demo-check \
-	plain-kotlin-demo-check ci-build
+CI_JOBS := go-check go-demo-check tla-checks check-rules helm-lint build-site go-conformance consumer-check \
+	spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check ci-build
 
 # What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
 # pull requests into develop (ci.yml says which, and why) can run here before the merge (CiHygieneTest checks). It's run
@@ -441,6 +443,13 @@ go-check: _go _protoc  ## Check the Go agent: its format, vet, its tests with th
 	@diff -I '^//[[:space:]]*protoc' $(GO_DIR)/internal/pb/proxy_service.pb.go build/go/pb/proxy_service.pb.go >/dev/null \
 		|| { echo "Error: the Go agent's messages aren't those of the proxy's proto; run make go-proto" >&2; exit 1; }
 
+# Also in CI's go job: checks the Go demo's truck (demos/go/app), a Go module of its own that takes the agent from this
+# checkout, so a change to the agent's API that breaks the demo fails here.
+go-demo-check: _go  ## Check the Go demo's truck against this checkout's agent: its format, vet, and tests (needs Go)
+	@unformatted=$$(gofmt -l $(GO_DEMO_DIR)/app); \
+	[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(GO_DEMO_DIR)/app; it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
+	cd $(GO_DEMO_DIR)/app && go mod tidy -diff && go vet ./... && go test -race ./...
+
 go-conformance: _go  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Go agent, against this checkout's proxy (needs Go)
 	cd $(GO_DIR) && go build -o ../build/go/conformance ./internal/conformance
 	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/go/conformance
@@ -458,7 +467,7 @@ lean-checks:  ## Check the Lean proofs in specs/lean (needs elan; see specs/lean
 
 # Each demo's Prometheus config is checked as the demo's Prometheus sees it, with the rule files the demo mounts where
 # its rule_files glob looks, so promtool also checks the demo's alerting rules and that the config loads them. The
-# nginx, Kubernetes, Spring Boot, and plain Kotlin demos' have no rules. etc/promtool/alerts-test.yml unit-tests
+# nginx, Kubernetes, Spring Boot, plain Kotlin, and Go demos' have no rules. etc/promtool/alerts-test.yml unit-tests
 # grafana/alerts.yml's rules, which it names by their path from it, so both are mounted where the checkout has them.
 check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml, and validate each demo's Prometheus config and rules, with promtool (needs Docker)
 	docker run --rm -v "$(CURDIR)/grafana:/rules:ro" --entrypoint promtool $(PROMETHEUS_IMAGE) check rules /rules/alerts.yml
@@ -482,6 +491,8 @@ check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml
 	docker run --rm -v "$(CURDIR)/$(SPRING_BOOT_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 	docker run --rm -v "$(CURDIR)/$(PLAIN_KOTLIN_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
+	docker run --rm -v "$(CURDIR)/$(GO_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 
 helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs Docker)

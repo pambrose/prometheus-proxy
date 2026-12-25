@@ -108,12 +108,15 @@ make ktor-demo-check  # Build the Ktor demo's coffee shop against this checkout 
 make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against this checkout (CI's consumer-check job)
 make go-check         # The Go agent (go/): gofmt, vet, its tests with the race detector, and that its protobuf
                       #   messages are those of the proxy's proto, which `make go-proto` regenerates; needs Go
+make go-demo-check    # The Go demo's truck (demos/go/app), against this checkout's agent: gofmt, vet, and its
+                      #   tests with the race detector (CI's go job); needs Go
 make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
 make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
-                      #   `make go-conformance`), TLA+, alerting rules (`make check-rules`), Helm charts
-                      #   (`make helm-lint`), the docs site (`make build-site`), the consumer check and the
-                      #   demos built against it, and the build job (`make ci-build`: the scripts' syntax
-                      #   check and tests, MINI tests + coverage floors); needs Docker and Go
+                      #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), TLA+, alerting
+                      #   rules (`make check-rules`), Helm charts (`make helm-lint`), the docs site
+                      #   (`make build-site`), the consumer check and the demos built against it, and the build job
+                      #   (`make ci-build`: the scripts' syntax check and tests, MINI tests + coverage floors);
+                      #   needs Docker and Go
 make helm-smoke       # Install the Helm charts into a kind cluster of its own with this checkout's images, and
                       #   scrape through them, as CI's helm-smoke job does; needs Docker, kind, kubectl, and Helm
 make pre-merge        # `make ci` + `make container-tests` + `make helm-smoke`, every job the repository owner's own
@@ -3007,9 +3010,10 @@ there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest
 
 ### Go Agent Tests (`go/`)
 
-`make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-conformance`, at the oldest
-Go the module supports. They need no JVM: `fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as
-a test asks, which a real one can't be made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
+`make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-demo-check`, the Go demo's
+truck's tests (`demos/go/app`), and `make go-conformance`, at the oldest Go the module supports. They need no JVM:
+`fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as a test asks, which a real one can't be
+made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
 
 The connection's tests run in a `testing/synctest` bubble, over an in-memory network. Its clock moves only when
 everything in it waits, so they run the agent at its real timings and assert the exact moment of each call, and an hour

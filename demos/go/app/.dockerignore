@@ -1,0 +1,6 @@
+# The build context is this directory, and the build takes only the program (Dockerfile).
+*
+!go.mod
+!go.sum
+!*.go
+*_test.go

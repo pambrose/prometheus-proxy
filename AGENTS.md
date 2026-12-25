@@ -20,6 +20,7 @@ make ci                                  # Run the CI workflow's jobs locally (n
 ./gradlew detekt                         # Run detekt static analysis
 ./gradlew formatKotlin                   # Auto-format code
 make go-check go-conformance             # Check the Go agent (go/), and run it against this checkout's proxy (needs Go)
+make go-demo-check                       # Check the Go demo's truck against this checkout's Go agent (needs Go)
 make zizmor                              # Audit .github/ workflows and dependabot.yml (needs Docker)
 make codescene                           # CodeScene's pull request check, run locally with its cs CLI
 ```
@@ -60,7 +61,7 @@ one of these needs more:
 | Change | Also run |
 |--------|----------|
 | The dashboards' scripts | `make js-check js-tests` |
-| `go/`, the proto, or what the proxy expects of an agent | `make go-check go-conformance` |
+| `go/`, the Go demo's truck, the proto, or what the proxy expects of an agent | `make go-check go-demo-check go-conformance` |
 | `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
 | The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
@@ -133,6 +134,14 @@ discovery, so `demo.sh scale` adds and removes targets with no Prometheus change
 against the checkout with `make plain-kotlin-demo-check` (`./gradlew -p demos/plain-kotlin/app -PlocalProxy build`, a
 composite build, which lints it too), so a change to `EmbeddedAgentConfig`, `MetricsSource`, or `EmbeddedAgentInfo` must
 keep it compiling. IntelliJ links it as the coffee shop is, its wrapper properties a symlink to the root's.
+
+The Go demo's food truck, `demos/go/app`, is a Go module of its own, a program with no HTTP server that embeds the Go
+agent. Its `go.mod` takes the agent from the checkout's `go/` with a `replace`, so the demo doesn't wait for a `go/v*`
+tag, and its image is built with `go/` as a second build context (`additional_contexts` in `docker/compose.yml`). The
+website's Go Demo page shows its `main` and its fridge's handler between snippet markers. The trucks are on an internal
+network whose only way out is Squid, which tunnels to 443 alone, so the demo's proxy takes its agents there. CI's `go`
+job runs `make go-demo-check` (gofmt, `go mod tidy -diff`, vet, and its tests), so a change to the Go agent's API must
+keep it compiling. Its agents have no dashboard, so its screens page has no agent tabs.
 
 The Spring Boot starter, `spring-boot-starter/`, is one of the build's two subprojects (`:spring-boot-starter`), in Java,
 published alongside the agent at its version as `com.pambrose:prometheus-proxy-spring-boot-starter`: auto-configuration

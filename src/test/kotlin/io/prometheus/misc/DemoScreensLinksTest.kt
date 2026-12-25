@@ -570,6 +570,16 @@ class DemoScreensLinksTest : StringSpec() {
         proxyService = "proxy",
       )
 
+    // The Go demo's agents have no dashboard, so no link names one's tab.
+    val GO =
+      ScreensDemo(
+        dir = "demos/go",
+        config = "config/proxy.conf",
+        page = "website/prometheus-proxy/docs/go-demo.md",
+        pageUrl = "http://localhost:8794/screens",
+        proxyService = "proxy",
+      )
+
     // The Spring Boot demo's page is the proxy's, which part 4 of its tour stops. The tour gives no address while
     // it's down: the agent's own dashboard, open in a browser tab from the step before, keeps answering there.
     val SPRING_BOOT =
@@ -631,6 +641,6 @@ class DemoScreensLinksTest : StringSpec() {
         proxyService = null,
       )
 
-    val DEMOS = [BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, KUBERNETES]
+    val DEMOS = [BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, GO, KUBERNETES]
   }
 }

@@ -232,3 +232,5 @@ tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
 - [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
 - [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
+- [Go demo](../go): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in a few
+  lines of its `main`

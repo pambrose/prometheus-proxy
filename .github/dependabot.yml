@@ -84,13 +84,16 @@ updates:
       dashboard-script-tests:
         patterns: ["*"]
 
-  # The Go agent's module (go/go.mod: gRPC and protobuf) and its examples', which the agent's own programs don't get. An
-  # update of protobuf brings its code generator with it, so when make go-check fails on one, run make go-proto.
+  # The Go agent's module (go/go.mod: gRPC and protobuf), and its examples' and the Go demo's truck's (demos/go/app),
+  # whose Prometheus client the agent's own programs don't get. The three update together, since the last two take the
+  # agent from the checkout, so its gRPC and protobuf are theirs. An update of protobuf brings its code generator with
+  # it, so when make go-check fails on one, run make go-proto.
   - package-ecosystem: gomod
     target-branch: develop
     directories:
       - /go
       - /go/examples
+      - /demos/go/app
     schedule:
       interval: weekly
     cooldown:
@@ -291,6 +294,40 @@ updates:
       # change, and the Gradle image's JDK goes with it.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+
+  # The Go demo's third-party images (demos/go/docker/compose.yml): Squid and Grafana, each pinned by tag and digest.
+  # Its proxy image is the latest release's or one built from this checkout, and its truck is built, so there's nothing
+  # to update for them here.
+  - package-ecosystem: docker-compose
+    target-branch: develop
+    directory: /demos/go/docker
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-demo:
+        patterns: ["*"]
+    ignore:
+      # As in the other demos, Prometheus moves with the Makefile's PROMETHEUS_IMAGE, by hand.
+      - dependency-name: "prom/prometheus"
+
+  # The image the Go demo's truck is built in (demos/go/app/Dockerfile), Go's, pinned by tag and digest. The truck runs
+  # in an empty image.
+  - package-ecosystem: docker
+    target-branch: develop
+    directory: /demos/go/app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-demo-app:
+        patterns: ["*"]
+    ignore:
+      # The oldest Go the agent supports, as go/go.mod gives it; moving to a newer line goes with that.
+      - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # The Kubernetes demo's third-party images in its manifests (demos/kubernetes/k8s), which the docker ecosystem reads:
   # the Python image its simulated services and targets-sync run on, pinned by tag and digest. Its kind node image

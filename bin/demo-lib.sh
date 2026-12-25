@@ -4,7 +4,7 @@
 # directory: the make to run, the output's wrapping and headings, the ports a compose demo saves in docker/.env, the
 # release and tool checks, make open, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its
 # services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather
-# than in one demo.sh: the seven copies each demo once had drifted apart.
+# than in one demo.sh: the copies each demo once had drifted apart.
 #
 # A demo.sh sets, before the functions that read them run:
 #   DEMO_DIR          its directory, before it sources this file
@@ -401,7 +401,7 @@ tour_ending() {
   wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
   echo
   bold "The other demos:"
-  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin; do
+  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin go; do
     [[ "$demo" != "$1" ]] || continue
     case "$demo" in
     basics)
@@ -431,6 +431,10 @@ tour_ending() {
     plain-kotlin)
       wrap "  - " "    " "The agent embedded in plain Kotlin programs with no framework or HTTP server, scaled out" \
         "and in, is in the plain Kotlin demo, in demos/plain-kotlin."
+      ;;
+    go)
+      wrap "  - " "    " "The agent embedded in Go programs whose only way out is an HTTP proxy, with native" \
+        "histograms, is in the Go demo, in demos/go."
       ;;
     esac
   done
