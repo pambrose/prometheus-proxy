@@ -745,8 +745,9 @@ internal class AgentGrpcService(
       pathSource = sourceVal
     }
 
-  // A registration of a path the proxy said another agent took over, which it refuses while a live agent of another
-  // launch serves it; see AgentPathManager.notePathNotice. Otherwise as registerPathOnProxy.
+  // A registration of a path the proxy said another agent took over, or refused this one and then said was free, which
+  // it refuses while a live agent of another launch serves it; see AgentPathManager.notePathNotice. Otherwise as
+  // registerPathOnProxy.
   suspend fun reclaimPathOnProxy(
     pathVal: String,
     labelsJson: String,

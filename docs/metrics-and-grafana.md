@@ -261,9 +261,10 @@ The three `agent_filter_*` counters only create series for paths that have a met
 (`agent.filters`), so they are absent entirely unless metric filtering is in use.
 
 `agent_path_takeovers_total` is counted in `AgentPathManager.noteTakeover`, once for each takeover the log reports at
-WARN, so a notice naming the same holder again isn't counted. `agent_dashboard_relay_failures_total` is counted in
-`AgentRelay.run` for each failure it retries, the repeats it logs at DEBUG included, but not for streams that ended, or
-that ended with the connection; it starts at zero only for an agent with `agent.dashboard.showOnProxy` on.
+WARN, a freed path another agent got first included, so a notice naming the same holder again isn't counted.
+`agent_dashboard_relay_failures_total` is counted in `AgentRelay.run` for each failure it retries, the repeats it logs
+at DEBUG included, but not for streams that ended, or that ended with the connection; it starts at zero only for an
+agent with `agent.dashboard.showOnProxy` on.
 
 ### Histograms
 
@@ -293,11 +294,12 @@ Same bucket boundaries as the proxy latency histogram.
 | `agent_dashboard_relay_up`  | `launch_id` | 1 while the dashboard relay's streams are open, else 0; only while connected to a proxy that granted it |
 | `agent_stuck_sources`       | `launch_id` | In-process sources with a call that outlived its scrape's timeout; only with a source |
 
-`agent_paths_waiting` reads `AgentPathManager.takenOverContexts` for `taken_over`, and for `retrying` its
-`retryingPathCount`, the failures in `pathFailures` marked retrying whose path is neither registered nor taken over: a
-static path the retry task tries again, or a discovered one the next reconcile does, as the agent's dashboard shows
-them. Both read the manager's concurrent maps, never under `pathMutex`, which a reconcile holds across its calls to the
-proxy. `agent_discovery_skipped_entries` reads `PathDiscoveryService.skippedEntries`, `agent_stuck_sources`
+`agent_paths_waiting` reads `AgentPathManager.takenOverContexts` for `taken_over`, which also has the paths the proxy
+refused and then said were free, until the agent gets them, and for `retrying` its `retryingPathCount`, the failures in
+`pathFailures` marked retrying whose path is neither registered nor taken over: a static path the retry task tries
+again, or a discovered one the next reconcile does, as the agent's dashboard shows them. Both read the manager's
+concurrent maps, never under `pathMutex`, which a reconcile holds across its calls to the proxy.
+`agent_discovery_skipped_entries` reads `PathDiscoveryService.skippedEntries`, `agent_stuck_sources`
 `AgentHttpService.stuckSourceCount`, and `agent_dashboard_relay_up` `AgentRelay.isUp`, which is true from the start of
 each attempt to its end. The relay gauge reports only while `isConnectedToProxy` and the registration's
 `dashboard_relay` (`proxyWantsRelay`) hold, so an agent whose proxy has agent screens off has no relay series, where

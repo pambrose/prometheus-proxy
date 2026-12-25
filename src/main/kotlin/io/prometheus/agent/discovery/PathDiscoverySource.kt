@@ -18,7 +18,7 @@ internal data class DiscoveredPath(
   // each is escaped and cut, and the url redacted, as a line break in either forged lines (December 16 #28).
   val shown: String get() = "path='${shownValue(path)}', url='${shownTargetUrl(url)}'"
 
-  // An entry missing either could never register -- AgentPathManager.doRegisterPath requires both -- so a source
+  // An entry missing either could never register -- AgentPathManager.contextOf requires both -- so a source
   // drops it rather than letting it fail on every reconcile.
   // A path of just "/" normalizes to "", so it is as unusable as a blank one. One the proxy refuses
   // (AgentValues.pathProblem) is unusable too: "//foo", more than one segment, dropped to "/foo" here and to "foo" when

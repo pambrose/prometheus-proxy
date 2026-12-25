@@ -2,12 +2,14 @@
 
 package io.prometheus.harness
 
+import ch.qos.logback.classic.Level
 import com.google.common.util.concurrent.Service
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -24,6 +26,7 @@ import io.ktor.server.routing.routing
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.PATH_TAKEOVER_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
@@ -34,6 +37,7 @@ import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.RemovalReason
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -149,6 +153,45 @@ class AgentPathTakeoverTest : StringSpec() {
         }
       }
     }
+
+    // Refused the path because a consolidated agent held it, both are told at once that it's free. Each registered it
+    // as before, so the second took it from the first, which had just got it. Asking for it as a reclaim, the second
+    // leaves it to the first.
+    "agents refused a path should not take it from each other once it's free" {
+      withProxyAndTarget { serverName, _, targetUrl ->
+        withServices { stopAfter ->
+          val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, holderArgs = CONSOLIDATED_ARGS)
+
+          val takeovers =
+            captureLogs<ProxyPathManager>(Level.INFO) {
+              holder.stopSync(10.seconds)
+              // Within seconds, though they retry every 60s: the one that got it first, and the other waiting for it.
+              eventually(5.seconds) {
+                refused.flatMap { it.pathManager.registeredPaths }.map { it.path } shouldBe [SHARED_PATH]
+                refused.flatMap { it.pathManager.takenOverContexts }.map { it.path } shouldBe [SHARED_PATH]
+              }
+            }.filter { "Overwriting path" in it.formattedMessage }
+
+          takeovers.shouldBeEmpty()
+          ownerOf(SHARED_PATH) shouldBe refused.single { it.pathManager.registeredPaths.isNotEmpty() }.agentId
+        }
+      }
+    }
+
+    // The proxy refuses a reclaim while another agent has the path, but not a consolidated agent's, which joins it.
+    "consolidated agents refused a path should all serve it once it's free" {
+      withProxyAndTarget { serverName, _, targetUrl ->
+        withServices { stopAfter ->
+          val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, refusedArgs = CONSOLIDATED_ARGS)
+
+          holder.stopSync(10.seconds)
+
+          eventually(5.seconds) {
+            refused.flatMap { it.pathManager.registeredPaths }.map { it.path } shouldBe [SHARED_PATH, SHARED_PATH]
+          }
+        }
+      }
+    }
   }
 
   private var proxy: Proxy? = null
@@ -194,10 +237,30 @@ class AgentPathTakeoverTest : StringSpec() {
       .also(stopAfter)
       .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
+  // An agent serving the shared path, and two the proxy refused it, waiting to be told that it's free.
+  private suspend fun holderAndRefused(
+    stopAfter: (Service) -> Unit,
+    serverName: String,
+    targetUrl: String,
+    holderArgs: List<String> = [],
+    refusedArgs: List<String> = [],
+  ): Pair<Agent, List<Agent>> {
+    val holder = connectedAgent(stopAfter, serverName, "takeover-holder", args = holderArgs)
+    holder.pathManager.registerPath(SHARED_PATH, targetUrl)
+    eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
+    val refused =
+      ["takeover-agent-a", "takeover-agent-b"].map {
+        connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG, refusedArgs)
+      }
+    eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+    return holder to refused
+  }
+
   companion object {
     private const val SHARED_PATH = "takeover_shared_metrics"
     private const val OWN_PATH = "takeover_own_metrics"
     private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
     private val STATIC_CONFIG_ARG = ["--config", "config/test-configs/path-takeover-static.conf"]
+    private val CONSOLIDATED_ARGS = ["-Dagent.consolidated=true"]
   }
 }
