@@ -77,6 +77,9 @@ All notable changes to this project are documented in this file.
   a parameter out of the query it sends a filtered path's target, even when it's hidden behind an encoded `&`, which
   Netdata splits on, or spelled another way that PHP reads as the same name. **A job whose `params` adds to one in the
   URL, such as `collect[]`, has to set it in only one of the two**
+- An in-process source whose scrape times out has 100 ms to stop, once interrupted, before it counts as stuck. It
+  counted at once, so a scrape of its path waiting for its turn failed with a 503, `A call to the source that outlasted
+  its scrape's timeout hasn't returned`, though the call was ending: every time, for a source that took 50 ms to stop
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

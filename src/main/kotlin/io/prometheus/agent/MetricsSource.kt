@@ -14,10 +14,11 @@ import java.io.OutputStream
  * `http.maxContentLengthMBytes`, and through the path's metric filter. Calls can overlap, as scrapes can, so [write]
  * must be safe to call from several threads at once, as a registry's scrape is.
  *
- * At the agent's scrape timeout, the agent interrupts the call and answers the scrape without waiting for it. A call
- * that ignores the interrupt, such as one blocked on a socket read, holds its thread until it returns, and the agent
- * doesn't call the source again until every such call has, failing its scrapes meanwhile. Whatever [write] throws,
- * short of a `VirtualMachineError` such as `OutOfMemoryError`, fails the scrape it was called for, and nothing else.
+ * At the agent's scrape timeout, the agent interrupts the call, gives it 100 ms to return, and answers the scrape
+ * whether or not it has. A call that hasn't by then, such as one blocked on a socket read, which ignores the interrupt,
+ * holds its thread until it returns, and the agent doesn't call the source again until every such call has, failing its
+ * scrapes meanwhile. Whatever [write] throws, short of a `VirtualMachineError` such as `OutOfMemoryError`, fails the
+ * scrape it was called for, and nothing else.
  *
  * A Prometheus Java client's `PrometheusRegistry`, the one Micrometer's `PrometheusMeterRegistry` gives too, needs no
  * source of its own: [of] gives one, and the builder's [source][EmbeddedAgentConfig.Builder.source] takes the registry
