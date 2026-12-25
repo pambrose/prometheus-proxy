@@ -48,6 +48,7 @@ import io.prometheus.common.runEachOrThrow
 import io.prometheus.harness.support.AgentEndedException
 import io.prometheus.harness.support.AgentSettings
 import io.prometheus.harness.support.AgentUnderTest
+import io.prometheus.harness.support.AgentUnderTest.Companion.leavesOutNotices
 import io.prometheus.harness.support.AgentUnderTest.Companion.leavesOutProtobuf
 import io.prometheus.harness.support.ReverseProxyStandIn
 import io.prometheus.harness.support.TestUtils.ownerOf
@@ -351,6 +352,34 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
+    // An agent that isn't told takes the path back from the other as it connects again, and once the other has left,
+    // answers nothing at the path until it does
+    "a path another agent takes should come back once that agent leaves, and not before, even after a reconnect"
+      .config(enabled = !leavesOutNotices) {
+        conformance {
+          val proxy = proxy()
+          agent(AgentSettings(PROXY, name = "first", bodies = mapOf(SHARED to "from_first 1\n")))
+          scrapeEventually(SHARED) shouldBe "from_first 1\n"
+          val displaced = proxy.ownerOf(SHARED).shouldNotBeNull()
+          val second = agent(AgentSettings(PROXY, name = "second", bodies = mapOf(SHARED to "from_second 1\n")))
+          awaiting { scrape(SHARED).bodyAsText() shouldBe "from_second 1\n" }
+          val holder = proxy.ownerOf(SHARED)
+
+          proxy.removeAgentContext(displaced, RemovalReason.EVICTION)
+          // The proxy has refused the first agent's new connection the path, and will tell it when it's free
+          awaiting {
+            val waiting = proxy.pathManager.getAgentContextInfo(SHARED).shouldNotBeNull().waiting.single()
+            waiting.agentName shouldBe "first"
+            waiting.agentId shouldNotBe displaced
+          }
+          continually(2.seconds) { proxy.ownerOf(SHARED) shouldBe holder }
+
+          second.stop()
+          // Sooner than an agent that wasn't told would ask again
+          eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "from_first 1\n" }
+        }
+      }
+
     "agents in consolidated mode should share a path, which the one left goes on serving" {
       conformance {
         val proxy = proxy()
@@ -530,7 +559,8 @@ class AgentConformanceTest : StringSpec() {
       )
 
     private val RESPONSE_STREAMS = ["writeResponsesToProxy", "writeChunkedResponsesToProxy"]
-    private val STREAMS = ["readRequestsFromProxy"] + RESPONSE_STREAMS
+    private val NOTICE_STREAMS: List<String> = if (leavesOutNotices) [] else ["readPathNoticesFromProxy"]
+    private val STREAMS = ["readRequestsFromProxy"] + NOTICE_STREAMS + RESPONSE_STREAMS
 
     private val PROMPTLY = 5.seconds
 

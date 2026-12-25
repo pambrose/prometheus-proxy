@@ -28,6 +28,7 @@ const (
 	registerPath       = "registerPath"
 	sendHeartBeat      = "sendHeartBeat"
 	readRequests       = "readRequestsFromProxy"
+	readPathNotices    = "readPathNoticesFromProxy"
 	writeResponses     = "writeResponsesToProxy"
 	writeChunks        = "writeChunkedResponsesToProxy"
 )
@@ -93,12 +94,14 @@ type fakeProxy struct {
 	keepalive    int64                                                    // How often it asks for keepalives, in milliseconds
 	pathError    func(path string) error                                  // How a path's registration fails, when it does
 	stalled      bool                                                     // Whether it leaves what the agent streams to it unread
+	noNotices    bool                                                     // Whether it's older than the path notices
 	pathCause    func(path string) pb.PathRejectionCause                  // Why it refuses a path, unspecified when it doesn't
 	heartBeat    func(ctx context.Context) (*pb.HeartBeatResponse, error) // Its answer to a heartbeat
 
 	mu       sync.Mutex
 	calls    []call
 	requests chan *pb.ScrapeRequest
+	notices  chan *pb.PathNotice
 	ends     map[string]chan error
 }
 
@@ -114,6 +117,7 @@ func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
 			return &pb.HeartBeatResponse{Valid: true}, nil
 		},
 		requests: make(chan *pb.ScrapeRequest, 100),
+		notices:  make(chan *pb.PathNotice, 100),
 		ends:     map[string]chan error{},
 	}
 	p.server.RegisterService(&fakeService, p)
@@ -183,6 +187,40 @@ func unary[M any, PM interface {
 			p := srv.(*fakeProxy)
 			p.keep(ctx, name, request)
 			return answer(p, ctx, request)
+		},
+	}
+}
+
+// toAgent is a stream to the agent of what messages gives, which refused may keep from opening.
+func toAgent[M proto.Message](
+	name string, messages func(p *fakeProxy) <-chan M, refused func(p *fakeProxy) error,
+) grpc.StreamDesc {
+	return grpc.StreamDesc{
+		StreamName:    name,
+		ServerStreams: true,
+		Handler: func(srv any, stream grpc.ServerStream) error {
+			p := srv.(*fakeProxy)
+			agent := &pb.AgentInfo{}
+			if err := stream.RecvMsg(agent); err != nil {
+				return err
+			}
+			p.keep(stream.Context(), name, agent)
+			if err := refused(p); err != nil {
+				return err
+			}
+			end := p.opened(name)
+			for {
+				select {
+				case message := <-messages(p):
+					if err := stream.SendMsg(message); err != nil {
+						return err
+					}
+				case err := <-end:
+					return err
+				case <-stream.Context().Done():
+					return stream.Context().Err()
+				}
+			}
 		},
 	}
 }
@@ -273,31 +311,15 @@ var fakeService = grpc.ServiceDesc{
 		}),
 	},
 	Streams: []grpc.StreamDesc{
-		{
-			StreamName:    readRequests,
-			ServerStreams: true,
-			Handler: func(srv any, stream grpc.ServerStream) error {
-				p := srv.(*fakeProxy)
-				agent := &pb.AgentInfo{}
-				if err := stream.RecvMsg(agent); err != nil {
-					return err
+		toAgent(readRequests, func(p *fakeProxy) <-chan *pb.ScrapeRequest { return p.requests },
+			func(*fakeProxy) error { return nil }),
+		toAgent(readPathNotices, func(p *fakeProxy) <-chan *pb.PathNotice { return p.notices },
+			func(p *fakeProxy) error {
+				if p.noNotices {
+					return status.Error(codes.Unimplemented, "unknown method "+readPathNotices)
 				}
-				p.keep(stream.Context(), readRequests, agent)
-				end := p.opened(readRequests)
-				for {
-					select {
-					case request := <-p.requests:
-						if err := stream.SendMsg(request); err != nil {
-							return err
-						}
-					case err := <-end:
-						return err
-					case <-stream.Context().Done():
-						return stream.Context().Err()
-					}
-				}
-			},
-		},
+				return nil
+			}),
 		fromAgent[pb.ScrapeResponse](writeResponses),
 		fromAgent[pb.ChunkedScrapeResponse](writeChunks),
 	},

@@ -187,13 +187,13 @@ The Go agent serves a program's metrics. The [JVM agent](embedded-agent.md), emb
 | [Failover](configuration/agent.md#proxy-failover) across several proxies        | Yes                                                | Yes                               |
 | [TLS](security/tls.md), mutual TLS, and tokens                                  | Yes                                                | Yes                               |
 | [Consolidated mode](advanced.md#consolidated-mode)                              | Yes                                                | Yes                               |
+| Taking back a path [another agent took](glossary.md#takeover), once it's free   | Yes                                                | Yes                               |
 | [Native histograms](configuration/agent.md#native-histograms)                   | Yes                                                | Yes                               |
 | [Metric filtering](configuration/agent.md#metric-filtering)                     | Yes                                                | No                                |
 | [Dynamic target discovery](configuration/agent.md#dynamic-target-discovery)     | Yes                                                | No                                |
 | [Its dashboard](agent-dashboard.md), and its tab on the [screens page](screens-page.md) | Yes                                        | No                                |
 | [Its own metrics](monitoring.md#agent-metrics), the `agent_*` series            | Yes                                                | No                                |
 | [Zipkin tracing](advanced.md#zipkin-tracing)                                    | Yes                                                | No                                |
-| Learns that another agent [took its path](glossary.md#takeover)                 | Yes, and takes it back once it's free              | No                                |
 
 The proxy's dashboard and metrics show a Go agent, its paths, and their recent scrapes as they do any agent's.
 
@@ -217,11 +217,12 @@ If you've embedded the JVM agent before, these work another way in Go:
 ### When Another Agent Takes a Path
 
 Unless they all set `Consolidated`, the last agent to register a path [takes it over](glossary.md#takeover), as a
-deploy's new version should. But a Go agent isn't told that it lost a path. It stays connected, and takes the path back
-only when it next reconnects, so if the agent that took the path goes away first, the path answers 404 until then.
+deploy's new version should. The proxy tells the agent that had it, which stays connected, logs who took the path, and
+takes it back once no agent serves it, as when the new version stops. It never takes the path from an agent that still
+serves it, even after it reconnects.
 
-So give each of a program's replicas a separate path, such as one with its host name in it. Or set `Consolidated` in all
-of them, and give each one's series a label that tells them apart
+So only one of a program's replicas is scraped at a path they share. Give each a separate path, such as one with its
+host name in it. Or set `Consolidated` in all of them, and give each one's series a label that tells them apart
 ([One instance per path](cloud-platforms.md#what-the-app-platform-must-give-it)). The proxy's
 [dashboard](web-dashboard.md) shows each takeover in its Activity view.
 
@@ -234,4 +235,5 @@ which is always a WARN.
 |:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `The agent isn't connected to its proxy, and tries again` | Read its `error`. `connection refused` or a timeout is the proxy's address or a firewall, `Unauthenticated` the [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token), and `x509` or `tls` the certificate ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself ([Registration Is Rejected](troubleshooting.md#registration-is-rejected))                                            |
+| `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, whose new version takes the path. If both agents should be scraped, see [When Another Agent Takes a Path](#when-another-agent-takes-a-path) |
 | `A scrape failed`                                         | Its `status` and `reason` say what became of the handler ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error))                                             |

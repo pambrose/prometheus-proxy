@@ -42,6 +42,11 @@ type servedPath struct {
 	stuck atomic.Int32
 	// How large the last scrape's body was, which the next one's is likely to be
 	lastSize atomic.Int64
+
+	// Whether the proxy gave the path to another agent, and the one that has it, "" for none or one not known. It
+	// outlasts the connection, whose mu guards it, so the next one doesn't take the path from an agent that serves it.
+	lost   bool
+	holder string
 }
 
 // scrape runs the scrape the proxy sent in request, which the agent got at arrived, and returns what to answer.

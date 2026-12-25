@@ -2188,7 +2188,8 @@ mechanism that the standard suite cannot reach:
   bodies of every size, byte for byte, one of them over gRPC's largest message even gzipped, so it has to come in
   chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
   for a consolidated path; protobuf bodies, byte for byte, unless `-PconformanceLeavesOut=protobuf` says the agent
-  leaves them out; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with the
+  leaves them out, and a path another agent took coming back once that agent leaves, and not before, unless it lists
+  `notices`; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with the
   agent still connected; a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an
   idle agent from eviction; the token, refused and then taken; TLS, a certificate for another host refused, and mutual
   TLS; a held path retried on the same connection and a denied one tried once; consolidated agents; a prompt stop,
@@ -3011,6 +3012,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 - **agent_test.go** — `Run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection; refused paths, retried or not; failover, and the pause between attempts; a prompt
   stop, whatever it's doing; the token reaching only the proxy; and what's logged, and how often
+- **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
+  then, and never taken from an agent that serves it, whatever the connection does meanwhile; a notice that comes before
+  the answer to the registration it's about; a proxy with no notices; and a path refused for good while it's lost
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
   or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served

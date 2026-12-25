@@ -129,9 +129,9 @@ func TestTheAgentSaysWhoItIs(t *testing.T) {
 			!slices.Equal(agent.GetProxyEndpoints(), []string{firstProxy, secondProxy}) || agent.GetCurrentEndpointIndex() != 0 {
 			t.Errorf("got %v", agent)
 		}
-		// It does neither, so the proxy mustn't take it to
-		if agent.GetPathNotices() || agent.GetDashboardRelay() {
-			t.Errorf("the agent offers what it doesn't do: %v", agent)
+		// It reads path notices, and has no dashboard, so the proxy mustn't take it to
+		if !agent.GetPathNotices() || agent.GetDashboardRelay() {
+			t.Errorf("the agent doesn't offer what it does: %v", agent)
 		}
 		paths := proxy.seen(registerPath)
 		if len(paths) != 2 {
@@ -142,12 +142,17 @@ func TestTheAgentSaysWhoItIs(t *testing.T) {
 			other.GetPathSource() != "STATIC" || other.GetTargetUrl() != "in-process" || other.GetReclaim() {
 			t.Errorf("got %v", other)
 		}
-		if got := proxy.seen(readRequests)[0].message.(*pb.AgentInfo).GetAgentId(); got != "7" {
-			t.Errorf("read the requests of %q", got)
+		for _, stream := range []string{readRequests, readPathNotices} {
+			opened := proxy.seen(stream)
+			if len(opened) != 1 || opened[0].message.(*pb.AgentInfo).GetAgentId() != "7" {
+				t.Errorf("%s: got %v", stream, opened)
+			}
 		}
 
 		elapse(6 * second)
-		for _, name := range []string{connectAgent, registerAgent, registerPath, readRequests, sendHeartBeat} {
+		for _, name := range []string{
+			connectAgent, registerAgent, registerPath, readRequests, readPathNotices, sendHeartBeat,
+		} {
 			for _, c := range proxy.seen(name) {
 				if got := c.metadata.Get(pb.AgentTokenHeader); !slices.Equal(got, []string{"secret"}) {
 					t.Errorf("%s has the token %q", name, got)
@@ -488,7 +493,7 @@ func TestHeartbeatsThatFail(t *testing.T) {
 }
 
 func TestTheEndOfAnyStreamEndsTheConnection(t *testing.T) {
-	for _, stream := range []string{readRequests, writeResponses, writeChunks} {
+	for _, stream := range []string{readRequests, readPathNotices, writeResponses, writeChunks} {
 		for how, err := range map[string]error{"done": nil, "failed": status.Error(codes.Unavailable, "going away")} {
 			t.Run(stream+" "+how, func(t *testing.T) {
 				onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {

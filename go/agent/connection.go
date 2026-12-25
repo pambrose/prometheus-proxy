@@ -7,7 +7,6 @@ import (
 	"io"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -27,9 +26,6 @@ const (
 	heartbeatInterval = 5 * time.Second
 	// How many heartbeats in a row fail before the connection is taken for gone.
 	maxHeartbeatFailures = 3
-	// How long a refused path waits for its first retry, and its second; each wait after that is twice the last.
-	pathRetryWait    = 10 * time.Second
-	maxPathRetryWait = 5 * time.Minute
 )
 
 // How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
@@ -38,10 +34,7 @@ const maxWaitingScrapes = 64
 // The most characters of an agent's ID the agent takes.
 const maxAgentIDLength = 64
 
-var (
-	errStreamEnded    = errors.New("the proxy ended the stream")
-	errNothingToServe = errors.New("the proxy refused every path")
-)
+var errStreamEnded = errors.New("the proxy ended the stream")
 
 // stepError is what ended a connection, or an attempt at one, and which of its calls it came from.
 type stepError struct {
@@ -59,8 +52,10 @@ type connection struct {
 
 	agentID   string        // The ID the proxy gave the agent, for this connection
 	keepalive time.Duration // How long a response stream may be quiet, or 0 for as long as it likes
-	served    atomic.Int32  // How many paths the proxy has taken
-	refused   []*servedPath // Those it refused for a cause that can clear
+
+	paths          map[string]*registration // Every path of the agent's, by its name
+	mu             sync.Mutex               // Guards what changes in them once the agent has registered
+	nothingToServe chan struct{}            // Closed once the proxy has refused each of them for good
 
 	tasks     sync.WaitGroup
 	scrapes   chan scrape          // Those to run
@@ -76,12 +71,14 @@ type scrape struct {
 
 func newConnection(a *Agent, conn grpc.ClientConnInterface) *connection {
 	return &connection{
-		agent:     a,
-		client:    pb.NewClient(conn),
-		scrapes:   make(chan scrape, maxWaitingScrapes),
-		responses: make(chan []proto.Message),
-		chunked:   make(chan []proto.Message),
-		heartbeat: time.NewTimer(heartbeatInterval),
+		agent:          a,
+		client:         pb.NewClient(conn),
+		paths:          make(map[string]*registration, len(a.paths)),
+		nothingToServe: make(chan struct{}),
+		scrapes:        make(chan scrape, maxWaitingScrapes),
+		responses:      make(chan []proto.Message),
+		chunked:        make(chan []proto.Message),
+		heartbeat:      time.NewTimer(heartbeatInterval),
 	}
 }
 
@@ -94,17 +91,19 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 	c.agent.connected.Store(true)
 	defer c.agent.connected.Store(false)
 	c.agent.config.Logger.Info("The agent is connected",
-		"proxy", c.agent.ProxyEndpoint(), "agent_id", c.agentID, "paths", c.served.Load())
+		"proxy", c.agent.ProxyEndpoint(), "agent_id", c.agentID, "paths", c.countServed())
 
 	// The first task to end ends the rest, and says why
 	ctx, end := context.WithCancelCause(ctx)
 	defer end(nil)
+	c.retryRefusedPaths(ctx)
 	for step, task := range map[string]func(context.Context) error{
 		"readRequestsFromProxy":        c.readRequests,
+		"readPathNoticesFromProxy":     c.readPathNotices,
 		"writeResponsesToProxy":        c.writeResponses,
 		"writeChunkedResponsesToProxy": c.writeChunkedResponses,
 		"sendHeartBeat":                c.sendHeartbeats,
-		"registerPath":                 c.retryPaths,
+		"registerPath":                 c.awaitNothingToServe,
 	} {
 		c.tasks.Go(func() { end(&stepError{step, task(ctx)}) })
 	}
@@ -127,7 +126,7 @@ func (c *connection) register(ctx context.Context) error {
 			return &stepError{"registerPath", err}
 		}
 	}
-	if c.served.Load() == 0 && len(c.refused) == 0 {
+	if c.servesNothing() {
 		return &stepError{"registerPath", errNothingToServe}
 	}
 	return nil
@@ -168,6 +167,7 @@ func (c *connection) registerAgent(ctx context.Context) error {
 		Consolidated:         c.agent.config.Consolidated,
 		ProxyEndpoints:       c.agent.endpoints,
 		CurrentEndpointIndex: c.agent.current.Load(),
+		PathNotices:          true,
 		StreamKeepalives:     true,
 	})
 	if err != nil {
@@ -180,93 +180,6 @@ func (c *connection) registerAgent(ctx context.Context) error {
 	millis := min(max(answer.GetStreamKeepaliveMillis(), 0), (24 * time.Hour).Milliseconds())
 	c.keepalive = time.Duration(millis) * time.Millisecond
 	return nil
-}
-
-func (c *connection) registerNewPath(ctx context.Context, path *servedPath) error {
-	answer, err := c.registerPath(ctx, path)
-	if err != nil {
-		return err
-	}
-	if answer.GetValid() {
-		return nil
-	}
-	cause := answer.GetRejectionCause()
-	c.agent.warn(path.name, cause, "The proxy refused a path",
-		"path", path.name, "cause", cause, "reason", shown(answer.GetReason()), "retried", isRetryable(cause))
-	if isRetryable(cause) {
-		c.refused = append(c.refused, path)
-	}
-	return nil
-}
-
-func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.RegisterPathResponse, error) {
-	answer, err := c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
-		AgentId:    c.agentID,
-		Path:       path.name,
-		Labels:     path.labels,
-		TargetUrl:  inProcess,
-		PathSource: "STATIC",
-	})
-	if err == nil {
-		c.noteSent()
-		if answer.GetValid() {
-			c.served.Add(1)
-		}
-	}
-	return answer, err
-}
-
-// isRetryable says whether what a path was refused for can clear while the agent stays connected.
-func isRetryable(cause pb.PathRejectionCause) bool {
-	switch cause {
-	case pb.PathRejectionCause_HELD_BY_ANOTHER_IDENTITY,
-		pb.PathRejectionCause_CONSOLIDATION_MISMATCH,
-		pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT,
-		pb.PathRejectionCause_PATH_FULL,
-		pb.PathRejectionCause_PATH_BUDGET_FULL:
-		return true
-	default:
-		return false
-	}
-}
-
-// retryPaths retries each refused path until ctx is done, or the agent has none left to serve or to wait for.
-func (c *connection) retryPaths(ctx context.Context) error {
-	var retries sync.WaitGroup
-	for _, path := range c.refused {
-		retries.Go(func() {
-			wait, next := pathRetryWait, pathRetryWait
-			for sleep(ctx, wait) && !c.retry(ctx, path) {
-				wait, next = next, min(next*2, maxPathRetryWait)
-			}
-		})
-	}
-	retries.Wait()
-	if c.served.Load() == 0 {
-		return errNothingToServe
-	}
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-// retry registers a refused path again, and returns whether that settled it, one way or the other.
-func (c *connection) retry(ctx context.Context, path *servedPath) (settled bool) {
-	answer, err := c.registerPath(ctx, path)
-	cause := answer.GetRejectionCause()
-	switch {
-	case answer.GetValid():
-		c.agent.config.Logger.Info("The proxy took a path it had refused", "path", path.name)
-		return true
-	case err != nil || isRetryable(cause):
-		// A call that failed says nothing of the path, and if the connection is gone, its streams say so
-		c.agent.config.Logger.Debug("A refused path isn't registered yet",
-			"path", path.name, "cause", cause, "error", shown(fmt.Sprint(err)))
-		return false
-	default:
-		c.agent.warn(path.name, cause, "The proxy refused a path, which isn't tried again on this connection",
-			"path", path.name, "cause", cause, "reason", shown(answer.GetReason()))
-		return true
-	}
 }
 
 func (c *connection) readRequests(ctx context.Context) error {

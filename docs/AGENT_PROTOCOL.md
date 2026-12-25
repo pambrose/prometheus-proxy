@@ -110,7 +110,8 @@ proxy logs and counts every call it refuses.
 | `consolidated` | Whether other agents may serve the same paths |
 | `proxy_endpoints`, `current_endpoint_index` | The proxies the agent was given, in order, and the one this is |
 | `stream_keepalives` | `true`, once the agent skips keepalives (see [Keepalives](#keepalives)) |
-| `path_notices`, `dashboard_relay` | `false`, unless the agent implements them (see [What an Agent May Leave Out](#what-an-agent-may-leave-out)) |
+| `path_notices` | `true`, once the agent reads them and takes paths back as [Path Takeovers](#path-takeovers) says |
+| `dashboard_relay` | `false`, unless the agent implements it (see [What an Agent May Leave Out](#what-an-agent-may-leave-out)) |
 
 An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` from the answer.
 
@@ -122,6 +123,7 @@ An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` f
 - `labels` is a JSON object of strings, in a string: `{"team":"orders"}`, or `{}`.
 - `target_url` is shown on the dashboard. The JVM agent sends `in-process` for metrics its host serves directly.
 - `path_source` is `STATIC` for a path the agent was configured with.
+- `reclaim` is `false`, but for a path another agent took (see [Path Takeovers](#path-takeovers)).
 
 The answer's `rejection_cause` says whether a refused path is worth another try on this connection:
 
@@ -137,7 +139,8 @@ The answer's `rejection_cause` says whether a refused path is worth another try 
 
 ## While Connected
 
-**The end of any stream ends the connection, whether or not it ended with an error.** The proxy closes
+**The end of any stream ends the connection, whether or not it ended with an error**, but for the one
+[Path Takeovers](#path-takeovers) names. The proxy closes
 `readRequestsFromProxy` when it evicts an agent, and a reverse proxy can end one stream and leave the rest open. An
 agent that carried on would look connected and answer nothing. Each response stream's own reply comes only when the
 stream ends, so wait for it, or its end goes unnoticed until the next result is sent.
@@ -230,6 +233,26 @@ quiet for its timeout. So each side also sends keepalives: messages with only `k
   long.** Count each stream's quiet by itself: results on one don't keep the other open.
 - **When it's 0, send none.** The proxy may be one that would take a keepalive for a result.
 
+### Path Takeovers
+
+Unless both agents are consolidated, a registration takes its path from the agent that serves it, which stays connected
+without the path. The proxy tells an agent that registered with `path_notices` on a stream of its own,
+`readPathNoticesFromProxy`. Each `PathNotice` names a path and who holds it now, in `held_by_agent_id` and
+`held_by_agent_name`, or nobody, once no agent serves the path.
+
+- **Register a path another agent took with `reclaim` set, until the proxy accepts it, reconnects included.** The proxy
+  then gives it back only if no other agent serves it, and otherwise refuses it as `HELD_BY_ANOTHER_AGENT`. Without
+  `reclaim`, the two agents would take it from each other for as long as both run.
+- When a notice says nobody holds a path, reclaim it at once. The proxy keeps only the last notice of a path that the
+  agent hasn't read, so this one can come without the one that said the path was taken.
+- Until then, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
+- **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
+  different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
+  a path the agent already has is accepted, so when in doubt, send one.
+- Skip a notice with no path, which is a keepalive. The proxy sends them whatever the agent said at registration.
+- A proxy older than the notices ends the stream as `UNIMPLEMENTED`. That one stream's end isn't the connection's: carry
+  on without it, or the agent would reconnect to that proxy without end.
+
 ## Reconnecting
 
 - Pause between attempts.
@@ -268,7 +291,8 @@ agent unless it's given a program that wraps another:
 ```
 
 It waits long enough for an agent with the JVM agent's default timings, so the program needs no settings for them. For
-an agent that leaves out native histograms, add `-PconformanceLeavesOut=protobuf`, or the suite's protobuf case fails.
+an agent that leaves out native histograms, add `-PconformanceLeavesOut=protobuf`, or the suite's protobuf case fails;
+for one that leaves out path takeover notices, `-PconformanceLeavesOut=notices`; and for both, `protobuf,notices`.
 
 ### The Program
 

@@ -389,8 +389,9 @@ connect, a proxy that refuses every one of its static paths sends such an agent 
 If both agents should serve the paths, set `agent.consolidated = true` on each. If only one should, remove the
 paths from the other's config, or stop it.
 
-A displaced [Go agent](go-agent.md#when-another-agent-takes-a-path) isn't told, and takes the path back only when it
-next reconnects.
+A displaced [Go agent](go-agent.md#when-another-agent-takes-a-path) takes its path back the same way. It has no
+dashboard or metrics to show the path waiting, so read its log. In both agents, set `Consolidated` to serve a path from
+each.
 
 ??? note "With an agent or proxy from 4.6.0 or earlier"
 

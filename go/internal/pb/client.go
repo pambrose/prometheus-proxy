@@ -72,15 +72,27 @@ func (c Client) SendHeartBeat(ctx context.Context, request *HeartBeatRequest) (*
 
 // ReadRequests opens the stream the proxy sends its scrape requests on.
 func (c Client) ReadRequests(ctx context.Context, agent *AgentInfo) (grpc.ServerStreamingClient[ScrapeRequest], error) {
-	stream, err := c.conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, path("readRequestsFromProxy"))
+	return read[ScrapeRequest](ctx, c.conn, "readRequestsFromProxy", agent)
+}
+
+// ReadPathNotices opens the stream the proxy says on which of the agent's paths other agents have taken, and which of
+// those are free again. A proxy older than the notices ends it as Unimplemented.
+func (c Client) ReadPathNotices(ctx context.Context, agent *AgentInfo) (grpc.ServerStreamingClient[PathNotice], error) {
+	return read[PathNotice](ctx, c.conn, "readPathNoticesFromProxy", agent)
+}
+
+func read[M any](
+	ctx context.Context, conn grpc.ClientConnInterface, method string, agent *AgentInfo,
+) (grpc.ServerStreamingClient[M], error) {
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, path(method))
 	if err != nil {
 		return nil, err
 	}
-	requests := &grpc.GenericClientStream[AgentInfo, ScrapeRequest]{ClientStream: stream}
-	if err := requests.SendMsg(agent); err != nil {
+	messages := &grpc.GenericClientStream[AgentInfo, M]{ClientStream: stream}
+	if err := messages.SendMsg(agent); err != nil {
 		return nil, err
 	}
-	return requests, requests.CloseSend()
+	return messages, messages.CloseSend()
 }
 
 // WriteResponses opens the stream the agent sends each ScrapeResponse on.

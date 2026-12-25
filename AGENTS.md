@@ -155,8 +155,8 @@ The Go agent, `go/`, embeds in a Go program as the JVM's does in a JVM app, for 
 own (`github.com/pambrose/prometheus-proxy/go`), versioned apart from the proxy by `go/v<version>` tags and outside the
 Gradle build. `agent.New(agent.Config{…})` checks the settings, and `Run(ctx)` connects (`connection.go`), reconnects,
 and fails over until its context is done; a path is an `http.Handler`, called in-process (`scrape.go`). It follows
-`docs/AGENT_PROTOCOL.md`, takes native histograms, and leaves out the rest of what that document lets an agent leave
-out. Its rules:
+`docs/AGENT_PROTOCOL.md`, takes native histograms and path takeover notices, and leaves out the rest of what that
+document lets an agent leave out. Its rules:
 
 - The module depends on gRPC and protobuf alone, so `examples/`, which use the Prometheus client, are a module of their
   own. `examples/orders` is the program for users to run; `examples/docs` holds the code the docs show, whose sections
@@ -166,6 +166,10 @@ out. Its rules:
 - Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
   and `client.go` makes the calls by hand; `generate.sh` says why. A change to `proxy_service.proto` needs `make
   go-proto`, or `make go-check` fails.
+- A path another agent took stays lost (`servedPath.lost`), across reconnects too, until the proxy accepts the agent's
+  reclaim of it (`paths.go`), and is never registered without `reclaim` meanwhile, which would have two agents take it
+  from each other. A notice that comes while a registration is being answered wins over its answer, since the two come
+  on different streams, and asking again for a path the agent has does no harm.
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere.
