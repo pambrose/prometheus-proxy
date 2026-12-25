@@ -140,6 +140,7 @@ The answer's `rejection_cause` says whether a refused path is worth another try 
 - Pace the retries. At its defaults, the JVM agent waits 10 seconds twice, then 20, 40, and so on, up to 5 minutes. Make
   only a few at once, since every path can fall due together, and a connection may have only
   [so many calls open](#the-proxys-limits).
+- Don't wait out the pause when the proxy says the path is free (see [Path Takeovers](#path-takeovers)).
 - Register every path again after a reconnect, refused ones included.
 
 ## While Connected
@@ -256,6 +257,9 @@ without the path. The proxy tells an agent that registered with `path_notices` o
   so if that reclaim fails, nothing brings the next one forward. The proxy keeps only the last notice of a path that the
   agent hasn't read, so the one that says it's free can come without the one that said it was taken.
 - Otherwise, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
+- **Do the same for a path the proxy refused the agent, though the agent never had it.** The proxy says nobody holds it
+  once the agents that did have left, if it refused the path as `HELD_BY_ANOTHER_IDENTITY`, `HELD_BY_ANOTHER_AGENT`, or
+  `CONSOLIDATION_MISMATCH`. Register it with `reclaim` or without.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.

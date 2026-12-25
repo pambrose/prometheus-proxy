@@ -52,6 +52,7 @@ import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.update
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -714,6 +715,47 @@ class AgentPathManagerTest : StringSpec() {
 
       // Tried on the first three polls, then once more at 150s -- four times over six polls, not six.
       coVerify(exactly = 4) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+    }
+
+    "a refused discovered path the proxy says is free should be tried on the next poll" {
+      val clock = TestTimeSource()
+      val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.HELD_BY_ANOTHER_IDENTITY, clock)
+      // Refused three times, which leaves the next try 60 seconds off.
+      clock.tick(3, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
+
+      manager.notePathNotice(freeNotice("d_metrics"))
+      manager.reconcileDiscoveredPaths(dMetrics)
+
+      coVerify(exactly = 4) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+    }
+
+    "a notice that a discovered path is free which comes before the path's refusal should start its waits over" {
+      val clock = TestTimeSource()
+      val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.HELD_BY_ANOTHER_IDENTITY, clock)
+      clock.tick(3, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
+      coEvery { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) } coAnswers {
+        manager.notePathNotice(freeNotice("d_metrics"))
+        throw RequestFailureException("held", rejectionCause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      }
+      clock.tick(1, 60.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
+
+      // One reconcile interval later, not the two minutes its wait would have grown to.
+      clock.tick(1, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
+
+      coVerify(exactly = 5) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+    }
+
+    // The proxy sends one only to an agent waiting for the path, but the path may have left the discovery file since.
+    "a notice that a path the agent isn't waiting for is free should be ignored" {
+      val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.NOT_AUTHORIZED)
+      manager.reconcileDiscoveredPaths(dMetrics)
+
+      manager.notePathNotice(freeNotice("d_metrics"))
+      manager.notePathNotice(freeNotice("unknown_metrics"))
+      manager.reconcileDiscoveredPaths(dMetrics)
+
+      coVerify(exactly = 1) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+      manager["unknown_metrics"].shouldBeNull()
     }
 
     // As for static paths, a cap no longer than the loop's interval -- here the 30s reconcile -- turns the backoff off.
@@ -1448,6 +1490,71 @@ class AgentPathManagerTest : StringSpec() {
       // The connect-time registration, then one retry on each of the three passes.
       coVerify(exactly = 4) { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) }
       manager.hasRejectedStaticPaths.shouldBeTrue()
+    }
+
+    // The proxy says only once that a path is free, so if the try that follows fails, the next mustn't wait as long as
+    // one for a path still held.
+    "a refused static path the proxy says is free should be tried at once, and soon again if that fails" {
+      val clock = TestTimeSource()
+      val (manager, grpcService) = managerRejectingMetrics2(clock = clock)
+
+      fun triesShouldBe(count: Int) =
+        coVerify(exactly = count) { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) }
+
+      manager.registerPaths()
+      // Refused at connect and twice since, which leaves the next try 20 seconds off.
+      clock.tick(2, 10.seconds) { manager.retryRejectedStaticPaths() }
+      triesShouldBe(3)
+
+      manager.notePathNotice(freeNotice("metrics2"))
+      manager.retryRejectedStaticPaths()
+      triesShouldBe(4)
+
+      clock += 8.seconds
+      manager.retryRejectedStaticPaths()
+      triesShouldBe(4)
+      clock += 2.seconds
+      manager.retryRejectedStaticPaths()
+      triesShouldBe(5)
+    }
+
+    // The notice and the answer come on different streams, so the notice can come first. The path starts its waits over
+    // all the same, though not with a try at once: the notice may be older than the refusal.
+    listOf(
+      "refusal" to RequestFailureException("held", rejectionCause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY),
+      "failure to be asked for" to StatusException(Status.UNAVAILABLE),
+    ).forEach { (outcome, failure) ->
+      "a notice that a static path is free which comes before the path's $outcome should start its waits over" {
+        val clock = TestTimeSource()
+        val (manager, grpcService) = managerRejectingMetrics2(clock = clock)
+        manager.registerPaths()
+        clock.tick(2, 10.seconds) { manager.retryRejectedStaticPaths() }
+        coEvery { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) } coAnswers {
+          manager.notePathNotice(freeNotice("metrics2"))
+          throw failure
+        }
+        clock.tick(1, 20.seconds) { manager.retryRejectedStaticPaths() }
+
+        acceptMetrics2(grpcService)
+        clock.tick(1, 9.seconds) { manager.retryRejectedStaticPaths() }
+        manager["metrics2"].shouldBeNull()
+        clock.tick(1, 1.seconds) { manager.retryRejectedStaticPaths() }
+        manager["metrics2"].shouldNotBeNull()
+      }
+    }
+
+    "the proxy's word that a refused static path is free should wake the retry loop" {
+      val (manager, grpcService) = managerRejectingMetrics2()
+      manager.registerPaths()
+      acceptMetrics2(grpcService)
+
+      coroutineScope {
+        val loop = launch { manager.retryRejectedStaticPathsWhile(1.hours) { true } }
+        manager.notePathNotice(freeNotice("metrics2"))
+        withTimeout(5.seconds) { loop.join() }
+      }
+
+      manager["metrics2"].shouldNotBeNull()
     }
 
     "retryRejectedStaticPaths should keep a path the proxy still rejects" {

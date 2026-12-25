@@ -204,8 +204,10 @@ document lets an agent leave out. Its rules:
   go-proto`, or `make go-check` fails.
 - A path another agent took stays lost (`servedPath.lost`), across reconnects too, until the proxy accepts the agent's
   reclaim of it (`paths.go`), and is never registered without `reclaim` meanwhile, which would have two agents take it
-  from each other. Only another `Run` starts afresh, as another agent would. A notice that comes while a registration is being answered wins over its answer, since the two come
-  on different streams, and asking again for a path the agent has does no harm.
+  from each other. Only another `Run` starts afresh, as another agent would. A path the proxy refused the agent counts
+  as lost too once the proxy says it's free, which a reclaim asks for as well. A notice that comes while a registration
+  is being answered wins over its answer, since the two come on different streams, and asking again for a path the agent
+  has does no harm.
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere.
@@ -411,8 +413,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   path, its `PathEntry` in `AgentPathManager.paths` carrying the takeover and shown `retrying`, and registers it again
   only with `reclaim`, which `ProxyPathManager.reclaimRejection` refuses while a live agent of another launch serves it.
   The path entry's `waiting` list gets a "free" notice when the path is dropped, so the reclaim comes at once. An agent
-  whose reclaim the holder's identity or consolidation refuses waits too (`waitOn`), one of each other identity, and
-  none in place of the holder's own (`PathWaiters.of`). Never tell it which agent holds the path (`tellHolder`).
+  refused the path for the holder's identity or consolidation, reclaiming it or not, waits too (`waitOn`), one of each
+  other identity, and none in place of the holder's own (`PathWaiters.of`); told it's free, one that never had the path
+  makes its next try due at once (`AgentPathManager.retryFreed`), a discovered path's at the next reconcile. Never tell
+  it which agent holds the path (`tellHolder`).
   The path map, `PathEntries`, indexes the lists by agent, so a disconnect visits only the paths it waits on, and the
   sweep scans the map only for an agent whose count (`PathCounts`) says it serves a path: every connection to the agent
   port, a port scanner's included, is swept as it closes. `PathEntries.store` is the only way to change an entry, and

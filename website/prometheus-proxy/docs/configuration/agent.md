@@ -169,7 +169,7 @@ defaults, the single-segment `path` rule, HOCON substitutions, and how an empty 
 | Entry whose `path` has more than one segment     | Skipped the same way, whether `app/metrics` or `//app_metrics`, whose first segment is empty                                                                                                                                                                                                              |
 | Seeing what discovery did                        | The agent's `/debug` page lists the discovered paths it registered and the entries it skipped                                                                                                                                                                                                             |
 | `pathConfigs` empty                              | Every path comes from the file                                                                                                                                                                                                                                                                            |
-| Proxy rejects a discovered path                  | Logged once. A rejection that can clear is retried with a backoff: on the next poll, then after one `reconcileIntervalSecs`, then after waits that double up to `agent.internal.rejectedPathRetryMaxSecs` (5 min). Any other rejection is tried again only when the entry changes or the agent reconnects |
+| Proxy rejects a discovered path                  | Logged once. A rejection that can clear is retried with a backoff: on the next poll, then after one `reconcileIntervalSecs`, then after waits that double up to `agent.internal.rejectedPathRetryMaxSecs` (5 min), or on the next poll once the proxy says no agent holds the path. Any other rejection is tried again only when the entry changes or the agent reconnects |
 
 The agent's `agent_discovery_skipped_entries` gauge counts the entries the last read skipped
 ([Agent Metrics](../monitoring.md#agent-metrics)), and the `AgentDiscoverySkippedEntries` alert in the project's
@@ -843,7 +843,8 @@ agent {
 
 A heartbeat keeps the proxy from evicting a quiet agent as inactive (`proxy.internal.maxAgentInactivitySecs`, 60
 seconds by default), and finds a connection that died: after three failed heartbeats in a row, the agent drops the
-connection and reconnects. `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
+connection and reconnects. The agent doesn't wait out a retry's pause once the proxy tells it that no agent holds the
+path any more. `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
 `heartbeatCheckPauseMillis`, and `scrapeRequestBacklogUnhealthySize` must be more than zero, or the agent fails at
 startup. `agent.internal.zipkin` sends traces of the agent's scrapes and gRPC calls to Zipkin, off by default; see
 [Zipkin Tracing](../advanced.md#zipkin-tracing).

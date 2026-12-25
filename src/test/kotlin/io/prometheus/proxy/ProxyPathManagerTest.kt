@@ -2730,14 +2730,29 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
     }
 
-    // Only a reclaim is from an agent that waits for the path: one refused a registration retries it on its own pace.
-    "an agent refused a registration for the identity should not wait on the path" {
+    // As an agent moved to another identity is, while its old launch still serves the path. Only an agent taking a path
+    // back was told, so one that never had it came for it only at its next paced try.
+    "an agent refused a path it never had should be told once the path is free" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val holder = noticed("launch-holder", identity = "team-a")
       val refused = noticed("launch-refused", identity = "team-b")
       manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
 
       manager.addPath("metrics", "{}", refused, asIdentity("team-b")).shouldNotBeNull()
+      waitingNotices(refused).shouldBeEmpty()
+
+      manager.removePath("metrics", holder.agentId)
+      waitingNotices(refused) shouldBe [noticeOf("metrics")]
+    }
+
+    // It has no other agent to wait out: its next try goes by the limit.
+    "an agent refused a path for a limit should not wait on the path" {
+      val manager = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 1), isTestMode = true)
+      val first = launched("remote-first", "launch-first", consolidated = true, pathNotices = true)
+      val second = launched("remote-second", "launch-second", consolidated = true, pathNotices = true)
+      manager.addPath("metrics", "{}", first).shouldBeNull()
+
+      manager.addPath("metrics", "{}", second).shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_FULL
 
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
     }

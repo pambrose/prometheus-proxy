@@ -250,7 +250,7 @@ private fun addValidatedPath(
         else
           takeOverPath(path, agentContext, agentInfo, entry, orphans)
       recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
-    } else if (reclaim && agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
+    } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
       waitOn(path, agentContext, agentInfo)
     }
     return rejection

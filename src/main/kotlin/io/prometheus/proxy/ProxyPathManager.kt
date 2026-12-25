@@ -73,9 +73,10 @@ internal class ProxyPathManager(
     // which they once didn't, leaving a departed agent's URL beside the agent still serving the path. Labels, which
     // service discovery serves, stay the first registrant's.
     val agentTargets: Map<String, PathTarget> = emptyMap(),
-    // The agents of other launches this path was taken from, or whose reclaim it refused, which are told once no agent
-    // serves it, so each can take it back; see PathWaiters. Only agents that read path notices, at most
-    // PathWaiters.MAX_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries charges.
+    // The agents of other launches this path was taken from, or that were refused it because others hold it, which are
+    // told once no agent serves it, so each can register it; see PathWaiters. Only agents that read path notices, at
+    // most PathWaiters.MAX_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries
+    // charges.
     val waiting: List<AgentContext> = [],
   ) {
     fun isNotValid() = agentContexts.all { it.isNotValid() }
@@ -499,7 +500,7 @@ internal class ProxyPathManager(
           else
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
         recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
-      } else if (reclaim && agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
+      } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
         waitOn(path, agentContext, agentInfo)
       }
       return rejection
@@ -671,10 +672,10 @@ internal class ProxyPathManager(
     return PathRejection(reason, HELD_BY_ANOTHER_AGENT)
   }
 
-  // Has [agentContext], whose reclaim of [path] the agents of [agentInfo], its entry, hold off, told once none serves
-  // it. Refused for their identity, or because they're consolidated, an agent wasn't, so it took a freed path back only
-  // at its next paced try, up to rejectedPathRetryMaxSecs later. A path's agents are of one identity, so any of them
-  // stands for the holder. Callers MUST hold pathMap.
+  // Has [agentContext], refused [path] because the agents of [agentInfo], its entry, hold it, told once none serves it.
+  // Only an agent taking a path back from one of its own identity was, so any other registered a freed path only at its
+  // next paced try, up to rejectedPathRetryMaxSecs later. A path's agents are of one identity, so any of them stands
+  // for the holder. Callers MUST hold pathMap.
   private fun waitOn(
     path: String,
     agentContext: AgentContext,

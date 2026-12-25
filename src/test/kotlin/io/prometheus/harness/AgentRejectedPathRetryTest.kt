@@ -77,6 +77,30 @@ class AgentRejectedPathRetryTest : StringSpec() {
       proxyWarnings.count { "cannot take it over" in it.formattedMessage } shouldBe 1
     }
 
+    // Moving an agent to another identity goes this way: the new one starts while the old one still serves the path. It
+    // retries every 60s here, so registering the path within seconds shows the proxy told it that the path was free.
+    "an agent refused a path another identity's agent holds should register it as soon as that agent leaves" {
+      PrometheusRegistry.defaultRegistry.clear()
+
+      val proxy = startProxy(args = ["--agent_port", "$AGENT_PORT"], proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+      val agents = mutableListOf<Agent>()
+      withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
+        val agentA = startAgentWithToken(TOKEN_A).also { agents += it }
+        agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
+        eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId }
+        val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also { agents += it }
+        agentB.awaitInitialConnection(10.seconds).shouldBeTrue()
+        eventually(10.seconds) { agentB.pathManager.hasRejectedStaticPaths.shouldBeTrue() }
+
+        agentA.stopSync(10.seconds)
+
+        eventually(5.seconds) {
+          proxy.ownerOf(SHARED_PATH) shouldBe agentB.agentId
+          agentB.pathManager.hasRejectedStaticPaths.shouldBeFalse()
+        }
+      }
+    }
+
     // Freed by the agent that took it, a path can go to another identity's before the agent it was taken from asks for
     // it back. Refused for the identity, that agent wasn't put on the path's waiting list, so it wasn't told once the
     // path was free again. It retries every 60s here, so taking the path back within seconds shows the proxy told it.
