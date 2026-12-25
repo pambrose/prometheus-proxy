@@ -97,7 +97,7 @@ type fakeProxy struct {
 	keepalive    int64                                                    // How often it asks for keepalives, in milliseconds
 	pathError    func(path string) error                                  // How a path's registration fails, when it does
 	stalled      bool                                                     // Whether it leaves what the agent streams to it unread
-	unknown      string                                                   // A call it's too old to have
+	unknown      string                                                   // A stream to the agent it's too old to have
 	pathCause    func(path string) pb.PathRejectionCause                  // Why it refuses a path, unspecified when it doesn't
 	heartBeat    func(ctx context.Context) (*pb.HeartBeatResponse, error) // Its answer to a heartbeat
 
@@ -142,6 +142,11 @@ func (p *fakeProxy) change(change func()) {
 // answerPaths has the proxy answer each registration from now on with cause, as one that accepts them or refuses them.
 func (p *fakeProxy) answerPaths(cause pb.PathRejectionCause) {
 	p.change(func() { p.pathCause = func(string) pb.PathRejectionCause { return cause } })
+}
+
+// failPaths has each registration from now on fail with err, or be answered when it's nil.
+func (p *fakeProxy) failPaths(err error) {
+	p.change(func() { p.pathError = func(string) error { return err } })
 }
 
 func (p *fakeProxy) keep(ctx context.Context, name string, message proto.Message) {

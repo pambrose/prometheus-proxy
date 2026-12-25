@@ -62,7 +62,7 @@ func TestAPathAnotherAgentTookIsTakenBackOnceItIsFree(t *testing.T) {
 			t.Errorf("the log doesn't say %q: %s", said, a.logged)
 		}
 		proxy.leave()
-		elapse(time.Hour)
+		elapse(800 * second)
 		// Tried 10 seconds after it was lost, then at once when it's free, and not again
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 14*second, 20*second)
 		if len(proxy.seen(registerAgent)) != 1 || !a.Connected() {
@@ -135,7 +135,7 @@ func TestAPathLostAndFreedAtOnceIsTakenBack(t *testing.T) {
 		defer a.stop()
 		elapse(4 * second)
 		proxy.leave()
-		elapse(time.Hour)
+		elapse(800 * second)
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 4*second)
 	})
 }
@@ -154,7 +154,7 @@ func TestAPathLostBeforeItsRegistrationIsAnsweredIsStillLost(t *testing.T) {
 		proxy.notices <- held("orders-3")
 		elapse(second)
 		close(answer)
-		elapse(time.Hour)
+		elapse(800 * second)
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 4*second, 16*second)
 	})
 }
@@ -164,7 +164,7 @@ func TestAProxyWithNoPathNoticesKeepsItsAgent(t *testing.T) {
 		proxy.unknown = readPathNotices
 		a := start(t, network, nil)
 		defer a.stop()
-		elapse(time.Hour)
+		elapse(800 * second)
 		wantTimes(t, "registrations", proxy.seen(registerAgent), 0)
 		wantTimes(t, "streams", proxy.seen(readPathNotices), 0)
 	})
@@ -178,7 +178,7 @@ func TestANoticeOfNoPathOfTheAgentsIsIgnored(t *testing.T) {
 		said := a.logged.String()
 		proxy.notices <- &pb.PathNotice{}
 		proxy.notices <- &pb.PathNotice{Path: "other", HeldByAgentId: "8", HeldByAgentName: "orders-2"}
-		elapse(time.Hour)
+		elapse(800 * second)
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0})
 		if a.logged.String() != said {
 			t.Errorf("the log says more: %s", a.logged)
@@ -203,7 +203,7 @@ func TestALostPathRefusedForGood(t *testing.T) {
 			})
 			defer a.stop()
 			proxy.notices <- free()
-			elapse(time.Hour)
+			elapse(800 * second)
 			wantReclaims(t, proxy.seen(registerPath), []time.Duration{0, 0}, second)
 			wantTimes(t, "registrations", proxy.seen(registerAgent), 0)
 		})
@@ -228,11 +228,11 @@ func TestAReclaimThatFailsIsTriedAgain(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		a := start(t, network, nil)
 		defer a.stop()
-		proxy.change(func() { proxy.pathError = func(string) error { return status.Error(codes.Internal, "no") } })
+		proxy.failPaths(status.Error(codes.Internal, "no"))
 		proxy.leave()
 		elapse(5 * second)
-		proxy.change(func() { proxy.pathError = func(string) error { return nil } })
-		elapse(time.Hour)
+		proxy.failPaths(nil)
+		elapse(800 * second)
 		wantTimes(t, "agents", proxy.seen(registerAgent), 0)
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 0, 10*second)
 	})
@@ -292,8 +292,8 @@ func TestAnotherAgentsNameCannotFloodTheLog(t *testing.T) {
 		defer a.stop()
 		proxy.takeOver(strings.Repeat("x", 100_000))
 		elapse(second)
-		if a.logged.Len() > 5_000 {
-			t.Errorf("the log is %d bytes", a.logged.Len())
+		if !strings.Contains(a.logged.String(), "by=xxx") || a.logged.Len() > 5_000 {
+			t.Errorf("got %d bytes of log: %.300s", a.logged.Len(), a.logged)
 		}
 	})
 }

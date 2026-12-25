@@ -94,7 +94,6 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 	c.agent.config.Logger.Info("The agent is connected",
 		"proxy", c.agent.ProxyEndpoint(), "agent_id", c.agentID, "paths", c.countServed())
 
-	// The first task to end ends the rest, and says why
 	ctx, c.end = context.WithCancelCause(ctx)
 	defer c.end(nil)
 	c.retryRefusedPaths(ctx)

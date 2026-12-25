@@ -29,13 +29,14 @@ var errNothingToServe = errors.New("the proxy refused every path")
 // registration is a path the agent serves on a connection, or waits for. The connection's mu guards it.
 type registration struct {
 	path *servedPath
-	// While the agent waits for the path, what tells that no agent serves it now, so the next try needn't wait
+	// Nil while the agent has the path. While it waits, what tells it that no agent serves the path now, so that it asks
+	// at once
 	free    chan struct{}
 	noticed bool // Whether the proxy has sent a notice of it since the agent last asked for it
 }
 
 func (c *connection) registerNewPath(ctx context.Context, path *servedPath) error {
-	answer, err := c.registerPath(ctx, path, path.lost)
+	answer, err := c.registerPath(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -54,24 +55,26 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 	return nil
 }
 
-// registerPath asks the proxy for a path: only if no other agent serves it with reclaim, and otherwise whoever does.
-func (c *connection) registerPath(
-	ctx context.Context, path *servedPath, reclaim bool,
-) (*pb.RegisterPathResponse, error) {
+// registerPath asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took
+// is asked for only if no other agent serves it now, or the two would take it from each other.
+func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.RegisterPathResponse, error) {
+	c.mu.Lock()
+	lost := path.lost
+	c.mu.Unlock()
 	answer, err := c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
 		AgentId:    c.agentID,
 		Path:       path.name,
 		Labels:     path.labels,
 		TargetUrl:  inProcess,
 		PathSource: "STATIC",
-		Reclaim:    reclaim,
+		Reclaim:    lost,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if answer.GetRejectionCause() == pb.PathRejectionCause_INVALID_AGENT {
-		// It says nothing of the path, as the proxy answers every call of an agent it has dropped so. The streams' end or,
-		// not put off by this call, the next heartbeat ends the connection.
+		// The proxy has dropped the agent, and answers its every registration so, which says nothing of the path. The
+		// connection ends with its streams, or at the next heartbeat, which this answer mustn't put off.
 		return nil, errUnknownAgent(answer.GetReason())
 	}
 	c.noteSent()
@@ -119,7 +122,7 @@ func (c *connection) retryPath(ctx context.Context, r *registration) {
 	for {
 		select {
 		case <-time.After(wait):
-		case <-r.free: // Which only this goroutine changes, once the path is settled
+		case <-r.free: // Read without mu, as only this goroutine changes it while the agent waits
 		case <-ctx.Done():
 			return
 		}
@@ -144,10 +147,9 @@ func (c *connection) retryInTurn(ctx context.Context, r *registration) (settled 
 // retry registers a path again, and returns whether that settled it, one way or the other.
 func (c *connection) retry(ctx context.Context, r *registration) (settled bool) {
 	c.mu.Lock()
-	lost := r.path.lost
 	r.noticed = false
 	c.mu.Unlock()
-	answer, err := c.registerPath(ctx, r.path, lost)
+	answer, err := c.registerPath(ctx, r.path)
 	cause := answer.GetRejectionCause()
 
 	c.mu.Lock()
@@ -157,9 +159,9 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 		r.path.lost, r.path.holder, r.free = false, "", nil
 		c.agent.config.Logger.Info("The proxy took a path the agent was waiting for", "path", r.path.name)
 		return true
-	// A call that failed says nothing of the path, and if the connection is gone, its streams say so. Nor is one the
-	// proxy took sure to be the agent's still, when a notice came meanwhile: they come on another stream, so it can be
-	// of what happened next. Asking again tells.
+	// Not settled. A failed call says nothing of the path, and if the connection is gone, its streams say so. Nor does an
+	// accepted one settle it when a notice came meanwhile: notices come on another stream, so this one can be of a later
+	// takeover. Asking again tells.
 	case err != nil || answer.GetValid() || isRetryable(cause):
 		c.agent.config.Logger.Debug("The agent still waits for a path",
 			"path", r.path.name, "cause", cause, "error", shown(fmt.Sprint(err)))
@@ -180,18 +182,21 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 // readPathNotices reads what the proxy says of the agent's paths that other agents take.
 func (c *connection) readPathNotices(ctx context.Context) error {
 	stream, err := c.client.ReadPathNotices(ctx, &pb.AgentInfo{AgentId: c.agentID})
-	for err == nil {
-		var notice *pb.PathNotice
-		if notice, err = stream.Recv(); err == nil {
-			c.notePathNotice(ctx, notice)
+	if err != nil {
+		return err
+	}
+	for {
+		notice, err := stream.Recv()
+		if status.Code(err) == codes.Unimplemented {
+			// The proxy is older than the notices, and works without them
+			<-ctx.Done()
+			return ctx.Err()
 		}
+		if err != nil {
+			return streamError(err)
+		}
+		c.notePathNotice(ctx, notice)
 	}
-	if status.Code(err) == codes.Unimplemented {
-		// The proxy is older than the notices, and works without them
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	return streamError(err)
 }
 
 // notePathNotice takes the proxy's word that another agent took a path from this one, or that none serves it any more.
@@ -217,6 +222,7 @@ func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) 
 		default:
 		}
 	} else if holder != r.path.holder { // The proxy says who has a path each time it refuses the agent's reclaim
+		// Each takeover is news, not a failure that repeats, so it isn't Agent.warn's
 		c.agent.config.Logger.Warn("Another agent took a path, which this one takes back once it's free",
 			"path", r.path.name, "by", shown(holder), "proxy", c.agent.ProxyEndpoint())
 	}

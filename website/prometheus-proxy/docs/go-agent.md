@@ -229,8 +229,8 @@ host name in it. Or set `Consolidated` in all of them, and give each one's serie
 
 ## When Something Fails
 
-The agent logs what went wrong at WARN. The same failure within 10 minutes is logged at DEBUG, but for a failed scrape and
-a path another agent took, which are always a WARN.
+The agent logs what went wrong at WARN. The same failure within 10 minutes is logged at DEBUG, but for a failed scrape
+and a path another agent took, which are always a WARN.
 
 | The log line                                              | What to do                                                                                                                                                                                        |
 |:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

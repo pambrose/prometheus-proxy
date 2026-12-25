@@ -394,9 +394,10 @@ dashboard or metrics to show the path waiting, so read its log.
 
 ??? note "With an agent or proxy from 4.6.0 or earlier"
 
-    The proxy tells the displaced agent only when both are from 4.7.0 or later. Otherwise the displaced agent shows
-    the path as registered, and takes it back only when it reconnects. Through 4.4.2, the proxy disconnected the
-    displaced agent instead, so the two took the paths from each other in turn, each reconnecting every few seconds.
+    The proxy tells the displaced agent only when both are from 4.7.0 or later. (A Go agent, whose versions are
+    separate, needs only the proxy to be.) Otherwise the displaced agent shows the path as registered, and takes it back
+    only when it reconnects. Through 4.4.2, the proxy disconnected the displaced agent instead, so the two took the
+    paths from each other in turn, each reconnecting every few seconds.
 
 ## TLS Handshake Failures
 

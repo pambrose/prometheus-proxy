@@ -669,9 +669,9 @@ func TestARetryThatFailsIsTriedAgain(t *testing.T) {
 		proxy.answerPaths(pb.PathRejectionCause_PATH_FULL)
 		a := start(t, network, nil)
 		defer a.stop()
-		proxy.change(func() { proxy.pathError = func(string) error { return status.Error(codes.Internal, "no") } })
+		proxy.failPaths(status.Error(codes.Internal, "no"))
 		elapse(15 * second)
-		proxy.change(func() { proxy.pathError = func(string) error { return nil } })
+		proxy.failPaths(nil)
 		proxy.answerPaths(accepted)
 		elapse(time.Hour)
 		wantTimes(t, "agents", proxy.seen(registerAgent), 0)
@@ -720,7 +720,7 @@ func TestARegistrationThatFailsEndsTheAttempt(t *testing.T) {
 				if a.Connected() {
 					t.Error("connected without one of its paths, which the proxy didn't refuse")
 				}
-				proxy.change(func() { proxy.pathError = func(string) error { return nil } })
+				proxy.failPaths(nil)
 				proxy.answerPaths(accepted)
 				elapse(3 * second)
 				if !a.Connected() {
@@ -877,13 +877,12 @@ func TestAPathRefusedOnEveryConnectionIsAWarningOnceInTenMinutes(t *testing.T) {
 func TestAnotherFailureIsAWarningAtOnce(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.refusal = "not welcome"
-		cause := pb.PathRejectionCause_NOT_AUTHORIZED
-		proxy.pathCause = func(string) pb.PathRejectionCause { return cause }
+		proxy.answerPaths(pb.PathRejectionCause_NOT_AUTHORIZED)
 		a := start(t, network, nil)
 		elapse(second)
 		proxy.change(func() { proxy.refusal = "" })
 		elapse(3 * second)
-		proxy.change(func() { cause = pb.PathRejectionCause_INVALID_PATH })
+		proxy.answerPaths(pb.PathRejectionCause_INVALID_PATH)
 		elapse(3 * second)
 		a.stop()
 		for _, want := range []string{"not welcome", errNothingToServe.Error(), "NOT_AUTHORIZED", "INVALID_PATH"} {
@@ -910,14 +909,12 @@ func TestTheProxysWordsCannotFloodTheLog(t *testing.T) {
 
 func TestTheProxysWordsCannotFloodTheLogOnARetryEither(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_PATH_FULL }
+		proxy.answerPaths(pb.PathRejectionCause_PATH_FULL)
 		var logged bytes.Buffer
 		a := start(t, network, func(c *Config) {
 			c.Logger = slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		})
-		proxy.change(func() {
-			proxy.pathError = func(string) error { return status.Error(codes.Internal, strings.Repeat("x", 100_000)) }
-		})
+		proxy.failPaths(status.Error(codes.Internal, strings.Repeat("x", 100_000)))
 		elapse(15 * second)
 		a.stop()
 		if !strings.Contains(logged.String(), "xxx") || logged.Len() > 5000 {
