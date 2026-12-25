@@ -328,3 +328,5 @@ separate limit on wrong logins; see [Client Addresses](dashboard-exposure.md#cli
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
       reading its metrics in-process
+    - [Go Demo](go-demo.md): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in
+      a few lines of its `main`

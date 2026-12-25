@@ -20,6 +20,7 @@ make ci                                  # Run the CI workflow's jobs locally (n
 ./gradlew detekt                         # Run detekt static analysis
 ./gradlew formatKotlin                   # Auto-format code
 make go-check go-conformance             # Check the Go agent (go/), and run it against this checkout's proxy (needs Go)
+make go-demo-check                       # Check the Go demo's truck against this checkout's Go agent (needs Go)
 make zizmor                              # Audit .github/ workflows and dependabot.yml (needs Docker)
 make codescene                           # CodeScene's pull request check, run locally with its cs CLI
 ```
@@ -39,8 +40,8 @@ Arguments, Global Conditionals), and the first two for the Spring Boot starter's
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
 (`website/prometheus-proxy/docs/vendor`) and the Go agent's generated messages, which `.codacy.yml` excludes too, and
-for the Go agent's tests, which sit beside its code; its other sources have Primitive Obsession and String Heavy
-Function Arguments off.
+for Go tests, which sit beside the code; the other Go sources, the agent's and the Go demo's, have Primitive Obsession
+and String Heavy Function Arguments off.
 
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
@@ -60,9 +61,9 @@ one of these needs more:
 | Change | Also run |
 |--------|----------|
 | The dashboards' scripts | `make js-check js-tests` |
-| `go/`, the proto, or what the proxy expects of an agent | `make go-check go-conformance` |
+| `go/`, the Go demo's truck, the proto, or what the proxy expects of an agent | `make go-check go-demo-check go-conformance` |
 | `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
-| The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
+| The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a JVM demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
 | `charts/` | `make helm-lint helm-smoke` (needs Docker, kind, kubectl, and Helm) |
 
@@ -80,8 +81,9 @@ Each demo under `demos/` is self-contained, with its own Makefile run from its d
 lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-local`, and `demos-down`, run every
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
-to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make
-open`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
+to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the pull
+of a release's images, the waits, the reads of the proxy's service discovery and of Prometheus, `make open`, `make
+down`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
 another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link
@@ -133,6 +135,14 @@ discovery, so `demo.sh scale` adds and removes targets with no Prometheus change
 against the checkout with `make plain-kotlin-demo-check` (`./gradlew -p demos/plain-kotlin/app -PlocalProxy build`, a
 composite build, which lints it too), so a change to `EmbeddedAgentConfig`, `MetricsSource`, or `EmbeddedAgentInfo` must
 keep it compiling. IntelliJ links it as the coffee shop is, its wrapper properties a symlink to the root's.
+
+The Go demo's food truck, `demos/go/app`, is a Go module of its own, a program with no HTTP server that embeds the Go
+agent. Its `go.mod` takes the agent from the checkout's `go/` with a `replace`, so the demo doesn't wait for a `go/v*`
+tag, and its image is built with `go/` as a second build context (`additional_contexts` in `docker/compose.yml`). The
+website's Go Demo page shows its `main` and its fridge's handler between snippet markers. The trucks are on an internal
+network whose only way out is Squid, which tunnels to 443 alone, so the demo's proxy takes its agents there. CI's `go`
+job runs `make go-demo-check` (gofmt, `go mod tidy -diff`, vet, and its tests), so a change to the Go agent's API must
+keep it compiling. Its agents have no dashboard, so its screens page has no agent tabs.
 
 The Spring Boot starter, `spring-boot-starter/`, is one of the build's two subprojects (`:spring-boot-starter`), in Java,
 published alongside the agent at its version as `com.pambrose:prometheus-proxy-spring-boot-starter`: auto-configuration

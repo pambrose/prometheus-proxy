@@ -402,6 +402,8 @@ them:
   properties
 - [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
+- [Go demo](../go): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in a few
+  lines of its `main`
 
 The demos use different ports, so they can run side by side, but each takes memory and CPU: `make down` stops this one
 and frees its resources.

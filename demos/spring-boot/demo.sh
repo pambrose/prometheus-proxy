@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the roastery's is
 # built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/spring-boot-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
 # the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
 # site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds everything from
@@ -92,19 +92,6 @@ print_urls() {
   echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
-# Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
-# wait_until <seconds> <command>...
-wait_until() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 1
-  done
-}
-
-answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
-
 # Fails unless the demo is running, naming how to start it. The roastery or the proxy answering will do, since
 # stop-app and proxy-stop each leave the other running.
 require_demo() {
@@ -118,8 +105,6 @@ require_roastery() {
   require_demo
   die "the roastery isn't running; start it with '$0 start-app'"
 }
-
-wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
 # A service's log lines that match an extended regex, one a line, or nothing: log_lines <service> <regex>
 log_lines() { "${COMPOSE[@]}" logs --no-log-prefix "$1" 2>/dev/null | grep -E "$2" || true; }
@@ -171,17 +156,6 @@ EOF
   )
 }
 
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
-}
-
 # The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
 cmd_up() {
   local release
@@ -191,7 +165,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the" \
       "roastery from this checkout, which takes a JDK 17 or later, and Maven."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
       "proxy, and the roastery from this checkout, which takes a JDK 17 or later, and Maven."
     start_demo
@@ -217,7 +191,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the roastery built against it"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads Maven's dependencies, which takes a few minutes; Docker keeps them for the next.
     SPRING_BOOT_DEMO_APP_BUILD=compiled SPRING_BOOT_DEMO_PROXY_VERSION="$1" "${COMPOSE[@]}" build roastery
     "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
@@ -248,10 +222,6 @@ start_demo() {
   wait_for "$AGENT_DASHBOARD_URL" "The direct agent dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   print_urls
-}
-
-cmd_down() {
-  "${COMPOSE[@]}" down --remove-orphans
 }
 
 cmd_status() {

@@ -41,6 +41,11 @@
   takes back a path another agent took once that agent leaves. The docs site's
   [Go Agent](https://prometheus-proxy.com/go-agent/) page lists what it leaves out. Its versions are separate from the
   proxy's, and at v0 its API may still change. The coding-agent skill covers it too.
+- **A demo of the Go agent.** `demos/go` runs three food trucks, Go programs with no HTTP server, on a network whose
+  only way out is an HTTP proxy. Its tour shows their metrics in Grafana, order times as native histograms, the agents
+  coming back by themselves after the HTTP proxy stops, and a metrics handler that panics or hangs without taking the
+  program, or its other metrics, with it. The docs site's [Go Demo](https://prometheus-proxy.com/go-demo/) page walks
+  through it.
 - **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
   the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
   An app that embeds the agent gives the native histograms in its registry too, and a path with a metric filter those

@@ -329,7 +329,7 @@ These are the only types intended for external consumption (everything else is `
 
 ## Demos
 
-The repository's `demos/` directory holds seven self-contained demos, each run with `make up` from its directory of a
+The repository's `demos/` directory holds eight self-contained demos, each run with `make up` from its directory of a
 clone of the release's tag, with Docker; each has a page, listed on
 [Demos](https://prometheus-proxy.com/demos/index.md).
 

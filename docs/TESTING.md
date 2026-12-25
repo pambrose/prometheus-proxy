@@ -108,12 +108,15 @@ make ktor-demo-check  # Build the Ktor demo's coffee shop against this checkout 
 make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against this checkout (CI's consumer-check job)
 make go-check         # The Go agent (go/): gofmt, vet, its tests with the race detector, and that its protobuf
                       #   messages are those of the proxy's proto, which `make go-proto` regenerates; needs Go
+make go-demo-check    # The Go demo's truck (demos/go/app), against this checkout's agent: gofmt, vet, and its
+                      #   tests with the race detector (CI's go job); needs Go
 make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
 make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
-                      #   `make go-conformance`), TLA+, alerting rules (`make check-rules`), Helm charts
-                      #   (`make helm-lint`), the docs site (`make build-site`), the consumer check and the
-                      #   demos built against it, and the build job (`make ci-build`: the scripts' syntax
-                      #   check and tests, MINI tests + coverage floors); needs Docker and Go
+                      #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), TLA+, alerting
+                      #   rules (`make check-rules`), Helm charts (`make helm-lint`), the docs site
+                      #   (`make build-site`), the consumer check and the demos built against it, and the build job
+                      #   (`make ci-build`: the scripts' syntax check and tests, MINI tests + coverage floors);
+                      #   needs Docker and Go
 make helm-smoke       # Install the Helm charts into a kind cluster of its own with this checkout's images, and
                       #   scrape through them, as CI's helm-smoke job does; needs Docker, kind, kubectl, and Helm
 make pre-merge        # `make ci` + `make container-tests` + `make helm-smoke`, every job the repository owner's own
@@ -1946,7 +1949,9 @@ These support helpers also live here (not test classes themselves):
   demo's page its `TOUR_PARTS` entry names, which neither its title nor the contents show; `wrap` passes over an empty
   argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the demo back
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
-  `PATH`; and `check_docker` gives `docker info`'s reason
+  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `wait_until` stops at its time;
+  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks; and
+  `check_docker` gives `docker info`'s reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
@@ -2019,11 +2024,12 @@ These support helpers also live here (not test classes themselves):
   fails the target after three tries and leaves the draft unpublished; and a published release is only checked, failing
   on a file that isn't this build's or a signature that isn't the release key's. The stub runs `gh`'s `--jq` filters
   with `jq`
-- **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes, and
-  `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every `go
-  get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version is the
-  module's; and the settings, defaults, variables, limits, and log lines of the Go Agent page, and of the skill's
-  `references/go.md`, are the agent's
+- **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes,
+  and `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every
+  `go get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version,
+  and the one the Go demo's image builds with, is the module's; and the settings, defaults, variables, limits, and log
+  lines of the Go Agent page, and of the skill's `references/go.md`, are the agent's, as are the times the Go demo's
+  page, README, and tour give
 - **GoReleaseTest** — `make go-release`, run in a clone of a repository made for it, against a stub `gh` that gives CI's
   jobs and a stub `go` that answers for Go's module proxy: it tags HEAD, pushes the tag, and only then asks the module
   proxy for the version; it publishes nothing without a yes, nor a malformed version, a commit the `go` job hasn't
@@ -3007,9 +3013,10 @@ there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest
 
 ### Go Agent Tests (`go/`)
 
-`make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-conformance`, at the oldest
-Go the module supports. They need no JVM: `fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as
-a test asks, which a real one can't be made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
+`make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-demo-check`, the Go demo's
+truck's tests (`demos/go/app`), and `make go-conformance`, at the oldest Go the module supports. They need no JVM:
+`fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as a test asks, which a real one can't be
+made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
 
 The connection's tests run in a `testing/synctest` bubble, over an in-memory network. Its clock moves only when
 everything in it waits, so they run the agent at its real timings and assert the exact moment of each call, and an hour

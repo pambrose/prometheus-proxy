@@ -75,9 +75,9 @@ merged to `master`, `make gh-docs` deploys it.
    - The `git clone --branch` tag the demos and the Helm install check out, so a reader runs the scripts released with
      the images they pull: `README.md` and `llms.txt`, `demos/basics/README.md`, `demos/network/README.md`,
      `demos/nginx/README.md`, `demos/kubernetes/README.md`, `demos/ktor/README.md`,
-     `demos/spring-boot/README.md`, and `demos/plain-kotlin/README.md`, and the website's `basics-demo.md`,
-     `network-demo.md`, `nginx-demo.md`, `kubernetes-demo.md`, `ktor-demo.md`, `spring-boot-demo.md`,
-     `plain-kotlin-demo.md`, and `getting-started.md`.
+     `demos/spring-boot/README.md`, `demos/plain-kotlin/README.md`, and `demos/go/README.md`, and the website's
+     `basics-demo.md`, `network-demo.md`, `nginx-demo.md`, `kubernetes-demo.md`, `ktor-demo.md`, `spring-boot-demo.md`,
+     `plain-kotlin-demo.md`, `go-demo.md`, and `getting-started.md`.
    - `demos/spring-boot/app/pom.xml` — `prometheus-proxy.version`, the release of the Spring Boot starter the Spring
      Boot demo's roastery builds against with `make up`.
    - The plugin users' coding assistants install: `plugins/prometheus-proxy/.claude-plugin/plugin.json`'s `version`,
@@ -225,8 +225,8 @@ It first runs `make go-release-check`, which publishes nothing, and fails unless
 - `GO_VERSION` is a release version of v0 or v1, as `v0.1.0`; v2 would need another module path;
 - the checkout is `origin`'s `develop` (`RELEASE_BRANCH`), with no change of its own;
 - no other commit has the version's tag, here or on `origin`;
-- CI's `go` job, which runs `make go-check` and `make go-conformance`, passed for the commit itself, as the
-  pull request that brought it may have skipped the job.
+- CI's `go` job, which runs `make go-check`, `make go-demo-check`, and `make go-conformance`, passed for the commit
+  itself, as the pull request that brought it may have skipped the job.
 
 It then asks before it pushes the tag, and has Go's module proxy fetch the version, so `go get` finds it and pkg.go.dev
 lists it. If that last step fails, the version is published all the same: run the `go list` command it prints. Don't ask

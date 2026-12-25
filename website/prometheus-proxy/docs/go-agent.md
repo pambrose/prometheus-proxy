@@ -53,7 +53,7 @@ This worker has no HTTP server. The agent serves its metrics at the proxy's `/wo
   tries again every 3 seconds, and never gives up.
 
 [`go/examples/orders`](https://github.com/pambrose/prometheus-proxy/tree/master/go/examples/orders) is a whole program
-to run.
+to run, and the [Go Demo](go-demo.md) runs three, with a proxy, Prometheus, and Grafana, from one command.
 
 ### See the First Scrape
 
@@ -158,7 +158,8 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
 - **On a network whose only way out is an HTTP proxy,** the agent follows `HTTPS_PROXY` and `NO_PROXY`. The login, the
   port the HTTP proxy has to allow, and what `NO_PROXY` takes are as in
   [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy), but the Go agent has no
-  setting that names an HTTP proxy.
+  setting that names an HTTP proxy. The [Go Demo](go-demo.md#an-http-proxy-is-the-only-way-out)'s agents go out through
+  Squid.
 
 ## How It Treats the Program
 

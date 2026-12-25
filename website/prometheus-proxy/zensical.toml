@@ -25,8 +25,8 @@ Copyright &copy; 2026 Paul Ambrose
 
 # The sections follow what a reader is doing: getting started, trying a demo, then configuring, deploying, and operating
 # the proxy and its agents, the sections a team running a shared proxy comes back to, embedding the agent in an app,
-# which fewer readers do, and looking something up. A page is in the nav once: all seven demos are under Demos, the
-# three that embed the agent last, and Embed's overview links those three. Every section and subsection starts with
+# which fewer readers do, and looking something up. A page is in the nav once: all eight demos are under Demos, the
+# four that embed the agent last, and Embed's overview links those four. Every section and subsection starts with
 # its index.md, its own page (navigation.indexes), so every label opens a page: where only two did, labels that looked
 # alike behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
 # section's label reads alike; a subsection's page has one, so its label lines up with the pages beside it. A subsection
@@ -57,6 +57,7 @@ nav = [
     { "Ktor Demo" = "ktor-demo.md" },
     { "Spring Boot Demo" = "spring-boot-demo.md" },
     { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
+    { "Go Demo" = "go-demo.md" },
   ]},
   { "Configure" = [
     "configuration/index.md",

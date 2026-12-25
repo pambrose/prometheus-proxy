@@ -398,3 +398,5 @@ certificates last until 2126, so it's green. It turns orange under 30 days, and 
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
       reading its metrics in-process
+    - [Go Demo](go-demo.md): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in
+      a few lines of its `main`
