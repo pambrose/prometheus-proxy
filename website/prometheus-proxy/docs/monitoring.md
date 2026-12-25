@@ -454,13 +454,13 @@ TLS off it has none. Each is the earliest NotAfter among the collection's certif
 expired can't connect, so through the proxy it can't report it then: `AgentTlsCertExpiringSoon` warns 14 days ahead.
 
 `agent_paths_waiting` reports both reasons for every agent, 0 when no path waits: `taken_over`, a path another agent
-took over, which the agent takes back once no agent serves it, and `retrying`, a static path waiting for the retry task,
-or a discovered one for the next reconcile, after a refusal that can clear or a call the proxy never answered. A path
-refused for a cause that can't clear isn't waiting, and shows as `refused` on the agent's dashboard. The agent that
-takes a path over usually serves the displaced agent's metrics path too, as a second copy of the agent does, so
-Prometheus reads the displaced agent's `taken_over` only through its metrics port, or a metrics path the other agent
-doesn't serve. `AgentPathsWaiting` warns once a path has waited 10 minutes, and `AgentDiscoverySkippedEntries` once
-the discovery file has kept an unusable entry for 5.
+took over, or got first once it was free, which the agent takes once no agent serves it, and `retrying`, a static path
+waiting for the retry task, or a discovered one for the next reconcile, after a refusal that can clear or a call the
+proxy never answered. A path refused for a cause that can't clear isn't waiting, and shows as `refused` on the agent's
+dashboard. The agent that takes a path over usually serves the displaced agent's metrics path too, as a second copy of
+the agent does, so Prometheus reads the displaced agent's `taken_over` only through its metrics port, or a metrics path
+the other agent doesn't serve. `AgentPathsWaiting` warns once a path has waited 10 minutes, and
+`AgentDiscoverySkippedEntries` once the discovery file has kept an unusable entry for 5.
 
 `agent_dashboard_relay_up` has a series only while the agent is connected to a proxy that shows it on its
 [screens page](screens-page.md#agent-screens), so an agent whose proxy has agent screens off reports none, rather than

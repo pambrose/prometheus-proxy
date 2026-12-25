@@ -94,7 +94,8 @@
   minutes. Only the proxy needs the upgrade, for agents from 4.7.0 on.
 - **Moving an agent to another identity takes effect sooner.** While the old agent still ran, the proxy refused the new
   one its paths, and it could take up to 5 minutes to register them after the old one stopped. The proxy now tells it
-  that they're free, and it registers them at once. This needs the upgrade on both the proxy and the agent.
+  that they're free, and it registers them at once, unless another agent got there first. This needs the upgrade on both
+  the proxy and the agent.
 
 ## 4.11.0
 

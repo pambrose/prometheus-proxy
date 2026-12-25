@@ -96,7 +96,7 @@ class FileDiscoverySourceTest : StringSpec() {
       shouldThrow<ConfigException> { FileDiscoverySource(writeTemp("""paths = [ { name = "a" } ]""")).read() }
     }
 
-    // A blank path or url parses, but could never register: doRegisterPath requires both. Left in the desired set it
+    // A blank path or url parses, but could never register: AgentPathManager requires both. Left in the desired set it
     // threw on every reconcile, logging a stack trace each time, so it is dropped where the file is read.
     "an entry with a blank path or url is skipped, and the rest of the file still reads" {
       val path =

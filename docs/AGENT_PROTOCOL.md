@@ -124,7 +124,8 @@ An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` f
 - `labels` is a JSON object of strings, in a string: `{"team":"orders"}`, or `{}`.
 - `target_url` is shown on the dashboard. The JVM agent sends `in-process` for metrics its host serves directly.
 - `path_source` is `STATIC` for a path the agent was configured with.
-- `reclaim` is `false`, but for a path another agent took (see [Path Takeovers](#path-takeovers)).
+- `reclaim` is `false`, but for a path another agent took, or one the proxy refused and has since said is free (see
+  [Path Takeovers](#path-takeovers)).
 
 The answer's `rejection_cause` says whether a refused path is worth another try on this connection:
 
@@ -259,7 +260,8 @@ without the path. The proxy tells an agent that registered with `path_notices` o
 - Otherwise, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
 - **Do the same for a path the proxy refused the agent, though the agent never had it.** The proxy says nobody holds it
   once the agents that did have left, if it refused the path as `HELD_BY_ANOTHER_IDENTITY`, `HELD_BY_ANOTHER_AGENT`, or
-  `CONSOLIDATION_MISMATCH`. Register it as before, or reclaim it, as the Go agent does.
+  `CONSOLIDATION_MISMATCH`. It tells all the waiting agents together, so without `reclaim` one would take the path from
+  another that had just got it. A consolidated agent's reclaim joins the others on the path.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.

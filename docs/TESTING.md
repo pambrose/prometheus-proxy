@@ -465,10 +465,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   failing open for different reasons apart; and a JVM `Error` in a static path's retry, a discovered path's registration
   or unregister, or a reclaim propagated, not isolated as the path's failure; the reclaim loop, parked with nothing
   taken over, then sleeping until a taken-over path's try is due, woken from each by a notice, and taking a freed path
-  back at once; a refused path the proxy says is free, static or discovered, tried at once or on the next poll, and again
-  after the first wait if that fails, also when the notice comes before the refusal, or before a try that fails in
-  transport, while a notice about a path the agent doesn't wait for is ignored; and the reclaim loop returning, which
-  ends the connection, once a reclaim refused for a cause that can't
+  back at once; a refused path the proxy says is free, static or discovered, asked for at once and only as a reclaim,
+  across a reconnect too, again after the first wait if that fails, and left to an agent that got it first, also when
+  the notice comes before the refusal, or before a try that fails in transport, logged as registered rather than taken
+  back, and forgotten when it leaves the discovery file, while a notice about a path the agent doesn't wait for is
+  ignored; and the reclaim loop returning, which ends the connection, once a reclaim refused for a cause that can't
   clear leaves no static path registered, taken over, or waiting to be retried, with discovery off, and running on while
   one is, or with discovery on, as `registerPaths` keeps a connect at which the proxy refuses every static path for
   good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up,
@@ -478,6 +479,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   not a refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric
   name rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry
   gave its path; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
+- **PathNoticeGateTest** — a proxy's notice about a path applied at once, but for a path being registered, whose latest
+  waits until that's over, even when it throws, and holds up no other path's
 - **RetryPacingTest** — the waits between the tries for a refused path: none before the first, then doubling up to the
   longest, each up once its time has passed, and no backoff with a longest wait at or below the retrying loop's interval
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,
@@ -2270,13 +2273,14 @@ mechanism that the standard suite cannot reach:
   actually crosses the wire; a security boundary. A path outside the identity's globs is refused as `NOT_AUTHORIZED`,
   with the proxy's reason naming the identity. Its `proxy.auth` list is in `config/test-configs/path-auth.conf`,
   read through `HarnessConstants.localConfigFile`
-- **AgentPathTakeoverTest** — two agents of different launches register the same exclusive path, and the later
-  takes it over: the proxy tells the first, which shows the path as taken over rather than registered, waits while
-  the second holds it, and takes it back on its own connection, within seconds of the second leaving, which a 60s
-  retry couldn't do; the first is told while scrapes of its other path keep it busy; and, with the path in its static
-  config, it still waits after losing its connection and reconnecting, then takes the path back on the new
-  connection once the second leaves. Its configs are `config/test-configs/path-takeover.conf` and
-  `path-takeover-static.conf`
+- **AgentPathTakeoverTest** — two agents of different launches register the same exclusive path, and the later takes it
+  over: the proxy tells the first, which shows the path as taken over rather than registered, waits while the second
+  holds it, and takes it back on its own connection, within seconds of the second leaving, which a 60s retry couldn't
+  do; the first is told while scrapes of its other path keep it busy; and, with the path in its static config, it still
+  waits after losing its connection and reconnecting, then takes the path back on the new connection once the second
+  leaves. And two agents the proxy refused a path, told together that it's free: one gets it, and the other waits rather
+  than taking it, while two consolidated agents both serve it. Its configs are `config/test-configs/path-takeover.conf`
+  and `path-takeover-static.conf`
 - **AgentLossTest** — an agent lost under the proxy: over Netty, a scrape in flight as its agent stops fails at once
   with a 503, recorded as `agent_disconnected`, with nothing left in the scrape map, and a new launch of the agent then
   serves the path; over Netty, a consolidated path serving the agent left, with a 200 of its body alone, when the

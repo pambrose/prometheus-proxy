@@ -2,12 +2,14 @@
 
 package io.prometheus.harness
 
+import ch.qos.logback.classic.Level
 import com.google.common.util.concurrent.Service
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -24,6 +26,7 @@ import io.ktor.server.routing.routing
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.PATH_TAKEOVER_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
@@ -34,6 +37,7 @@ import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.RemovalReason
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -145,6 +149,60 @@ class AgentPathTakeoverTest : StringSpec() {
           eventually(5.seconds) {
             ownerOf(SHARED_PATH) shouldBe agentA.agentId
             agentA.pathManager.registeredPaths.map { it.path } shouldBe [SHARED_PATH]
+          }
+        }
+      }
+    }
+
+    // Refused the path because a consolidated agent held it, both are told at once that it's free. Each registered it
+    // as before, so the second took it from the first, which had just got it. Asking for it as a reclaim, the second
+    // leaves it to the first.
+    "agents refused a path should not take it from each other once it's free" {
+      withProxyAndTarget { serverName, _, targetUrl ->
+        withServices { stopAfter ->
+          val holder =
+            connectedAgent(stopAfter, serverName, "takeover-holder", args = ["-Dagent.consolidated=true"])
+          holder.pathManager.registerPath(SHARED_PATH, targetUrl)
+          eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
+          val refused =
+            ["takeover-agent-a", "takeover-agent-b"].map {
+              connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG)
+            }
+          eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+
+          val takeovers =
+            captureLogs<ProxyPathManager>(Level.INFO) {
+              holder.stopSync(10.seconds)
+              // Within seconds, though they retry every 60s: the one that got it first, and the other waiting for it.
+              eventually(5.seconds) {
+                refused.flatMap { it.pathManager.registeredPaths }.map { it.path } shouldBe [SHARED_PATH]
+                refused.flatMap { it.pathManager.takenOverContexts }.map { it.path } shouldBe [SHARED_PATH]
+              }
+            }.filter { "Overwriting path" in it.formattedMessage }
+
+          takeovers.shouldBeEmpty()
+          ownerOf(SHARED_PATH) shouldBe refused.single { it.pathManager.registeredPaths.isNotEmpty() }.agentId
+        }
+      }
+    }
+
+    // The proxy refuses a reclaim while another agent has the path, but not a consolidated agent's, which joins it.
+    "consolidated agents refused a path should all serve it once it's free" {
+      withProxyAndTarget { serverName, _, targetUrl ->
+        withServices { stopAfter ->
+          val holder = connectedAgent(stopAfter, serverName, "takeover-holder")
+          holder.pathManager.registerPath(SHARED_PATH, targetUrl)
+          eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
+          val refused =
+            ["takeover-agent-a", "takeover-agent-b"].map {
+              connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG, ["-Dagent.consolidated=true"])
+            }
+          eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+
+          holder.stopSync(10.seconds)
+
+          eventually(5.seconds) {
+            refused.flatMap { it.pathManager.registeredPaths }.map { it.path } shouldBe [SHARED_PATH, SHARED_PATH]
           }
         }
       }

@@ -94,9 +94,9 @@ All notable changes to this project are documented in this file.
   up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. One agent of each other identity waits at a time,
   and it isn't told which agent holds the path
 - The proxy tells an agent it refused a path it never had once the path is free, as it does one taking a path back, and
-  the agent registers a static path at once, a discovered one at its next poll. An agent moved to another identity, its
-  old one still running, is refused so, and registered its paths only at its next try, up to 5 minutes after the old one
-  left. An agent from before this release still does
+  the agent asks for it at once, static or discovered, as a reclaim, which the proxy refuses if another agent got it
+  first. An agent moved to another identity, its old one still running, is refused so, and registered its paths only at
+  its next try, up to 5 minutes after the old one left. An agent from before this release still does
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
