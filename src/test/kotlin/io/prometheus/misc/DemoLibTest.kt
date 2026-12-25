@@ -169,6 +169,29 @@ class DemoLibTest : StringSpec() {
       }
     }
 
+    "discovered_paths should read the proxy's paths, and prom_number a query's value, or 0 with none" {
+      val curl =
+        """
+        case "$*" in
+        */discovery*) echo '[{"labels": {"__metrics_path__": "/b_metrics"}}, {"labels": {"__metrics_path__": "/a"}}]' ;;
+        *query=up*) echo '{"data":{"result":[{"metric":{},"value":[1766600000.5,"12"]}]}}' ;;
+        *) echo '{"data":{"result":[]}}' ;;
+        esac
+        """.trimIndent()
+      val urls = "PROXY_URL=http://proxy PROMETHEUS_URL=http://prometheus"
+      bash("$urls; discovered_paths; prom_number up; prom_number down", stubs = mapOf("curl" to curl)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe ["a", "b_metrics", "12", "0"]
+      }
+    }
+
+    "wait_until should run a command until it succeeds, and fail once its time is up" {
+      bash("tries=0; third() { ((++tries == 3)); }; wait_until 30 third; echo \$tries; wait_until 0 false").apply {
+        output.trim() shouldBe "3"
+        exitCode shouldBe 1
+      }
+    }
+
     "check_docker should say why docker info failed" {
       val docker =
         """

@@ -40,8 +40,8 @@ Arguments, Global Conditionals), and the first two for the Spring Boot starter's
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
 (`website/prometheus-proxy/docs/vendor`) and the Go agent's generated messages, which `.codacy.yml` excludes too, and
-for the Go agent's tests, which sit beside its code; its other sources have Primitive Obsession and String Heavy
-Function Arguments off.
+for Go tests, which sit beside the code; the other Go sources, the agent's and the Go demo's, have Primitive Obsession
+and String Heavy Function Arguments off.
 
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
@@ -81,8 +81,9 @@ Each demo under `demos/` is self-contained, with its own Makefile run from its d
 lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-local`, and `demos-down`, run every
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
-to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make
-open`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
+to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the waits,
+the reads of the proxy's service discovery and of Prometheus, `make open`, and the tour's parts and steps), so change a
+shared step there, not in one demo's script; a demo that needs
 another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link

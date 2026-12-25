@@ -92,19 +92,6 @@ print_urls() {
   echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
-# Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
-# wait_until <seconds> <command>...
-wait_until() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 1
-  done
-}
-
-answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
-
 # Fails unless the demo is running, naming how to start it. The roastery or the proxy answering will do, since
 # stop-app and proxy-stop each leave the other running.
 require_demo() {
@@ -118,8 +105,6 @@ require_roastery() {
   require_demo
   die "the roastery isn't running; start it with '$0 start-app'"
 }
-
-wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
 # A service's log lines that match an extended regex, one a line, or nothing: log_lines <service> <regex>
 log_lines() { "${COMPOSE[@]}" logs --no-log-prefix "$1" 2>/dev/null | grep -E "$2" || true; }
@@ -169,17 +154,6 @@ PROXY_CA_PEM=$(b64 ca.pem)
 AGENT_TOKEN=$(random_hex)
 EOF
   )
-}
-
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
 }
 
 # The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.

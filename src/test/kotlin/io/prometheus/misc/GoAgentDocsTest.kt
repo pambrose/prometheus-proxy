@@ -88,6 +88,12 @@ class GoAgentDocsTest : StringSpec() {
       given.filterNot { (_, asked) -> asked == version }.shouldBeEmpty()
     }
 
+    // CI builds the Go demo's truck with the module's Go, never its image, so an image left behind fails only make up.
+    "the Go demo's image should build with the module's Go version" {
+      val version = MODULE_GO_VERSION.find(File("go/go.mod").readText())!!.groupValues[1]
+      IMAGE_GO_VERSION.find(File(TRUCK_DOCKERFILE).readText())?.groupValues?.get(1) shouldBe version
+    }
+
     "the settings the docs give should be the fields of the agent's Config, with their defaults" {
       val struct = agent.substringAfter("type Config struct {").substringBefore("\n}")
       val fields = CONFIG_FIELD.findAll(struct).map { it.groupValues[1] }.toList()
@@ -134,12 +140,14 @@ class GoAgentDocsTest : StringSpec() {
     private const val PAGE = "website/prometheus-proxy/docs/go-agent.md"
     private const val AGENT_DIR = "go/agent"
     private const val EXAMPLES_DIR = "go/examples/docs"
+    private const val TRUCK_DOCKERFILE = "demos/go/app/Dockerfile"
     private const val COMMENT_INDENT = "//\t"
     private val GITHUB_FILES: List<String> = ["README.md", "RELEASE_NOTES.md", "go/README.md", "llms.txt"]
     private val SECTION_START = Regex("""--8<-- \[start:([a-z0-9-]+)]""")
     private val GO_GET = Regex("""go get github\.com/pambrose/prometheus-proxy/go[\w/-]*""")
     private val GO_VERSION = Regex("""\bGo\s+(\d+\.\d+)""")
     private val MODULE_GO_VERSION = Regex("""^go (\d+\.\d+)""", RegexOption.MULTILINE)
+    private val IMAGE_GO_VERSION = Regex("""^FROM golang:(\d+\.\d+)""", RegexOption.MULTILINE)
     private val CONNECTED_LINE = Regex("""\bINFO (.+?) proxy=""")
     private val CONFIG_FIELD = Regex("""^\t([A-Z]\w*) """, RegexOption.MULTILINE)
   }

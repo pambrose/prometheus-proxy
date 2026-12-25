@@ -153,8 +153,8 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 # proto with this protoc, downloaded under build/ when it's missing. The SHA-256s are the release's zips', as GitHub
 # gives them; a download that doesn't match is refused. Update them together with PROTOC_VERSION, then run go-proto.
 GO_DIR := go
-# The module go-release publishes, and the CI job that must have passed for its commit, which runs go-check and
-# go-conformance.
+# The module go-release publishes, and the CI job that must have passed for its commit, which runs go-check,
+# go-demo-check, and go-conformance.
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
 GO_RELEASE_REQUIRED_JOBS := ci.yml/go
 PROTOC_VERSION := 36.2
@@ -432,13 +432,18 @@ _go:
 go-proto: _go _protoc  ## Regenerate the Go agent's protobuf messages from the proxy's proto (needs Go)
 	$(GO_DIR)/internal/pb/generate.sh $(PROTOC) $(GO_DIR)/internal/pb
 
+# Checks one Go module: its format, its go.mod, vet, and its tests with the race detector: $(call check_go_module,<dir>)
+define check_go_module
+@unformatted=$$(gofmt -l $(1)); \
+[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(1); it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
+cd $(1) && go mod tidy -diff && go vet ./... && go test -race ./...
+endef
+
 # The generated messages are compared without the comment that names the generator's version, so an update of it that
 # generates the same code passes.
 go-check: _go _protoc  ## Check the Go agent: its format, vet, its tests with the race detector, and its generated messages (needs Go)
-	@unformatted=$$(gofmt -l $(GO_DIR)); \
-	[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(GO_DIR); it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
-	cd $(GO_DIR) && go mod tidy -diff && go vet ./... && go test -race ./...
-	cd $(GO_DIR)/examples && go mod tidy -diff && go vet ./... && go test -race ./...
+	$(call check_go_module,$(GO_DIR))
+	$(call check_go_module,$(GO_DIR)/examples)
 	$(GO_DIR)/internal/pb/generate.sh $(PROTOC) build/go/pb
 	@diff -I '^//[[:space:]]*protoc' $(GO_DIR)/internal/pb/proxy_service.pb.go build/go/pb/proxy_service.pb.go >/dev/null \
 		|| { echo "Error: the Go agent's messages aren't those of the proxy's proto; run make go-proto" >&2; exit 1; }
@@ -446,9 +451,7 @@ go-check: _go _protoc  ## Check the Go agent: its format, vet, its tests with th
 # Also in CI's go job: checks the Go demo's truck (demos/go/app), a Go module of its own that takes the agent from this
 # checkout, so a change to the agent's API that breaks the demo fails here.
 go-demo-check: _go  ## Check the Go demo's truck against this checkout's agent: its format, vet, and tests (needs Go)
-	@unformatted=$$(gofmt -l $(GO_DEMO_DIR)/app); \
-	[ -z "$$unformatted" ] || { echo "Error: run gofmt -w $(GO_DEMO_DIR)/app; it would change:" >&2; echo "$$unformatted" >&2; exit 1; }
-	cd $(GO_DEMO_DIR)/app && go mod tidy -diff && go vet ./... && go test -race ./...
+	$(call check_go_module,$(GO_DEMO_DIR)/app)
 
 go-conformance: _go  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Go agent, against this checkout's proxy (needs Go)
 	cd $(GO_DIR) && go build -o ../build/go/conformance ./internal/conformance

@@ -86,21 +86,6 @@ print_urls() {
   echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
-# Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
-# wait_until <seconds> <command>...
-wait_until() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 1
-  done
-}
-
-answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
-
-wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
-
 # Fails unless the demo is running, naming how to start it.
 require_demo() {
   answers "$PROXY_URL/discovery" || die "the demo isn't running; start it with '$MAKE_NAME up' in demos/plain-kotlin"
@@ -132,22 +117,8 @@ first_oven() {
   awk '{ print $2 }' <<<"$oven"
 }
 
-# The paths the proxy's service discovery lists, one a line, without their leading slash.
-discovered_paths() {
-  curl -fsS "$PROXY_URL/discovery" 2>/dev/null | grep -oE '"__metrics_path__": *"/[^"]*"' |
-    sed -E 's/^"__metrics_path__": *"\/(.*)"$/\1/' | sort || true
-}
-
 # How many of the paths an oven's metrics are at (not its agent's) the proxy's service discovery lists.
 discovered_ovens() { discovered_paths | grep -cE '^oven_[^_]+_metrics$' || true; }
-
-# A query's one value in Prometheus, as an integer, or 0 when it has none.
-prom_number() {
-  local value
-  value="$(curl -fsS --get --data-urlencode "query=$1" "$PROMETHEUS_URL/api/v1/query" 2>/dev/null |
-    grep -oE '"value":\[[0-9.]+,"[^"]*"\]' | head -1 | sed -E 's/.*,"([^"]*)"\]$/\1/' || true)"
-  printf '%.0f\n' "${value:-0}"
-}
 
 # How many ovens Prometheus scrapes: the oven job's targets it has an up for.
 scraped_ovens() { prom_number 'count(up{job="oven"})'; }
@@ -167,17 +138,6 @@ print_targets() {
   curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
     grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
     grep '/oven_' | sort | awk -F'\t' '{ printf "  %-56s %s\n", $1, $2 }' || true
-}
-
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
 }
 
 # The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.

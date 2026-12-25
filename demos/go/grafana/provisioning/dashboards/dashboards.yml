@@ -1,5 +1,5 @@
 # Loads the dashboards docker/compose.yml mounts in /etc/grafana/dashboards: the food trucks', and the project's own
-# grafana/prometheus-proxy.json and grafana/prometheus-agents.json, mounted from the repo so they never drift.
+# grafana/prometheus-proxy.json, mounted from the repo so it never drifts.
 apiVersion: 1
 
 providers:

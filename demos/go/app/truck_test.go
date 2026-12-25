@@ -105,11 +105,13 @@ func TestAClosingTruckServesTheOrdersItHas(t *testing.T) {
 		truck.sell(ctx)
 
 		body := scrape(t, truck.metrics, "text/plain").Body.String()
-		if !strings.Contains(body, "truck_orders_cooking 0\n") {
-			t.Errorf("The truck closed with orders cooking:\n%s", body)
-		}
 		if strings.Contains(body, "truck_order_seconds_count 0\n") {
 			t.Errorf("The truck served nobody in a minute:\n%s", body)
+		}
+		// Longer than any order takes, so one still cooking would be served by now
+		time.Sleep(time.Minute)
+		if after := scrape(t, truck.metrics, "text/plain").Body.String(); after != body {
+			t.Errorf("The truck closed with orders cooking. Its metrics went from\n%s\nto\n%s", body, after)
 		}
 	})
 }

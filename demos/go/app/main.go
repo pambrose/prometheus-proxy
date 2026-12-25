@@ -30,7 +30,7 @@ func main() {
 		fail("The truck can't open", err)
 	}
 	fridge := newFridge()
-	watchForFaults(ctx, fridge.sensor)
+	watchForFaults(fridge.sensor)
 
 	// The proxy and the token, from the environment
 	config, err := agent.ConfigFromEnv()
@@ -64,25 +64,19 @@ func fail(what string, err error) {
 }
 
 // watchForFaults breaks the fridge's sensor, and fixes it, when `demo.sh fridge` sends the truck a signal. There's no
-// other way in: the truck has no port, and its image no shell.
-func watchForFaults(ctx context.Context, sensor *sensor) {
+// other way in: the truck has no port, and its image no shell. It watches until the program ends.
+func watchForFaults(sensor *sensor) {
 	asked := make(chan os.Signal, 1)
 	signal.Notify(asked, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGHUP)
 	go func() {
-		defer signal.Stop(asked)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case ask := <-asked:
-				switch ask {
-				case syscall.SIGUSR1:
-					sensor.set(unplugged)
-				case syscall.SIGUSR2:
-					sensor.set(stuck)
-				default:
-					sensor.set(working)
-				}
+		for ask := range asked {
+			switch ask {
+			case syscall.SIGUSR1:
+				sensor.set(unplugged)
+			case syscall.SIGUSR2:
+				sensor.set(stuck)
+			default:
+				sensor.set(working)
 			}
 		}
 	}()

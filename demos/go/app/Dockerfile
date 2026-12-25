@@ -2,15 +2,12 @@
 # checkout's go/ (go.mod's replace), which comes in as the named build context `agent`, since this directory is the
 # build context and go/ is outside it.
 
-# The oldest Go the agent supports (go/go.mod).
+# The oldest Go the agent supports, the one go/go.mod gives (GoAgentDocsTest).
 FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
-# agent is the named build context above, not a stage, which hadolint can't see
+# The whole of go/, so nothing here changes with the packages the agent is made of. agent is the named build context
+# above, not a stage, which hadolint can't see.
 # hadolint ignore=DL3022
-COPY --from=agent go.mod go.sum /src/go/
-# hadolint ignore=DL3022
-COPY --from=agent agent /src/go/agent
-# hadolint ignore=DL3022
-COPY --from=agent internal/pb /src/go/internal/pb
+COPY --from=agent . /src/go/
 # As deep as in the repository, where go.mod's replace finds the agent
 WORKDIR /src/demos/go/app
 COPY go.mod go.sum *.go ./

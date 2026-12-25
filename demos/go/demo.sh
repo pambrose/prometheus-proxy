@@ -28,11 +28,6 @@ RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
 # has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.11.0
 
-# The trucks, as their paths and labels name them; each one's service, and its agent, is <truck>-truck.
-TRUCKS=(taco pizza noodle)
-# The truck whose fridge the fridge scenario breaks.
-BROKEN=taco
-
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only
 # there, never to a raw Markdown file, which isn't readable without a viewer.
 PAGE_URL="https://prometheus-proxy.com/go-demo/"
@@ -66,8 +61,8 @@ Scenarios:
   way-out              Try to reach the proxy from a truck's network directly, then through Squid
   squid-stop           Stop Squid, the trucks' only way out
   squid-start          Start it again, and wait for the agents to reconnect
-  fridge <state>       Break the $BROKEN truck's fridge sensor, so its handler panics (panic) or hangs (hang), or fix
-                       it (fix)
+  fridge <state>       Break the taco truck's fridge sensor, so its handler panics (panic) or hangs (hang), or fix it
+                       (fix)
   reset                Start Squid and fix the sensor, whatever the scenarios left
 EOF
 }
@@ -83,21 +78,6 @@ print_urls() {
   echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
-# Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
-# wait_until <seconds> <command>...
-wait_until() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 1
-  done
-}
-
-answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
-
-wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
-
 # Fails unless the demo is running, naming how to start it.
 require_demo() {
   answers "$PROXY_URL/discovery" || die "the demo isn't running; start it with '$MAKE_NAME up' in demos/go"
@@ -106,32 +86,18 @@ require_demo() {
 # Fails unless the trucks' paths are registered, as they aren't while Squid is stopped.
 require_trucks() {
   require_demo
-  has_paths "$((2 * ${#TRUCKS[@]}))" ||
+  trucks_connected ||
     die "the trucks' agents aren't all connected, as when Squid is stopped; run '$0 reset'"
 }
 
 # A service's container's ID, or nothing when it isn't running: container <service>
 container() { "${COMPOSE[@]}" ps --quiet "$1" 2>/dev/null || true; }
 
-# The paths the proxy's service discovery lists, one a line, without their leading slash.
-discovered_paths() {
-  curl -fsS "$PROXY_URL/discovery" 2>/dev/null | grep -oE '"__metrics_path__": *"/[^"]*"' |
-    sed -E 's/^"__metrics_path__": *"\/(.*)"$/\1/' | sort || true
-}
-
 # Whether the proxy's service discovery lists this many paths: has_paths <count>
 has_paths() { [[ "$(discovered_paths | grep -c . || true)" == "$1" ]]; }
 
-# A query's one value in Prometheus, as an integer, or 0 when it has none.
-prom_number() {
-  local value
-  value="$(curl -fsS --get --data-urlencode "query=$1" "$PROMETHEUS_URL/api/v1/query" 2>/dev/null |
-    grep -oE '"value":\[[0-9.]+,"[^"]*"\]' | head -1 | sed -E 's/.*,"([^"]*)"\]$/\1/' || true)"
-  printf '%.0f\n' "${value:-0}"
-}
-
-# Whether a query's value in Prometheus is as given: prom_is <want> <query>
-prom_is() { [[ "$(prom_number "$2")" == "$1" ]]; }
+# Whether every truck's agent is connected: each of the three registers two paths.
+trucks_connected() { has_paths 6; }
 
 # Prometheus's targets for the trucks' paths, with whether each one's last scrape succeeded, from its targets API.
 print_targets() {
@@ -148,17 +114,6 @@ on_truck() {
   [[ -n "$truck" ]] || die "the $1 truck isn't running; start the demo with '$MAKE_NAME up' in demos/go"
   image="$(docker inspect -f '{{.Config.Image}}' "$(container prometheus)")"
   docker run --rm --network "container:$truck" --entrypoint sh "$image" -c "$2" 2>&1
-}
-
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
 }
 
 # The release the docs give, unless it predates what the demo shows or isn't published yet.
@@ -228,14 +183,17 @@ start_demo() {
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   wait_for "$GRAFANA_URL/api/health" "Grafana"
   wait_for "$SCREENS_URL" "The proxy's screens page"
-  wait_until 60 has_paths "$((2 * ${#TRUCKS[@]}))" ||
+  wait_until 60 trucks_connected ||
     die "the trucks' agents didn't register their paths with the proxy within 60s; see '$0 logs'"
   # Once the trucks are open, so they're listening for the signal
   set_sensor fix
   print_urls
 }
 
-cmd_down() { "${COMPOSE[@]}" down --remove-orphans; }
+cmd_down() {
+  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
+  "${COMPOSE[@]}" down --volumes --remove-orphans
+}
 
 cmd_status() {
   "${COMPOSE[@]}" ps --all
@@ -252,7 +210,7 @@ cmd_status() {
 }
 
 cmd_sockets() {
-  local truck published sockets listening memory image table port hex remote="Connected:"
+  local truck published sockets listening memory image table port hex
   require_trucks
   truck="$(container taco-truck)"
   published="$(docker port "$truck" 2>/dev/null || true)"
@@ -282,11 +240,10 @@ cmd_sockets() {
   while read -r hex; do
     port=$((16#$hex))
     if ((port == 3128)); then
-      printf '  %-12s %s\n' "$remote" "out to Squid, the HTTP proxy, on port $port"
+      printf '  %-12s %s\n' "Connected:" "out to Squid, the HTTP proxy, on port $port"
     else
-      printf '  %-12s %s\n' "$remote" "to port $port"
+      printf '  %-12s %s\n' "Connected:" "to port $port"
     fi
-    remote=""
   done < <(awk '$1 == "connected" { print $2 }' <<<"$sockets" | sort -u)
   echo
   bold "What the truck uses, its agent included"
@@ -377,7 +334,7 @@ cmd_way_out() {
 # The orders the taco truck has served by its own count, now, through the proxy.
 taco_orders() {
   curl -fsS "$PROXY_URL/taco_truck_metrics" 2>/dev/null |
-    awk '/^truck_orders_total/ { sum += $NF } END { printf "%d\n", sum }' || echo 0
+    awk '/^truck_orders_total/ { sum += $NF } END { printf "%d\n", sum }' || true
 }
 
 cmd_squid_stop() {
@@ -411,14 +368,14 @@ last_scraped_orders() { prom_number 'sum(last_over_time(truck_orders_total{truck
 cmd_squid_start() {
   local before started
   require_demo
-  if [[ -n "$(container squid)" ]] && has_paths "$((2 * ${#TRUCKS[@]}))"; then
+  if [[ -n "$(container squid)" ]] && trucks_connected; then
     bold "Squid is running, and every truck's agent is connected"
     return
   fi
   before="$(last_scraped_orders)"
   "${COMPOSE[@]}" start squid
   started=$SECONDS
-  wait_until 60 has_paths "$((2 * ${#TRUCKS[@]}))" ||
+  wait_until 60 trucks_connected ||
     die "the trucks' agents didn't reconnect within 60s of Squid's start; see '$0 logs'"
   bold "Squid is running, and the trucks' agents connected again within $((SECONDS - started + 1))s of its start"
   echo "  The taco truck's orders at the last scrape before the outage:  $before"
@@ -432,16 +389,18 @@ cmd_squid_start() {
     "${SCREENS_URL}#proxy/activity"
 }
 
-# Tells the broken truck's sensor to change, or, for fix, every truck's: set_sensor <panic|hang|fix>
+# Changes the taco truck's fridge sensor, the only one a scenario breaks: set_sensor <panic|hang|fix>
 set_sensor() {
+  local signal
   case "$1" in
-  panic) "${COMPOSE[@]}" --progress quiet kill --signal SIGUSR1 "$BROKEN-truck" >/dev/null ;;
-  hang) "${COMPOSE[@]}" --progress quiet kill --signal SIGUSR2 "$BROKEN-truck" >/dev/null ;;
-  fix) "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP "${TRUCKS[@]/%/-truck}" >/dev/null ;;
+  panic) signal=SIGUSR1 ;;
+  hang) signal=SIGUSR2 ;;
+  fix) signal=SIGHUP ;;
   esac
+  "${COMPOSE[@]}" --progress quiet kill --signal "$signal" taco-truck >/dev/null
 }
 
-# Scrapes one of the broken truck's paths through the proxy, with a timeout of 2 seconds, and prints what came back:
+# Scrapes one of the taco truck's paths through the proxy, with a timeout of 2 seconds, and prints what came back:
 # its status, how long it took, and, for a 200, one of its lines. show_scrape <path> <the line's prefix>
 show_scrape() {
   local answer status line=""
@@ -454,16 +413,24 @@ show_scrape() {
   printf '  /%-22s %s in %.1fs%s\n' "$1" "${status% *}" "${status#* }" "$line"
 }
 
-# The broken truck's log since it had this many lines, each cut short of a panic's stack: truck_log_after <count>
+# Scrapes both of the taco truck's paths, its fridge's first.
+scrape_both() {
+  show_scrape taco_truck_fridge truck_fridge_celsius
+  show_scrape taco_truck_metrics truck_orders_total
+}
+
+# The taco truck's log since it had this many lines, each cut short of a panic's stack: truck_log_after <count>
 truck_log_after() {
-  docker logs "$(container "$BROKEN-truck")" 2>&1 | tail -n "+$(($1 + 1))" |
+  docker logs "$(container taco-truck)" 2>&1 | tail -n "+$(($1 + 1))" |
     sed -e 's/ stack=.*/ stack=.../' -e 's/^/  /'
 }
 
 cmd_fridge() {
-  local lines
+  local lines headline
   case "${1:-}" in
-  panic | hang | fix) ;;
+  panic) headline="is unplugged, and reading it panics" ;;
+  hang) headline="is stuck, and reading it never returns" ;;
+  fix) headline="works again" ;;
   *) die "give the state to put the sensor in: panic, hang, or fix" ;;
   esac
   require_trucks
@@ -472,23 +439,15 @@ cmd_fridge() {
     set_sensor fix
     sleep 0.5
   fi
-  lines="$(docker logs "$(container "$BROKEN-truck")" 2>&1 | wc -l)"
+  lines="$(docker logs "$(container taco-truck)" 2>&1 | wc -l)"
   set_sensor "$1"
   # Long enough for the truck to have taken the signal, and shorter than Prometheus's 4-second timeout, after which a
   # hung call of Prometheus's would have the first scrape refused
   sleep 0.5
-  case "$1" in
-  panic) bold "The $BROKEN truck's fridge sensor is unplugged, and reading it panics" ;;
-  hang) bold "The $BROKEN truck's fridge sensor is stuck, and reading it never returns" ;;
-  fix) bold "The $BROKEN truck's fridge sensor works again" ;;
-  esac
+  bold "The taco truck's fridge sensor $headline"
   echo "A scrape of each of its paths$([[ "$1" == hang ]] && echo ", twice"):"
-  show_scrape "${BROKEN}_truck_fridge" truck_fridge_celsius
-  show_scrape "${BROKEN}_truck_metrics" truck_orders_total
-  if [[ "$1" == hang ]]; then
-    show_scrape "${BROKEN}_truck_fridge" truck_fridge_celsius
-    show_scrape "${BROKEN}_truck_metrics" truck_orders_total
-  fi
+  scrape_both
+  [[ "$1" != hang ]] || scrape_both
   echo
   bold "What the truck logged"
   truck_log_after "$lines"
@@ -526,7 +485,7 @@ cmd_reset() {
   if [[ -z "$(container squid)" ]]; then
     "${COMPOSE[@]}" start squid
   fi
-  wait_until 60 has_paths "$((2 * ${#TRUCKS[@]}))" ||
+  wait_until 60 trucks_connected ||
     die "the trucks' agents didn't connect within 60s; see '$0 logs'"
   set_sensor fix
   bold "Squid is running, every truck's agent is connected, and the fridges' sensors work"

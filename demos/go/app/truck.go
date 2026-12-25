@@ -39,7 +39,6 @@ type truck struct {
 
 	orders  *prometheus.CounterVec
 	seconds prometheus.Histogram
-	cooking prometheus.Gauge
 }
 
 func newTruck(name string) (*truck, error) {
@@ -67,10 +66,6 @@ func newTruck(name string) (*truck, error) {
 			NativeHistogramMaxBucketNumber:  160,
 			NativeHistogramMinResetDuration: time.Hour,
 		}),
-		cooking: metrics.NewGauge(prometheus.GaugeOpts{
-			Name: "truck_orders_cooking",
-			Help: "Orders being cooked now.",
-		}),
 	}
 	// Each dish's series starts at zero, so rate() has it from the first scrape
 	for _, dish := range menu {
@@ -83,14 +78,13 @@ func newTruck(name string) (*truck, error) {
 func (t *truck) sell(ctx context.Context) {
 	slog.Info("The truck is open", "truck", t.name)
 	var cooking sync.WaitGroup
-	served := func() { slog.Info("The truck is closed, its last orders served", "truck", t.name) }
-	defer served()
-	defer cooking.Wait()
 	for {
 		// Customers come one by one, at random
 		select {
 		case <-ctx.Done():
 			slog.Info("Closing: the truck serves the orders it has, and takes no more", "truck", t.name)
+			cooking.Wait()
+			slog.Info("The truck is closed, its last orders served", "truck", t.name)
 			return
 		case <-time.After(time.Duration(rand.ExpFloat64() * float64(betweenCustomers))):
 		}
@@ -104,8 +98,6 @@ func (t *truck) sell(ctx context.Context) {
 }
 
 func (t *truck) cook(order dish) {
-	t.cooking.Inc()
-	defer t.cooking.Dec()
 	// Within about a quarter of the mean, two orders in three
 	took := time.Duration(float64(order.mean) * math.Exp(rand.NormFloat64()*0.25))
 	time.Sleep(took)
