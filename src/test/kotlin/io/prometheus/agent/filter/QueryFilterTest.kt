@@ -10,7 +10,8 @@ class QueryFilterTest : StringSpec() {
     query: String,
     url: String = TARGET,
     allowed: List<String>? = null,
-  ) = QueryFilter(allowed?.toSet()).sentTo(url, query)
+    filtersMetrics: Boolean = true,
+  ) = QueryFilter(allowed?.toSet(), filtersMetrics).sentTo(url, query)
 
   init {
     "with no list, every parameter but debug should reach a target whose URL sets none" {
@@ -149,6 +150,13 @@ class QueryFilterTest : StringSpec() {
 
     "a list should not let through debug, or a parameter the target's URL sets" {
       sent("format=json&debug=x&a=1", "$TARGET?format=prometheus", ["format", "debug", "a"]) shouldBe "a=1"
+    }
+
+    // blackbox_exporter takes a debug, and with no metric filter there's nothing for one to get around.
+    "on a path with no metric filter, a list should let through a debug it names" {
+      val query = "debug=true&hostname=x&target=b"
+      sent(query, "$TARGET?target=a", ["debug", "target"], filtersMetrics = false) shouldBe "debug=true"
+      sent(query, "$TARGET?target=a", [], filtersMetrics = false) shouldBe ""
     }
   }
 

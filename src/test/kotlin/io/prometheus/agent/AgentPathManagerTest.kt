@@ -18,6 +18,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.coEvery
@@ -2055,18 +2056,27 @@ class AgentPathManagerTest : StringSpec() {
       exception.message shouldContain "metrics"
     }
 
-    // With no rule there's no filter to limit the query for, so the list would do nothing without a word.
-    "an agent.filters entry with allowedQueryParams and no metric rule should fail at startup" {
-      ["[]", "[\"name[]\"]"].forEach { allowed ->
-        val agent =
-          createMockAgent(
-            """{ path = "/metrics", metricNameAllow = [], metricNameDeny = [], allowedQueryParams = $allowed }""",
-          )
+    "an agent.filters entry's allowedQueryParams should limit the path's query with metric rules or without" {
+      val url = "http://localhost:$PROXY_HTTP_PORT/metrics?a=1"
+      val deny = """metricNameDeny = ["go_.*"]"""
+      [
+        // With no metric rule, a debug the list names is only a parameter; with one, it could get around the filter
+        QueryLimitCase("""metricNameDeny = [], allowedQueryParams = ["b", "debug"]""", false, "b=2&debug=x"),
+        QueryLimitCase("metricNameDeny = [], allowedQueryParams = []", false, ""),
+        QueryLimitCase("""$deny, allowedQueryParams = ["b", "debug"]""", true, "b=2"),
+        QueryLimitCase(deny, true, "b=2&c=3"),
+        QueryLimitCase("metricNameDeny = []", false, null),
+      ].forEach { (settings, filtersMetrics, sent) ->
+        withClue(settings) {
+          val manager = AgentPathManager(createMockAgent("""{ path = "/metrics", metricNameAllow = [], $settings }"""))
+          manager.registerPath("metrics", url)
+          manager.registerPath("other", url)
 
-        val exception = shouldThrow<IllegalArgumentException> { AgentPathManager(agent) }
-
-        exception.message shouldContain "allowedQueryParams"
-        exception.message shouldContain "/metrics"
+          val context = manager["metrics"].shouldNotBeNull()
+          (context.filter != null) shouldBe filtersMetrics
+          context.queryFilter?.sentTo(url, "a=2&b=2&c=3&debug=x") shouldBe sent
+          manager["other"].shouldNotBeNull().queryFilter.shouldBeNull()
+        }
       }
     }
 
@@ -2114,6 +2124,26 @@ class AgentPathManagerTest : StringSpec() {
       }
 
       logs.single() shouldContain "with a metric filter"
+    }
+
+    "registerPath should report an entry's allowedQueryParams in the registration log" {
+      [
+        "metricNameDeny = [], allowedQueryParams = []" to "(static) with allowedQueryParams",
+        """metricNameDeny = ["go_.*"], allowedQueryParams = ["a"]""" to
+          "(static) with a metric filter and allowedQueryParams",
+        """metricNameDeny = ["go_.*"]""" to "(static) with a metric filter",
+        "metricNameDeny = []" to "(static)",
+      ].forEach { (settings, expected) ->
+        withClue(settings) {
+          val agent = createMockAgent("""{ path = "metrics", metricNameAllow = [], $settings }""")
+          every { agent.isTestMode } returns false
+          val manager = AgentPathManager(agent)
+
+          val logs = captureRegistrationLogs { manager.registerPath("metrics", METRICS_URL) }
+
+          logs.single() shouldEndWith expected
+        }
+      }
     }
 
     "registerPath should not mention a filter when none is configured" {
@@ -3008,3 +3038,11 @@ private fun heldRefusal(reason: String = "held"): RequestFailureException =
 // The proxy's refusal of a path the agent's identity isn't authorized for, which can't clear while it stays connected.
 private fun notAuthorized(): RequestFailureException =
   RequestFailureException.fromProxy("registerPathOnProxy", "not authorized", PathRejectionCause.NOT_AUTHORIZED)
+
+// An agent.filters entry's settings, whether they filter the path's metrics, and what its target is sent of a query, or
+// null when they leave it alone.
+private data class QueryLimitCase(
+  val settings: String,
+  val filtersMetrics: Boolean,
+  val sent: String?,
+)

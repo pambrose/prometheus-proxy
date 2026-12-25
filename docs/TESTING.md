@@ -354,7 +354,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the agent logs, with the rest of the query, an unfiltered path's, and a `debug` in the configured URL as they came, a
   malformed escape treated as on an unfiltered path, and no denied family given by a target that serves the Prometheus
   Java client's scrape handler, whatever its `debug` asks for; such a target sent only the query parameters its filter
-  lets through, where an unfiltered path's gets them all;
+  lets through, and one whose entry has only a list those it names, where an unfiltered path's gets them all;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
   why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
   serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
@@ -442,8 +442,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   and counted; a takeover counted once however often the proxy names its holder, and again when another agent takes the
   path once it's free; and the paths waiting, a taken-over one as taken over, and a static path the retry task tries
   again, after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but
-  not a refusal that can't clear; an `agent.filters` entry with `allowedQueryParams` and no metric name rule failing at
-  startup; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
+  not a refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric
+  name rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry
+  gave its path; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,
   discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
@@ -691,7 +692,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `debug` and those its URL sets, however either writes a name (encoded, padded, in capitals, or after a `;`), and with
   `allowedQueryParams`, only the names it lists, each whole and in its own case, or none for an empty list, and `debug`
   and the URL's not even then; and neither one hidden behind an encoded `&` in another parameter, as Netdata reads it,
-  nor one spelled as PHP reads the URL's
+  nor one spelled as PHP reads the URL's; and on a path with a list and no metric filter, a `debug` the list names
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its

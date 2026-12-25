@@ -3,13 +3,15 @@ package io.prometheus.agent.filter
 import io.ktor.http.decodeURLQueryComponent
 
 /**
- * Chooses which of a scrape's query parameters reach the target of a path with a [MetricFilter].
+ * Chooses which of a scrape's query parameters reach the target of a path with a [MetricFilter], or with an [allowed]
+ * list alone, as for an exporter that takes the host to probe as a parameter.
  *
  * Any client that reaches the proxy writes the query, and a target can answer a parameter in a format, or with metric
  * names, that the filter's rules don't match. Only an operator can know which of a target's parameters do, and names
  * the ones a scrape needs in [allowed]. With a list or without, these are left out:
- * - `debug`: the Prometheus Java client's scrape handler answers debug=prometheus-protobuf with protobuf's debug text,
- *   as text/plain, whose lines name no metric where a filter looks for one, so its deny rules match nothing.
+ * - `debug`, on a path with a [MetricFilter]: the Prometheus Java client's scrape handler answers
+ *   debug=prometheus-protobuf with protobuf's debug text, as text/plain, whose lines name no metric where a filter
+ *   looks for one, so its deny rules match nothing.
  * - One the target's URL sets, which a scrape could override: Netdata takes the last format it's given, so a scrape's
  *   format=json after the URL's format=prometheus got its metrics in JSON, which a filter lets through whole.
  *
@@ -17,17 +19,21 @@ import io.ktor.http.decodeURLQueryComponent
  * these. That can't cover every target, so only [allowed] limits a scrape to what an operator expects.
  *
  * @param allowed the names of the only parameters a target is sent, or null for any
+ * @param filtersMetrics whether the path has a [MetricFilter]
  */
 internal class QueryFilter(
   private val allowed: Set<String>?,
+  filtersMetrics: Boolean,
 ) {
+  private val alwaysRefused: Set<String> = if (filtersMetrics) [DEBUG] else []
+
   /** The parameters of [query], a scrape's, still encoded, that the target at [targetUrl] is sent, each as it came. */
   fun sentTo(
     targetUrl: String,
     query: String,
   ): String {
     val urlQuery = targetUrl.substringBefore('#').substringAfter('?', "")
-    val refused = parametersOf(urlQuery).flatMap { namesIn(it) }.flatMap { readingsOf(it) }.toSet() + DEBUG
+    val refused = parametersOf(urlQuery).flatMap { namesIn(it) }.flatMap { readingsOf(it) }.toSet() + alwaysRefused
     return parametersOf(query)
       .filter { parameter ->
         val names = namesIn(parameter)

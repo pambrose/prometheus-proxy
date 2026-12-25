@@ -75,8 +75,6 @@ internal class MetricFilter private constructor(
   private val path: String,
   private val allow: List<Regex>,
   private val deny: List<Regex>,
-  /** Which of a scrape's query parameters the path's target is sent. */
-  val queryFilter: QueryFilter,
   // Told why, once per cause, when the filter first lets a scrape through unfiltered: the agent dashboard's activity
   // feed.
   private val onFailedOpen: (String) -> Unit,
@@ -462,35 +460,21 @@ internal class MetricFilter private constructor(
      * Compiles [allow] and [deny] into a filter, or returns `null` when both are empty so that
      * "no filter" stays a distinct state rather than an identity transform.
      *
-     * @param path the config path these rules belong to, used only in the messages of what this throws
-     * @param allowedQueryParams the only query parameters a scrape may send the path's target, or null for any (see
-     *   [QueryFilter])
+     * @param path the config path these rules belong to, used only in the invalid-regex message
      * @param onFailedOpen told why, once per cause, when the filter first lets a scrape through unfiltered: the agent
      *   dashboard's activity feed
-     * @throws IllegalArgumentException if any pattern fails to compile, or [allowedQueryParams] is given with no rule
+     * @throws IllegalArgumentException if any pattern fails to compile
      */
     fun createOrNull(
       allow: List<String>,
       deny: List<String>,
       path: String,
-      allowedQueryParams: List<String>? = null,
       onFailedOpen: (String) -> Unit = {},
-    ): MetricFilter? {
-      if (allow.isEmpty() && deny.isEmpty()) {
-        // Only a filter limits the query, so with no rule the list would do nothing.
-        require(allowedQueryParams == null) {
-          "The agent.filters entry for path /$path has allowedQueryParams, but no metric name to allow or deny"
-        }
-        return null
-      }
-      return MetricFilter(
-        path = path,
-        allow = allow.map { compile(it, path) },
-        deny = deny.map { compile(it, path) },
-        queryFilter = QueryFilter(allowedQueryParams?.toSet()),
-        onFailedOpen = onFailedOpen,
-      )
-    }
+    ): MetricFilter? =
+      if (allow.isEmpty() && deny.isEmpty())
+        null
+      else
+        MetricFilter(path, allow.map { compile(it, path) }, deny.map { compile(it, path) }, onFailedOpen)
 
     private const val INVALID_UTF8 = "a scrape's body was not valid UTF-8"
 

@@ -259,12 +259,12 @@ internal class AgentHttpService(
     pathContext: AgentPathManager.PathContext,
     span: Span?,
   ): ScrapeResults {
-    // Add the incoming query params to the url, on a filtered path only those its QueryFilter lets through; a source
+    // Add the incoming query params to the url, only those a path's QueryFilter lets through if it has one; a source
     // gets those it takes from the request (see fetchFromSource). Query params no proxy encodes fail the scrape before
     // the target is asked (appendQueryParams).
     val target = pathContext.target
     val req =
-      when (val queryFilter = pathContext.filter?.queryFilter) {
+      when (val queryFilter = pathContext.queryFilter) {
         null -> scrapeRequest
         else -> scrapeRequest.copy { encodedQueryParams = queryFilter.sentTo(target.url, encodedQueryParams) }
       }

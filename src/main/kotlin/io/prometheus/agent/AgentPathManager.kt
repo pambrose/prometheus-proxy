@@ -9,6 +9,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
 import io.prometheus.agent.discovery.DiscoveredPath
 import io.prometheus.agent.filter.MetricFilter
+import io.prometheus.agent.filter.PathFilters
+import io.prometheus.agent.filter.QueryFilter
 import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.Utils.defaultEmptyJsonObject
 import io.prometheus.common.Utils.failureKey
@@ -230,25 +232,12 @@ internal class AgentPathManager(
       logger.info { "Retry backoff is off for discovered paths: rejectedPathRetryMaxSecs <= reconcileIntervalSecs" }
   }
 
-  // Compiled once at startup, never per scrape. Keyed by normalized path, so a filter applies to
-  // that path regardless of whether it was registered statically or by discovery.
-  val filtersByPath: Map<String, MetricFilter> =
-    agentConfigVals.filters
-      .also { filters ->
-        // Keyed by normalized path, so a second entry for a path would silently replace the first -- and with it any
-        // allow or deny rules an operator split across the two.
-        val duplicates = filters.groupingBy { it.path.removePrefix("/") }.eachCount().filterValues { it > 1 }.keys
-        require(duplicates.isEmpty()) {
-          "agent.filters has more than one entry for path ${duplicates.joinToString { "/$it" }}; combine them into one"
-        }
-      }
-      .mapNotNull { cfg ->
-        val path = cfg.path.removePrefix("/")
-        MetricFilter.createOrNull(cfg.metricNameAllow, cfg.metricNameDeny, path, cfg.allowedQueryParams) { reason ->
-          agent.activityLog?.record(AgentActivityKind.FILTER_FAILED_OPEN, path, reason, reason)
-        }?.let { path to it }
-      }
-      .toMap()
+  private val pathFilters =
+    PathFilters(agentConfigVals) { path, reason ->
+      agent.activityLog?.record(AgentActivityKind.FILTER_FAILED_OPEN, path, reason, reason)
+    }
+
+  val filtersByPath: Map<String, MetricFilter> get() = pathFilters.metricFilters
 
   // Static paths whose last registration the proxy rejected as retryable, for retryRejectedStaticPaths to retry, each
   // with the backoff that says when its next retry is due, and the transport failure its last retry met, if any.
@@ -815,7 +804,8 @@ internal class AgentPathManager(
 
     val path = pathVal.removePrefix("/")
     val labelsJson = labels.defaultEmptyJsonObject()
-    val context = PathContext(0L, path, url, labelsJson, source, filtersByPath[path], target.source)
+    val context =
+      PathContext(0L, path, url, labelsJson, source, filtersByPath[path], pathFilters.queryFilters[path], target.source)
     registering[path] = NO_NOTICE
     try {
       register(context, reclaim)
@@ -865,7 +855,7 @@ internal class AgentPathManager(
     if (!agent.isTestMode) {
       logger.info {
         "Registered ${shownTargetUrl(context.url)} as /$path with labels ${shownLabels(context.labels)} " +
-          "(${sourceName.lowercase()})" + if (context.filter != null) " with a metric filter" else ""
+          "(${sourceName.lowercase()})" + pathFilters.shownFor(path)
       }
     }
     paths[path] = PathEntry(context.copy(pathId = pathId))
@@ -1243,6 +1233,8 @@ internal class AgentPathManager(
     val labels: String,
     val source: PathSource,
     val filter: MetricFilter? = null,
+    // Which of a scrape's query parameters the target is sent, or null for all of them.
+    val queryFilter: QueryFilter? = null,
     // What the agent reads in place of [url], for a path an embedded host serves in-process.
     val metricsSource: MetricsSource? = null,
   ) {
