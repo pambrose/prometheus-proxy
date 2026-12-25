@@ -12,8 +12,9 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
  * proxy with many paths.
  *
  * It also charges each waiting list, and the index's part of it, to [pathBytes], as [PathFootprint.waiting] estimates
- * them, against the identity of the path, of whose agents the list is: [store] sees every change to a list, so what a
- * list was charged is given back whatever changes it, and a list keeps only the agents the path budgets have room for.
+ * them, against the identity of the path, of whose agents the list is, but for one of each other identity: [store] sees
+ * every change to a list, so what a list was charged is given back whatever changes it, and a list keeps only the
+ * agents the path budgets have room for.
  * A full list holds about twice what a path with no labels does, and was charged nothing (December 16 #8).
  *
  * Not thread-safe: [ProxyPathManager] reads and changes it only while it holds it as its monitor.
@@ -102,8 +103,8 @@ internal class PathEntries(
   // what the list of [old], its entry now, gives back. A list that holds no more than the one it replaces always fits.
   // ProxyPathManager stores a registration's entry once it has counted what the registration holds and gives back, so
   // the budgets are as the change leaves them, but for the list.
-  // An agent left off is told nothing once the path is free, as one past MAX_WAITERS_PER_PATH isn't; its reclaim loop
-  // still takes the path back, without the notice to bring it forward.
+  // An agent left off is told nothing once the path is free, as one past PathWaiters.MAX_PER_PATH isn't; its reclaim
+  // loop still takes the path back, without the notice to bring it forward.
   private fun withinBudget(
     path: String,
     old: AgentContextInfo?,

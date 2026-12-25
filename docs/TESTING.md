@@ -931,7 +931,9 @@ Five support helpers also live here (not test classes themselves):
   that are gone with their counts, an agent's bytes following the identity its first path counted against, what a path
   held given back by unregister, displacement, and disconnect, and its ring of recent scrapes charged with the dashboard
   on; a path's waiting list charged to its identity and given back as agents leave it, an agent the budgets have no room
-  for left off it, a takeover's list checked against the budgets as the takeover leaves them, and, through random
+  for left off it, one of each other identity on it, and none in place of its own identity's, a takeover's list checked
+  against the budgets as the takeover leaves them; an agent whose reclaim another identity's agent, or consolidated
+  ones, hold off told once the path is free, and never who holds it; and, through random
   registrations, takeovers, reconnects, late registrations from connections agents have left, unregisters, and
   disconnects by agents of two identities, each agent's and identity's path count, and what each identity's paths hold,
   always what the path map says, everything given back once every agent is swept, and each agent's newest connection

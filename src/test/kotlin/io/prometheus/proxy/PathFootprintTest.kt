@@ -15,7 +15,6 @@ import io.prometheus.proxy.PathFootprint.SERIES_BUCKET
 import io.prometheus.proxy.PathFootprint.SERVED_LABEL
 import io.prometheus.proxy.PathFootprint.WAITER
 import io.prometheus.proxy.PathFootprint.WAITING
-import io.prometheus.proxy.ProxyPathManager.Companion.MAX_WAITERS_PER_PATH
 import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -132,8 +131,8 @@ class PathFootprintTest : StringSpec() {
     "a waiting list should count its agents and the index's copy of its path, and an empty one nothing" {
       PathFootprint.waiting("metrics", 0) shouldBe 0L
       PathFootprint.waiting("metrics", 1) shouldBe WAITING + text("metrics") + WAITER
-      PathFootprint.waiting("metrics", MAX_WAITERS_PER_PATH) shouldBe
-        WAITING + text("metrics") + MAX_WAITERS_PER_PATH * WAITER
+      PathFootprint.waiting("metrics", PathWaiters.MAX_PER_PATH) shouldBe
+        WAITING + text("metrics") + PathWaiters.MAX_PER_PATH * WAITER
       PathFootprint.waiting("a\u8def", 1) - PathFootprint.waiting("ab", 1) shouldBe 2L
     }
   }

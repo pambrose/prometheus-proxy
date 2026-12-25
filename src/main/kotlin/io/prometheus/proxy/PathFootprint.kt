@@ -16,10 +16,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * keeps, its first agent's, so they count once for each: more than the path holds, never less. A path's metric series
  * count as a scrape first records each ([series]): a scraped path has two, about 4 KiB, but there is one for each
  * outcome a scrape can end in and each encoding of its body, 17 in all, about 36 KiB, which an agent and a client can
- * make every path hold, labels or none. An exclusive path's waiting list, the agents it was taken from that wait to
- * take it back, counts as it changes ([waiting]): a full one, of `MAX_WAITERS_PER_PATH` agents of one identity, holds
- * about 900 bytes, twice what a path with no labels does, and counted nothing, so an identity that kept every list full
- * held that much more than its budget (December 16 #8).
+ * make every path hold, labels or none. A path's waiting list, the agents that wait to take it back, counts as it
+ * changes ([waiting]): a full one, of `PathWaiters.MAX_PER_PATH` agents, holds about 900 bytes, twice what a path with
+ * no labels does, and counted nothing, so an identity that kept every list full held that much more than its budget
+ * (December 16 #8).
  *
  * Each allowance is at least the heap measured for its objects, on a 64-bit JVM with compressed references, the default
  * below a 32 GiB heap, unlike [RelayFootprint]'s, which are two thirds of it, so the estimate bounds what the paths
@@ -87,9 +87,8 @@ internal object PathFootprint {
       (if (historySize > 0) RING + historySize * RECORD else 0L)
 
   /**
-   * The waiting list of the path [key] with [count] agents on it, which an exclusive path keeps of the agents it was
-   * taken from, or whose reclaim it refused, to tell once no agent serves it; nothing for an empty one, which is the
-   * one empty list every entry shares.
+   * The waiting list of the path [key] with [count] agents on it, those it was taken from, or whose reclaim it refused,
+   * to tell once no agent serves it; nothing for an empty one, which is the one empty list every entry shares.
    */
   fun waiting(
     key: String,

@@ -266,13 +266,7 @@ private fun lockedRejection(
 ): PathRejection? {
   val agentInfo = pathMap[path]
   return invalidatedRejection(agentContext, path)
-    ?: agentInfo?.let {
-      conflictRejection(path, agentContext, it, entry, join)
-        ?: ConsolidatedJoin.supersededReason(it, join, agentContext, path)?.let { reason ->
-          rejectPath(agentContext, path, reason, INVALID_AGENT)
-        }
-        ?: if (reclaim) reclaimRejection(path, agentContext, it, entry) else null
-    }
+    ?: agentInfo?.let { heldRejection(path, agentContext, it, entry, reclaim, join) }
     ?: (
       if (agentInfo?.serves(agentContext) == true)
         null
@@ -283,6 +277,23 @@ private fun lockedRejection(
       rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
     }
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt heldRejection
+private fun heldRejection(
+  path: String,
+  agentContext: AgentContext,
+  agentInfo: AgentContextInfo,
+  entry: AgentContextInfo,
+  reclaim: Boolean,
+  join: ConsolidatedJoin?,
+): PathRejection? =
+  conflictRejection(path, agentContext, agentInfo, entry, join)
+    ?.also { if (reclaim) waitOn(path, agentContext, agentInfo, agentInfo.agentContexts.first()) }
+    ?: ConsolidatedJoin.supersededReason(agentInfo, join, agentContext, path)?.let { reason ->
+      rejectPath(agentContext, path, reason, INVALID_AGENT)
+    }
+    ?: if (reclaim) reclaimRejection(path, agentContext, agentInfo, entry) else null
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt invalidatedRejection
@@ -393,14 +404,14 @@ private fun takeOverPath(
   }
   // The agents already waiting on the path are told too, so none names an agent that no longer holds it. Oldest
   // first, so the waiting list keeps the agents displaced last.
-  val told = tellHolder(path, agentContext, agentInfo?.waiting.orEmpty() + displacedContexts)
+  val candidates = agentInfo?.waiting.orEmpty() + displacedContexts
+  val told = PathWaiters.tellHolder(path, agentContext, candidates)
   displacedContexts.forEach { displacedContext ->
     val bytes = agentInfo?.bytesOf(displacedContext.agentId) ?: 0L
     if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in told))
       orphans += displacedContext
   }
-  // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
-  return if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH))
+  return entry.copy(waiting = PathWaiters.of(candidates, agentContext))
 }
 -/
 
