@@ -160,15 +160,7 @@ class AgentPathTakeoverTest : StringSpec() {
     "agents refused a path should not take it from each other once it's free" {
       withProxyAndTarget { serverName, _, targetUrl ->
         withServices { stopAfter ->
-          val holder =
-            connectedAgent(stopAfter, serverName, "takeover-holder", args = ["-Dagent.consolidated=true"])
-          holder.pathManager.registerPath(SHARED_PATH, targetUrl)
-          eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
-          val refused =
-            ["takeover-agent-a", "takeover-agent-b"].map {
-              connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG)
-            }
-          eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+          val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, holderArgs = CONSOLIDATED_ARGS)
 
           val takeovers =
             captureLogs<ProxyPathManager>(Level.INFO) {
@@ -190,14 +182,7 @@ class AgentPathTakeoverTest : StringSpec() {
     "consolidated agents refused a path should all serve it once it's free" {
       withProxyAndTarget { serverName, _, targetUrl ->
         withServices { stopAfter ->
-          val holder = connectedAgent(stopAfter, serverName, "takeover-holder")
-          holder.pathManager.registerPath(SHARED_PATH, targetUrl)
-          eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
-          val refused =
-            ["takeover-agent-a", "takeover-agent-b"].map {
-              connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG, ["-Dagent.consolidated=true"])
-            }
-          eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+          val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, refusedArgs = CONSOLIDATED_ARGS)
 
           holder.stopSync(10.seconds)
 
@@ -252,10 +237,30 @@ class AgentPathTakeoverTest : StringSpec() {
       .also(stopAfter)
       .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
+  // An agent serving the shared path, and two the proxy refused it, waiting to be told that it's free.
+  private suspend fun holderAndRefused(
+    stopAfter: (Service) -> Unit,
+    serverName: String,
+    targetUrl: String,
+    holderArgs: List<String> = [],
+    refusedArgs: List<String> = [],
+  ): Pair<Agent, List<Agent>> {
+    val holder = connectedAgent(stopAfter, serverName, "takeover-holder", args = holderArgs)
+    holder.pathManager.registerPath(SHARED_PATH, targetUrl)
+    eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe holder.agentId }
+    val refused =
+      ["takeover-agent-a", "takeover-agent-b"].map {
+        connectedAgent(stopAfter, serverName, it, STATIC_CONFIG_ARG, refusedArgs)
+      }
+    eventually(10.seconds) { waitersOf(SHARED_PATH) shouldContainExactlyInAnyOrder refused.map { it.agentId } }
+    return holder to refused
+  }
+
   companion object {
     private const val SHARED_PATH = "takeover_shared_metrics"
     private const val OWN_PATH = "takeover_own_metrics"
     private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
     private val STATIC_CONFIG_ARG = ["--config", "config/test-configs/path-takeover-static.conf"]
+    private val CONSOLIDATED_ARGS = ["-Dagent.consolidated=true"]
   }
 }

@@ -4,6 +4,8 @@ package io.prometheus.agent
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.prometheus.grpc.PathNotice
@@ -25,12 +27,15 @@ class PathNoticeGateTest : StringSpec() {
       val applied = mutableListOf<Pair<String, String>>()
       val gate = gateAddingTo(applied)
 
+      gate.isHolding("metrics").shouldBeFalse()
       gate.holding("metrics") {
         gate.note("metrics", heldBy("agent-b"))
         gate.note("metrics", heldBy("agent-c"))
         applied.shouldBeEmpty()
+        gate.isHolding("metrics").shouldBeTrue()
       }
 
+      gate.isHolding("metrics").shouldBeFalse()
       applied shouldBe ["metrics" to "agent-c"]
       gate.note("metrics", heldBy("agent-d"))
       applied shouldBe ["metrics" to "agent-c", "metrics" to "agent-d"]

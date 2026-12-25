@@ -29,6 +29,9 @@ internal class PathNoticeGate(
     }
   }
 
+  /** Whether [path]'s notices are held back now, as [holding] does while it runs. */
+  fun isHolding(path: String): Boolean = held.containsKey(path)
+
   /**
    * Runs [register], which registers [path] and records what came of it, then applies the latest notice about the path
    * that came meanwhile, whether or not [register] threw. Never run two at once for one path.

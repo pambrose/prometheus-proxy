@@ -261,9 +261,10 @@ The three `agent_filter_*` counters only create series for paths that have a met
 (`agent.filters`), so they are absent entirely unless metric filtering is in use.
 
 `agent_path_takeovers_total` is counted in `AgentPathManager.noteTakeover`, once for each takeover the log reports at
-WARN, so a notice naming the same holder again isn't counted. `agent_dashboard_relay_failures_total` is counted in
-`AgentRelay.run` for each failure it retries, the repeats it logs at DEBUG included, but not for streams that ended, or
-that ended with the connection; it starts at zero only for an agent with `agent.dashboard.showOnProxy` on.
+WARN, a freed path another agent got first included, so a notice naming the same holder again isn't counted.
+`agent_dashboard_relay_failures_total` is counted in `AgentRelay.run` for each failure it retries, the repeats it logs
+at DEBUG included, but not for streams that ended, or that ended with the connection; it starts at zero only for an
+agent with `agent.dashboard.showOnProxy` on.
 
 ### Histograms
 

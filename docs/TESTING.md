@@ -468,19 +468,20 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   back at once; a refused path the proxy says is free, static or discovered, asked for at once and only as a reclaim,
   across a reconnect too, again after the first wait if that fails, and left to an agent that got it first, also when
   the notice comes before the refusal, or before a try that fails in transport, logged as registered rather than taken
-  back, and forgotten when it leaves the discovery file, while a notice about a path the agent doesn't wait for is
-  ignored; and the reclaim loop returning, which ends the connection, once a reclaim refused for a cause that can't
-  clear leaves no static path registered, taken over, or waiting to be retried, with discovery off, and running on while
-  one is, or with discovery on, as `registerPaths` keeps a connect at which the proxy refuses every static path for
-  good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up,
-  and counted; a takeover counted once however often the proxy names its holder, and again when another agent takes the
-  path once it's free; and the paths waiting, a taken-over one as taken over, and a static path the retry task tries
-  again, after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but
-  not a refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric
-  name rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry
-  gave its path; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
+  back, forgotten when it leaves the discovery file, and not registered again by a retry pass that began before it was
+  freed, while a notice about a path the agent doesn't wait for is ignored; and the reclaim loop returning, which ends
+  the connection, once a reclaim refused for a cause that can't clear leaves no static path registered, taken over, or
+  waiting to be retried, with discovery off, and running on while one is, or with discovery on, as `registerPaths` keeps
+  a connect at which the proxy refuses every static path for good, with discovery on; a reclaim refused as
+  `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up, and counted; a takeover counted once however
+  often the proxy names its holder, and again when another agent takes the path once it's free; and the paths waiting, a
+  taken-over one as taken over, and a static path the retry task tries again, after a refusal that can clear or a call
+  that failed, or a discovered one the reconcile does, as retrying, but not a refusal that can't clear; an
+  `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric name rules or without, an entry
+  with neither changing nothing, and the registration's log line naming what an entry gave its path; and the debug
+  page's discovered paths, a URL with a line break shown escaped on its entry's one line
 - **PathNoticeGateTest** — a proxy's notice about a path applied at once, but for a path being registered, whose latest
-  waits until that's over, even when it throws, and holds up no other path's
+  waits until that's over, even when it throws, and holds up no other path's; and which path is being registered
 - **RetryPacingTest** — the waits between the tries for a refused path: none before the first, then doubling up to the
   longest, each up once its time has passed, and no backoff with a longest wait at or below the retrying loop's interval
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,

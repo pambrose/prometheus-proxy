@@ -63,9 +63,9 @@ class AgentRejectedPathRetryTest : StringSpec() {
             agentA.stopSync(10.seconds)
 
             eventually(5.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
-            // a_metrics, which team_b may never register, was never kept for a retry. Eventually, since the proxy
-            // records shared_metrics just before agent B drops it from its retries.
-            eventually(5.seconds) { agentB.pathManager.hasRejectedStaticPaths.shouldBeFalse() }
+            // shared_metrics left agent B's retries before it was asked for, and a_metrics, which team_b may never
+            // register, was never among them.
+            agentB.pathManager.hasRejectedStaticPaths.shouldBeFalse()
             // With nothing left to retry, the retry task must idle rather than end: a connection task ending ends the
             // connection, which would drop the path and re-register it under a new agentId.
             continually(3.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }

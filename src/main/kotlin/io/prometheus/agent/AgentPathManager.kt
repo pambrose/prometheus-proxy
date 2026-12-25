@@ -120,8 +120,7 @@ internal class AgentPathManager(
   // discovered set, or the agent reconnects, for the agent's dashboard: the proxy shows none of a path it refused.
   private val registrationFailures = ConcurrentHashMap<String, RegistrationFailure>()
 
-  // Holds back a notice about a path while it's being registered, under pathMutex, until what came of it is recorded.
-  // So every registration, with its record, goes through noticeGate.holding.
+  // Every registration, with the record of what came of it, runs in noticeGate.holding, under pathMutex.
   private val noticeGate = PathNoticeGate(::applyNotice)
 
   // Every scrape's lookup of the path it asks for comes through here, which looks it up by its key (see
@@ -283,8 +282,8 @@ internal class AgentPathManager(
 
   // Registers a static path, keeping rejectedStaticPaths in step. Only a rejection whose cause is in RETRYABLE_CAUSES
   // stays for retrying; any other can't clear before a reconnect. repeat says whether this is a retry of a retryable
-  // rejection, already logged. A transport failure propagates. A taken-over path is left to the reclaim task: one that
-  // a reconnect kept (see clear), or that a notice made one as its retry came due (see keepFreed).
+  // rejection, already logged. A transport failure propagates. A path the reclaim task has, or has taken back, is left
+  // alone: one taken over that a reconnect kept (see clear), or one freed since the retry pass began (see keepFreed).
   private suspend fun registerStaticPath(
     config: PathConfig,
     repeat: Boolean,
@@ -292,10 +291,11 @@ internal class AgentPathManager(
     val context = contextOf(config)
     val path = context.path
     noticeGate.holding(path) {
-      if (paths[path]?.takenOver != null)
+      val isToRegister = if (repeat) rejectedStaticPaths.containsKey(config) else paths[path]?.takenOver == null
+      if (!isToRegister)
         return@holding
       try {
-        register(context)
+        doRegisterPath(context)
         rejectedStaticPaths -= config
         if (repeat)
           logger.info { registeredOnceRejected(context) }
@@ -345,7 +345,7 @@ internal class AgentPathManager(
     val next = StaticRetry(staticPacing.next(prior.backoff), failure)
     // Only a path still waiting to be retried changes, so neither a concurrent clear() nor a notice that the path is
     // free, which leaves it to the reclaim task, is undone.
-    if (rejectedStaticPaths.computeIfPresent(config) { _, _ -> next } == null)
+    if (rejectedStaticPaths.replace(config, next) == null)
       return
     recordFailure(path, e, retrying = true, retryAt = next.backoff.dueAt)
     val retrying = retryingIn(next.backoff.wait)
@@ -432,12 +432,12 @@ internal class AgentPathManager(
         prior = entry.takenOver
         entry.copy(takenOver = takenOverBy(holder, entry.takenOver))
       }
-    val waitsForIt = marked != null || (holder == Holder.Nobody && keepFreed(path))
-    if (!waitsForIt) {
+    val entry = marked ?: if (holder == Holder.Nobody) keepFreed(path) else null
+    if (entry == null) {
       logger.debug { "Ignoring a notice about /${shownValue(path)}, a path this agent doesn't serve" }
       return
     }
-    val next = if (marked?.hadIt == true) "taking it back" else "registering it"
+    val next = if (entry.hadIt) "taking it back" else "registering it"
     when {
       holder !is Holder.Agent -> logger.info { "No agent serves path /$path any more; $next" }
       prior?.holder == holder -> logger.debug { "Path /$path is still held by ${shownValue(holder.name)}" }
@@ -447,26 +447,27 @@ internal class AgentPathManager(
   }
 
   // Keeps [path], which no agent serves any more, for the reclaim task to register, if the proxy had refused this agent
-  // it for a cause that can clear, and returns whether it had. Kept as a taken-over path is, it's asked for only as a
-  // reclaim, at once, and after a reconnect too: the proxy tells every agent waiting on the path together, and when
-  // each registered it the usual way, one of an identity took it from another that had just got it. The Go agent does
-  // the same (notePathNotice, in paths.go).
-  private fun keepFreed(path: String): Boolean {
+  // it for a cause that can clear, and returns its entry, or null if it hadn't. Kept as a taken-over path is, it's
+  // asked for only as a reclaim, at once, and after a reconnect too: the proxy tells every agent waiting on the path
+  // together, and when each registered it the usual way, one of an identity took it from another that had just got it.
+  // The Go agent does the same (notePathNotice, in paths.go).
+  private fun keepFreed(path: String): PathEntry? {
     val config = configuredStaticPaths[path]
     // A discovered path's rejection has a backoff only if it can clear.
     val context =
       if (config != null)
         config.takeIf { rejectedStaticPaths.containsKey(it) }?.let(::contextOf)
       else
-        discoveredRejections[path]?.takeIf { it.backoff != null }?.let { contextOf(path, it.url, it.labels) }
+        discoveredRejections[path]?.takeIf { it.backoff != null }?.context
     if (context == null)
-      return false
+      return null
+    val entry = PathEntry(context, takenOverBy(Holder.Nobody, null), hadIt = false)
     // Kept before its rejection goes, so servesNothing never finds a static path in neither.
-    paths[path] = PathEntry(context, TakenOver(Holder.Nobody, staticPacing.next(null)), hadIt = false)
+    paths[path] = entry
     config?.let { rejectedStaticPaths -= it }
     discoveredRejections -= path
     registrationFailures -= path
-    return true
+    return entry
   }
 
   // The takeover a notice naming [holder] makes of [current]. With Nobody holding it, the path's next try is due at
@@ -485,7 +486,8 @@ internal class AgentPathManager(
   }
 
   // Reports that the proxy gave [path] to [holder]: news, so at WARN and in the activity feed, as the proxy's own feed
-  // has the takeover. The holder is another agent's own words, so it is escaped.
+  // has the takeover. So is an agent getting first a path this one was refused, then told was free: the two may need
+  // the same setting. The holder is another agent's own words, so it is escaped.
   private fun noteTakeover(
     path: String,
     holder: String,
@@ -518,7 +520,7 @@ internal class AgentPathManager(
           // Taken back, unregistered, or told again meanwhile: the latest entry decides.
           val current = paths[path] ?: return@holding
           val tried = current.takenOver ?: return@holding
-          runCatchingNonFatal { register(current.context) }
+          runCatchingNonFatal { doRegisterPath(current.context) }
             .onSuccess { logger.info { current.reclaimedLine } }
             .onFailure { e -> reclaimFailed(current, tried, e) }
         }
@@ -535,7 +537,7 @@ internal class AgentPathManager(
   // it's free. The proxy's refusal while another agent holds the path is what the takeover already shows, so it is
   // logged at DEBUG; INVALID_AGENT, which keeps the path, at INFO (see noteContextDropped); one for another cause, such
   // as an agent of another identity that took the path once it was free, shows as the proxy gave it, and is logged at
-  // WARN once. Callers MUST hold pathMutex, and the path's notices.
+  // WARN once. Callers MUST hold pathMutex, and be in noticeGate.holding.
   private fun reclaimFailed(
     current: PathEntry,
     tried: TakenOver,
@@ -610,7 +612,7 @@ internal class AgentPathManager(
     metricsSource: MetricsSource? = null,
   ) = pathMutex.withLock {
     val context = contextOf(pathVal, url, labels, PathSource.STATIC, metricsSource)
-    noticeGate.holding(context.path) { register(context) }
+    noticeGate.holding(context.path) { doRegisterPath(context) }
   }
 
   suspend fun unregisterPath(pathVal: String) = pathMutex.withLock { doUnregisterPath(pathVal) }
@@ -645,22 +647,20 @@ internal class AgentPathManager(
 
   // Registers the desired [entry] for [path] unless the path already points at it. A taken-over path's edit is only
   // kept, for its reclaim to register: registered the usual way, the path would be taken back from the agent holding
-  // it. Callers MUST hold pathMutex, and the path's notices.
+  // it. Callers MUST hold pathMutex, and be in noticeGate.holding.
   private suspend fun reconcileDiscoveredEntry(
     path: String,
     entry: DiscoveredPath,
   ) {
     val current = paths[path]
-    val labels = entry.labels.defaultEmptyJsonObject()
+    val context = contextOf(path, entry.url, entry.labels, PathSource.DISCOVERED)
     // Unchanged discovered path.
-    if (current?.context?.matches(entry.url, labels) == true)
+    if (current?.context?.pointsWhere(context) == true)
       return
     if (current?.takenOver != null)
-      paths.computeIfPresent(path) { _, taken ->
-        taken.copy(context = taken.context.copy(url = entry.url, labels = labels))
-      }
+      paths[path] = current.copy(context = context)
     else
-      registerDiscoveredPath(path, entry, labels, current?.context)
+      registerDiscoveredPath(context, isEdit = current != null)
   }
 
   // The desired discovered entries keyed by normalized path, the last one winning for a path listed twice. An entry
@@ -747,13 +747,12 @@ internal class AgentPathManager(
   // is retried once its backoff is up (see RetryPacing.next). Any other failure is still retried on the next reconcile,
   // and its stack trace is logged once rather than on every one.
   private suspend fun registerDiscoveredPath(
-    path: String,
-    entry: DiscoveredPath,
-    labels: String,
-    current: PathContext?,
+    context: PathContext,
+    isEdit: Boolean,
   ) {
+    val path = context.path
     // A changed URL or labels leaves prior null, so an edited entry is tried at once.
-    val prior = discoveredRejections[path]?.takeIf { it.matches(entry.url, labels) }
+    val prior = discoveredRejections[path]?.takeIf { it.context.pointsWhere(context) }
     if (prior?.mayRetryNow == false)
       return
     // An edit is registered again as a reclaim, so it never takes the path from an agent that took it meanwhile. An
@@ -761,15 +760,15 @@ internal class AgentPathManager(
     // first let an agent waiting on it take it in between. A proxy keeps a consolidated path's labels, so that one is
     // unregistered first, and no agent takes a consolidated path over.
     runCatchingNonFatal {
-      if (current != null && agent.options.consolidated)
+      if (isEdit && agent.options.consolidated)
         doUnregisterPath(path)
-      register(contextOf(path, entry.url, entry.labels), reclaim = current != null)
+      doRegisterPath(context, reclaim = isEdit)
     }.onSuccess {
       discoveredRejections -= path
     }.onFailure { e ->
       if (agent.failedAsItStops(logger, e, "Registration of discovered path /$path failed"))
         return@onFailure
-      val record = DiscoveredRejection.of(entry.url, labels, e, discoveredPacing.next(prior?.backoff))
+      val record = DiscoveredRejection.of(context, e, discoveredPacing.next(prior?.backoff))
       discoveredRejections[path] = record
       recordFailure(path, e, retrying = record.retryable, retryAt = record.backoff?.dueAt)
       val repeat = prior?.failure == record.failure
@@ -782,16 +781,16 @@ internal class AgentPathManager(
     }
   }
 
-  // The static path [config] configures, as register takes it.
+  // The static path [config] configures, as doRegisterPath takes it.
   private fun contextOf(config: PathConfig): PathContext =
     contextOf(config.path, config.url, config.labels, PathSource.STATIC, config.metricsSource)
 
-  // A path pointing at [url], or at an embedded host's [metricsSource], not registered yet, as register takes it.
+  // A path pointing at [url], or at an embedded host's [metricsSource], not registered yet, as doRegisterPath takes it.
   private fun contextOf(
     pathVal: String,
     url: String,
     labels: String,
-    source: PathSource = PathSource.DISCOVERED,
+    source: PathSource,
     metricsSource: MetricsSource? = null,
   ): PathContext {
     require(pathVal.isNotBlank()) { BLANK_PATH_MSG }
@@ -806,12 +805,13 @@ internal class AgentPathManager(
   // Registers [context] with the proxy and records it. A taken-over path is registered as a reclaim, by whichever route
   // registers it, and the proxy accepting it ends its takeover. Another path is a reclaim when [reclaim] asks, and
   // waits as taken over if the proxy refuses it because another agent holds the path (see waitForPath). Callers MUST
-  // hold pathMutex, which Kotlin's Mutex, not reentrant, lets no caller take again, and the path's notices.
-  private suspend fun register(
+  // hold pathMutex, which isn't reentrant, so this can't take it, and be in noticeGate.holding, which this checks.
+  private suspend fun doRegisterPath(
     context: PathContext,
     reclaim: Boolean = false,
   ) {
     val path = context.path
+    check(noticeGate.isHolding(path)) { "Path /$path is being registered without holding back its notices" }
     val isTakenOver = paths[path]?.takenOver != null
     val grpc = agent.grpcService
     val source = context.source.name
@@ -867,7 +867,7 @@ internal class AgentPathManager(
     logRejection(context.source, path, e, repeat = true, retryIn = takenOver.backoff.wait)
   }
 
-  // Lock-free unregistration body; callers MUST hold pathMutex (see register).
+  // Lock-free unregistration body; callers MUST hold pathMutex (see doRegisterPath).
   private suspend fun doUnregisterPath(pathVal: String) {
     require(pathVal.isNotBlank()) { BLANK_PATH_MSG }
 
@@ -1045,33 +1045,25 @@ internal class AgentPathManager(
   // [failure] identifies the failure, as Utils.failureKey gives it, so a repeat is logged at DEBUG instead of a fresh
   // stack trace. Only that comparison reads it: the log lines take the full message from the exception itself.
   private data class DiscoveredRejection(
-    val url: String,
-    val labels: String,
+    // The path as it was refused; an edited entry starts over.
+    val context: PathContext,
     val retryable: Boolean,
     val failure: String,
     // Null when the failure was not a rejection, which is not backed off; see DiscoveredRejection.of.
     val backoff: RetryBackoff?,
   ) {
-    // Whether this failure was for an entry with [url] and [labels]; an edited entry starts over.
-    fun matches(
-      url: String,
-      labels: String,
-    ) = this.url == url && this.labels == labels
-
     // Whether the entry may be tried again now: never after a rejection that can't clear, and after one that can only
     // once its backoff is up (see RetryPacing.next). A failure that wasn't a rejection has no backoff to wait out.
     val mayRetryNow: Boolean get() = retryable && backoff?.isDue != false
 
     companion object {
-      // The record of [e], the latest failure to register a discovered entry with [url] and [labels]. Only a rejection
-      // is backed off, by [next]: any other failure never reached the proxy, so it keeps the reconcile's pace. The
-      // failure is recorded by gRPC status code, or by class and message without one: a deadline's description carries
-      // its elapsed time, so recording the message made every timeout a new failure, and each logged a WARN with its
-      // stack trace (November #39). A rejection keeps its message, the proxy's reason, so one for another reason is
-      // still news.
+      // The record of [e], the latest failure to register [context], a discovered path. Only a rejection is backed off,
+      // by [next]: any other failure never reached the proxy, so it keeps the reconcile's pace. The failure is recorded
+      // by gRPC status code, or by class and message without one: a deadline's description carries its elapsed time, so
+      // recording the message made every timeout a new failure, and each logged a WARN with its stack trace (November
+      // #39). A rejection keeps its message, the proxy's reason, so one for another reason is still news.
       fun of(
-        url: String,
-        labels: String,
+        context: PathContext,
         e: Throwable,
         next: RetryBackoff,
       ): DiscoveredRejection {
@@ -1079,7 +1071,7 @@ internal class AgentPathManager(
         // Every failure but a rejection that can't clear is retried.
         val retryable = rejection?.retryable != false
         val backoff = next.takeIf { rejection?.retryable == true }
-        return DiscoveredRejection(url, labels, retryable, failureKey(e, withMessage = true), backoff)
+        return DiscoveredRejection(context, retryable, failureKey(e, withMessage = true), backoff)
       }
     }
   }
@@ -1105,8 +1097,8 @@ internal class AgentPathManager(
     ),
   }
 
-  // A path this agent serves: what it points at, and its takeover while the proxy says another agent holds it. [hadIt]
-  // is false only for one the proxy has never accepted from this agent, kept to be reclaimed (see keepFreed).
+  // A path this agent serves, or asks for only as a reclaim: what it points at, and in the second case its takeover.
+  // [hadIt] is false only for one the proxy has never accepted from this agent (see keepFreed).
   private data class PathEntry(
     val context: PathContext,
     val takenOver: TakenOver? = null,
@@ -1144,8 +1136,9 @@ internal class AgentPathManager(
     data object Unnamed : Holder
   }
 
-  // A path the proxy gave to [holder], when this agent next tries to take it back, and the cause of the proxy's last
-  // refusal of a try, if any.
+  // What marks a path as asked for only as a reclaim, so never taken from another agent: one the proxy gave to another
+  // agent, or refused this one and then said was free. It has the path's [holder], when this agent next asks for the
+  // path, and the cause of the proxy's last refusal of a try, if any.
   private class TakenOver(
     val holder: Holder,
     val backoff: RetryBackoff,
@@ -1163,10 +1156,9 @@ internal class AgentPathManager(
       if (rejection == null)
         return TakenOver(holder, next)
       val cause = rejection.rejectionCause
-      val held = cause == HELD_BY_ANOTHER_AGENT
-      if (held && holder is Holder.Agent)
-        return TakenOver(holder, next, cause)
-      return TakenOver(holder, next, cause, shownRefusal(rejection.reason, next, takenOver = held))
+      if (cause != HELD_BY_ANOTHER_AGENT)
+        return TakenOver(holder, next, cause, shownRefusal(rejection.reason, next, takenOver = false))
+      return if (holder is Holder.Agent) TakenOver(holder, next, cause) else unnamed(rejection, next)
     }
 
     companion object {
@@ -1259,11 +1251,8 @@ internal class AgentPathManager(
     // What a scrape of this path reads.
     val target: ScrapeTarget get() = ScrapeTarget(url, metricsSource)
 
-    // Whether this path still points at [url] with [labels]; reconcileDiscoveredPaths re-registers it when not.
-    fun matches(
-      url: String,
-      labels: String,
-    ) = this.url == url && this.labels == labels
+    // Whether this path has the URL and labels [other] has; a discovery entry whose path hasn't was edited.
+    fun pointsWhere(other: PathContext) = url == other.url && labels == other.labels
 
     // Logged at DEBUG on every scrape, so the target URL's userinfo and query values are redacted here rather than
     // at each log site, and the URL and labels escaped and cut, as a discovery file's writer chose them.

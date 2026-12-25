@@ -391,8 +391,9 @@ shows as `agent_proxy_endpoint_index` going back to 0. A heartbeat is `evicted` 
 
 `agent_path_rejections_total` counts every refusal, retries included, while the agent's dashboard and log show a path's
 first; its `cause` is the cause the proxy gave, lowercased, or `unspecified` from a proxy that predates it.
-`agent_path_takeovers_total` counts each path the proxy said another agent [took over](glossary.md#takeover) once, as
-the agent's log and dashboard report it, and not each time the proxy names the holder again.
+`agent_path_takeovers_total` counts each path the proxy said another agent [took over](glossary.md#takeover), or got
+first once it was free, once, as the agent's log and dashboard report it, and not each time the proxy names the holder
+again.
 `agent_dashboard_relay_failures_total` counts each failure of the relay that shows the agent's dashboard on the proxy's
 [screens page](screens-page.md#agent-screens), the repeats the agent logs at DEBUG included, but not the relay's end as
 the connection ends.

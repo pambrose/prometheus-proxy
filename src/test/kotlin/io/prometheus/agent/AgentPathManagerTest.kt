@@ -677,13 +677,6 @@ class AgentPathManagerTest : StringSpec() {
       return AgentPathManager(agent, clock) to agent.grpcService
     }
 
-    fun acceptReclaim(grpcService: AgentGrpcService) {
-      coEvery { grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse {
-        valid = true
-        pathId = 3L
-      }
-    }
-
     val dMetrics: List<DiscoveredPath> = [DiscoveredPath("d", "d_metrics", "http://d/m", "{}")]
 
     // Retrying a rejection that can't clear would only repeat it on the proxy every reconcile.
@@ -731,7 +724,6 @@ class AgentPathManagerTest : StringSpec() {
       val clock = TestTimeSource()
       val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.HELD_BY_ANOTHER_IDENTITY, clock)
       clock.tick(3, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
-      acceptReclaim(grpc)
 
       manager.notePathNotice(freeNotice("d_metrics"))
       manager.reclaimTakenOverPaths()
@@ -749,7 +741,6 @@ class AgentPathManagerTest : StringSpec() {
         manager.notePathNotice(freeNotice("d_metrics"))
         throw heldRefusal(cause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
       }
-      acceptReclaim(grpc)
       manager.reconcileDiscoveredPaths(dMetrics)
 
       manager.reclaimTakenOverPaths()
@@ -1534,7 +1525,6 @@ class AgentPathManagerTest : StringSpec() {
       manager.registerPaths()
       // Refused at connect and twice since, which leaves the next try 20 seconds off.
       clock.tick(2, 10.seconds) { manager.retryRejectedStaticPaths() }
-      acceptReclaim(grpcService)
 
       manager.notePathNotice(freeNotice("metrics2"))
       // The path is the reclaim task's now, and the connection still has it to wait for.
@@ -1572,8 +1562,43 @@ class AgentPathManagerTest : StringSpec() {
       manager.pathFailures.getValue("metrics2").apply {
         takenOver.shouldBeTrue()
         reason.message shouldContain "agent-b"
-        reason.message shouldNotContain "has left"
       }
+
+      // The other agent still has it, though the next try never reached the proxy to be told so.
+      coEvery { grpcService.reclaimPathOnProxy("metrics2", any(), any(), any()) } throws
+        StatusException(Status.UNAVAILABLE)
+      clock.tick(times = 1, step = 1.minutes) { manager.reclaimTakenOverPaths() }
+      coVerify(exactly = 4) { grpcService.reclaimPathOnProxy("metrics2", any(), any(), any()) }
+      manager.pathFailures.getValue("metrics2").reason.message shouldNotContain "has left"
+    }
+
+    // The pass has a list of the paths it started with. Registered as before, the path would be asked for twice, and
+    // taken from an agent that had just taken it over.
+    "a retry pass should leave alone a path that was freed and reclaimed after it began" {
+      val (agent, grpcService) = agentWithStaticPaths("metrics1", "metrics2")
+      listOf("metrics1", "metrics2").forEach {
+        rejectPath(grpcService, it, PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      }
+      val manager = AgentPathManager(agent)
+      manager.registerPaths()
+      val retried = mutableListOf<String>()
+
+      coroutineScope {
+        // The pass takes its paths in no set order, so the one freed is whichever it didn't try first.
+        coEvery { grpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          retried += firstArg<String>()
+          if (retried.size == 1) {
+            manager.notePathNotice(freeNotice(if (retried.single() == "metrics1") "metrics2" else "metrics1"))
+            // Waits for the pass's lock, so it goes next, before the pass's second path.
+            launch(start = CoroutineStart.UNDISPATCHED) { manager.reclaimTakenOverPaths() }
+          }
+          throw heldRefusal(cause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+        }
+        manager.retryRejectedStaticPaths()
+      }
+
+      manager.registeredPaths shouldHaveSize 1
+      retried shouldHaveSize 1
     }
 
     // The proxy says only once that a path is free, so if the try that follows fails, the next mustn't wait as long as
@@ -1587,7 +1612,8 @@ class AgentPathManagerTest : StringSpec() {
         StatusException(Status.UNAVAILABLE)
       manager.notePathNotice(freeNotice("metrics2"))
       manager.reclaimTakenOverPaths()
-      acceptReclaim(grpcService)
+      coEvery { grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } returns
+        registerPathResponse { valid = true }
 
       clock.tick(1, 8.seconds) { manager.reclaimTakenOverPaths() }
       manager.takenOverContexts.map { it.path } shouldBe ["metrics2"]
@@ -1602,7 +1628,6 @@ class AgentPathManagerTest : StringSpec() {
       val (manager, grpcService) = managerRejectingMetrics2()
       manager.registerPaths()
       manager.notePathNotice(freeNotice("metrics2"))
-      acceptReclaim(grpcService)
 
       manager.clear()
       manager.registerPaths()
@@ -1617,7 +1642,6 @@ class AgentPathManagerTest : StringSpec() {
     "a freed path's registration should be logged as one the proxy had rejected, not as taken back" {
       val (manager, grpcService) = managerRejectingMetrics2()
       manager.registerPaths()
-      acceptReclaim(grpcService)
 
       val lines =
         captureLogs<AgentPathManager>(Level.INFO) {
@@ -1630,32 +1654,26 @@ class AgentPathManagerTest : StringSpec() {
       lines.none { "back" in it }.shouldBeTrue()
     }
 
-    // The notice and the answer come on different streams, so the notice can come first, even of a path's first
-    // refusal. The path is reclaimed all the same, and no longer retried as one the proxy refused.
-    listOf(
-      "refusal" to heldRefusal(cause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY),
-      "failure to be asked for" to StatusException(Status.UNAVAILABLE),
-    ).forEach { (outcome, failure) ->
-      "a notice that a static path is free which comes before the path's $outcome should have it reclaimed" {
-        val clock = TestTimeSource()
-        val (manager, grpcService) = managerRejectingMetrics2(clock = clock)
-        manager.registerPaths()
-        coEvery { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) } coAnswers {
-          manager.notePathNotice(freeNotice("metrics2"))
-          throw failure
-        }
-        acceptReclaim(grpcService)
-
-        manager.retryRejectedStaticPaths()
-
-        manager.hasRejectedStaticPaths.shouldBeFalse()
-        manager.takenOverContexts.map { it.path } shouldBe ["metrics2"]
-        manager.reclaimTakenOverPaths()
-        manager.takenOverContexts.shouldBeEmpty()
-        manager["metrics2"].shouldNotBeNull()
+    // The path is refused at connect, and its next try fails before the proxy can answer.
+    "a notice that a static path is free which comes before its next try fails should have it reclaimed" {
+      val (manager, grpcService) = managerRejectingMetrics2()
+      manager.registerPaths()
+      coEvery { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) } coAnswers {
+        manager.notePathNotice(freeNotice("metrics2"))
+        throw StatusException(Status.UNAVAILABLE)
       }
+
+      manager.retryRejectedStaticPaths()
+
+      manager.hasRejectedStaticPaths.shouldBeFalse()
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics2"]
+      manager.reclaimTakenOverPaths()
+      manager.takenOverContexts.shouldBeEmpty()
+      manager["metrics2"].shouldNotBeNull()
     }
 
+    // The notice and the answer come on different streams, so the notice can come first, even of a path's first
+    // refusal. The path is reclaimed all the same, and not retried as one the proxy refused.
     "a notice that a static path is free which comes before its refusal at connect should have it reclaimed" {
       val (manager, grpcService) = managerRejectingMetrics2()
       coEvery { grpcService.registerPathOnProxy("metrics2", any(), any(), any()) } coAnswers {
@@ -1672,7 +1690,6 @@ class AgentPathManagerTest : StringSpec() {
     "the reclaim loop should ask for a refused path as soon as it's told that it's free" {
       val (manager, grpcService) = managerRejectingMetrics2()
       manager.registerPaths()
-      acceptReclaim(grpcService)
 
       coroutineScope {
         // Undispatched, so the loop sleeps, with nothing taken over, before the notice comes.
