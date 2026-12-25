@@ -217,8 +217,8 @@ func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) 
 		default:
 		}
 	} else if holder != r.path.holder { // The proxy says who has a path each time it refuses the agent's reclaim
-		c.agent.warn(r.path.name, "taken", "Another agent took a path, which this one takes back once it's free",
-			"path", r.path.name, "by", shown(holder))
+		c.agent.config.Logger.Warn("Another agent took a path, which this one takes back once it's free",
+			"path", r.path.name, "by", shown(holder), "proxy", c.agent.ProxyEndpoint())
 	}
 	r.path.lost, r.path.holder = true, holder
 }

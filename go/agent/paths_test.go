@@ -85,6 +85,23 @@ func TestAPathStillHeldIsAskedForLessAndLessOften(t *testing.T) {
 	})
 }
 
+// Unlike a failure that repeats, each takeover is news, as when a deploy is rolled back and tried again.
+func TestEachTakeoverIsWarnedOf(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		a := start(t, network, nil)
+		defer a.stop()
+		for range 2 {
+			proxy.takeOver("orders-2")
+			elapse(second)
+			proxy.leave()
+			elapse(second)
+		}
+		if warnings := strings.Count(a.logged.String(), "level=WARN msg=\"Another agent took"); warnings != 2 {
+			t.Errorf("warned %d times of 2 takeovers: %s", warnings, a.logged)
+		}
+	})
+}
+
 // Registered as any path is, a lost one would be taken from the agent that serves it at each reconnect, and the two
 // would swap it for as long as both run.
 func TestAReconnectDoesNotTakeAPathBack(t *testing.T) {
