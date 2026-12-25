@@ -251,10 +251,11 @@ without the path. The proxy tells an agent that registered with `path_notices` o
 - **Register a path another agent took with `reclaim` set, until the proxy accepts it, reconnects included.** The proxy
   then gives it back only if no other agent serves it, and otherwise refuses it as `HELD_BY_ANOTHER_AGENT`. Without
   `reclaim`, the two agents would take it from each other for as long as both run.
-- When a notice says nobody holds a path, reclaim it at once. The proxy says so only once, so if that reclaim fails, go
-  back to the first wait between retries. The proxy keeps only the last notice of a path that the agent hasn't read, so
-  this one can come without the one that said the path was taken.
-- Until then, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
+- **Reclaim it at once, and start the waits between retries over, whenever it may have come free: when a notice says
+  nobody holds it, and after a reconnect.** The proxy says so only once, and only to a connection it knows is waiting,
+  so if that reclaim fails, nothing brings the next one forward. The proxy keeps only the last notice of a path that the
+  agent hasn't read, so the one that says it's free can come without the one that said it was taken.
+- Otherwise, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.

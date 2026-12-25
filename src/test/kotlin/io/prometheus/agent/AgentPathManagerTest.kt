@@ -2412,9 +2412,9 @@ class AgentPathManagerTest : StringSpec() {
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
     }
 
-    // The proxy says only once that a path is free, and the wait had grown while its holder served it, so a reclaim
-    // that failed then left the path with no agent for up to rejectedPathRetryMaxSecs, 5 minutes by default.
-    "a reclaim of a freed path that fails should be tried again after the first wait, not the one it had grown to" {
+    // Has a taken-over path's wait grow while another agent holds the path, then checks that [startOver] makes its next
+    // try due at once, and that when that try fails, the next comes after the first wait, 10 seconds.
+    suspend fun shouldStartItsWaitOver(startOver: suspend (AgentPathManager) -> Unit) {
       val clock = TestTimeSource()
       val agent = createMockAgent()
       val grpc = agent.grpcService
@@ -2427,7 +2427,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.reclaimTakenOverPaths()
 
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws StatusException(Status.UNAVAILABLE)
-      manager.notePathNotice(freeNotice("metrics"))
+      startOver(manager)
       manager.reclaimTakenOverPaths()
       coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
 
@@ -2440,6 +2440,18 @@ class AgentPathManagerTest : StringSpec() {
       manager.reclaimTakenOverPaths()
 
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+    }
+
+    // The proxy says only once that a path is free, and the wait had grown while its holder served it, so a reclaim
+    // that failed then left the path with no agent for up to rejectedPathRetryMaxSecs, 5 minutes by default.
+    "a reclaim of a freed path that fails should be tried again after the first wait, not the one it had grown to" {
+      shouldStartItsWaitOver { manager -> manager.notePathNotice(freeNotice("metrics")) }
+    }
+
+    // The proxy may have freed the path while the agent was away, and doesn't tell the new connection, so a reclaim
+    // that failed left the path with no agent for twice the wait it had grown to, up to 5 minutes by default.
+    "after a reconnect, a reclaim that fails should be tried again after the first wait, not the one it had grown to" {
+      shouldStartItsWaitOver { manager -> manager.clear() }
     }
 
     "a notice that the path is free should say its holder has left" {
