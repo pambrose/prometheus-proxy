@@ -341,7 +341,7 @@ class CiHygieneTest : StringSpec() {
     // own pull requests into develop skip them, and the push to develop runs them once merged. A release requires each,
     // so a merge that broke one can't be published. The branch protection takes a skipped job for a passed one, but a
     // skipped matrix job reports under its unexpanded name, which would leave its required checks waiting forever.
-    "only the slow jobs should skip the owner's own pull requests into develop, and a release should require each" {
+    "only the slow jobs should skip the owner's own pull requests, and a release and make pre-merge should run each" {
       val skipping = jobs.filter { (_, job) -> job.get<YamlScalar>("if")?.content == SKIPS_OWNERS_PULL_REQUESTS }
 
       skipping.map { (name, _) -> name } shouldContainExactlyInAnyOrder
@@ -355,6 +355,12 @@ class CiHygieneTest : StringSpec() {
         ]
       skipping.filter { (_, job) -> job.has("strategy") }.map { (name, _) -> name }.shouldBeEmpty()
       requiredJobs shouldContainAll skipping.map { (name, _) -> name }
+
+      // make pre-merge runs ci.yml's jobs as make ci does (CI_JOBS), and container-tests.yml's by their names.
+      val preMerge = makeVars["PRE_MERGE_JOBS"].orEmpty().split(' ')
+      preMerge shouldContain "$(CI_JOBS)"
+      preMerge shouldContainAll
+        skipping.map { (name, _) -> name }.filterNot { it.startsWith("ci.yml/") }.map { it.substringAfter('/') }
     }
 
     // A Gradle dependency Dependabot ignores outright gets no update, a security fix's included, unless someone tracks

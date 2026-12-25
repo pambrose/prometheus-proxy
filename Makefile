@@ -2,7 +2,7 @@
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
         zizmor codescene go-proto go-check go-conformance _go _protoc \
-        container-tests scaling-tests load-tests all-tests ci ci-build js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
+        container-tests helm-smoke scaling-tests load-tests all-tests ci ci-build pre-merge js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
@@ -190,6 +190,25 @@ CHARTS := prometheus-proxy prometheus-agent
 # job, and ci-build its build job. Keep the list, and ci-build's steps, in step with that workflow.
 CI_JOBS := go-check tla-checks check-rules helm-lint build-site go-conformance consumer-check spring-boot-demo-check ktor-demo-check \
 	plain-kotlin-demo-check ci-build
+
+# What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
+# pull requests into develop (ci.yml says which, and why) runs here before the merge (CiHygieneTest checks).
+PRE_MERGE_JOBS := $(CI_JOBS) container-tests helm-smoke
+
+# Runs targets of this Makefile one after another: $(call run_jobs,<targets>,<what they are>). One that fails doesn't
+# stop the rest, as in CI, where they run in parallel; the failed ones are listed at the end.
+define run_jobs
+@failed=; for job in $(1); do \
+	printf '\n\033[1;36m==> make %s\033[0m\n\n' $$job; \
+	$(MAKE) --no-print-directory $$job || failed="$$failed $$job"; \
+done; \
+[ -z "$$failed" ] || { echo "ERROR: $(2) failed:$$failed" >&2; exit 1; }; \
+echo "$(2) passed: $(1)"
+endef
+
+# The kind cluster make helm-smoke creates and deletes, and the tag of the images it builds and loads into it.
+HELM_SMOKE_CLUSTER := helm-smoke
+HELM_SMOKE_TAG := smoke
 
 # The version consumer-check publishes to the local Maven repository and builds against. Never a released version,
 # which the local repository may already hold from Maven Central, so the check always reads what this checkout builds.
@@ -532,16 +551,39 @@ container-tests:  ## Run the Testcontainers tests, building the fat JARs first (
 
 all-tests: tests lincheck-tests container-tests tla-checks-full lean-checks ## Run the full suite: all tests, Lincheck, the container tests, the full TLA+ checks, and the Lean proofs
 
-# Runs CI's jobs one after another on the working tree, uncommitted changes included. A failed job doesn't stop the
-# rest, as in CI, where they run in parallel; the failed ones are listed at the end. The Codecov upload is left out, and
-# so are the pull request's other workflows: `make container-tests` and `make zizmor` run two of them.
-ci:  ## Run the CI workflow's jobs locally: TLA+, alerting rules, Helm charts, the docs site, the Go agent, the consumer check, and the build (needs Docker and Go)
-	@failed=; for job in $(CI_JOBS); do \
-		printf '\n\033[1;36m==> make %s\033[0m\n\n' $$job; \
-		$(MAKE) --no-print-directory $$job || failed="$$failed $$job"; \
+# container-tests.yml's helm-smoke job: installs the charts into a kind cluster with images built from this checkout, and
+# scrapes through them. The cluster is this run's own, deleted when it ends, and kind writes its context to a kubeconfig
+# that goes with it, so neither the charts nor the script can reach a cluster of the user's. It stops at a cluster of the
+# same name, which another run may be using. The images are built as the Kubernetes demo builds its own: --load puts them
+# in Docker's store whichever builder is selected, and without provenance the same jars give the same image.
+helm-smoke:  ## Install the Helm charts into a kind cluster with this checkout's images, and scrape through them (needs Docker, kind, kubectl, and Helm)
+	@for tool in docker kind kubectl helm curl; do \
+		command -v $$tool >/dev/null || { echo "Error: $$tool isn't installed; make helm-smoke needs it" >&2; exit 1; }; \
 	done; \
-	[ -z "$$failed" ] || { echo "ERROR: CI jobs failed:$$failed" >&2; exit 1; }; \
-	echo "CI jobs passed: $(CI_JOBS)"
+	docker info >/dev/null 2>&1 || { echo "Error: Docker isn't running" >&2; exit 1; }; \
+	! kind get clusters 2>/dev/null | grep -qx '$(HELM_SMOKE_CLUSTER)' || { \
+		echo "Error: a kind cluster named $(HELM_SMOKE_CLUSTER) exists. If no other run is using it, delete it with:" \
+			"kind delete cluster --name $(HELM_SMOKE_CLUSTER)" >&2; exit 1; }
+	$(GRADLE) agentJar proxyJar
+	for component in proxy agent; do \
+		docker buildx build --load --provenance=false -f etc/docker/$$component.Dockerfile \
+			-t $(IMAGE_PREFIX)-$$component:$(HELM_SMOKE_TAG) . || exit 1; \
+	done
+	@dir=$$(mktemp -d) || exit 1; export KUBECONFIG="$$dir/config"; \
+	trap 'kind delete cluster --name $(HELM_SMOKE_CLUSTER); rm -rf "$$dir"' EXIT; trap 'exit 130' INT TERM; \
+	kind create cluster --name $(HELM_SMOKE_CLUSTER) --wait 2m \
+		&& kind load docker-image $(IMAGE_PREFIX)-proxy:$(HELM_SMOKE_TAG) $(IMAGE_PREFIX)-agent:$(HELM_SMOKE_TAG) \
+			--name $(HELM_SMOKE_CLUSTER) \
+		&& IMAGE_TAG=$(HELM_SMOKE_TAG) scripts/helm-smoke-test.sh
+
+# Runs CI's jobs one after another on the working tree, uncommitted changes included. The Codecov upload is left out, and
+# so are the pull request's other workflows: `make pre-merge` adds container-tests.yml's jobs, and `make zizmor` runs
+# zizmor.yml's.
+ci:  ## Run the CI workflow's jobs locally: TLA+, alerting rules, Helm charts, the docs site, the Go agent, the consumer check, and the build (needs Docker and Go)
+	$(call run_jobs,$(CI_JOBS),CI jobs)
+
+pre-merge:  ## Run every CI job the owner's pull requests skip, before a merge: make ci, the container tests, and the Helm smoke test (needs Docker, Go, Maven, kind, kubectl, and Helm)
+	$(call run_jobs,$(PRE_MERGE_JOBS),pre-merge jobs)
 
 # Every demo at once, on its own ports, as the demos' READMEs give them; together they take a lot of memory and CPU.
 demos-up:  ## Start every demo with the latest release, one after another (needs Docker; the Kubernetes demo also needs kind, kubectl, and Helm)

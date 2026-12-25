@@ -64,9 +64,10 @@ one of these needs more:
 | `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
 | The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
-| `charts/` | `make helm-lint`, and `gh workflow run container-tests.yml --ref <branch>` once it's pushed, for `helm-smoke` |
+| `charts/` | `make helm-lint helm-smoke` (needs Docker, kind, kubectl, and Helm) |
 
-`make ci` runs every job of `ci.yml`.
+Before a merge, run `make pre-merge`, which runs every job those pull requests skip: `make ci`, `make container-tests`,
+and `make helm-smoke`, one after another, on the working tree. It lists the ones that failed at the end.
 
 ### Useful Make Targets
 
@@ -238,8 +239,9 @@ The repository owner's own pull requests into `develop` skip `ci.yml`'s `build`,
 `container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the quick checks and
 `image-scan`. Everyone else's, Dependabot's included, and any into `master` run them all, as does each push to
 `develop`. So watch `develop`'s run after a merge: a failure there, such as one only Linux shows, stops the next release
-until it's fixed. `gh workflow run ci.yml --ref <branch>` runs the jobs on a branch before its merge. `CiHygieneTest`
-pins which jobs skip.
+until it's fixed. `make pre-merge` runs the skipped jobs locally before a merge, and
+`gh workflow run ci.yml --ref <branch>` runs `ci.yml`'s on GitHub. `CiHygieneTest` pins which jobs skip, and that
+`make pre-merge` runs each.
 
 Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
 whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait

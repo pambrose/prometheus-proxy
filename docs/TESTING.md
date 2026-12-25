@@ -114,6 +114,10 @@ make ci               # The CI workflow's jobs, run in turn: the Go agent (`make
                       #   (`make helm-lint`), the docs site (`make build-site`), the consumer check and the
                       #   demos built against it, and the build job (`make ci-build`: the scripts' syntax
                       #   check and tests, MINI tests + coverage floors); needs Docker and Go
+make helm-smoke       # Install the Helm charts into a kind cluster of its own with this checkout's images, and
+                      #   scrape through them, as CI's helm-smoke job does; needs Docker, kind, kubectl, and Helm
+make pre-merge        # Before a merge: `make ci` + `make container-tests` + `make helm-smoke`, every job the
+                      #   repository owner's own pull requests into develop skip; needs what those three need
 ```
 
 The suite builds its proxy and agent images under stable tags, so runs reuse them and a clean run now
@@ -1884,7 +1888,7 @@ These support helpers also live here (not test classes themselves):
   job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the name `make release-check` reads (a matrix job's
   per value), `docs.yml`'s `build` among them, every workflow a push or pull request runs runs on `develop` and
   `master`, only the slow jobs, none of them a matrix, skip the repository owner's own pull requests into `develop`, and
-  a release requires each of those, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency
+  a release requires, and `make pre-merge` runs, each of those, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency
   outright, the Gradle wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes, `make release` is cut from `develop`,
   which `master` must be able to fast-forward to, and fast-forwards `master` to it, never forced, between the GitHub release and the docs
   deploy, and the `Base Branch` check's script, run with each pair of branches, passes a pull request into `master`
