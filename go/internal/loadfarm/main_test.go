@@ -188,7 +188,7 @@ func TestStartsStopsAndRestartsAgents(t *testing.T) {
 		} else if err != nil {
 			t.Errorf("%s: %v", step.line, err)
 		}
-		if n := f.running(); n != step.running {
+		if n := len(f.agents); n != step.running {
 			t.Errorf("%s: %d agents run, want %d", step.line, n, step.running)
 		}
 	}
@@ -250,7 +250,7 @@ func TestServesUntilQuit(t *testing.T) {
 	if n, err := strconv.ParseInt(strings.TrimPrefix(replies[2], want[2]), 10, 64); err != nil || n <= 0 {
 		t.Errorf("the CPU time is %q", replies[2])
 	}
-	if n := f.running(); n != 0 {
+	if n := len(f.agents); n != 0 {
 		t.Errorf("%d agents run after quit", n)
 	}
 }
@@ -260,7 +260,7 @@ func TestStopsItsAgentsWhenItsInputEnds(t *testing.T) {
 	if err := f.serve(strings.NewReader("start 0 3 1 0 1 source\n"), &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.running(); n != 0 {
+	if n := len(f.agents); n != 0 {
 		t.Errorf("%d agents run after the input ended", n)
 	}
 }

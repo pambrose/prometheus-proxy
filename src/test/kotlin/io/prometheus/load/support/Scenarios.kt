@@ -569,7 +569,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
   val steps = mutableListOf<StepResult>()
   // Read once each round's agents have gone, where a step's own heap is read with them connected.
   val heaps = mutableListOf<Long>()
-  val farmsByRound = mutableListOf<Held>()
+  val farmsByRound = mutableListOf<FarmFootprint>()
   val violations = mutableListOf<String>()
   drained(LEAKS, violations)
   val agents = profile.fleetAgents.max()
@@ -585,7 +585,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
       } ?: break
     steps += step
     heaps += proxy.heapAfterGc()
-    farmsHeld()?.let { farmsByRound += it }
+    farmsFootprint()?.let { farmsByRound += it }
     violations += Slo.goodScrapes(step, profile.slo)
   }
   // Idle threads past a pool's core (Dispatchers.IO's, gRPC's executor's) retire a minute or so after the load that
@@ -599,7 +599,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
   }
   val threads = proxy.threads()
   violations += Slo.heapLeak(heaps) + Slo.threadLeaks(grown, cores)
-  if (profile.agent == AgentKind.GO) violations += Slo.farmLeak(baselineGoroutines, farmsByRound)
+  baselineGoroutines?.let { violations += Slo.farmLeak(it, farmsByRound) }
   return ScenarioResult(
     name = LEAKS,
     steps = steps,

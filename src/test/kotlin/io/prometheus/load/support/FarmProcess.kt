@@ -12,7 +12,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** What a Go farm holds with its agents stopped: its goroutines, and its heap after a GC. */
-data class Held(
+data class FarmFootprint(
   val goroutines: Int,
   val heapBytes: Long,
 )
@@ -52,15 +52,11 @@ class FarmProcess internal constructor(
    * What the farm's process holds, which only a Go farm says. It throws where [cpu] returns null: a report can do
    * without a CPU time, but a gate that skipped a farm it couldn't read would pass a leak.
    */
-  fun held(): Held {
+  fun held(): FarmFootprint {
     val reply = send(FarmCommand.Held, HELD_TIMEOUT)
-    val words = reply.split(' ')
-    val goroutines = words.first().toIntOrNull()
-    val heapBytes = words.getOrNull(1)?.toLongOrNull()
-    check(words.size == 2 && goroutines != null && heapBytes != null) {
-      "farm $index didn't say what it holds: \"$reply\""
-    }
-    return Held(goroutines, heapBytes)
+    val held = checkNotNull(HELD_REPLY.matchEntire(reply)) { "farm $index didn't say what it holds: \"$reply\"" }
+    val (goroutines, heapBytes) = held.destructured
+    return FarmFootprint(goroutines.toInt(), heapBytes.toLong())
   }
 
   /** Sends [command] and returns what the farm's `ok` reply carries, if anything; throws on an `err` reply or none. */
@@ -104,9 +100,10 @@ class FarmProcess internal constructor(
 
     // The farm waits for its goroutines to settle, then collects its heap, before it answers.
     private val HELD_TIMEOUT = 30.seconds
+    private val HELD_REPLY = Regex("""(\d+) (\d+)""")
 
-    // The Go farm, which `make load-tests LOAD_AGENT=go` builds first.
-    private val GO_FARM = File("build/go/loadfarm")
+    /** The Go farm, which `make load-tests LOAD_AGENT=go` builds first. */
+    val GO_FARM = File("build/go/loadfarm")
 
     /**
      * What runs farm [index] of [profile]'s agent, its agents connecting to [proxyEndpoint]: a JVM, its target server

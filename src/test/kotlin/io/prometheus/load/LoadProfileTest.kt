@@ -94,11 +94,7 @@ class LoadProfileTest : StringSpec() {
 
     // The Makefile builds the Go farm only for exactly go, so another spelling would run whatever was built before.
     "LOAD_AGENT should take no other spelling" {
-      ["Go", " go", "rust", ""].forEach { value ->
-        shouldThrow<IllegalArgumentException> {
-          LoadProfile.fromEnvironment { key -> value.takeIf { key == "LOAD_AGENT" } }
-        }.message shouldContain "LOAD_AGENT must be jvm or go"
-      }
+      ["Go", " go", "rust", ""].forEach { failing("LOAD_AGENT", it) shouldContain "LOAD_AGENT must be jvm or go" }
     }
 
     "a Go run should refuse the settings that only a JVM farm has, and serve every path from an in-process source" {
@@ -123,12 +119,6 @@ class LoadProfileTest : StringSpec() {
     }
 
     "a malformed LOAD variable should fail, naming it" {
-      fun failing(
-        name: String,
-        value: String,
-      ) = shouldThrow<IllegalArgumentException> { LoadProfile.fromEnvironment { key -> value.takeIf { key == name } } }
-        .message
-
       failing("LOAD_PROFILE", "huge") shouldContain "Unknown LOAD_PROFILE huge"
       failing("LOAD_PROXY_HEAP", "lots") shouldContain "LOAD_PROXY_HEAP must be a heap size"
       failing("LOAD_AGENTS_PER_FARM", "0") shouldContain "LOAD_AGENTS_PER_FARM must be a positive integer"
@@ -184,6 +174,13 @@ class LoadProfileTest : StringSpec() {
       LoadProfile.OVERLOAD_DELAY shouldBe 1.seconds
     }
   }
+
+  // What fromEnvironment says of [value] for the variable [name], which it refuses.
+  private fun failing(
+    name: String,
+    value: String,
+  ) = shouldThrow<IllegalArgumentException> { LoadProfile.fromEnvironment { key -> value.takeIf { key == name } } }
+    .message
 
   private class MakeResult(
     val exitCode: Int,

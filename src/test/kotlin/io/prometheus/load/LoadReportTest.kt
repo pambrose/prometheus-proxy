@@ -140,14 +140,14 @@ class LoadReportTest : StringSpec() {
         "# Load Report: smoke Profile, Go Agent\n"
       LoadReport.newDir(File("root"), go).name shouldStartWith "smoke-go-"
 
-      val environment = LoadReport.environment(go).toMap()
-      environment.getValue("Agents") shouldStartWith "the Go agent, built with "
+      val environment = LoadReport.environment(go, { "abc1234" }, { "go1.27.5" }).toMap()
+      environment.getValue("Agents") shouldBe "the Go agent, built with go1.27.5"
       environment.getValue("Heaps") shouldContain "farms at Go's defaults (250 agents each)"
       environment.getValue("Recordings") shouldNotContain "farm-N.jfr"
     }
 
     "a JVM agent's run should say so in what it ran on, with its farms' heap and recordings" {
-      val environment = LoadReport.environment(profile.copy(recordJfr = true)).toMap()
+      val environment = LoadReport.environment(profile.copy(recordJfr = true), { "abc1234" }).toMap()
       environment.getValue("Agents") shouldBe "the JVM agent"
       environment.getValue("Heaps") shouldContain "farms 512m (250 agents each)"
       environment.getValue("Recordings") shouldContain "farm-N.jfr"

@@ -54,8 +54,8 @@ class LoadRun(
   var baselineThreadGroups: Map<String, Int> = mapOf()
     private set
 
-  /** The goroutines the Go farms had together as each launched, before any agent of theirs. */
-  var baselineGoroutines = 0
+  /** The goroutines the Go farms had together as each launched, before any agent of theirs; null for JVM farms. */
+  var baselineGoroutines: Int? = null
     private set
 
   // Stops the children if the test JVM is stopped before afterSpec runs; a farm also exits once its stdin closes.
@@ -271,12 +271,12 @@ class LoadRun(
     return if (null in all) null else all.filterNotNull().fold(Duration.ZERO, Duration::plus)
   }
 
-  /** What the farms hold together, for a run of Go agents; null for one of JVM agents, whose farms don't say. */
-  suspend fun farmsHeld(): Held? =
-    if (profile.agent == AgentKind.GO)
-      atOnce(farms) { it.held() }.let { held -> Held(held.sumOf { it.goroutines }, held.sumOf { it.heapBytes }) }
-    else
-      null
+  /** What the Go farms hold together; null for JVM farms, which don't say, as [baselineGoroutines] is. */
+  suspend fun farmsFootprint(): FarmFootprint? {
+    if (baselineGoroutines == null) return null
+    val each = atOnce(farms) { it.held() }
+    return FarmFootprint(each.sumOf { it.goroutines }, each.sumOf { it.heapBytes })
+  }
 
   // The next farm, launched when every farm running is full.
   private fun launchFarm(): FarmProcess {
@@ -285,7 +285,7 @@ class LoadRun(
     }
     val farm = FarmProcess.launch(farms.size, profile, ProxyProcess.AGENT_ENDPOINT, report.dir, logback)
     farms += farm
-    if (profile.agent == AgentKind.GO) baselineGoroutines += farm.held().goroutines
+    if (profile.agent == AgentKind.GO) baselineGoroutines = (baselineGoroutines ?: 0) + farm.held().goroutines
     return farm
   }
 

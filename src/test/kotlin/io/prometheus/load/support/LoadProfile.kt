@@ -56,11 +56,9 @@ enum class AgentKind(
   GO("the Go agent"),
   ;
 
-  val word: String get() = name.lowercase()
-
   companion object {
     /** The agent [word] names, spelled exactly so: the Makefile builds the Go farm for `go` and nothing else. */
-    fun of(word: String): AgentKind? = entries.firstOrNull { it.word == word }
+    fun of(word: String): AgentKind? = entries.firstOrNull { it.name.lowercase() == word }
   }
 }
 

@@ -169,7 +169,8 @@ out. Its rules:
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere.
-- A handler's panic or hang fails only its scrape, and `Run` never waits for one.
+- A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
+  one whose scrape has just timed out gets to return before its path counts as stuck.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
   `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes both, and the files in its
   `testdata`, which both sides' tests read. It binds no port and serves only in-process handlers, which must stop with

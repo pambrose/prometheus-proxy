@@ -19,8 +19,8 @@ import io.prometheus.common.TestPorts.LOAD_TARGET_BASE_PORT
 import io.prometheus.load.support.AgentKind
 import io.prometheus.load.support.ChildJvm
 import io.prometheus.load.support.FarmCommand
+import io.prometheus.load.support.FarmFootprint
 import io.prometheus.load.support.FarmProcess
-import io.prometheus.load.support.Held
 import io.prometheus.load.support.LoadProfile
 import java.io.File
 import java.io.PipedInputStream
@@ -92,7 +92,7 @@ class FarmProcessTest : StringSpec() {
 
     "held should read a Go farm's goroutines and heap" {
       FakeFarm { line -> if (line == "held") [FarmCommand.ok("held", "12 3456")] else okTo(line) }.use { farm ->
-        farmProcess(farm).use { it.held() shouldBe Held(goroutines = 12, heapBytes = 3_456) }
+        farmProcess(farm).use { it.held() shouldBe FarmFootprint(goroutines = 12, heapBytes = 3_456) }
       }
     }
 
@@ -178,7 +178,7 @@ class FarmProcessTest : StringSpec() {
 
   private fun farmProcess(
     farm: FakeFarm,
-    log: java.io.File = tempfile(),
+    log: File = tempfile(),
   ) = FarmProcess(0, mockProcess(farm), log)
 
   // A farm's process, its stdin and stdout the fake farm's pipes.

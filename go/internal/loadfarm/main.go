@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"runtime"
@@ -174,10 +175,7 @@ func (f *farm) do(c command) (detail string, err error) {
 	case "start":
 		return "", atOnce(c.start.agents(), func(index int) error { return f.start(index, c.start) })
 	case "stop":
-		return "", atOnce(c.agents, func(index int) error {
-			f.stop(index)
-			return nil
-		})
+		f.stopEach(c.agents)
 	case "restart":
 		return "", atOnce(c.agents, f.restart)
 	case "delay":
@@ -255,21 +253,16 @@ func (f *farm) restart(index int) error {
 
 func (f *farm) stopAll() {
 	f.mu.Lock()
-	indexes := make([]int, 0, len(f.agents))
-	for index := range f.agents {
-		indexes = append(indexes, index)
-	}
+	indexes := slices.Collect(maps.Keys(f.agents))
 	f.mu.Unlock()
+	f.stopEach(indexes)
+}
+
+func (f *farm) stopEach(indexes []int) {
 	_ = atOnce(indexes, func(index int) error {
 		f.stop(index)
 		return nil
 	})
-}
-
-func (f *farm) running() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.agents)
 }
 
 // atOnce runs action for each agent, several at a time, and returns the first failure once all have ended.

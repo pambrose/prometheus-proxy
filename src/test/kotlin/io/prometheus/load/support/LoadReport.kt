@@ -208,15 +208,10 @@ class LoadReport(
       root: File,
       profile: LoadProfile,
       now: Instant = Instant.now(),
-    ): File =
-      File(
-        root,
-        listOfNotNull(
-          profile.name,
-          AgentKind.GO.word.takeIf { profile.agent == AgentKind.GO },
-          DIR_TIME.withZone(ZoneId.systemDefault()).format(now),
-        ).joinToString("-"),
-      )
+    ): File {
+      val go = if (profile.agent == AgentKind.GO) "-go" else ""
+      return File(root, "${profile.name}$go-${DIR_TIME.withZone(ZoneId.systemDefault()).format(now)}")
+    }
 
     fun num(value: Double): String =
       when {
@@ -229,8 +224,15 @@ class LoadReport(
     // A table cell's text, with what would end the cell or the row taken out.
     private fun cell(text: String) = text.replace("|", "\\|").replace("\n", " ")
 
-    /** What the run ran on, which its numbers only make sense beside. */
-    fun environment(profile: LoadProfile): List<Pair<String, String>> {
+    /**
+     * What the run ran on, which its numbers only make sense beside. [commit] and [goVersion] each run a program to
+     * find out, so a spec gives its own.
+     */
+    fun environment(
+      profile: LoadProfile,
+      commit: () -> String = ::checkoutCommit,
+      goVersion: () -> String = ::goFarmVersion,
+    ): List<Pair<String, String>> {
       val runtime = Runtime.getRuntime()
       val memory =
         (ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean)
@@ -257,12 +259,13 @@ class LoadReport(
       )
     }
 
-    // The Go that `go build` uses in the module, which the Makefile built the farm with.
-    private fun goVersion(): String =
-      runCatching { ChildJvm.output("go", "-C", "go", "env", "GOVERSION") }.getOrDefault("an unknown version")
+    // The Go that built the farm, as `go version` reads it from the program: "build/go/loadfarm: go1.27.5".
+    private fun goFarmVersion(): String =
+      runCatching { ChildJvm.output("go", "version", FarmProcess.GO_FARM.path).substringAfterLast(": ") }
+        .getOrDefault("an unknown version")
 
     // The checkout's commit, marked when it has changes of its own.
-    private fun commit(): String =
+    private fun checkoutCommit(): String =
       runCatching {
         val head = ChildJvm.output("git", "rev-parse", "--short", "HEAD")
         val changes = ChildJvm.output("git", "status", "--porcelain")

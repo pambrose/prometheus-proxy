@@ -14,35 +14,14 @@ import java.io.File
 class FarmCommandTest : StringSpec() {
   init {
     "every command should parse back from the line it renders" {
-      val commands =
-        [
-          FarmCommand.Start(first = 10, count = 5, paths = 20, series = 100, concurrency = 4),
-          FarmCommand.Start(first = 0, count = 1, paths = 1, series = 0, concurrency = 1, TargetMode.SOURCE),
-          FarmCommand.Stop([3, 1, 2]),
-          FarmCommand.Restart([7]),
-          FarmCommand.Delay(1_000),
-          FarmCommand.Cpu,
-          FarmCommand.Held,
-          FarmCommand.StopAll,
-          FarmCommand.Quit,
-        ]
-      commands.forEach { FarmCommand.parse(it.render()) shouldBe it }
+      (COMMANDS + FarmCommand.Start(0, 1, 1, 0, 1, TargetMode.HTTP)).forEach {
+        FarmCommand.parse(it.render()) shouldBe it
+      }
     }
 
     // The Go farm (go/internal/loadfarm) takes these commands too, and its own tests read the same files.
     "the commands should be those the Go farm's tests parse" {
-      val commands: List<FarmCommand> =
-        [
-          FarmCommand.Start(10, 5, 20, 100, 4, TargetMode.SOURCE),
-          FarmCommand.Stop([3, 1, 2]),
-          FarmCommand.Restart([7]),
-          FarmCommand.Delay(1_000),
-          FarmCommand.Cpu,
-          FarmCommand.Held,
-          FarmCommand.StopAll,
-          FarmCommand.Quit,
-        ]
-      commands.map { it.render() } shouldBe File("$GO_FARM_TESTDATA/commands.txt").readLines()
+      COMMANDS.map { it.render() } shouldBe File("$GO_FARM_TESTDATA/commands.txt").readLines()
     }
 
     "the replies should be those the Go farm writes" {
@@ -91,5 +70,18 @@ class FarmCommandTest : StringSpec() {
 
   private companion object {
     const val GO_FARM_TESTDATA = "go/internal/loadfarm/testdata"
+
+    // One of each command, as the Go farm is sent them.
+    val COMMANDS: List<FarmCommand> =
+      [
+        FarmCommand.Start(10, 5, 20, 100, 4, TargetMode.SOURCE),
+        FarmCommand.Stop([3, 1, 2]),
+        FarmCommand.Restart([7]),
+        FarmCommand.Delay(1_000),
+        FarmCommand.Cpu,
+        FarmCommand.Held,
+        FarmCommand.StopAll,
+        FarmCommand.Quit,
+      ]
   }
 }
