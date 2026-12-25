@@ -315,7 +315,7 @@ cmd_versions() {
   how_it_works "Spring Boot's dependency management, which the roastery's pom takes from spring-boot-starter-parent," \
     "sets the version of every library it knows, the agent's dependencies among them, whatever version the agent" \
     "asks for, so some run older than the agent's. The agent runs with these, as the roastery shows here and its" \
-    "RoasteryAgentTest checks on every pull request. Were one to break it, the pom sets that library to the agent's" \
+    "RoasteryAgentTest checks on every merge. Were one to break it, the pom sets that library to the agent's" \
     "version with the property Spring Boot names it by, such as prometheus-client.version, grpc-java.version, or" \
     "netty.version, which Spring Boot's Version Properties appendix lists for every library it manages." \
     "netty-tcnative has none, since Netty's BOM sets it: the pom would pin netty-tcnative-classes and" \

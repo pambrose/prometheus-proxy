@@ -163,7 +163,7 @@ builds the oven, adds a shutdown hook, and runs the oven with the agent beside i
   Java), which waits for the hooks while this one waits for `main`, so the JVM would hang until the hook gives up.
 
 The oven's build depends on `com.pambrose:prometheus-proxy`, which brings the registry's model, and the Prometheus Java
-client's `prometheus-metrics-core` for its metrics. On every pull request, the project builds it against the checkout
+client's `prometheus-metrics-core` for its metrics. On every merge, the project builds it against the checkout
 (`make plain-kotlin-demo-check`), so a change to the API it uses that breaks it fails there.
 
 The oven's build adds Logback, since the library brings neither an SLF4J provider nor a configuration, and its

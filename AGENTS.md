@@ -45,6 +45,32 @@ Function Arguments off.
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
 
+### Before Each Commit
+
+CI's slow jobs skip the repository owner's own pull requests into `develop` (see Branches), so nothing but these local
+runs tests a change before it merges. Run this before each commit, and don't commit past a failure:
+
+```bash
+./gradlew check koverVerify koverVerifyPerClass   # Lint, detekt, the tests, and the coverage floors
+```
+
+Gradle reruns only what the change affects, so a docs edit reruns `unitTest` but not the harness specs. A change to
+one of these needs more:
+
+| Change | Also run |
+|--------|----------|
+| The dashboards' scripts | `make js-check js-tests` |
+| `go/`, the proto, or what the proxy expects of an agent | `make go-check go-conformance` |
+| `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
+| The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
+| The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
+| `charts/` | `make helm-lint helm-smoke` (needs Docker, kind, kubectl, and Helm) |
+
+`make pre-merge` runs every job those pull requests skip, on the working tree: `make ci`, `make container-tests`, and
+`make helm-smoke`, one after another, about 10 minutes in all, listing the ones that failed at the end. The maintainer
+runs it when a change seems to need it. Don't run it before a merge, or hold one for it, unless asked: the push to
+`develop` runs the same jobs on GitHub.
+
 ### Useful Make Targets
 
 Run `make help` for the current target list with descriptions (auto-extracted from `## …` annotations in the
@@ -210,6 +236,14 @@ moves it, fast-forwarding it to the release commit on `develop` (`make release-p
 rebase `develop` into it, which would leave the two histories apart. The `Base Branch` workflow fails a pull request
 into `master` from any branch but a `hotfix/` one, and `master`'s branch protection requires it. Both branches'
 protection requires the CI checks, strictly, so a pull request goes behind when its base moves.
+
+The repository owner's own pull requests into `develop` skip `ci.yml`'s `build`, `tla`, `go`, and `consumer-check` and
+`container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the quick checks and
+`image-scan`. Everyone else's, Dependabot's included, and any into `master` run them all, as does each push to
+`develop`. So watch `develop`'s run after a merge: a failure there, such as one only Linux shows, stops the next release
+until it's fixed. `make pre-merge` runs the skipped jobs locally, when the maintainer wants them before a merge, and
+`gh workflow run ci.yml --ref <branch>` runs `ci.yml`'s on GitHub. `CiHygieneTest` pins which jobs skip, and that
+`make pre-merge` runs each.
 
 Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
 whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait
@@ -702,7 +736,7 @@ closes it first, so on one machine, macOS above all, their TIME_WAITs take every
 second. Its fast specs, untagged, run in `unitTest`, and its ports are `TestPorts`' `LOAD_*`. `docs/TESTING.md`'s Load
 Tests section has the scenarios, gates, profiles, and measured numbers.
 
-TLA+ specs in `specs/tla/` model the design rather than test the code: `ProxyRegistry.tla` covers `AgentContextManager`, `AgentContext`'s invalidate and drain, `ProxyPathManager`'s register and remove, `ScrapeRequestManager`, and `Proxy.removeAgentContext`; `AgentFailover.tla` covers `EndpointFailover`. When you change the locking, ordering, or lifecycle of one of those, update the matching action and run `make tla-checks` (about a minute; it fetches the pinned TLA+ tools into `specs/tla/`, git-ignored, and checks their SHA-256), which CI's `tla` job runs on every pull request; it runs `make tla-checks-full`, which adds the slower `ProxyRegistryReconnect.cfg`, instead when a file under `specs/tla/` or the pinned TLA+ tools (`TLA_VERSION`, `TLA_SHA256`) change, as TLC reads nothing else. Run `make tla-checks-full` locally when you change how a reconnect treats a taken-over path. `specs/tla/README.md` lists the properties.
+TLA+ specs in `specs/tla/` model the design rather than test the code: `ProxyRegistry.tla` covers `AgentContextManager`, `AgentContext`'s invalidate and drain, `ProxyPathManager`'s register and remove, `ScrapeRequestManager`, and `Proxy.removeAgentContext`; `AgentFailover.tla` covers `EndpointFailover`. When you change the locking, ordering, or lifecycle of one of those, update the matching action and run `make tla-checks` (about a minute; it fetches the pinned TLA+ tools into `specs/tla/`, git-ignored, and checks their SHA-256), which CI's `tla` job runs on each push to `develop`; it runs `make tla-checks-full`, which adds the slower `ProxyRegistryReconnect.cfg`, instead when a file under `specs/tla/` or the pinned TLA+ tools (`TLA_VERSION`, `TLA_SHA256`) change, as TLC reads nothing else. Run `make tla-checks-full` locally when you change how a reconnect treats a taken-over path. `specs/tla/README.md` lists the properties.
 
 Lean 4 proofs in `specs/lean/` cover these functions for every input: `AgentAuthManager.globMatches` (over UTF-16 code
 units, as Kotlin indexes a `String`, it matches as the glob rules say, in at most (|text| + 1)·(|glob| + 1) steps),
