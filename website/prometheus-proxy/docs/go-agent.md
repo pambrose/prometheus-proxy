@@ -11,9 +11,10 @@ A Go program can run the agent in-process, with the module `github.com/pambrose/
 connects out to the proxy, and answers each scrape by calling the program's metrics handler, so the program needs no
 metrics port.
 
-It's a smaller agent than the JVM's: it serves the program's metrics, and [leaves out the rest](#what-it-leaves-out).
-The module is v0, so its API may still change. [When to Embed](embedded-agent.md#when-to-use) weighs embedding the agent
-against running a standalone one beside the program, which works for Go as for any language.
+It's a smaller agent than the JVM's: it serves the program's metrics, [leaves out the rest](#what-it-leaves-out), and
+[does a few things differently](#what-it-does-differently). The module is v0, so its API may still change.
+[When to Embed](embedded-agent.md#when-to-use) weighs embedding the agent against running a standalone one beside the
+program, which works for Go as for any language.
 
 ## You Need a Proxy
 
@@ -195,6 +196,23 @@ The Go agent serves a program's metrics. The [JVM agent](embedded-agent.md), emb
 | Learns that another agent [took its path](glossary.md#takeover)                 | Yes, and takes it back once it's free              | No                                |
 
 The proxy's dashboard and metrics show a Go agent, its paths, and their recent scrapes as they do any agent's.
+
+### What It Does Differently
+
+If you've embedded the JVM agent before, these work another way in Go:
+
+|                                                         | Embedded JVM agent                                                                                                    | Go agent                                                                            |
+|:--------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------------------------|
+| Scrapes at once, by default                             | 1, which `agent.http.maxConcurrentClients` sets                                                                       | 4, which `MaxConcurrentScrapes` sets                                                |
+| What the scrape timeout covers                          | The scrape                                                                                                            | The scrape, and its wait for a turn                                                 |
+| What a path's code sees of a scrape                     | A [`MetricsSource`](embedded-agent.md#metrics-served-in-process) gets the `Accept` header and the `name[]` parameters | A handler gets the whole query string, and the `Accept` and `Authorization` headers |
+| The largest body                                        | 10 MiB, which `agent.http.maxContentLengthMBytes` sets                                                                | 10 MiB, which no setting changes                                                    |
+| With no proxy set                                       | `startIfConfigured()` leaves the agent off, and `start()` tries one on `localhost`                                    | `New` returns an error ([Running without a Proxy](#running-without-a-proxy))        |
+| A proxy behind [nginx](advanced.md#nginx-reverse-proxy) | Needs `agent.transportFilterDisabled` set                                                                             | Finds out as it connects                                                            |
+| Naming an HTTP proxy                                    | `agent.proxy.httpProxy`, or `HTTPS_PROXY`                                                                             | `HTTPS_PROXY`                                                                       |
+| Stopping it                                             | `shutdown()` waits until it has stopped, for up to 30 seconds or the `stopTimeout` you set                            | Cancel the context `Run` was given, and `Run` returns within moments                |
+| Its log lines                                           | Through SLF4J                                                                                                         | Through `slog`                                                                      |
+| Libraries it brings                                     | gRPC, Netty, and Ktor among them, on the app's classpath                                                              | gRPC and protobuf                                                                   |
 
 ### When Another Agent Takes a Path
 
