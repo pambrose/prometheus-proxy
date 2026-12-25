@@ -9,10 +9,14 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.Agent
 import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
+import io.prometheus.grpc.pathNotice
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
@@ -27,8 +31,9 @@ import kotlin.time.Duration.Companion.seconds
 
 // How an agent handles the proxy rejecting its paths, with two per-agent identities. A static path rejected because a
 // live agent of another identity serves it is retried for the connection's lifetime, so it registers once that agent
-// is gone, with no reconnect. A path the agent's identity may never register can't clear, so the agent tries it once,
-// whether it is static or discovered. Netty, so each agent's token crosses the wire and resolves to its own identity.
+// is gone, with no reconnect, and one the agent had before comes back at once then, as the proxy tells it. A path the
+// agent's identity may never register can't clear, so the agent tries it once, whether it is static or discovered.
+// Netty, so each agent's token crosses the wire and resolves to its own identity.
 class AgentRejectedPathRetryTest : StringSpec() {
   init {
     "a rejected static path should register once the agent of another identity that held it disconnects" {
@@ -70,6 +75,47 @@ class AgentRejectedPathRetryTest : StringSpec() {
       proxyWarnings.deniedCount("team_b", A_PATH) shouldBe 1
       // However often agent B retried shared_metrics, the proxy reported that conflict once.
       proxyWarnings.count { "cannot take it over" in it.formattedMessage } shouldBe 1
+    }
+
+    // Freed by the agent that took it, a path can go to another identity's before the agent it was taken from asks for
+    // it back. Refused for the identity, that agent wasn't put on the path's waiting list, so it wasn't told once the
+    // path was free again. It retries every 60s here, so taking the path back within seconds shows the proxy told it.
+    "an agent whose path went to another identity's agent should take it back as soon as that agent leaves" {
+      PrometheusRegistry.defaultRegistry.clear()
+
+      val proxy = startProxy(args = ["--agent_port", "$AGENT_PORT"], proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+      val agents = mutableListOf<Agent>()
+      withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
+        val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also { agents += it }
+        agentB.awaitInitialConnection(10.seconds).shouldBeTrue()
+        val agentBId = agentB.agentId
+        eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
+
+        // Agent B's path, taken from it and freed, is agent A's by the time agent B reads that it's free.
+        proxy.pathManager.removePath(SHARED_PATH, agentBId)
+        val agentA = startAgentWithToken(TOKEN_A, "-Dagent.name=$AGENT_A_NAME").also { agents += it }
+        agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
+        eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId }
+        val contextB = proxy.agentContextManager.getAgentContext(agentBId).shouldNotBeNull()
+        contextB.queuePathNotice(pathNotice { path = SHARED_PATH })
+
+        // Refused, agent B waits on the path, and is told that another identity serves it, not which agent.
+        eventually(5.seconds) {
+          proxy.pathManager.getAgentContextInfo(SHARED_PATH).shouldNotBeNull().waiting shouldBe [contextB]
+          agentB.pathManager.pathFailures.getValue(SHARED_PATH).reason.message.also {
+            it shouldContain "another identity"
+            it shouldNotContain AGENT_A_NAME
+          }
+        }
+        proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId
+
+        agentA.stopSync(10.seconds)
+
+        eventually(5.seconds) {
+          proxy.ownerOf(SHARED_PATH) shouldBe agentBId
+          agentB.pathManager.takenOverContexts.shouldBeEmpty()
+        }
+      }
     }
 
     "a discovered path the agent's identity may never register should reach the proxy once" {
@@ -128,6 +174,11 @@ class AgentRejectedPathRetryTest : StringSpec() {
     private const val B_PATH = "b_metrics"
     private const val DISCOVERED_DENIED_PATH = "a_discovered"
     private const val TARGET_URL = "http://localhost:9100/metrics"
+    private const val AGENT_A_NAME = "team-a-agent"
+
+    // In place of path-retry.conf's retries, seconds apart
+    private val SLOW_RETRY_ARGS =
+      arrayOf("-Dagent.internal.rejectedPathRetrySecs=60", "-Dagent.internal.rejectedPathRetryMaxSecs=60")
 
     private const val PROXY_LOGGERS = "io.prometheus.proxy"
 

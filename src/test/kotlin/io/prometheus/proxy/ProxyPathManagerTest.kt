@@ -2671,22 +2671,8 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(reclaimer).shouldBeEmpty()
     }
 
-    // The identity rule decides first, so the agent isn't told which agent holds the path.
-    "a reclaim of a path another identity serves should be refused for the identity" {
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
-      val holder = noticed("launch-holder")
-      val reclaimer = noticed("launch-reclaimer")
-      manager.addPath("metrics", "{}", holder, PathMetadata(identityName = "team-a"))
-
-      val rejection =
-        manager.addPath("metrics", "{}", reclaimer, PathMetadata(identityName = "team-b", reclaim = true))
-
-      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
-    }
-
-    // Refused for the identity before it was put on the path's waiting list, the agent wasn't told once the path was
-    // free, so it came back only at the agent's next paced try, up to rejectedPathRetryMaxSecs later. It's told no more
-    // than its refusal says: not which agent holds the path.
+    // The identity rule decides first, so the agent is told no more than its refusal says: not which agent holds the
+    // path, only once none does.
     "an agent whose reclaim another identity holds off should be told once the path is free, not who holds it" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val teamA = asIdentity("team-a")
@@ -2728,6 +2714,22 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
     }
 
+    // A join that leaves none of the path's earlier agents on it starts the path afresh, without its waiting list.
+    "a consolidated path should keep its waiting agents when its only agent reconnects" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val old = launched("remote-old", "launch-holder", consolidated = true, pathNotices = true)
+      val reconnected = launched("remote-new", "launch-holder", consolidated = true, pathNotices = true)
+      val reclaimer = noticed("launch-reclaimer")
+      manager.addPath("metrics", "{}", old).shouldBeNull()
+      manager.addPath("metrics", "{}", reclaimer, reclaim).shouldNotBeNull()
+
+      manager.addPath("metrics", "{}", reconnected).shouldBeNull()
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [reclaimer]
+      manager.removePath("metrics", reconnected.agentId)
+      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+    }
+
     // Only a reclaim is from an agent that waits for the path: one refused a registration retries it on its own pace.
     "an agent refused a registration for the identity should not wait on the path" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
@@ -2740,9 +2742,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
     }
 
-    // The list counts against the path's identity, and keeps the latest PathWaiters.MAX_PER_PATH agents, so without a
-    // limit another identity's agents could fill the holder's budget, and push the holder's own off the list. One is
-    // enough to take the path back for its identity.
+    // The list counts against the path's identity, so another's agents mustn't fill it; see PathWaiters.of.
     "a path should keep one waiting agent of each other identity, and none in place of its own identity's" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val teamA = asIdentity("team-a")

@@ -1,5 +1,9 @@
 package io.prometheus.proxy
 
+import io.prometheus.grpc.PathRejectionCause
+import io.prometheus.grpc.PathRejectionCause.CONSOLIDATION_MISMATCH
+import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_AGENT
+import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
 import io.prometheus.grpc.pathNotice
 
 /**
@@ -12,6 +16,13 @@ import io.prometheus.grpc.pathNotice
 internal object PathWaiters {
   /** How many agents one path keeps waiting to be told it's free; see `AgentContextInfo.waiting`. */
   const val MAX_PER_PATH = 16
+
+  /**
+   * Why a reclaim is refused while other agents hold its path, each of which clears once they leave it, so the agent
+   * waits. It doesn't for any other: a path limit or budget clears with other paths, and an agent refused as
+   * `INVALID_AGENT` has left the connection it asked on.
+   */
+  val HELD_CAUSES: Set<PathRejectionCause> = [HELD_BY_ANOTHER_AGENT, HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH]
 
   /**
    * Of [candidates], oldest first, the agents to tell once no agent serves a path [holder] serves: the last
@@ -31,18 +42,19 @@ internal object PathWaiters {
   }
 
   /**
-   * Tells each of [contexts] of the holder's identity that [holder] holds [path], and returns those it told. An agent
-   * of another identity isn't told which agent holds the path, as its refusal doesn't say either (December 4 audit,
-   * #30), only once no agent does.
+   * Tells each of [contexts] of the holder's identity that [holder] holds [path]. An agent of another identity isn't
+   * told which agent holds the path, as its refusal doesn't say either (December 4 audit, #30), only once no agent
+   * does ([tellFree]).
    */
   fun tellHolder(
     path: String,
     holder: AgentContext,
     contexts: List<AgentContext>,
-  ): List<AgentContext> {
-    val told = contexts.filter { it.canBeToldOf(holder) && it.isOfIdentity(holder) }.distinctBy { it.agentId }
+  ) {
+    val told = contexts.filter { it.canBeToldOf(holder) && it.isOfIdentity(holder) }
+    // As for most registrations, which take a path nobody waits on
     if (told.isEmpty())
-      return told
+      return
     val notice =
       pathNotice {
         this.path = path
@@ -50,7 +62,15 @@ internal object PathWaiters {
         heldByAgentName = holder.agentName
       }
     told.forEach { it.queuePathNotice(notice) }
-    return told
+  }
+
+  /** Tells each of [waiting], a path's waiting agents, that no agent serves [path] any more. */
+  fun tellFree(
+    path: String,
+    waiting: List<AgentContext>,
+  ) {
+    val notice = pathNotice { this.path = path }
+    waiting.forEach { it.queuePathNotice(notice) }
   }
 
   // Whether this agent can be sent notices of a path [holder] serves: a valid one that reads them. A context of the

@@ -932,15 +932,15 @@ Five support helpers also live here (not test classes themselves):
   held given back by unregister, displacement, and disconnect, and its ring of recent scrapes charged with the dashboard
   on; a path's waiting list charged to its identity and given back as agents leave it, an agent the budgets have no room
   for left off it, one of each other identity on it, and none in place of its own identity's, a takeover's list checked
-  against the budgets as the takeover leaves them; an agent whose reclaim another identity's agent, or consolidated
-  ones, hold off told once the path is free, and never who holds it; and, through random
-  registrations, takeovers, reconnects, late registrations from connections agents have left, unregisters, and
-  disconnects by agents of two identities, each agent's and identity's path count, and what each identity's paths hold,
-  always what the path map says, everything given back once every agent is swept, and each agent's newest connection
-  keeping its consolidated paths and never orphaned; its mock agents live to every validity check, each of a launch of
-  its own; an agent's registration moving the path map's version, for service discovery, only while it serves a path;
-  and a path registered again warned of at WARN once a minute for its agent and path, each kind of warning on its own,
-  the repeats at DEBUG, and its `Added path` logged at DEBUG
+  against the budgets as the takeover leaves them; an agent refused a reclaim for the identity, or for consolidation,
+  told once the path is free, and never who holds it; a consolidated path keeping its waiting agents as its only agent
+  reconnects; and, through random registrations, takeovers, reconnects, late registrations from connections agents have
+  left, unregisters, and disconnects by agents of two identities, each agent's and identity's path count, and what each
+  identity's paths hold, always what the path map says, everything given back once every agent is swept, and each
+  agent's newest connection keeping its consolidated paths and never orphaned; its mock agents live to every validity
+  check, each of a launch of its own; an agent's registration moving the path map's version, for service discovery, only
+  while it serves a path; and a path registered again warned of at WARN once a minute for its agent and path, each kind
+  of warning on its own, the repeats at DEBUG, and its `Added path` logged at DEBUG
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit
@@ -2283,8 +2283,9 @@ mechanism that the standard suite cannot reach:
   HTTP proxy's 407, and shows it on its dashboard, without the login. Netty only, as an in-process channel dials nothing
 - **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it
   registers once that agent disconnects, with no reconnect, while a path the agent's identity may never register
-  reaches the proxy once rather than on every retry, whether static or discovered; Netty, so each token resolves
-  to its own identity
+  reaches the proxy once rather than on every retry, whether static or discovered; and a path taken from an agent, which
+  went to one of another identity, comes back within seconds of that one leaving, though the agent retries every 60s;
+  Netty, so each token resolves to its own identity
 - **EmbeddedAgentApiTest** — the public `startAsyncAgent()` handle connects from a config file, reports its
   identity, and disconnects on `shutdown()`; the `EmbeddedAgentConfig` builder's `start()` starts an agent from
   settings built in memory, whose path the proxy serves, and the overload of `startAsyncAgent()` that takes an

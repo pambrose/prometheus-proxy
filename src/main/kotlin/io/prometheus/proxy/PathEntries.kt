@@ -12,9 +12,8 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
  * proxy with many paths.
  *
  * It also charges each waiting list, and the index's part of it, to [pathBytes], as [PathFootprint.waiting] estimates
- * them, against the identity of the path, of whose agents the list is, but for one of each other identity: [store] sees
- * every change to a list, so what a list was charged is given back whatever changes it, and a list keeps only the
- * agents the path budgets have room for.
+ * them, against the identity of the path: [store] sees every change to a list, so what a list was charged is given back
+ * whatever changes it, and a list keeps only the agents the path budgets have room for.
  * A full list holds about twice what a path with no labels does, and was charged nothing (December 16 #8).
  *
  * Not thread-safe: [ProxyPathManager] reads and changes it only while it holds it as its monitor.
