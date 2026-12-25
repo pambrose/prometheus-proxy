@@ -116,8 +116,9 @@ make ci               # The CI workflow's jobs, run in turn: the Go agent (`make
                       #   check and tests, MINI tests + coverage floors); needs Docker and Go
 make helm-smoke       # Install the Helm charts into a kind cluster of its own with this checkout's images, and
                       #   scrape through them, as CI's helm-smoke job does; needs Docker, kind, kubectl, and Helm
-make pre-merge        # Before a merge: `make ci` + `make container-tests` + `make helm-smoke`, every job the
-                      #   repository owner's own pull requests into develop skip; needs what those three need
+make pre-merge        # `make ci` + `make container-tests` + `make helm-smoke`, every job the repository owner's own
+                      #   pull requests into develop skip, for a change that needs them before its merge; needs
+                      #   what those three need
 ```
 
 The suite builds its proxy and agent images under stable tags, so runs reuse them and a clean run now

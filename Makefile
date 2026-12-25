@@ -192,7 +192,8 @@ CI_JOBS := go-check tla-checks check-rules helm-lint build-site go-conformance c
 	plain-kotlin-demo-check ci-build
 
 # What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
-# pull requests into develop (ci.yml says which, and why) runs here before the merge (CiHygieneTest checks).
+# pull requests into develop (ci.yml says which, and why) can run here before the merge (CiHygieneTest checks). It's run
+# by hand, for a change that seems to need it: the push to develop runs the same jobs on GitHub after every merge.
 PRE_MERGE_JOBS := $(CI_JOBS) container-tests helm-smoke
 
 # Runs targets of this Makefile one after another: $(call run_jobs,<targets>,<what they are>). One that fails doesn't
@@ -582,7 +583,7 @@ helm-smoke:  ## Install the Helm charts into a kind cluster with this checkout's
 ci:  ## Run the CI workflow's jobs locally: TLA+, alerting rules, Helm charts, the docs site, the Go agent, the consumer check, and the build (needs Docker and Go)
 	$(call run_jobs,$(CI_JOBS),CI jobs)
 
-pre-merge:  ## Run every CI job the owner's pull requests skip, before a merge: make ci, the container tests, and the Helm smoke test (needs Docker, Go, Maven, kind, kubectl, and Helm)
+pre-merge:  ## Run every CI job the owner's pull requests skip, for a change that needs them before its merge: make ci, the container tests, and the Helm smoke test (needs Docker, Go, Maven, kind, kubectl, and Helm)
 	$(call run_jobs,$(PRE_MERGE_JOBS),pre-merge jobs)
 
 # Every demo at once, on its own ports, as the demos' READMEs give them; together they take a lot of memory and CPU.
