@@ -88,6 +88,8 @@ updates:
   # whose Prometheus client the agent's own programs don't get. The three update together, since the last two take the
   # agent from the checkout, so its gRPC and protobuf are theirs. An update of protobuf brings its code generator with
   # it, so when make go-check fails on one, run make go-proto.
+  # Dependabot updates only the modules a go.mod requires directly unless told otherwise, which left golang.org/x/net,
+  # gRPC's, on a version with known vulnerabilities, so it updates the indirect ones too.
   - package-ecosystem: gomod
     target-branch: develop
     directories:
@@ -98,6 +100,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    allow:
+      - dependency-type: all
     groups:
       go-agent:
         patterns: ["*"]
