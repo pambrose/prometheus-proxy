@@ -89,6 +89,9 @@ All notable changes to this project are documented in this file.
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
+- `make down` removes the volume its Prometheus kept its data in, for the Ktor, network, nginx, plain Kotlin, and Spring
+  Boot demos, which left one behind each time. `docker volume prune` removes those of earlier runs, with every other
+  project's unused unnamed volumes
 
 ### Build & Tooling
 

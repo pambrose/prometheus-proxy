@@ -489,7 +489,8 @@ start_demo() {
 }
 
 cmd_down() {
-  "${COMPOSE[@]}" down --remove-orphans
+  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
+  "${COMPOSE[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {

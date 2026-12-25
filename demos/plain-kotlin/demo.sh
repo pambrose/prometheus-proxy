@@ -217,7 +217,8 @@ start_demo() {
 
 cmd_down() {
   # With the on-demand services' profiles, so one left running goes too.
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --remove-orphans
+  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
+  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {
