@@ -194,8 +194,9 @@ CI_JOBS := go-check go-demo-check tla-checks check-rules helm-lint build-site go
 	spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check ci-build
 
 # What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
-# pull requests into develop (ci.yml says which, and why) can run here before the merge (CiHygieneTest checks). It's run
-# by hand, for a change that seems to need it: the push to develop runs the same jobs on GitHub after every merge.
+# pull requests into develop (ci.yml says which, and why) can run here before the merge (CiHygieneTest checks), but not
+# security.yml's image scan. It's run by hand, for a change that seems to need it: the push to develop runs the same
+# jobs on GitHub after every merge.
 PRE_MERGE_JOBS := $(CI_JOBS) container-tests helm-smoke
 
 # Runs targets of this Makefile one after another: $(call run_jobs,<targets>,<what they are>). One that fails doesn't

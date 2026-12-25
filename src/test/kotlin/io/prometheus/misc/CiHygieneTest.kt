@@ -363,6 +363,22 @@ class CiHygieneTest : StringSpec() {
         skipping.map { (name, _) -> name }.filterNot { it.startsWith("ci.yml/") }.map { it.substringAfter('/') }
     }
 
+    // The scan leaves out the same pull requests, but by its steps' conditions: it's a matrix job, so one of its own
+    // would skip it under its unexpanded name. A step without one would run on those pull requests, and fail with no
+    // checkout or image.
+    "the image scan should do nothing on the owner's own pull requests, but still report each of its checks" {
+      val scan = jobs.toMap().getValue(IMAGE_SCAN_JOB)
+      scan.has("strategy") shouldBe true
+      scan.has("if") shouldBe false
+      scan.get<YamlMap>("env")?.get<YamlScalar>("SCAN")?.content shouldBe "\${{ $SKIPS_OWNERS_PULL_REQUESTS }}"
+
+      val conditions =
+        scan.get<YamlList>("steps")?.items.orEmpty().map { (it as YamlMap).get<YamlScalar>("if")?.content.orEmpty() }
+      conditions.shouldNotBeEmpty()
+      // The rest wait for the image, whose step has the condition
+      conditions.filterNot { it == IF_SCANNING || it.startsWith("always() && $IF_IMAGE_BUILT") }.shouldBeEmpty()
+    }
+
     // A Gradle dependency Dependabot ignores outright gets no update, a security fix's included, unless someone tracks
     // it by hand, as netty-tcnative's were (December 4 audit, #29). Each Gradle ignore names the update types or
     // versions it skips, so the others still come.
@@ -532,6 +548,9 @@ class CiHygieneTest : StringSpec() {
     private const val SKIPS_OWNERS_PULL_REQUESTS =
       "github.event_name != 'pull_request' || github.base_ref != 'develop' || " +
         "github.event.pull_request.user.login != github.repository_owner"
+    private const val IMAGE_SCAN_JOB = "security.yml/image-scan"
+    private const val IF_SCANNING = "env.SCAN == 'true'"
+    private const val IF_IMAGE_BUILT = "steps.image.outcome == 'success'"
     private const val DEPENDABOT = ".github/dependabot.yml"
     private const val GRADLE_ECOSYSTEM = "gradle"
     private const val WRAPPER_PROPERTIES = "gradle/wrapper/gradle-wrapper.properties"

@@ -67,10 +67,10 @@ one of these needs more:
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
 | `charts/` | `make helm-lint helm-smoke` (needs Docker, kind, kubectl, and Helm) |
 
-`make pre-merge` runs every job those pull requests skip, on the working tree: `make ci`, `make container-tests`, and
-`make helm-smoke`, one after another, about 10 minutes in all, listing the ones that failed at the end. The maintainer
-runs it when a change seems to need it. Don't run it before a merge, or hold one for it, unless asked: the push to
-`develop` runs the same jobs on GitHub.
+`make pre-merge` runs every job those pull requests skip but the image scan, on the working tree: `make ci`,
+`make container-tests`, and `make helm-smoke`, one after another, about 10 minutes in all, listing the ones that failed
+at the end. The maintainer runs it when a change seems to need it. Don't run it before a merge, or hold one for it,
+unless asked: the push to `develop` runs the same jobs on GitHub.
 
 ### Useful Make Targets
 
@@ -254,12 +254,14 @@ into `master` from any branch but a `hotfix/` one, and `master`'s branch protect
 protection requires the CI checks, strictly, so a pull request goes behind when its base moves.
 
 The repository owner's own pull requests into `develop` skip `ci.yml`'s `build`, `tla`, `go`, and `consumer-check` and
-`container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the quick checks and
-`image-scan`. Everyone else's, Dependabot's included, and any into `master` run them all, as does each push to
-`develop`. So watch `develop`'s run after a merge: a failure there, such as one only Linux shows, stops the next release
-until it's fixed. `make pre-merge` runs the skipped jobs locally, when the maintainer wants them before a merge, and
-`gh workflow run ci.yml --ref <branch>` runs `ci.yml`'s on GitHub. `CiHygieneTest` pins which jobs skip, and that
-`make pre-merge` runs each.
+`container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the quick checks. Their
+two `image-scan` checks pass within seconds **without scanning anything**: those of a skipped matrix job would never
+report, so its steps are skipped instead. Everyone else's, Dependabot's included, and any into `master` run them all, as
+does each push to `develop`. So watch `develop`'s run after a merge: a failure there, such as one only Linux shows, or
+an image with a fixable HIGH or CRITICAL vulnerability, stops the next release until it's fixed. `make pre-merge` runs
+the skipped jobs locally, all but the scan, when the maintainer wants them before a merge, and
+`gh workflow run ci.yml --ref <branch>` runs `ci.yml`'s on GitHub, as `security.yml` in its place does the scan.
+`CiHygieneTest` pins which jobs skip, and that `make pre-merge` runs each.
 
 Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
 whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait
