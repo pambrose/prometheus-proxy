@@ -76,6 +76,10 @@
   asked for, as a Spring app can, asking for UTF-16 could get every metric past any filter. The agent now asks a
   filtered path's target only for names as they are or with underscores, in UTF-8, and never passes it a scrape's
   `debug`. For a target that takes other parameters like it, set the filter's new `allowedQueryParams`.
+- **A slow scrape of an embedded agent no longer fails the one behind it.** When a scrape of an app's in-process metrics
+  timed out, another of the same path waiting for its turn could be refused with a 503, saying that a call to the source
+  hadn't returned, though it was stopping. It now waits a moment, up to 100 ms, and is answered. A source that doesn't
+  stop is still refused until it does.
 
 ## 4.11.0
 

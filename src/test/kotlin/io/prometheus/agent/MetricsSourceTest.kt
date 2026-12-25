@@ -469,8 +469,41 @@ class MetricsSourceTest : StringSpec() {
       results.srStatusCode shouldBe 408
       results.scrapeCounterMsg shouldBe "timed_out"
       started.elapsedNow() shouldBeLessThan 10.seconds
-      // The scrape answers without waiting for the call it gave up on, which the interrupt then ends.
+      // The scrape answers whether or not the call it gave up on has ended, which the interrupt has it do.
       eventually(5.seconds) { interrupted.get().shouldBeTrue() }
+    }
+
+    // The source counted as stuck from the instant its scrape timed out, before the interrupt could end the call, so a
+    // scrape waiting for its turn behind that one was refused, though the source had stopped or was about to.
+    "a scrape right after one that timed out should be answered, when the source ends at the interrupt" {
+      val calls = AtomicInteger()
+      val agent = agent(scrapeTimeoutSecs = 5)
+      agent.pathManager.registerPath(
+        "metrics",
+        IN_PROCESS_TARGET,
+        metricsSource = { _, _, out ->
+          if (calls.incrementAndGet() % 2 == 1)
+            try {
+              Thread.sleep(30_000)
+            } finally {
+              // What a source may do as it ends, such as closing a connection
+              Thread.sleep(10)
+            }
+          out.write(BODY.toByteArray())
+          TEXT_FORMAT
+        },
+      )
+      val service = AgentHttpService(agent)
+      try {
+        repeat(5) {
+          service.fetchScrapeUrl(request(timeout = 100.milliseconds)).srStatusCode shouldBe 408
+          service.stuckSourceCount shouldBe 0
+          service.fetchScrapeUrl(request()).srStatusCode shouldBe 200
+        }
+        calls.get() shouldBe 10
+      } finally {
+        service.close()
+      }
     }
 
     // A source stuck in a call that ignores interrupts, such as a socket read, mustn't hold its scrape, the agent's
