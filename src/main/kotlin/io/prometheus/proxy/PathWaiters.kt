@@ -7,9 +7,9 @@ import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
 import io.prometheus.grpc.pathNotice
 
 /**
- * The agents that wait on a path another agent holds, and what they're told of it. Each is told once no agent serves
- * the path, so it can take it back at once, whatever kept it from the path meanwhile: another agent of its identity,
- * one of another identity, or consolidated agents.
+ * The agents that wait on a path another agent holds, and what they're told of it: those the path was taken from, and
+ * those refused it. Each is told once no agent serves the path, so it can register it at once, whatever kept it from
+ * the path meanwhile: another agent of its identity, one of another identity, or consolidated agents.
  *
  * [ProxyPathManager] calls these under its path map's lock.
  */
@@ -18,16 +18,16 @@ internal object PathWaiters {
   const val MAX_PER_PATH = 16
 
   /**
-   * Why a reclaim is refused while other agents hold its path, each of which clears once they leave it, so the agent
-   * waits. It doesn't for any other: a path limit or budget clears with other paths, and an agent refused as
-   * `INVALID_AGENT` has left the connection it asked on.
+   * Why an agent is refused a path while others hold it, each of which clears once they leave it, so the agent waits.
+   * It doesn't for any other: a limit or budget clears before the path is free, or with other paths, and an agent
+   * refused as `INVALID_AGENT` has left the connection it asked on.
    */
   val HELD_CAUSES: Set<PathRejectionCause> = [HELD_BY_ANOTHER_AGENT, HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH]
 
   /**
    * Of [candidates], oldest first, the agents to tell once no agent serves a path [holder] serves: the last
    * [MAX_PER_PATH] of the holder's identity, and, where they leave room, the first of each other identity. One is
-   * enough to take the path back for its identity, and the list counts against the holder's identity, whose budget
+   * enough to register the path for its identity, and the list counts against the holder's identity, whose budget
    * another's agents could otherwise fill. The holder's come last, as `PathEntries.store` cuts a list from its start.
    */
   fun of(

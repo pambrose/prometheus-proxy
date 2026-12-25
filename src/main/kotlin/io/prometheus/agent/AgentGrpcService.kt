@@ -830,7 +830,7 @@ internal class AgentGrpcService(
     }
   }
 
-  // Hands the path manager each notice the proxy sends about a path another agent took from this one, for the
+  // Hands the path manager each notice the proxy sends about a path other agents hold (see PathNotice), for the
   // connection's lifetime. A proxy predating notices answers UNIMPLEMENTED: this then waits out the connection, since a
   // task that ends ends the connection, and the agent would reconnect to that proxy without end. A path taken over
   // there stays shown as registered, as before. Any other end ends the connection, as the scrape request stream's does.

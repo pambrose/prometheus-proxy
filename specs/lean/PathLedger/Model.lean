@@ -250,7 +250,7 @@ private fun addValidatedPath(
         else
           takeOverPath(path, agentContext, agentInfo, entry, orphans)
       recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
-    } else if (reclaim && agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
+    } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
       waitOn(path, agentContext, agentInfo)
     }
     return rejection
@@ -585,7 +585,7 @@ private fun dropAgentFromPath(
   val remaining = agentInfo.agentContexts.filterNot { it.agentId == agentId }
   if (remaining.isEmpty()) {
     pathMap.store(path, null)
-    // No agent serves the path now, so the agents waiting on it are told, and each tries to take it back. A waiter
+    // No agent serves the path now, so the agents waiting on it are told, and each tries to register it. A waiter
     // that has since disconnected refuses the notice.
     PathWaiters.tellFree(path, agentInfo.waiting)
     // The dashboard keeps showing the path, marked gone, with what this entry showed: from its scrapes alone, a path

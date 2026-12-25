@@ -70,9 +70,9 @@ internal class AgentContext(
   // the connection, so a reconnect is told afresh.
   private val loggedPathRejections = ConcurrentHashMap<String, PathRejectionCause>()
 
-  // The notices about paths another agent took from this one that its readPathNoticesFromProxy stream hasn't sent yet,
-  // the latest for each path; see ProxyPathManager.takeOverPath. Guarded by its own monitor, a leaf, since the path
-  // manager queues them under pathMap. The signal wakes the stream; it's conflated, as one wake reads them all.
+  // The notices about paths other agents hold (see PathNotice) that its readPathNoticesFromProxy stream hasn't sent
+  // yet, the latest for each path; see PathWaiters. Guarded by its own monitor, a leaf, since the path manager queues
+  // them under pathMap. The signal wakes the stream; it's conflated, as one wake reads them all.
   private val pendingPathNotices = LinkedHashMap<String, PathNotice>()
   private val pathNoticeSignal = Channel<Unit>(CONFLATED)
 

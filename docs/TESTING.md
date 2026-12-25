@@ -465,7 +465,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   failing open for different reasons apart; and a JVM `Error` in a static path's retry, a discovered path's registration
   or unregister, or a reclaim propagated, not isolated as the path's failure; the reclaim loop, parked with nothing
   taken over, then sleeping until a taken-over path's try is due, woken from each by a notice, and taking a freed path
-  back at once; and the reclaim loop returning, which ends the connection, once a reclaim refused for a cause that can't
+  back at once; a refused path the proxy says is free, static or discovered, tried at once or on the next poll, and again
+  after the first wait if that fails, also when the notice comes before the refusal, or before a try that fails in
+  transport, while a notice about a path the agent doesn't wait for is ignored; and the reclaim loop returning, which
+  ends the connection, once a reclaim refused for a cause that can't
   clear leaves no static path registered, taken over, or waiting to be retried, with discovery off, and running on while
   one is, or with discovery on, as `registerPaths` keeps a connect at which the proxy refuses every static path for
   good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up,
@@ -475,6 +478,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   not a refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric
   name rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry
   gave its path; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
+- **RetryPacingTest** — the waits between the tries for a refused path: none before the first, then doubling up to the
+  longest, each up once its time has passed, and no backoff with a longest wait at or below the retrying loop's interval
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,
   discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
@@ -932,8 +937,9 @@ Five support helpers also live here (not test classes themselves):
   held given back by unregister, displacement, and disconnect, and its ring of recent scrapes charged with the dashboard
   on; a path's waiting list charged to its identity and given back as agents leave it, an agent the budgets have no room
   for left off it, one of each other identity on it, and none in place of its own identity's, a takeover's list checked
-  against the budgets as the takeover leaves them; an agent refused a reclaim for the identity, or for consolidation,
-  told once the path is free, and never who holds it; a consolidated path keeping its waiting agents as its only agent
+  against the budgets as the takeover leaves them; an agent refused a path for the identity, whether it
+  ever had the path or not, or for consolidation, told once the path is free, and never who holds it, and one refused it
+  for a limit not; a consolidated path keeping its waiting agents as its only agent
   reconnects; and, through random registrations, takeovers, reconnects, late registrations from connections agents have
   left, unregisters, and disconnects by agents of two identities, each agent's and identity's path count, and what each
   identity's paths hold, always what the path map says, everything given back once every agent is swept, and each
@@ -2281,11 +2287,11 @@ mechanism that the standard suite cannot reach:
 - **AgentHttpProxyTest** — an agent reaches its proxy through an HTTP proxy's `CONNECT` tunnel, with a login and over
   TLS, and is scraped through it, its own scrapes of its target staying out of it; one whose login is refused logs the
   HTTP proxy's 407, and shows it on its dashboard, without the login. Netty only, as an in-process channel dials nothing
-- **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it
-  registers once that agent disconnects, with no reconnect, while a path the agent's identity may never register
-  reaches the proxy once rather than on every retry, whether static or discovered; and a path taken from an agent, which
-  went to one of another identity, comes back within seconds of that one leaving, though the agent retries every 60s;
-  Netty, so each token resolves to its own identity
+- **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it registers
+  within seconds of that agent disconnecting, though the agent retries every 60s, with no reconnect, while a path the
+  agent's identity may never register reaches the proxy once rather than on every retry, whether static or discovered;
+  and a path taken from an agent, which went to one of another identity, comes back as soon; Netty, so each token
+  resolves to its own identity
 - **EmbeddedAgentApiTest** — the public `startAsyncAgent()` handle connects from a config file, reports its
   identity, and disconnects on `shutdown()`; the `EmbeddedAgentConfig` builder's `start()` starts an agent from
   settings built in memory, whose path the proxy serves, and the overload of `startAsyncAgent()` that takes an

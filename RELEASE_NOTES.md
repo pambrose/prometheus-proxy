@@ -92,6 +92,9 @@
 - **The proxy tells an agent that a path is free whoever held it.** If an agent of another identity, or consolidated
   agents, had held the path, an agent waiting to take it back wasn't told, so the path could stay down for up to 5
   minutes. Only the proxy needs the upgrade, for agents from 4.7.0 on.
+- **Moving an agent to another identity takes effect sooner.** While the old agent still ran, the proxy refused the new
+  one its paths, and it could take up to 5 minutes to register them after the old one stopped. The proxy now tells it
+  that they're free, and it registers them at once. This needs the upgrade on both the proxy and the agent.
 
 ## 4.11.0
 

@@ -203,7 +203,8 @@ func (c *connection) readPathNotices(ctx context.Context) error {
 
 // notePathNotice takes the proxy's word that another agent took a path from this one, or that none serves it any more.
 // Either way the path is lost, until the proxy takes the agent's reclaim of it: the proxy keeps only its last notice of
-// a path, so the second can come without the first.
+// a path, so the second can come without the first. The second also comes for a path the proxy refused the agent, which
+// may never have had it. A reclaim does for that one too: it takes the path only if no other agent got it first.
 func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -218,7 +219,7 @@ func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) 
 	}
 	holder := cmp.Or(notice.GetHeldByAgentName(), notice.GetHeldByAgentId())
 	if holder == "" {
-		c.agent.config.Logger.Info("No agent serves a path another had taken; taking it back", "path", r.path.name)
+		c.agent.config.Logger.Info("No agent serves a path the agent was waiting for; asking for it", "path", r.path.name)
 		select {
 		case r.free <- struct{}{}:
 		default:

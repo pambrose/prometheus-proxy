@@ -743,9 +743,9 @@ func (x *AgentInfo) GetAgentId() string {
 	return ""
 }
 
-// What the proxy tells an agent about a path it took from it: that another agent holds it now, or, with both held_by
-// fields empty, that no agent serves it any more. A notice is the path's current state, not an event, so a later one
-// for the same path replaces an earlier one the agent hasn't read yet.
+// What the proxy tells an agent about a path it took from it, or refused it because others hold it: that another agent
+// holds it now, or, with both held_by fields empty, that no agent serves it any more. A notice is the path's current
+// state, not an event, so a later one for the same path replaces an earlier one the agent hasn't read yet.
 //
 // A notice with no path is a keepalive, which the agent ignores: the proxy sends one after
 // proxy.internal.streamKeepAliveSecs with no notice (none when that is 0), so a reverse proxy's idle timeout doesn't

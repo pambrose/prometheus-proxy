@@ -159,7 +159,8 @@ agent.internal {
 3. **Registration**: it registers itself and its configured paths. A path refused because a live agent holds it is
    retried while the agent stays connected, first after `agent.internal.rejectedPathRetrySecs` for a static path, or
    `agent.discovery.reconcileIntervalSecs` for a discovered one, and then on a backoff that doubles up to
-   `agent.internal.rejectedPathRetryMaxSecs`.
+   `agent.internal.rejectedPathRetryMaxSecs`. The proxy tells the agent when no agent holds the path any more, and the
+   agent then tries a static path at once, and a discovered one on its next poll.
 4. **Operation**: it serves the proxy's scrape requests and sends heartbeats.
 5. **Reconnection**: when its connection drops, it reconnects by itself, trying at most once every
    `agent.internal.reconnectPauseSecs` (3 seconds by default).

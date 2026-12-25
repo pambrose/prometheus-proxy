@@ -164,6 +164,23 @@ func TestAFreePathIsSoonAskedForAgain(t *testing.T) {
 	})
 }
 
+// The proxy also tells an agent it refused a path once no agent serves the path. The agent never had it, so it doesn't
+// say that another agent took it.
+func TestARefusedPathIsRegisteredOnceItIsFree(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.answerPaths(pb.PathRejectionCause_HELD_BY_ANOTHER_IDENTITY)
+		a := start(t, network, nil)
+		defer a.stop()
+		elapse(800 * second)
+		proxy.leave()
+		elapse(800 * second)
+		wantReclaims(t, proxy.seen(registerPath), append([]time.Duration{0}, retryTimes...), 800*second)
+		if log := a.logged.String(); strings.Contains(log, "Another agent took") {
+			t.Errorf("the log says another agent took the path: %s", log)
+		}
+	})
+}
+
 // The proxy keeps only the last notice of a path that the agent hasn't read, so an agent that took a path and left can
 // be news only by its leaving.
 func TestAPathLostAndFreedAtOnceIsTakenBack(t *testing.T) {

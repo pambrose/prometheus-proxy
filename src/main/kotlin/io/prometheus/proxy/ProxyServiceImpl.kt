@@ -536,8 +536,8 @@ internal class ProxyServiceImpl(
       }
     }
 
-  // Sends the agent the notices about paths another agent took from it, until the proxy stops or the context is
-  // invalidated; see ProxyPathManager.takeOverPath. Unlike readRequestsFromProxy, its end removes nothing, even with
+  // Sends the agent the notices about paths other agents hold (see PathNotice), until the proxy stops or the context is
+  // invalidated; see PathWaiters. Unlike readRequestsFromProxy, its end removes nothing, even with
   // the transport filter disabled: the scrape request stream, which every agent reads, does that. Notices are rare, so
   // it sends a notice with no path, which the agent ignores, after keepaliveIdle with nothing else (see
   // Proxy.streamKeepalive). Every agent that reads the stream ignores one, so no flag is needed.

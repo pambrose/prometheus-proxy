@@ -30,13 +30,15 @@ import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
 // How an agent handles the proxy rejecting its paths, with two per-agent identities. A static path rejected because a
-// live agent of another identity serves it is retried for the connection's lifetime, so it registers once that agent
-// is gone, with no reconnect, and one the agent had before comes back at once then, as the proxy tells it. A path the
-// agent's identity may never register can't clear, so the agent tries it once, whether it is static or discovered.
-// Netty, so each agent's token crosses the wire and resolves to its own identity.
+// live agent of another identity serves it registers as soon as that agent is gone, with no reconnect, whether or not
+// the agent had it before: the proxy tells it, so it needn't wait for its next paced retry. A path the agent's identity
+// may never register can't clear, so the agent tries it once, whether it is static or discovered. Netty, so each
+// agent's token crosses the wire and resolves to its own identity.
 class AgentRejectedPathRetryTest : StringSpec() {
   init {
-    "a rejected static path should register once the agent of another identity that held it disconnects" {
+    // Moving an agent to another identity goes this way: the new one starts while the old one still serves the path. It
+    // retries every 60s here, so registering the path within seconds shows the proxy told it that the path was free.
+    "a rejected static path should register as soon as the agent of another identity that held it disconnects" {
       PrometheusRegistry.defaultRegistry.clear()
 
       val proxy = startProxy(args = ["--agent_port", "$AGENT_PORT"], proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
@@ -50,7 +52,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
             agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
             eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId }
 
-            val agentB = startAgentWithToken(TOKEN_B).also { agents += it }
+            val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also { agents += it }
             agentB.awaitInitialConnection(10.seconds).shouldBeTrue()
             val agentBId = agentB.agentId
             eventually(10.seconds) { proxy.ownerOf(B_PATH) shouldBe agentBId }
@@ -60,8 +62,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
 
             agentA.stopSync(10.seconds)
 
-            // path-retry.conf caps the retry backoff at 2s, so agent B's next retry is never far off.
-            eventually(15.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
+            eventually(5.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
             // a_metrics, which team_b may never register, was never kept for a retry. Eventually, since the proxy
             // records shared_metrics just before agent B drops it from its retries.
             eventually(5.seconds) { agentB.pathManager.hasRejectedStaticPaths.shouldBeFalse() }
@@ -73,7 +74,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
 
       // team_b may never register a_metrics, so agent B's attempt at connect is its only one.
       proxyWarnings.deniedCount("team_b", A_PATH) shouldBe 1
-      // However often agent B retried shared_metrics, the proxy reported that conflict once.
+      // The proxy reported the conflict over shared_metrics once.
       proxyWarnings.count { "cannot take it over" in it.formattedMessage } shouldBe 1
     }
 
