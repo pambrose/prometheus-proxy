@@ -107,8 +107,9 @@ internal class AgentEndedException(
   message: String,
 ) : IllegalStateException(message)
 
-// The JVM's agent, embedded in the test's JVM. Its retries are set shorter than its defaults, which only makes a case
-// shorter: each case waits long enough for an agent at the defaults.
+// The JVM's agent, embedded in the test's JVM. Its pause between attempts to connect is shorter than its default, which
+// only makes a case shorter: each case waits long enough for an agent at the defaults. Its retries of a refused path
+// keep theirs, 10 seconds at first, so a case that has a freed path served sooner shows that the proxy's notice did it.
 private class JvmAgent(
   settings: AgentSettings,
 ) : AgentUnderTest() {
@@ -144,8 +145,6 @@ private class JvmAgent(
       setting("transportFilterDisabled", settings.transportFilterDisabled)
       setting("http.maxConcurrentClients", 4)
       setting("internal.reconnectPauseSecs", 1)
-      setting("internal.rejectedPathRetrySecs", 1)
-      setting("internal.rejectedPathRetryMaxSecs", 2)
     }.start(logBanner = false)
 
   override fun ended() = if (agent.isRunning) null else "${agent.failure}"

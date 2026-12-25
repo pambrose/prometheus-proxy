@@ -2234,13 +2234,15 @@ mechanism that the standard suite cannot reach:
   bodies of every size, byte for byte, one of them over gRPC's largest message even gzipped, so it has to come in
   chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
   for a consolidated path; protobuf bodies, byte for byte, unless `-PconformanceLeavesOut=protobuf` says the agent
-  leaves them out, and a path another agent took coming back once that agent leaves, and not before, unless it lists
-  `notices`; a slow path timing out alone at its scrape's deadline, a failing one and one too large, with the
-  agent still connected; a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an
-  idle agent from eviction; the token, refused and then taken; TLS, a certificate for another host refused, and mutual
-  TLS; a held path retried on the same connection and a denied one tried once; consolidated agents; a prompt stop,
-  connected or not; the transport filter disabled; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept
-  open by keepalives, and a reconnect when any one of them ends
+  leaves them out; unless it lists `notices`, a path another agent took coming back once that agent leaves, and not
+  before, a path the proxy refused an agent served as soon as its holder leaves, sooner than a timed retry would, and
+  one it refused two agents going to one of them, which keeps it, the takeovers counted from the proxy's log; a slow
+  path timing out alone at its scrape's deadline, a failing one and one too large, with the agent still connected; a
+  proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an idle agent from eviction;
+  the token, refused and then taken; TLS, a certificate for another host refused, and mutual TLS; a held path retried on
+  the same connection and a denied one tried once; consolidated agents; a prompt stop, connected or not; the transport
+  filter disabled; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, and a
+  reconnect when any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -2436,8 +2438,9 @@ mechanism that the standard suite cannot reach:
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
-- **AgentUnderTest** — the agent `AgentConformanceTest` runs, started from an `AgentSettings`: the JVM's, embedded, or
-  the program `-PconformanceAgent` names, whose log goes to `build/reports/conformance`. Its `stop()` fails for an agent
+- **AgentUnderTest** — the agent `AgentConformanceTest` runs, started from an `AgentSettings`: the JVM's, embedded, its
+  refused paths retried at the default pace, so only a notice from the proxy brings one back within seconds, or the
+  program `-PconformanceAgent` names, whose log goes to `build/reports/conformance`. Its `stop()` fails for an agent
   that had already ended, or a program that takes longer than `STOP_LIMIT` to exit or exits with other than 0
 - **ReverseProxyStandIn** — a gRPC relay standing in for nginx, which passes on any call without knowing its messages,
   ends one that has been quiet for its idle timeout, and can end a method's calls and count what agents sent on them
