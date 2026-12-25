@@ -86,6 +86,8 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- Test runs in two checkouts on one machine take turns, where they bound the same ports and failed each other's specs:
+  each `Test` task holds a lock the checkouts share, and one that waits names the run it waits for
 - The repository owner's own pull requests into `develop` skip CI's slow jobs, `build`, `tla`, `go`, `consumer-check`,
   `container-tests`, and `helm-smoke`, whose checks run locally before each commit instead (`AGENTS.md`). They run on
   every push to `develop`, which a release requires, and on everyone else's pull requests, Dependabot's included

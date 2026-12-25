@@ -13,10 +13,13 @@ import org.gradle.api.file.ArchiveOperations
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.build.event.BuildEventsListenerRegistry
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
@@ -26,11 +29,23 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jmailen.gradle.kotlinter.tasks.FormatTask
 import org.jmailen.gradle.kotlinter.tasks.LintTask
 import org.gradle.process.ExecOperations
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 plugins {
@@ -83,6 +98,125 @@ abstract class CommitTimeValueSource : ValueSource<Long, CommitTimeValueSource.P
   }
 }
 
+// The locks that have test runs in different checkouts on one machine, a worktree's and the main one's, take turns. The
+// specs bind fixed ports (TestPorts), so at once, two runs of a task failed each other's with "Address already in use".
+//
+// Each lock is the operating system's, on a file every checkout shares, and is held by this build's Gradle process:
+// it's free once that process has let go of it or is gone, however it ended, so a file left behind blocks nobody. Never
+// delete one, which would let two runs each lock a file of their own. A task lets go of its locks as it finishes,
+// passed or failed, not at the build's end, so no run waits on one that's waiting itself.
+//
+// A task takes its locks by calling this as a function of the task, its checkout, and their files, never as a
+// TestRunLocks: a daemon that comes back to a version of this script it ran before, as after switching branches, can
+// have loaded the class twice, and a cast to the one the task's action knows failed the task.
+abstract class TestRunLocks :
+  BuildService<BuildServiceParameters.None>,
+  (Task, File, List<File>) -> Unit,
+  OperationCompletionListener,
+  AutoCloseable {
+  private class Held(
+    val turn: Semaphore,
+    val channel: FileChannel,
+  )
+
+  // One task of this build at a time opens a lock's file. On Unix, closing any channel on a file drops the locks the
+  // whole process holds on it, so a second one, opened by a task that then gave up, would let go of the first's.
+  private val turns = ConcurrentHashMap<File, Semaphore>()
+
+  // What each running task holds, by its path
+  private val held = ConcurrentHashMap<String, List<Held>>()
+
+  override fun invoke(
+    task: Task,
+    checkout: File,
+    lockFiles: List<File>,
+  ) = lockFiles.forEach { acquire(task.path, checkout, it, task.logger) }
+
+  // Takes a lock for a task, waiting for a run that holds it to finish, and says whose run that is.
+  private fun acquire(
+    taskPath: String,
+    checkout: File,
+    lockFile: File,
+    logger: Logger,
+  ) {
+    val turn = turns.computeIfAbsent(lockFile) { Semaphore(1) }
+    if (!turn.tryAcquire(MAX_WAIT_MINS, TimeUnit.MINUTES))
+      throw GradleException("$taskPath waited $MAX_WAIT_MINS minutes for another task of this build to finish")
+
+    var channel: FileChannel? = null
+    var locked = false
+    try {
+      lockFile.parentFile.mkdirs()
+      channel = FileChannel.open(lockFile.toPath(), CREATE, READ, WRITE)
+      awaitLock(taskPath, channel, logger)
+      val holder = "$taskPath in $checkout (Gradle pid $PID, started ${LocalTime.now().format(TIME)})"
+      channel.truncate(0)
+      channel.write(ByteBuffer.wrap(holder.toByteArray()))
+      held.merge(taskPath, listOf(Held(turn, channel))) { before, added -> before + added }
+      locked = true
+    } finally {
+      if (!locked) {
+        channel?.close()
+        turn.release()
+      }
+    }
+  }
+
+  private fun awaitLock(
+    taskPath: String,
+    channel: FileChannel,
+    logger: Logger,
+  ) {
+    val start = System.nanoTime()
+    var noticeAt = 0L
+    // A byte past anything written, so that a run waiting for the lock can read who holds it where locks are mandatory
+    while (channel.tryLock(LOCKED_BYTE, 1, false) == null) {
+      val waited = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start)
+      if (waited >= TimeUnit.MINUTES.toSeconds(MAX_WAIT_MINS))
+        throw GradleException("$taskPath waited $MAX_WAIT_MINS minutes for ${holder(channel)}; stop it if it hangs")
+      if (waited >= noticeAt) {
+        logger.lifecycle("$taskPath is waiting for ${holder(channel)}, which uses the same ports")
+        noticeAt = waited + NOTICE_SECS
+      }
+      Thread.sleep(POLL_MILLIS)
+    }
+  }
+
+  // What the run that holds the lock wrote, or nothing yet if it has only just taken it
+  private fun holder(channel: FileChannel): String {
+    val buffer = ByteBuffer.allocate(MAX_HOLDER_BYTES)
+    channel.read(buffer, 0)
+    return String(buffer.array(), 0, buffer.position()).ifBlank { "a run in another checkout" }
+  }
+
+  override fun onFinish(event: FinishEvent) {
+    if (event is TaskFinishEvent) release(event.descriptor.taskPath)
+  }
+
+  override fun close() = held.keys.toList().forEach(::release)
+
+  private fun release(taskPath: String) =
+    held.remove(taskPath).orEmpty().forEach {
+      it.channel.close()
+      it.turn.release()
+    }
+
+  companion object {
+    private const val MAX_WAIT_MINS = 20L
+    private const val NOTICE_SECS = 60L
+    private const val POLL_MILLIS = 500L
+    private const val LOCKED_BYTE = Long.MAX_VALUE - 1
+    private const val MAX_HOLDER_BYTES = 4096
+    private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+    private val PID = ProcessHandle.current().pid()
+  }
+}
+
+interface BuildEvents {
+  @get:Inject
+  val listeners: BuildEventsListenerRegistry
+}
+
 val buildTime = providers.of(CommitTimeValueSource::class) { parameters.repoDir.set(layout.projectDirectory) }
 val releaseDate =
   buildTime.map { millis ->
@@ -101,6 +235,7 @@ val detektConfigDir = "$projectDir/config/detekt"
 // The two Test tasks a run of every spec is split between (configureTestPartitions).
 val UNIT_TEST_TASK = "unitTest"
 val HARNESS_TEST_TASK = "harnessTest"
+val HARNESS_PACKAGE = "io.prometheus.harness."
 
 // Coverage floors enforced by koverVerify; see configureCoverage() for why these values.
 val MIN_LINE_COVERAGE_PCT = 95
@@ -265,6 +400,7 @@ configureTesting()
 configureLlmEvalsCheck()
 configureDotEnv()
 configureTestEnvironment()
+configureTestRunLocks()
 configureGrpc()
 configureDashboardIcons()
 configureSettingsSchema()
@@ -366,10 +502,8 @@ fun Project.configureTesting() {
   val testConfigFiles = testConfigFiles()
   val checkedFiles = checkedFiles()
 
-  // Kotest tag expression. The default leaves out the slow Lincheck specs and the load harness; `make lincheck-tests`
-  // passes -PkotestTags=Lincheck to run only the first, `make load-tests` -PkotestTags=Load the second.
-  val kotestTags = providers.gradleProperty("kotestTags").getOrElse("!Lincheck & !Load")
-  val runsLoadHarness = Regex("""(^|[^!\w])Load\b""").containsMatchIn(kotestTags)
+  val kotestTags = kotestTags()
+  val runsLoadHarness = runsLoadHarness()
 
   tasks.withType<Test>().configureEach {
     // Kotest runs on the JUnit Platform
@@ -478,6 +612,12 @@ fun Project.configureTesting() {
   configureTestPartitions()
 }
 
+// Kotest tag expression. The default leaves out the slow Lincheck specs and the load harness; `make lincheck-tests`
+// passes -PkotestTags=Lincheck to run only the first, `make load-tests` -PkotestTags=Load the second.
+fun Project.kotestTags(): String = providers.gradleProperty("kotestTags").getOrElse("!Lincheck & !Load")
+
+fun Project.runsLoadHarness(): Boolean = Regex("""(^|[^!\w])Load\b""").containsMatchIn(kotestTags())
+
 // Has this task run whenever it's asked for, never up to date or from the build cache, for a [reason] Gradle can't see.
 fun Test.alwaysRun(reason: String) {
   outputs.upToDateWhen { false }
@@ -538,6 +678,58 @@ fun Project.configureTestEnvironment() {
       }
     }
   }
+}
+
+// Has each Test task, the subprojects' too, take its locks (TestRunLocks) as it starts, so a task that's up to date
+// never waits. The specs get the lock files as a system property, for TestRunLocksTest to check that they're held.
+fun Project.configureTestRunLocks() {
+  val service = gradle.sharedServices.registerIfAbsent("testRunLocks", TestRunLocks::class) {}
+  objects.newInstance<BuildEvents>().listeners.onTaskCompletion(service)
+  // Not as a TestRunLocks, as its comment says
+  val locks: Provider<out BuildService<*>> = service
+  // Not Gradle's own home, which a build can be given another of (-g)
+  val lockDir = providers.systemProperty("user.home").map { File(it, ".gradle/prometheus-proxy-tests") }
+  val checkout = rootDir
+  val root = this
+
+  allprojects {
+    val lockNames: (String) -> List<String> = { task -> if (this == root) root.testRunLocks(task) else listOf(name) }
+    tasks.withType<Test>().configureEach {
+      val names = lockNames(name)
+      val lockFiles = lockDir.map { dir -> names.map { dir.resolve("$it.lock") } }
+      usesService(locks)
+      doFirst {
+        @Suppress("UNCHECKED_CAST")
+        val takeLocks = locks.get() as (Task, File, List<File>) -> Unit
+        takeLocks(this, checkout, lockFiles.get())
+        (this as Test).systemProperty("testRunLocks", lockFiles.get().joinToString(File.pathSeparator))
+      }
+    }
+  }
+}
+
+// The locks a Test task of the root project takes, always in this order. harnessTest and unitTest run at once and bind
+// different ports, so each has its own; test, when it isn't split between them, takes that of each whose specs the
+// command line can name. The Lincheck specs and the load harness have ports of their own, and a run of either is long,
+// so it keeps only another of its kind waiting. The container specs bind no fixed port.
+fun Project.testRunLocks(taskName: String): List<String> {
+  val named = namedSpecs()
+  return when {
+    runsLoadHarness() -> listOf("load")
+    kotestTags() == "Lincheck" -> listOf("lincheck")
+    taskName == HARNESS_TEST_TASK || taskName == UNIT_TEST_TASK -> listOf(taskName)
+    testsOnlyContainerSpecs() -> emptyList()
+    named.isNotEmpty() && named.all { it.startsWith(HARNESS_PACKAGE) } -> listOf(HARNESS_TEST_TASK)
+    named.isNotEmpty() && named.none(::canNameHarnessSpec) -> listOf(UNIT_TEST_TASK)
+    else -> listOf(HARNESS_TEST_TASK, UNIT_TEST_TASK)
+  }
+}
+
+// Whether a --tests pattern could match a harness spec: not one that starts with another package, up to any wildcard.
+fun canNameHarnessSpec(pattern: String): Boolean {
+  val start = pattern.substringBefore('*')
+  val startsWithPackage = '.' in start && start.first().isLowerCase()
+  return !startsWithPackage || start.startsWith(HARNESS_PACKAGE) || HARNESS_PACKAGE.startsWith(start)
 }
 
 // The files outside the source sets that the specs read, by the tasks whose specs read them (configureTesting); see
