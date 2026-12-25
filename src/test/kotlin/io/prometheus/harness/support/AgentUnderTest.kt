@@ -76,14 +76,23 @@ internal abstract class AgentUnderTest {
   }
 
   companion object {
+    private const val PROTOBUF = "protobuf"
+    private const val NOTICES = "notices"
+    private val CAN_LEAVE_OUT = listOf(PROTOBUF, NOTICES)
+
     // Set from the conformanceAgent Gradle property (build.gradle.kts)
     private val program: String? = System.getProperty("conformanceAgent")?.ifBlank { null }
 
-    /** Whether the program leaves protobuf out, as an agent may, which `-PconformanceLeavesOut=protobuf` says. */
-    val leavesOutProtobuf: Boolean =
-      System.getProperty("conformanceLeavesOut")?.also {
-        require(it == "protobuf") { "conformanceLeavesOut is $it, and an agent can leave out only protobuf" }
-      } != null
+    // What the program leaves out, as an agent may, which -PconformanceLeavesOut lists, separated by commas
+    private val leftOut: List<String> =
+      System.getProperty("conformanceLeavesOut").orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        .onEach { require(it in CAN_LEAVE_OUT) { "conformanceLeavesOut has $it, which isn't one of $CAN_LEAVE_OUT" } }
+
+    /** Whether the program leaves protobuf out. */
+    val leavesOutProtobuf: Boolean = PROTOBUF in leftOut
+
+    /** Whether the program leaves path takeover notices out. */
+    val leavesOutNotices: Boolean = NOTICES in leftOut
 
     fun start(settings: AgentSettings): AgentUnderTest =
       if (program == null) JvmAgent(settings) else ExternalAgent(program, settings)

@@ -27,6 +27,8 @@ and the docs site's [Go Agent](https://prometheus-proxy.com/go-agent/) page has 
   protobuf.
 - **`Run` never gives up.** It reconnects until its context is done, and moves through `Proxies` in order when it can't
   register with one. `Connected` and `ProxyEndpoint` are for a health check.
+- **The last agent to register a path takes it over,** as a deploy's new version should. The one that had it logs who
+  took it, and takes it back once no agent serves it. Set `Consolidated` in agents meant to share a path.
 - **It leaves the program alone.** A handler that panics fails only its scrape, and one that outlasts its scrape isn't
   called again until it returns.
 - **Native histograms** reach Prometheus when its job has `scrape_native_histograms`.
@@ -38,8 +40,7 @@ and the docs site's [Go Agent](https://prometheus-proxy.com/go-agent/) page has 
 
 This module is v0, so its API may still change. It has what a program needs to serve its metrics, and not the JVM agent's
 other features: it doesn't scrape URLs, filter metrics, discover targets, or show its dashboard on the proxy's screens
-page. Nor is it told when another agent takes over one of its paths; it takes the path back when it next reconnects. Set
-`Consolidated` in agents meant to share a path.
+page.
 
 ## Development
 

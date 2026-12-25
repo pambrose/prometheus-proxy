@@ -28,9 +28,13 @@ const (
 	registerPath       = "registerPath"
 	sendHeartBeat      = "sendHeartBeat"
 	readRequests       = "readRequestsFromProxy"
+	readPathNotices    = "readPathNoticesFromProxy"
 	writeResponses     = "writeResponsesToProxy"
 	writeChunks        = "writeChunkedResponsesToProxy"
 )
+
+// accepted is the cause of a path the proxy doesn't refuse.
+const accepted = pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED
 
 // A network in memory, on which only the proxies a test starts are listening. Nothing in it waits on anything but the
 // test's goroutines, so in a synctest bubble its time is the bubble's: the agent keeps its real timings, and a test can
@@ -93,12 +97,14 @@ type fakeProxy struct {
 	keepalive    int64                                                    // How often it asks for keepalives, in milliseconds
 	pathError    func(path string) error                                  // How a path's registration fails, when it does
 	stalled      bool                                                     // Whether it leaves what the agent streams to it unread
+	unknown      string                                                   // A stream to the agent it's too old to have
 	pathCause    func(path string) pb.PathRejectionCause                  // Why it refuses a path, unspecified when it doesn't
 	heartBeat    func(ctx context.Context) (*pb.HeartBeatResponse, error) // Its answer to a heartbeat
 
 	mu       sync.Mutex
 	calls    []call
 	requests chan *pb.ScrapeRequest
+	notices  chan *pb.PathNotice
 	ends     map[string]chan error
 }
 
@@ -108,12 +114,13 @@ func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
 		net:       network,
 		server:    grpc.NewServer(),
 		agentID:   "7",
-		pathCause: func(string) pb.PathRejectionCause { return pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED },
+		pathCause: func(string) pb.PathRejectionCause { return accepted },
 		pathError: func(string) error { return nil },
 		heartBeat: func(context.Context) (*pb.HeartBeatResponse, error) {
 			return &pb.HeartBeatResponse{Valid: true}, nil
 		},
 		requests: make(chan *pb.ScrapeRequest, 100),
+		notices:  make(chan *pb.PathNotice, 100),
 		ends:     map[string]chan error{},
 	}
 	p.server.RegisterService(&fakeService, p)
@@ -130,6 +137,16 @@ func (p *fakeProxy) change(change func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	change()
+}
+
+// answerPaths has the proxy answer each registration from now on with cause, as one that accepts them or refuses them.
+func (p *fakeProxy) answerPaths(cause pb.PathRejectionCause) {
+	p.change(func() { p.pathCause = func(string) pb.PathRejectionCause { return cause } })
+}
+
+// failPaths has each registration from now on fail with err, or be answered when it's nil.
+func (p *fakeProxy) failPaths(err error) {
+	p.change(func() { p.pathError = func(string) error { return err } })
 }
 
 func (p *fakeProxy) keep(ctx context.Context, name string, message proto.Message) {
@@ -183,6 +200,38 @@ func unary[M any, PM interface {
 			p := srv.(*fakeProxy)
 			p.keep(ctx, name, request)
 			return answer(p, ctx, request)
+		},
+	}
+}
+
+// toAgent is a stream to the agent of what messages gives.
+func toAgent[M proto.Message](name string, messages func(p *fakeProxy) <-chan M) grpc.StreamDesc {
+	return grpc.StreamDesc{
+		StreamName:    name,
+		ServerStreams: true,
+		Handler: func(srv any, stream grpc.ServerStream) error {
+			p := srv.(*fakeProxy)
+			agent := &pb.AgentInfo{}
+			if err := stream.RecvMsg(agent); err != nil {
+				return err
+			}
+			p.keep(stream.Context(), name, agent)
+			if name == p.unknown {
+				return status.Error(codes.Unimplemented, "unknown method "+name)
+			}
+			end := p.opened(name)
+			for {
+				select {
+				case message := <-messages(p):
+					if err := stream.SendMsg(message); err != nil {
+						return err
+					}
+				case err := <-end:
+					return err
+				case <-stream.Context().Done():
+					return stream.Context().Err()
+				}
+			}
 		},
 	}
 }
@@ -262,8 +311,7 @@ var fakeService = grpc.ServiceDesc{
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			cause := p.pathCause(r.GetPath())
-			accepted := cause == pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED
-			return &pb.RegisterPathResponse{Valid: accepted, RejectionCause: cause}, nil
+			return &pb.RegisterPathResponse{Valid: cause == accepted, RejectionCause: cause}, nil
 		}),
 		unary(sendHeartBeat, func(p *fakeProxy, ctx context.Context, _ *pb.HeartBeatRequest) (proto.Message, error) {
 			p.mu.Lock()
@@ -273,31 +321,8 @@ var fakeService = grpc.ServiceDesc{
 		}),
 	},
 	Streams: []grpc.StreamDesc{
-		{
-			StreamName:    readRequests,
-			ServerStreams: true,
-			Handler: func(srv any, stream grpc.ServerStream) error {
-				p := srv.(*fakeProxy)
-				agent := &pb.AgentInfo{}
-				if err := stream.RecvMsg(agent); err != nil {
-					return err
-				}
-				p.keep(stream.Context(), readRequests, agent)
-				end := p.opened(readRequests)
-				for {
-					select {
-					case request := <-p.requests:
-						if err := stream.SendMsg(request); err != nil {
-							return err
-						}
-					case err := <-end:
-						return err
-					case <-stream.Context().Done():
-						return stream.Context().Err()
-					}
-				}
-			},
-		},
+		toAgent(readRequests, func(p *fakeProxy) <-chan *pb.ScrapeRequest { return p.requests }),
+		toAgent(readPathNotices, func(p *fakeProxy) <-chan *pb.PathNotice { return p.notices }),
 		fromAgent[pb.ScrapeResponse](writeResponses),
 		fromAgent[pb.ChunkedScrapeResponse](writeChunks),
 	},
