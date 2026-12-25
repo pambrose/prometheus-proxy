@@ -3,8 +3,9 @@ name: Security
 # Scans for known vulnerabilities. Trivy scans the proxy and agent images (the packages of the distroless Debian 13 base
 # the Temurin JRE is copied onto, and every library in the fat JARs) and fails on a HIGH or CRITICAL vulnerability that
 # has a fix; CodeQL analyzes the Kotlin code. Runs on pull requests, on push to develop or master, and weekly, on
-# master, the last release, since a newly published CVE can affect code that hasn't changed. Findings from the pushes
-# and the weekly run go to the repository's code scanning alerts. No untrusted event payloads are referenced.
+# master, the last release, since a newly published CVE can affect code that hasn't changed. The repository owner's own
+# pull requests into develop aren't scanned until the push that merges them. Findings from the pushes and the weekly run
+# go to the repository's code scanning alerts. No untrusted event payloads are referenced.
 on:
   push:
     branches: [ develop, master ]
@@ -34,11 +35,22 @@ jobs:
       fail-fast: false
       matrix:
         component: [ proxy, agent ]
+    # Whether to scan: not on the repository owner's own pull requests into develop, as with ci.yml's slow jobs, since
+    # the push to develop scans once one is merged, and make release-check requires that scan to have passed. The steps
+    # check it, not the job: a skipped matrix job reports under its name unexpanded, which would leave the two required
+    # checks waiting, where this one passes within seconds, having scanned nothing. `gh workflow run security.yml
+    # --ref <branch>` scans a branch before its merge.
+    env:
+      SCAN: >-
+        ${{ github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+        github.event.pull_request.user.login != github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SCAN == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.SCAN == 'true'
         with:
           distribution: temurin
           # JDK 25 (the last, so the default) runs Gradle; JDK 17 is the toolchain the main code compiles with.
@@ -47,16 +59,19 @@ jobs:
             25
       # Saves the cache on develop and master only; the build job in ci.yml says why.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: env.SCAN == 'true'
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
       - name: Build the fat JAR and the image
+        if: env.SCAN == 'true'
         id: image
         run: |
           ./gradlew ${{ matrix.component }}Jar
           docker build -f etc/docker/${{ matrix.component }}.Dockerfile -t prometheus-${{ matrix.component }}:scan .
 
       - name: Fail on a fixable HIGH or CRITICAL vulnerability
+        if: env.SCAN == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: prometheus-${{ matrix.component }}:scan

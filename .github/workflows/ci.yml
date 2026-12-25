@@ -25,7 +25,7 @@ concurrency:
 # release-check requires to have passed. Anyone else's pull request, Dependabot's included, and any into master runs
 # them all, as does `gh workflow run ci.yml --ref <branch>`. The branch protection takes a skipped job for a passed one,
 # but a skipped matrix job reports under its name unexpanded, which would leave a required check waiting, so
-# security.yml's image-scan has no such `if` (CiHygieneTest checks).
+# security.yml's image-scan leaves those pull requests out in its steps instead (CiHygieneTest checks).
 jobs:
   build:
     if: >-
