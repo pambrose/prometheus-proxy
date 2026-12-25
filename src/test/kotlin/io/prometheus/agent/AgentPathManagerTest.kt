@@ -2448,8 +2448,8 @@ class AgentPathManagerTest : StringSpec() {
       shouldStartItsWaitOver { manager -> manager.notePathNotice(freeNotice("metrics")) }
     }
 
-    // The proxy may have freed the path while the agent was away, and tells the new connection of it only once a
-    // reclaim has put it on the path's waiting list. One that failed first waited twice the wait the path had grown to.
+    // The proxy may have freed the path while the agent was away, and doesn't tell the new connection, so a reclaim
+    // that failed left the path with no agent for twice the wait it had grown to, up to 5 minutes by default.
     "after a reconnect, a reclaim that fails should be tried again after the first wait, not the one it had grown to" {
       shouldStartItsWaitOver { manager -> manager.clear() }
     }

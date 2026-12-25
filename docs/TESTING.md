@@ -459,7 +459,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   failure kept for the path; a static path whose retries fail in transport backs off as a rejected one does, and still
   registers once the proxy accepts it; a reclaim that fails in transport keeps the path taken over, logged at DEBUG
   alone, its next try twice as far off, and after a reconnect `registerPaths` still leaves it to the reclaim; one that
-  fails once the path is free, or after a reconnect, tried again after the first wait, not the grown one; a lookup
+  fails once the path is free, or after a reconnect, tried again after the first wait; a lookup
   strips a requested path's leading slashes, and only them; and for the activity feed, a path registered, refused once
   with the proxy's reason, and unregistered, static or discovered, paths refused for one cause one line, and filters
   failing open for different reasons apart; and a JVM `Error` in a static path's retry, a discovered path's registration

@@ -86,8 +86,8 @@
   timed out, another of the same path waiting for its turn could be refused with a 503, saying that a call to the source
   hadn't returned, though it was stopping. It now waits a moment, up to 100 ms, and is answered. A source that doesn't
   stop is still refused until it does.
-- **A path another agent took over comes back sooner after a failed request.** An agent asks for such a path as soon as
-  the other agent leaves, and each time it reconnects. If that request failed, it could wait up to 5 minutes to ask
+- **A path another agent took over comes back sooner after a failed request.** An agent asks for such a path each time
+  it reconnects, and as soon as the other agent leaves. If that request failed, it could wait up to 5 minutes to ask
   again, with no agent serving the path. It now asks again after 10 seconds.
 
 ## 4.11.0
