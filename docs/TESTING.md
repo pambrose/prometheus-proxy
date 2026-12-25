@@ -1950,7 +1950,8 @@ These support helpers also live here (not test classes themselves):
   argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the demo back
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
   `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `wait_until` stops at its time;
-  and `check_docker` gives `docker info`'s reason
+  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks; and
+  `check_docker` gives `docker info`'s reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
@@ -2023,11 +2024,12 @@ These support helpers also live here (not test classes themselves):
   fails the target after three tries and leaves the draft unpublished; and a published release is only checked, failing
   on a file that isn't this build's or a signature that isn't the release key's. The stub runs `gh`'s `--jq` filters
   with `jq`
-- **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes, and
-  `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every `go
-  get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version, and the
-  one the Go demo's image builds with, is the module's; and the settings, defaults, variables, limits, and log lines of the Go Agent page, and of the skill's
-  `references/go.md`, are the agent's
+- **GoAgentDocsTest** — the Go agent's docs against its code (`go/`): each Go block of the READMEs, the release notes,
+  and `llms.txt`, and the package comment's, is a section of `go/examples/docs`, which `make go-check` compiles; every
+  `go get` of the agent names its package, since the module alone leaves a program that doesn't build; the Go version,
+  and the one the Go demo's image builds with, is the module's; and the settings, defaults, variables, limits, and log
+  lines of the Go Agent page, and of the skill's `references/go.md`, are the agent's, as are the times the Go demo's
+  page, README, and tour give
 - **GoReleaseTest** — `make go-release`, run in a clone of a repository made for it, against a stub `gh` that gives CI's
   jobs and a stub `go` that answers for Go's module proxy: it tags HEAD, pushes the tag, and only then asks the module
   proxy for the version; it publishes nothing without a yes, nor a malformed version, a commit the `go` job hasn't

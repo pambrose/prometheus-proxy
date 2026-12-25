@@ -25,7 +25,6 @@ set -euo pipefail
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source-path=SCRIPTDIR/../../.. source=bin/screenshots-lib.sh
 source "$DEMO_DIR/../../bin/screenshots-lib.sh"
-DEMO="$DEMO_DIR/demo.sh"
 OUT_DIR="$REPO_DIR/website/prometheus-proxy/docs/images/go-demo"
 
 load_saved_ports
@@ -38,7 +37,7 @@ PROXY_URL="http://localhost:${GO_DEMO_PROXY_PORT:-8780}"
 SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
 
 # Puts the demo back when the script ends, or fails.
-restore() { "$DEMO" reset >/dev/null 2>&1 || true; }
+restore() { run_demo reset || true; }
 start_shots "$PROXY_URL/discovery"
 
 # Whether every path has been up for at least this many seconds, so Grafana's graphs have some history, and none of an

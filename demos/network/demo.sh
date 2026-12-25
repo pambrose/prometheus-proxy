@@ -218,14 +218,6 @@ reset_wan() {
   done
 }
 
-wait_for() {
-  local url="$1" name="$2" deadline=$((SECONDS + 120))
-  until curl -fsS -o /dev/null "$url" 2>/dev/null; do
-    ((SECONDS < deadline)) || die "$name did not answer within 120s; see '$0 logs'. It was asked at $url"
-    sleep 2
-  done
-}
-
 agent_arg() {
   local agent="${1:-agent-branch}" known
   for known in "${AGENTS[@]}"; do
@@ -302,21 +294,6 @@ restart_branch() {
   NETWORK_DEMO_BRANCH_CONFIG="$1" "${COMPOSE[@]}" up --detach --no-deps agent-branch
 }
 
-# Tags a release's proxy and agent images from Docker Hub as the demo's, pulling one only if Docker doesn't have it: a
-# release's images don't change, and the demo then starts again without a network connection. pull_images <version>
-pull_images() {
-  local i released
-  for i in 0 1; do
-    released="${RELEASED_IMAGES[i]}:$1"
-    if ! docker image inspect "$released" >/dev/null 2>&1; then
-      docker pull --quiet "$released" >/dev/null ||
-        die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build the images" \
-          "from this checkout"
-    fi
-    docker tag "$released" "${IMAGES[i]}"
-  done
-}
-
 # The proxy and agent of the release the docs give, unless it predates what the demo shows or isn't on Docker Hub yet.
 cmd_up() {
   local release
@@ -383,11 +360,6 @@ start_demo() {
   wait_for "$ZIPKIN_URL/health" "Zipkin"
   wait_for "$SCREENS_URL" "The standby's screens page"
   print_urls
-}
-
-cmd_down() {
-  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
-  "${COMPOSE[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {

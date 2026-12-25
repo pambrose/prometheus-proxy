@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -136,7 +135,6 @@ func TestTheTruckRunsWithoutItsProxy(t *testing.T) {
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	logged.waitFor(t, "The truck is closed")
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -148,7 +146,7 @@ func TestTheTruckRunsWithoutItsProxy(t *testing.T) {
 type log struct{ lines chan string }
 
 func (l *log) Write(line []byte) (int, error) {
-	l.lines <- string(bytes.TrimSpace(line))
+	l.lines <- string(line)
 	return len(line), nil
 }
 

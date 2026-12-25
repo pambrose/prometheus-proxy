@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it. The truck's is
 # built from this checkout, inside Docker, either way.
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/go-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (native histograms). up runs the release the docs give (make
 # site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds the proxy from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no release
@@ -99,12 +99,8 @@ has_paths() { [[ "$(discovered_paths | grep -c . || true)" == "$1" ]]; }
 # Whether every truck's agent is connected: each of the three registers two paths.
 trucks_connected() { has_paths 6; }
 
-# Prometheus's targets for the trucks' paths, with whether each one's last scrape succeeded, from its targets API.
-print_targets() {
-  curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
-    grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
-    grep '_truck_' | sort | awk -F'\t' '{ printf "  %-44s %s\n", $1, $2 }' || true
-}
+# Whether Prometheus has scraped every truck's paths, which it finds a few seconds after the trucks connect.
+trucks_scraped() { [[ "$(prom_number 'count(up{job=~"truck|fridge"})')" == 6 ]]; }
 
 # Runs a shell script in a container on a truck's network, in the truck's own network namespace, since the truck's image
 # has no shell: the demo's Prometheus image, which is here already and has one. on_truck <truck> <script>
@@ -125,7 +121,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the proxy from this checkout, which" \
       "takes a JDK 17 or later."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the proxy from this" \
       "checkout, which takes a JDK 17 or later."
     start_demo
@@ -152,7 +148,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the truck built from this checkout"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads the agent's and the Prometheus client's modules; Docker keeps them for the next.
     "${COMPOSE[@]}" build taco-truck
   else
@@ -188,11 +184,6 @@ start_demo() {
   # Once the trucks are open, so they're listening for the signal
   set_sensor fix
   print_urls
-}
-
-cmd_down() {
-  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
-  "${COMPOSE[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {
@@ -253,7 +244,8 @@ cmd_sockets() {
   printf '  %-12s %s\n' "Image:" "$image, with one file in it, the program"
   echo
   bold "Prometheus scrapes the trucks anyway, through the proxy"
-  print_targets
+  wait_until 30 trucks_scraped || true
+  print_targets _truck_
   how_it_works "A truck is a small Go program with no HTTP server, and compose publishes no port for it. The agent in" \
     "it makes one connection, out to the proxy, and registers two paths there. For each scrape, the proxy asks the" \
     "agent over that connection, and the agent calls the truck's metrics handler, an ordinary http.Handler, as a" \

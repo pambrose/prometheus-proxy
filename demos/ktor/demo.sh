@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the coffee shop's
 # is built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/ktor-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (the agent's TLS certificate expiry metric, which comes after
 # 4.8.0). up runs the release the docs give (make site-version) once it's later than this and its proxy image is on
 # Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
@@ -205,7 +205,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the coffee" \
       "shop from this checkout, which takes a JDK 17 or later."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
       "proxy, and the coffee shop from this checkout, which takes a JDK 17 or later."
     start_demo
@@ -233,7 +233,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the coffee shop built against it"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads Gradle's dependencies, which takes a few minutes; Docker keeps them for the next.
     KTOR_DEMO_APP_BUILD=compiled KTOR_DEMO_PROXY_VERSION="$1" "${COMPOSE[@]}" build coffee-shop
     "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
@@ -267,12 +267,6 @@ start_demo() {
   wait_for "$GRAFANA_URL/api/health" "Grafana"
   wait_for "$SCREENS_URL" "The proxy's screens page"
   print_urls
-}
-
-cmd_down() {
-  # With the on-demand services' profiles, so one left running goes too.
-  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {

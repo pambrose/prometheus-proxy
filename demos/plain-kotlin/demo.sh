@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the oven's is
 # built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/plain-kotlin-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (the proxy's screens page and relayed agent dashboards, which
 # 4.8.0 brings). up runs the release the docs give (make site-version) once it's later than this and its proxy image is
 # on Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
@@ -133,13 +133,6 @@ has_count() {
   [[ "$("$@")" == "$want" ]]
 }
 
-# Prometheus's oven targets, with each one's scrape URL and whether its last scrape succeeded, from its targets API.
-print_targets() {
-  curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
-    grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
-    grep '/oven_' | sort | awk -F'\t' '{ printf "  %-56s %s\n", $1, $2 }' || true
-}
-
 # The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
 cmd_up() {
   local release
@@ -149,7 +142,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the oven" \
       "from this checkout, which takes a JDK 17 or later."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
       "proxy, and the oven from this checkout, which takes a JDK 17 or later."
     start_demo
@@ -176,7 +169,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the oven built against it"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads Gradle's dependencies, which takes a few minutes; Docker keeps them for the next.
     PLAIN_KOTLIN_DEMO_APP_BUILD=compiled PLAIN_KOTLIN_DEMO_PROXY_VERSION="$1" "${COMPOSE[@]}" build oven
     "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
@@ -213,12 +206,6 @@ start_demo() {
   wait_until 60 has_count 1 discovered_ovens ||
     die "the oven's agent didn't register its paths with the proxy within 60s; see '$0 logs oven'"
   print_urls
-}
-
-cmd_down() {
-  # With the on-demand services' profiles, so one left running goes too.
-  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {
@@ -292,7 +279,7 @@ cmd_sockets() {
   fi
   echo
   bold "Prometheus scrapes it anyway, through the proxy"
-  print_targets
+  print_targets /oven_
   how_it_works "The oven is a plain Kotlin program with no HTTP server, and compose publishes no port for it. Its" \
     "agent connects out to the proxy, over gRPC, and registers two paths named after the container," \
     "oven_${host}_metrics, the oven's metrics, and oven_${host}_agent_metrics, the agent's own. For each scrape," \
@@ -360,7 +347,7 @@ scale_up() {
   # Both of each new oven's targets, so none is listed before its first scrape, with its health unknown
   wait_until 30 has_count "$count" scraped_ovens || true
   wait_until 30 has_count "$count" scraped_agents || true
-  print_targets
+  print_targets /oven_
   how_it_works "This runs docker compose up --scale oven=$count. Each new oven is the same image, whose host name" \
     "is its new container's ID: its agent registers oven_<id>_metrics and oven_<id>_agent_metrics with the proxy," \
     "whose service discovery lists them at once. Prometheus reads it every 5 seconds, at $PROXY_URL/discovery"
@@ -407,7 +394,7 @@ scale_down() {
   fi
   wait_until 30 has_count "$count" scraped_ovens || true
   bold "Prometheus's targets now:"
-  print_targets
+  print_targets /oven_
   for host in "${hosts[@]}"; do
     up="$(prom_number "min_over_time(up{job=\"oven\",instance=\"oven-$host\"}[1m])")"
     if [[ "$up" == 0 ]]; then

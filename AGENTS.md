@@ -63,7 +63,7 @@ one of these needs more:
 | The dashboards' scripts | `make js-check js-tests` |
 | `go/`, the Go demo's truck, the proto, or what the proxy expects of an agent | `make go-check go-demo-check go-conformance` |
 | `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
-| The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
+| The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a JVM demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
 | `charts/` | `make helm-lint helm-smoke` (needs Docker, kind, kubectl, and Helm) |
 
@@ -81,9 +81,9 @@ Each demo under `demos/` is self-contained, with its own Makefile run from its d
 lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-local`, and `demos-down`, run every
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
-to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the waits,
-the reads of the proxy's service discovery and of Prometheus, `make open`, and the tour's parts and steps), so change a
-shared step there, not in one demo's script; a demo that needs
+to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the pull
+of a release's images, the waits, the reads of the proxy's service discovery and of Prometheus, `make open`, `make
+down`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
 another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link

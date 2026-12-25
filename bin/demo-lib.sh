@@ -2,10 +2,10 @@
 # shellcheck disable=SC2153,SC2154 # The variables a demo.sh sets, listed below
 # The code the demos' scripts, demos/*/demo.sh, share, which each sources once it has set DEMO_DIR, its demo's
 # directory: the make to run, the output's wrapping and headings, the ports a compose demo saves in docker/.env, the
-# release and tool checks, the waits, the reads of the proxy's service discovery and of Prometheus, make open, and the
-# tour's parts and steps. What's left in each demo.sh is its demo's own: its services and URLs, its commands and
-# scenarios, and its tour's text. Change a shared step here, for every demo, rather than in one demo.sh: the copies each
-# demo once had drifted apart.
+# release and tool checks, the pull of a release's images, the waits, the reads of the proxy's service discovery and of
+# Prometheus, make open, make down, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its
+# services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather
+# than in one demo.sh: the copies each demo once had drifted apart.
 #
 # A demo.sh sets, before the functions that read them run:
 #   DEMO_DIR          its directory, before it sources this file
@@ -13,9 +13,11 @@
 #   PAGE_URL          its page on the docs site, which the tour links to
 #   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
 #   PROXY_URL         the proxy's scrape port, for discovered_paths
-#   PROMETHEUS_URL    its Prometheus, for prom_number
-#   IMAGES            the images it runs, the proxy's first, which pull_proxy tags
-#   RELEASED_PROXY_IMAGE  the proxy's image on Docker Hub, for pull_proxy
+#   PROMETHEUS_URL    its Prometheus, for prom_number and print_targets
+#   COMPOSE           a compose demo's docker compose command, for cmd_down
+#   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for cmd_down
+#   IMAGES            the images it runs, the released ones first, which pull_images tags
+#   RELEASED_IMAGES   those images on Docker Hub, in the same order, for pull_images
 #   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
 #                     page covers in a dedicated section, the one the page's What This Demo Shows table links it to
 #   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
@@ -174,15 +176,19 @@ published() {
   done
 }
 
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
+# Tags a release's images from Docker Hub, RELEASED_IMAGES, as the demo's, the first of IMAGES, pulling one only if
+# Docker doesn't have it: a release's images don't change, and the demo then starts again without a network connection.
+# pull_images <version>
+pull_images() {
+  local i released
+  for i in "${!RELEASED_IMAGES[@]}"; do
+    released="${RELEASED_IMAGES[i]}:$1"
+    if ! docker image inspect "$released" >/dev/null 2>&1; then
+      docker pull --quiet "$released" >/dev/null ||
+        die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
+    fi
+    docker tag "$released" "${IMAGES[i]}"
+  done
 }
 
 # Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
@@ -214,6 +220,14 @@ prom_number() {
   value="$(curl -fsS --get --data-urlencode "query=$1" "$PROMETHEUS_URL/api/v1/query" 2>/dev/null |
     grep -oE '"value":\[[0-9.]+,"[^"]*"\]' | head -1 | sed -E 's/.*,"([^"]*)"\]$/\1/' || true)"
   printf '%.0f\n' "${value:-0}"
+}
+
+# Prometheus's targets whose scrape URL has this in it, each with whether its last scrape succeeded, from its targets
+# API: print_targets <text>
+print_targets() {
+  curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
+    grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
+    grep -F "$1" | sort | awk -F'\t' '{ printf "  %-56s %s\n", $1, $2 }' || true
 }
 
 # Whether a program is on the PATH: need <program> <what to do if not>. type -P, not command -v, which would find a
@@ -253,6 +267,11 @@ check_jdk() {
       "JAVA_HOME to a JDK, or get one at https://adoptium.net"
   ((version >= 17)) || die "building from this checkout takes a JDK 17 or later, not Java $version ($java)"
 }
+
+# Stops a compose demo, and removes its containers, networks, and volumes. ON_DEMAND's profiles include a service a
+# scenario left running, and --volumes the unnamed volume Prometheus's image keeps its data in, which the next up
+# wouldn't use.
+cmd_down() { "${COMPOSE[@]}" ${ON_DEMAND[@]+"${ON_DEMAND[@]}"} down --volumes --remove-orphans; }
 
 # Opens the proxy's screens page, through the dashboard port's root, which leads to it, or prints the URLs with no way
 # to open a browser. open is macOS's; on Debian and Ubuntu, /usr/bin/open is openvt, which opens a virtual console.

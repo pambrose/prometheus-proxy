@@ -189,21 +189,6 @@ start_rogue_quietly() {
   done
 }
 
-# Tags a release's proxy and agent images from Docker Hub as the demo's, pulling one only if Docker doesn't have it: a
-# release's images don't change, and the demo then starts again without a network connection. pull_images <version>
-pull_images() {
-  local i released
-  for i in 0 1; do
-    released="${RELEASED_IMAGES[i]}:$1"
-    if ! docker image inspect "$released" >/dev/null 2>&1; then
-      docker pull --quiet "$released" >/dev/null ||
-        die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build the images" \
-          "from this checkout"
-    fi
-    docker tag "$released" "${IMAGES[i]}"
-  done
-}
-
 # The proxy and agent of the release the docs give, unless it predates what the demo shows or isn't on Docker Hub yet.
 cmd_up() {
   local release
@@ -266,11 +251,6 @@ start_demo() {
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   wait_for "$GRAFANA_URL/api/health" "Grafana"
   print_urls
-}
-
-cmd_down() {
-  # With the on-demand services' profiles, so one left running goes too.
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {

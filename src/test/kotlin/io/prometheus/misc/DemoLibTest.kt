@@ -186,9 +186,43 @@ class DemoLibTest : StringSpec() {
     }
 
     "wait_until should run a command until it succeeds, and fail once its time is up" {
-      bash("tries=0; third() { ((++tries == 3)); }; wait_until 30 third; echo \$tries; wait_until 0 false").apply {
+      val script = "tries=0; third() { ((++tries == 3)); }; wait_until 30 third; echo \$tries; wait_until 0 false"
+      bash(script, NO_SLEEP).apply {
         output.trim() shouldBe "3"
         exitCode shouldBe 1
+      }
+    }
+
+    // Prometheus's image keeps its data in an unnamed volume, which five of the demos' downs left behind.
+    "cmd_down should remove a demo's volumes, and the services only a scenario starts" {
+      bash("COMPOSE=(echo compose); cmd_down; ON_DEMAND=(--profile a --profile b); cmd_down").apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe
+          [
+            "compose down --volumes --remove-orphans",
+            "compose --profile a --profile b down --volumes --remove-orphans",
+          ]
+      }
+    }
+
+    "pull_images should tag each of a release's images, and pull only those Docker doesn't have" {
+      val docker =
+        """
+        case "$*" in
+        "image inspect hub/agent:1.2.3") exit 1 ;;
+        "image inspect "*) ;;
+        *) echo "$*" >&2 ;;
+        esac
+        """.trimIndent()
+      val images = "RELEASED_IMAGES=(hub/proxy hub/agent) IMAGES=(demo/proxy:local demo/agent:local demo/app:local)"
+      bash("$images; pull_images 1.2.3", stubs = mapOf("docker" to docker)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe
+          [
+            "tag hub/proxy:1.2.3 demo/proxy:local",
+            "pull --quiet hub/agent:1.2.3",
+            "tag hub/agent:1.2.3 demo/agent:local",
+          ]
       }
     }
 
@@ -256,6 +290,9 @@ class DemoLibTest : StringSpec() {
     private const val DEMO_LIB = "bin/demo-lib.sh"
     private const val ENV_FILE = "docker/.env"
     private const val TIMEOUT_SECS = 30L
+
+    // Has a wait try again at once.
+    private val NO_SLEEP: Map<String, String> = mapOf("sleep" to ":")
 
     // A demo.sh whose every scenario fails, which step runs as ./demo.sh from DEMO_DIR.
     private const val FAILING_DEMO = "#!/bin/sh\nexit 3\n"

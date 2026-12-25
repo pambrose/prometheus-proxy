@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the roastery's is
 # built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/spring-boot-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
 # the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
 # site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds everything from
@@ -165,7 +165,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the" \
       "roastery from this checkout, which takes a JDK 17 or later, and Maven."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
       "proxy, and the roastery from this checkout, which takes a JDK 17 or later, and Maven."
     start_demo
@@ -191,7 +191,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the roastery built against it"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads Maven's dependencies, which takes a few minutes; Docker keeps them for the next.
     SPRING_BOOT_DEMO_APP_BUILD=compiled SPRING_BOOT_DEMO_PROXY_VERSION="$1" "${COMPOSE[@]}" build roastery
     "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
@@ -222,11 +222,6 @@ start_demo() {
   wait_for "$AGENT_DASHBOARD_URL" "The direct agent dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   print_urls
-}
-
-cmd_down() {
-  # --volumes for the unnamed one Prometheus's image keeps its data in, which the next up wouldn't use.
-  "${COMPOSE[@]}" down --volumes --remove-orphans
 }
 
 cmd_status() {
