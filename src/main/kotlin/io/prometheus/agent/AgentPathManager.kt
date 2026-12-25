@@ -455,17 +455,18 @@ internal class AgentPathManager(
       Holder.Agent(notice.heldByAgentName.ifEmpty { "agentId ${notice.heldByAgentId}" })
 
   // The takeover a notice naming [holder] makes of [current]. With Nobody holding it, the path's next try is due at
-  // once. Otherwise the backoff carries on: the proxy names the holder again after each refused try, and starting the
-  // backoff over would retry at its first wait for as long as the other agent holds the path. A notice naming the
-  // holder [current] already names changes nothing: it can land before the refusal it came with, which advances the
-  // backoff of the takeover it tried, the same object.
+  // once, and the backoff starts over: the proxy says so only once, so if that try fails, no agent serves the path
+  // until the next. Otherwise the backoff carries on: the proxy names the holder again after each refused try, and
+  // starting the backoff over would retry at its first wait for as long as the other agent holds the path. A notice
+  // naming the holder [current] already names changes nothing: it can land before the refusal it came with, which
+  // advances the backoff of the takeover it tried, the same object.
   private fun takenOverBy(
     holder: Holder,
     current: TakenOver?,
   ): TakenOver {
     val now = timeSource.markNow()
     if (holder == Holder.Nobody)
-      return TakenOver(holder, current?.backoff?.copy(dueAt = now) ?: RetryBackoff(staticRetryInterval, now))
+      return TakenOver(holder, RetryBackoff(Duration.ZERO, now))
     if (current != null && current.holder == holder)
       return current
     return TakenOver(holder, current?.backoff ?: RetryBackoff.after(staticRetryInterval, now))

@@ -86,6 +86,9 @@ All notable changes to this project are documented in this file.
 - An in-process source whose scrape times out has 100 ms to stop, once interrupted, before it counts as stuck. It
   counted at once, so a scrape of its path waiting for its turn failed with a 503, `A call to the source that outlasted
   its scrape's timeout hasn't returned`, though the call was ending: every time, for a source that took 50 ms to stop
+- An agent whose request for a path fails just after the agent that had taken it over leaves asks again after
+  `agent.internal.rejectedPathRetrySecs` (10 seconds). It went on with the wait it had grown to, up to
+  `rejectedPathRetryMaxSecs` (5 minutes), while no agent served the path
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
