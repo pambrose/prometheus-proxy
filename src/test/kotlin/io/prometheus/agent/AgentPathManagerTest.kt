@@ -2412,6 +2412,36 @@ class AgentPathManagerTest : StringSpec() {
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
     }
 
+    // The proxy says only once that a path is free, and the wait had grown while its holder served it, so a reclaim
+    // that failed then left the path with no agent for up to rejectedPathRetryMaxSecs, 5 minutes by default.
+    "a reclaim of a freed path that fails should be tried again after the first wait, not the one it had grown to" {
+      val clock = TestTimeSource()
+      val agent = createMockAgent()
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent, clock)
+      manager.registerPath("metrics", METRICS_URL)
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      // Refused, which leaves the next try 20 seconds off.
+      clock += 10.seconds
+      manager.reclaimTakenOverPaths()
+
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws StatusException(Status.UNAVAILABLE)
+      manager.notePathNotice(freeNotice("metrics"))
+      manager.reclaimTakenOverPaths()
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse { valid = true }
+      // Not at once, which would try as fast as the calls fail.
+      clock += 8.seconds
+      manager.reclaimTakenOverPaths()
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      clock += 2.seconds
+      manager.reclaimTakenOverPaths()
+
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+    }
+
     "a notice that the path is free should say its holder has left" {
       val agent = createMockAgent()
       val manager = AgentPathManager(agent)
