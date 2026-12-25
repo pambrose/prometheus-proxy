@@ -403,11 +403,11 @@ internal class AgentPathManager(
   }
 
   // The backoff for a path the proxy rejected for a cause that can clear, given its [prior] backoff (null on the first
-  // rejection). The first retry waits only for the next tick of the loop that retries the path; after that the wait
-  // starts at [base] and doubles with each rejection, and with each retry of a static path that fails in transport
-  // (see staticRetryFailed), up to maxRetryBackoff. Retrying on every tick cost the proxy a round trip per rejected
-  // path per interval for as long as a conflict lasted; the price of pacing is that a cleared conflict is noticed up to
-  // the current wait later.
+  // rejection, or to start over, as for a freed path). The first retry waits only for the next tick of the loop that
+  // retries the path; after that the wait starts at [base] and doubles with each rejection, and with each retry of a
+  // static path or reclaim that fails in transport (see staticRetryFailed and reclaimFailed), up to maxRetryBackoff.
+  // Retrying on every tick cost the proxy a round trip per rejected path per interval for as long as a conflict lasted;
+  // the price of pacing is that a cleared conflict is noticed up to the current wait later.
   private fun nextBackoff(
     prior: RetryBackoff?,
     base: Duration,
@@ -464,12 +464,11 @@ internal class AgentPathManager(
     holder: Holder,
     current: TakenOver?,
   ): TakenOver {
-    val now = timeSource.markNow()
     if (holder == Holder.Nobody)
-      return TakenOver(holder, RetryBackoff(Duration.ZERO, now))
+      return TakenOver(holder, nextBackoff(null, staticRetryInterval))
     if (current != null && current.holder == holder)
       return current
-    return TakenOver(holder, current?.backoff ?: RetryBackoff.after(staticRetryInterval, now))
+    return TakenOver(holder, current?.backoff ?: RetryBackoff.after(staticRetryInterval, timeSource.markNow()))
   }
 
   // Reports that the proxy gave [path] to [holder]: news, so at WARN and in the activity feed, as the proxy's own feed

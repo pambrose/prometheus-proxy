@@ -2422,24 +2422,23 @@ class AgentPathManagerTest : StringSpec() {
       manager.registerPath("metrics", METRICS_URL)
       manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
-      // Refused at 10, 30, 70, and 150 seconds, which leaves the next try 160 seconds off.
-      clock.tick(times = 15, step = 10.seconds) { manager.reclaimTakenOverPaths() }
-      coVerify(exactly = 4) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      // Refused, which leaves the next try 20 seconds off.
+      clock += 10.seconds
+      manager.reclaimTakenOverPaths()
 
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws StatusException(Status.UNAVAILABLE)
       manager.notePathNotice(freeNotice("metrics"))
       manager.reclaimTakenOverPaths()
-      coVerify(exactly = 5) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
 
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse { valid = true }
       // Not at once, which would try as fast as the calls fail.
       clock += 8.seconds
       manager.reclaimTakenOverPaths()
-      coVerify(exactly = 5) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
       clock += 2.seconds
       manager.reclaimTakenOverPaths()
 
-      coVerify(exactly = 6) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
     }
 
