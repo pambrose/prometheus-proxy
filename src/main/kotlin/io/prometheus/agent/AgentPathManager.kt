@@ -133,8 +133,9 @@ internal class AgentPathManager(
   // PathContext into the freshly-cleared map (finding 19). A reconnect clears first, which forgets every
   // rejection, so each static and discovered path is tried again. A path another agent took over is kept, entry and
   // all, for the reclaim task to try at once on the new connection: the proxy may have freed it meanwhile, and its
-  // refusal puts the new connection on the proxy's waiting list. Its wait is kept, for a refusal to double, and it
-  // shows as taken over again in place of a refusal for another cause, which the connection that ended gave.
+  // refusal puts the new connection on the proxy's waiting list. Its backoff starts over, as a rejected path's does:
+  // kept, it left a freed path with no agent for up to maxRetryBackoff when that try failed. It shows as taken over
+  // again in place of a refusal for another cause, which the connection that ended gave.
   suspend fun clear() =
     pathMutex.withLock {
       paths.values.removeIf { it.takenOver == null }
@@ -144,9 +145,8 @@ internal class AgentPathManager(
       reportedConflicts.clear()
       discoveryConflicts = DiscoveryConflicts([], [])
       registrationFailures.clear()
-      val now = timeSource.markNow()
       paths.replaceAll { _, entry ->
-        entry.copy(takenOver = entry.takenOver?.let { TakenOver(it.holder, it.backoff.copy(dueAt = now)) })
+        entry.copy(takenOver = entry.takenOver?.let { TakenOver(it.holder, nextBackoff(null, staticRetryInterval)) })
       }
     }
 
@@ -403,11 +403,11 @@ internal class AgentPathManager(
   }
 
   // The backoff for a path the proxy rejected for a cause that can clear, given its [prior] backoff (null on the first
-  // rejection, or to start over, as for a freed path). The first retry waits only for the next tick of the loop that
-  // retries the path; after that the wait starts at [base] and doubles with each rejection, and with each retry of a
-  // static path or reclaim that fails in transport (see staticRetryFailed and reclaimFailed), up to maxRetryBackoff.
-  // Retrying on every tick cost the proxy a round trip per rejected path per interval for as long as a conflict lasted;
-  // the price of pacing is that a cleared conflict is noticed up to the current wait later.
+  // rejection, or to start over, as for a freed path or after a reconnect). The first retry waits only for the next
+  // tick of the loop that retries the path; after that the wait starts at [base] and doubles with each rejection, and
+  // with each retry of a static path or reclaim that fails in transport (see staticRetryFailed and reclaimFailed), up
+  // to maxRetryBackoff. Retrying on every tick cost the proxy a round trip per rejected path per interval for as long
+  // as a conflict lasted; the price of pacing is that a cleared conflict is noticed up to the current wait later.
   private fun nextBackoff(
     prior: RetryBackoff?,
     base: Duration,
