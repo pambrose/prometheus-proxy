@@ -71,15 +71,20 @@ import io.prometheus.grpc.copy
 import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 import java.io.IOException
@@ -328,12 +333,12 @@ internal class AgentHttpService(
     return scrapedResults(ScrapedBody(out.toByteArray(), contentType, HttpStatusCode.OK.value), label, req, filter)
   }
 
-  // Calls [source] for [req], in a format [accept] allows, writing to [out], apart from the scrape: its timeout
-  // interrupts the call and stops waiting for it, so a source stuck in a call that ignores interrupts, such as a socket
-  // read, holds a thread of its own, but not the scrape, the agent's other scrapes, or its shutdown. Until every call
-  // so abandoned returns, the source isn't called again, so stuck calls don't pile up. What the source throws, short of
-  // a VirtualMachineError, fails only the scrape (see sourceFailure). Returns what the source returned, its content
-  // type, null from a source in Java that returns it, though the interface's type says it can't.
+  // Calls [source] for [req], in a format [accept] allows, writing to [out], apart from the scrape, so a source stuck
+  // in a call that ignores interrupts, such as a socket read, holds a thread of its own, but not the scrape, the
+  // agent's other scrapes, or its shutdown (see awaitSource). Until every such call returns, the source isn't called
+  // again, so stuck calls don't pile up. What the source throws, short of a VirtualMachineError, fails only the scrape
+  // (see sourceFailure). Returns what the source returned, its content type, null from a source in Java that returns
+  // it, though the interface's type says it can't.
   private suspend fun callSource(
     source: MetricsSource,
     req: ScrapeRequest,
@@ -352,18 +357,32 @@ internal class AgentHttpService(
           throw sourceFailure(e, cancelled = !isActive)
         }
       }
+    return awaitSource(source, call)
+  }
+
+  // What a [call] to [source] returns. One whose scrape times out, or is cancelled, is interrupted, and counts as stuck
+  // until it returns. At a timeout it has SOURCE_STOP_TIME to return first, since the next scrape may be waiting for
+  // its turn to read this source, and one that stops at the interrupt isn't stuck. One whose scrape is cancelled, as
+  // its connection ends, has none: no scrape of that connection waits behind it, and the connection's end, which waits
+  // for its scrapes, would come later.
+  private suspend fun awaitSource(
+    source: MetricsSource,
+    call: Deferred<String?>,
+  ): String? =
     try {
-      return call.await()
-    } finally {
-      // Abandoned, the scrape having timed out or been cancelled: interrupt the call, and wait no longer for it.
+      call.await()
+    } catch (e: CancellationException) {
+      call.cancel()
+      // NonCancellable, since the scrape's own coroutine has been cancelled, which would end the wait at once
+      if (e is TimeoutCancellationException)
+        withContext(NonCancellable) { withTimeoutOrNull(SOURCE_STOP_TIME) { call.join() } }
       // Counted before the handler is added, which runs at once for a call that has just completed.
       if (!call.isCompleted) {
         stuckSources.merge(source, 1) { stuck, added -> stuck + added }
         call.invokeOnCompletion { stuckSources.computeIfPresent(source) { _, calls -> (calls - 1).takeIf { it > 0 } } }
-        call.cancel()
       }
+      throw e
     }
-  }
 
   // The results of a fetch of [logUrl] that failed with [e], unless [e] must propagate.
   private fun failedResults(
@@ -791,6 +810,10 @@ internal class AgentHttpService(
 
     // Cap on each retry's backoff delay; the scrape timeout bounds the retries' total time (finding 28).
     private const val MAX_RETRY_DELAY_MS = 5000L
+
+    // How long a source whose scrape has timed out has to return, once interrupted, before it counts as stuck. As the
+    // Go agent's handlerStopTime.
+    private val SOURCE_STOP_TIME = 100.milliseconds
 
     // What the agent dashboard's Scrape now asks a target for: text, which the dashboard shows, as the proxy's does.
     private const val DASHBOARD_ACCEPT = "text/plain"

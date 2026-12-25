@@ -559,9 +559,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   own cancellation or interrupt included, one with no message, or a blank one, named by its class alone, and logged as a
   failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it
   writes from several threads at once; read by
-  the dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither
-  another path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when
-  overlapping scrapes gave up on two calls, which stick by the family each names, until both have; the service's
+  the dashboard's fetch, which counts nothing; a call that ends at the interrupt doesn't count as stuck, so a scrape
+  right after it is answered; one that ignores the interrupt times out on time, holds neither another path's source nor
+  the service's `close()`, and the source isn't called again until it returns, nor, when overlapping scrapes gave up on
+  two calls, which stick by the family each names, until both have; the service's
   `stuckSourceCount` counting such a source while its call is stuck, and not once it returns; and the docs site's
   worker, in Kotlin and in Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
