@@ -170,6 +170,12 @@ out. Its rules:
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one.
+- `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
+  `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes both, and the files in its
+  `testdata`, which both sides' tests read. It binds no port and serves only in-process handlers, which must stop with
+  their scrape's context, since a path whose handler outlasted a scrape is refused until it returns. Its `held` reply is
+  what the No Leaks scenario gates the Go agent's goroutines and heap on (`Slo.farmLeak`), which nothing does for a JVM
+  farm.
 - A failure that every connection can repeat is logged with `Agent.warn`, at DEBUG for 10 minutes after a warning of it,
   since an agent that can't connect, or is refused its paths, tries every 3 seconds.
 
@@ -682,7 +688,8 @@ The load harness, `LoadHarnessTest` in `src/test/kotlin/io/prometheus/load/`, ca
 `make load-tests` (`-PkotestTags=Load`, which builds `proxyJar` first) or the manual **Load Tests** workflow
 (`.github/workflows/load-tests.yml`), never in CI or `make all-tests`. It runs the shipped proxy JAR in a process of its
 own, every limit at its default, and agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each
-started with `embeddedAgent { }`, driven over their stdin (`FarmCommand`), and drives scrapes at the proxy open-loop,
+started with `embeddedAgent { }`, or with `LOAD_AGENT=go` Go programs of as many Go agents (`go/internal/loadfarm`),
+driven over their stdin (`FarmCommand`), and drives scrapes at the proxy open-loop,
 latency measured from each scrape's due time, through nine scenarios that each fail on the gates they break (`Slo`):
 the fleet ladder, the ceiling ramp, overload and recovery, a churn soak, the fleet's teardown, dense agents, payload
 sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their size. The

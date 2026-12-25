@@ -7,6 +7,8 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
+import io.prometheus.load.support.AgentKind
 import io.prometheus.load.support.Chart
 import io.prometheus.load.support.LoadProfile
 import io.prometheus.load.support.LoadReport
@@ -130,6 +132,25 @@ class LoadReportTest : StringSpec() {
           local.minute,
           local.second,
         )
+    }
+
+    "a Go agent's run should say so in its title, its directory, and what it ran on" {
+      val go = profile.copy(agent = AgentKind.GO, recordJfr = true)
+      LoadReport(profile = go, dir = tempdir(), environment = []).markdown() shouldContain
+        "# Load Report: smoke Profile, Go Agent\n"
+      LoadReport.newDir(File("root"), go).name shouldStartWith "smoke-go-"
+
+      val environment = LoadReport.environment(go).toMap()
+      environment.getValue("Agents") shouldStartWith "the Go agent, built with "
+      environment.getValue("Heaps") shouldContain "farms at Go's defaults (250 agents each)"
+      environment.getValue("Recordings") shouldNotContain "farm-N.jfr"
+    }
+
+    "a JVM agent's run should say so in what it ran on, with its farms' heap and recordings" {
+      val environment = LoadReport.environment(profile.copy(recordJfr = true)).toMap()
+      environment.getValue("Agents") shouldBe "the JVM agent"
+      environment.getValue("Heaps") shouldContain "farms 512m (250 agents each)"
+      environment.getValue("Recordings") shouldContain "farm-N.jfr"
     }
 
     "numbers should keep three significant figures or so" {

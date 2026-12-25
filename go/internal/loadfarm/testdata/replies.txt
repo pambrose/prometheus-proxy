@@ -1,0 +1,5 @@
+LOADFARM ok ready
+LOADFARM ok start
+LOADFARM ok cpu 2500000000
+LOADFARM ok held 12 3456
+LOADFARM err restart agent 9 isn't running

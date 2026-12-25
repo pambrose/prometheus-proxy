@@ -1,0 +1,8 @@
+start 10 5 20 100 4 source
+stop 3 1 2
+restart 7
+delay 1000
+cpu
+held
+stopall
+quit

@@ -15,6 +15,7 @@ import io.prometheus.load.support.Farm
 import io.prometheus.load.support.FarmCommand
 import io.prometheus.load.support.FarmTargets
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.PrintStream
 import java.net.URI
 import java.net.http.HttpClient
@@ -31,6 +32,11 @@ class AgentFarmTest : StringSpec() {
       FarmTargets.body(FarmTargets.filler(0), 0, 0) shouldStartWith "# TYPE load_sentinel gauge"
     }
 
+    "a target's body should be the one the Go farm's tests hold it to" {
+      FarmTargets.body(FarmTargets.filler(3), agent = 7, path = 2) shouldBe
+        File("go/internal/loadfarm/testdata/body.txt").readText()
+    }
+
     "names and paths should be unique to each agent's path" {
       FarmTargets.agentName(12) shouldBe "load-agent-12"
       FarmTargets.pathName(1, 23) shouldBe "load_a1_p23"
@@ -40,8 +46,8 @@ class AgentFarmTest : StringSpec() {
 
     "a farm should say it's ready, then answer every command it's sent until its input ends" {
       Farm(LOAD_FARM_TEST_PORT, "127.0.0.1:1").use { farm ->
-        val replies = serve(farm, "delay 0", "", "cpu", "stop 5", "restart 5", "launch", "stopall")
-        replies.size shouldBe 7
+        val replies = serve(farm, "delay 0", "", "cpu", "stop 5", "restart 5", "launch", "held", "stopall")
+        replies.size shouldBe 8
         replies[0] shouldBe FarmCommand.ok(FarmCommand.READY)
         replies[1] shouldBe FarmCommand.ok("delay")
         replies[2] shouldStartWith "${FarmCommand.REPLY_PREFIX}ok cpu "
@@ -53,7 +59,9 @@ class AgentFarmTest : StringSpec() {
             "IllegalStateException: 1 of 1 failed; first: IllegalArgumentException: agent 5 isn't running",
           )
         replies[5] shouldBe FarmCommand.err("launch", "IllegalArgumentException: unknown command: launch")
-        replies[6] shouldBe FarmCommand.ok("stopall")
+        replies[6] shouldStartWith "${FarmCommand.REPLY_PREFIX}err held "
+        replies[6] shouldContain "only a Go farm"
+        replies[7] shouldBe FarmCommand.ok("stopall")
       }
     }
 

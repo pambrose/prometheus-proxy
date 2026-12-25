@@ -20,6 +20,9 @@ import (
 // The most a handler may write, which is what a proxy at its defaults takes.
 const maxBodySize = 10 * 1024 * 1024
 
+// How long a handler whose scrape has timed out may take to return before its path counts as stuck.
+const handlerStopTime = 100 * time.Millisecond
+
 // What the proxy shows as a path's target, as it does for the JVM agent's in-process metrics.
 const inProcess = "in-process"
 
@@ -127,7 +130,8 @@ func handlerRequest(
 	return r.WithContext(ctx)
 }
 
-// call has the path's handler answer r on w, and returns once it has or, leaving it behind, once r's context is done.
+// call has the path's handler answer r on w, and returns once it has or, leaving it behind, once r's context is done,
+// and a timed-out handler has had handlerStopTime to return.
 func (p *servedPath) call(w http.ResponseWriter, r *http.Request, log *slog.Logger) error {
 	if err := r.Context().Err(); err != nil {
 		return err
@@ -152,13 +156,27 @@ func (p *servedPath) call(w http.ResponseWriter, r *http.Request, log *slog.Logg
 	case err := <-ended:
 		return err
 	case <-r.Context().Done():
-		p.stuck.Add(1)
-		go func() {
-			<-ended
-			p.stuck.Add(-1)
-		}()
+		p.leave(ended, r.Context().Err())
 		return r.Context().Err()
 	}
+}
+
+// leave stops waiting for a call to the handler, its scrape over for cause, and counts it as stuck until it has ended.
+// One whose scrape timed out gets handlerStopTime first, since the next scrape waiting may be of this path, and a
+// handler that stops as its scrape does isn't stuck. At the connection's end nothing waits.
+func (p *servedPath) leave(ended <-chan error, cause error) {
+	if errors.Is(cause, context.DeadlineExceeded) {
+		select {
+		case <-ended:
+			return
+		case <-time.After(handlerStopTime):
+		}
+	}
+	p.stuck.Add(1)
+	go func() {
+		<-ended
+		p.stuck.Add(-1)
+	}()
 }
 
 // answerWriter is the http.ResponseWriter that keeps a handler's answer to a scrape.

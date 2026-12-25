@@ -1,0 +1,6 @@
+# TYPE load_filler gauge
+load_filler{s="0"} 0
+load_filler{s="1"} 1
+load_filler{s="2"} 2
+# TYPE load_sentinel gauge
+load_sentinel{agent="7",path="2"} 1

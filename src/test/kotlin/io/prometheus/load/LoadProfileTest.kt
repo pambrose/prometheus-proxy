@@ -13,6 +13,7 @@ import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.common.testConfigVals
+import io.prometheus.load.support.AgentKind
 import io.prometheus.load.support.LoadProfile
 import io.prometheus.load.support.TargetMode
 import java.util.concurrent.TimeUnit
@@ -81,6 +82,44 @@ class LoadProfileTest : StringSpec() {
       LoadProfile.fromEnvironment { null }.fleetTargets shouldBe TargetMode.SOURCE
       LoadProfile.fromEnvironment { if (it == "LOAD_TARGETS") "source" else null }.fleetTargets shouldBe
         TargetMode.SOURCE
+    }
+
+    "the farms should run the JVM agent unless LOAD_AGENT says go" {
+      fun agent(value: String?) = LoadProfile.fromEnvironment { key -> value.takeIf { key == "LOAD_AGENT" } }.agent
+
+      agent(null) shouldBe AgentKind.JVM
+      agent("jvm") shouldBe AgentKind.JVM
+      agent("go") shouldBe AgentKind.GO
+    }
+
+    // The Makefile builds the Go farm only for exactly go, so another spelling would run whatever was built before.
+    "LOAD_AGENT should take no other spelling" {
+      ["Go", " go", "rust", ""].forEach { value ->
+        shouldThrow<IllegalArgumentException> {
+          LoadProfile.fromEnvironment { key -> value.takeIf { key == "LOAD_AGENT" } }
+        }.message shouldContain "LOAD_AGENT must be jvm or go"
+      }
+    }
+
+    "a Go run should refuse the settings that only a JVM farm has, and serve every path from an in-process source" {
+      fun goRun(vararg settings: Pair<String, String>) =
+        LoadProfile.fromEnvironment((mapOf("LOAD_AGENT" to "go") + settings)::get)
+
+      ["LOAD_TARGETS" to "http", "LOAD_FARM_HEAP" to "1g"].forEach { setting ->
+        val message = shouldThrow<IllegalArgumentException> { goRun(setting) }.message
+        message shouldContain setting.first
+        message shouldContain "LOAD_AGENT=go"
+      }
+      val go = goRun("LOAD_TARGETS" to "source")
+      TargetMode.entries.forEach { go.servedAs(it) shouldBe TargetMode.SOURCE }
+      val jvm = LoadProfile.fromEnvironment { null }
+      TargetMode.entries.forEach { jvm.servedAs(it) shouldBe it }
+    }
+
+    "make load-tests should build the Go farm for LOAD_AGENT=go, and only then" {
+      make(["-p", "-n", CHECK_TARGET, "LOAD_AGENT=go"]).output.lines() shouldContain
+        "load-tests: $CHECK_TARGET _load-farm"
+      make(["-p", "-n", CHECK_TARGET, "LOAD_AGENT=jvm"]).output.lines() shouldContain "load-tests: $CHECK_TARGET"
     }
 
     "a malformed LOAD variable should fail, naming it" {

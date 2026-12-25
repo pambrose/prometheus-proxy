@@ -27,7 +27,7 @@ data class SloLimits(
  * every agent shares the kernel's ports, macOS runs out at a few hundred scrapes a second, though each agent in
  * production, on a host of its own, wouldn't. So those agents serve in-process sources by default, an embedded agent's
  * `source(path, …)`, which take the same path through the agent but for its HTTP client: the filter, gzip, chunking,
- * and gRPC. The payload and concurrency scenarios always scrape HTTP targets, at rates one machine sustains.
+ * and gRPC. A JVM run's payload and concurrency scenarios always scrape HTTP targets, at rates one machine sustains.
  */
 enum class TargetMode(
   val description: String,
@@ -41,6 +41,26 @@ enum class TargetMode(
 
   companion object {
     fun of(word: String): TargetMode? = entries.firstOrNull { it.word == word.trim().lowercase() }
+  }
+}
+
+/**
+ * The agent the farms run, as `LOAD_AGENT` names it: the JVM's, in [AgentFarm]s, or the Go one, in the farms
+ * `go/internal/loadfarm` makes, which serve every path from an in-process source ([LoadProfile.servedAs]), since that
+ * agent scrapes no URL.
+ */
+enum class AgentKind(
+  val description: String,
+) {
+  JVM("the JVM agent"),
+  GO("the Go agent"),
+  ;
+
+  val word: String get() = name.lowercase()
+
+  companion object {
+    /** The agent [word] names, spelled exactly so: the Makefile builds the Go farm for `go` and nothing else. */
+    fun of(word: String): AgentKind? = entries.firstOrNull { it.word == word }
   }
 }
 
@@ -79,7 +99,8 @@ data class LoadProfile(
   val farmHeap: String,
   val agentsPerFarm: Int = DEFAULT_AGENTS_PER_FARM,
   val fleetTargets: TargetMode = TargetMode.SOURCE,
-  // LOAD_JFR: the proxy and the farms record themselves with Java Flight Recorder, in the report's directory.
+  val agent: AgentKind = AgentKind.JVM,
+  // LOAD_JFR: the proxy and any JVM farms record themselves with Java Flight Recorder, in the report's directory.
   val recordJfr: Boolean = false,
   val slo: SloLimits,
   val payloadSlo: SloLimits,
@@ -91,6 +112,9 @@ data class LoadProfile(
   val maxHeapBytesPerDensePath: Double,
 ) {
   val maxFleetPaths: Int get() = fleetAgents.max() * fleetPathsPerAgent
+
+  /** How this run's agents serve paths a scenario wants served as [targets]: a Go agent has only in-process sources. */
+  fun servedAs(targets: TargetMode): TargetMode = if (agent == AgentKind.GO) TargetMode.SOURCE else targets
 
   /** Every path scraped once per [interval]. */
   fun prometheusRate(paths: Int): Double = paths / interval.toDouble(DurationUnit.SECONDS)
@@ -130,9 +154,9 @@ data class LoadProfile(
     const val CHURN_FRACTION = 0.05
     val MAX_CHURN_RECOVERY = 10.seconds
 
-    // Agent concurrency: one agent whose HTTP targets answer after CONCURRENCY_DELAY, at each maxConcurrentClients. The
-    // delay keeps the most it scrapes, 160 a second, within what one machine's ports sustain (TargetMode), and the
-    // agent's own time per scrape a small part of each.
+    // Agent concurrency: one agent whose targets answer after CONCURRENCY_DELAY, running each of CONCURRENCY_LEVELS
+    // scrapes at once. The delay keeps the most it scrapes, 160 a second, within what one machine's ports sustain
+    // (TargetMode), and the agent's own time per scrape a small part of each.
     val CONCURRENCY_LEVELS: List<Int> = [1, 4, 16]
     val CONCURRENCY_DELAY = 100.milliseconds
     const val CONCURRENCY_PATHS = 32
@@ -153,6 +177,11 @@ data class LoadProfile(
     const val LEAK_ROUNDS = 4
     val LEAK_SCRAPE = 5.seconds
     const val LEAK_HEAP_GROWTH_BYTES = 4 * BYTES_PER_MIB
+
+    // The Go agents' farms may gain as much heap between those rounds, and may end them with this many more goroutines
+    // than they launched with: fewer than the agents the rounds start and stop, so one left behind by each agent shows
+    // at every profile.
+    const val LEAK_GOROUTINE_GROWTH = 10
     const val THREAD_SLACK = 20
     val THREAD_SETTLE = 90.seconds
 
@@ -277,8 +306,9 @@ data class LoadProfile(
     /**
      * The profile `LOAD_PROFILE` names (small by default), with the overrides the other `LOAD_*` variables set:
      * `LOAD_PROXY_HEAP` and `LOAD_FARM_HEAP` (a JVM `-Xmx` value), `LOAD_AGENTS_PER_FARM`, `LOAD_DURATION_SCALE`, which
-     * stretches or shrinks every step, `LOAD_P99_MS`, the p99 bound of the steady steps, and `LOAD_TARGETS` (`source`
-     * or `http`), how the fleet's and dense agents' paths are served.
+     * stretches or shrinks every step, `LOAD_P99_MS`, the p99 bound of the steady steps, `LOAD_TARGETS` (`source` or
+     * `http`), how the fleet's and dense agents' paths are served, and `LOAD_AGENT` (`jvm` or `go`), the agent the
+     * farms run. A Go farm has no `-Xmx` and scrapes no URL, so a Go run refuses the settings that say otherwise.
      */
     fun fromEnvironment(env: (String) -> String? = System::getenv): LoadProfile {
       val name = env("LOAD_PROFILE")?.trim()?.lowercase()?.ifEmpty { null } ?: DEFAULT_PROFILE
@@ -295,6 +325,15 @@ data class LoadProfile(
       }
       env("LOAD_TARGETS")?.let { profile = profile.copy(fleetTargets = targetMode(it)) }
       env("LOAD_JFR")?.let { profile = profile.copy(recordJfr = flag("LOAD_JFR", it)) }
+      env("LOAD_AGENT")?.let { profile = profile.copy(agent = agentKind(it)) }
+      if (profile.agent == AgentKind.GO) {
+        require(profile.fleetTargets == TargetMode.SOURCE) {
+          "LOAD_TARGETS=http doesn't go with LOAD_AGENT=go: a Go agent serves only in-process sources"
+        }
+        require(env("LOAD_FARM_HEAP") == null) {
+          "LOAD_FARM_HEAP doesn't go with LOAD_AGENT=go: it's a JVM's -Xmx, which a Go farm doesn't have"
+        }
+      }
       require(profile.farmsNeeded <= MAX_FARMS) {
         "Profile ${profile.name} needs ${profile.farmsNeeded} farms at ${profile.agentsPerFarm} agents each, " +
           "past the $MAX_FARMS target ports TestPorts reserves; raise LOAD_AGENTS_PER_FARM"
@@ -304,6 +343,9 @@ data class LoadProfile(
 
     private fun targetMode(value: String): TargetMode =
       requireNotNull(TargetMode.of(value)) { "LOAD_TARGETS must be source or http: $value" }
+
+    private fun agentKind(value: String): AgentKind =
+      requireNotNull(AgentKind.of(value)) { "LOAD_AGENT must be jvm or go: $value" }
 
     private fun flag(
       name: String,

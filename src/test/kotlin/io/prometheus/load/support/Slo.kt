@@ -166,7 +166,7 @@ object Slo {
       throughputByLevel.forEach { (level, throughput) ->
         val ideal = level * 1_000.0 / delayMs
         if (throughput < minEfficiency * ideal)
-          add("maxConcurrentClients $level: ${rate(throughput)} < ${pct(minEfficiency)} of its ideal ${rate(ideal)}")
+          add("$level at once: ${rate(throughput)} < ${pct(minEfficiency)} of its ideal ${rate(ideal)}")
       }
       // A map's keys are distinct, so two entries are two levels.
       val lowest = throughputByLevel.minByOrNull { it.key }?.takeIf { throughputByLevel.size >= 2 && it.value > 0 }
@@ -175,7 +175,7 @@ object Slo {
         val speedup = highest.value / lowest.value
         if (speedup < minSpeedup)
           add(
-            "maxConcurrentClients ${highest.key} ran ${"%.1f".format(speedup)}x the throughput of ${lowest.key}, " +
+            "${highest.key} at once ran ${"%.1f".format(speedup)}x the throughput of ${lowest.key}, " +
               "under ${minSpeedup}x",
           )
       }
@@ -208,6 +208,36 @@ object Slo {
       ]
     else
       []
+  }
+
+  /**
+   * What a run of Go agents left behind in the farms, read as each round ended and its agents had stopped. The last
+   * round may leave at most [LoadProfile.LEAK_GOROUTINE_GROWTH] more goroutines than the [goroutinesAtStart] the farms
+   * had as they launched, so one that any scenario's agents left counts, not only the rounds', and at most
+   * [LoadProfile.LEAK_HEAP_GROWTH_BYTES] more heap after a GC than the first, which has the farm's own bodies in it.
+   */
+  fun farmLeak(
+    goroutinesAtStart: Int,
+    heldByRound: List<Held>,
+  ): List<String> {
+    val rounds = heldByRound.size
+    if (rounds < 2) return ["the farms after each round: fewer than two rounds measured, so no growth to judge"]
+    val goroutines = heldByRound.last().goroutines - goroutinesAtStart
+    val heap = heldByRound.last().heapBytes - heldByRound.first().heapBytes
+    return buildList {
+      if (goroutines > LoadProfile.LEAK_GOROUTINE_GROWTH)
+        add(
+          "the farms' goroutines grew by $goroutines from the $goroutinesAtStart they started with, past " +
+            "${LoadProfile.LEAK_GOROUTINE_GROWTH}, with every agent stopped: after each round, " +
+            heldByRound.joinToString(", ") { "${it.goroutines}" },
+        )
+      if (heap > LoadProfile.LEAK_HEAP_GROWTH_BYTES)
+        add(
+          "the farms' heap after a GC grew ${bytes(heap.toDouble())} over $rounds rounds of the same agents, past " +
+            "${bytes(LoadProfile.LEAK_HEAP_GROWTH_BYTES.toDouble())}: " +
+            heldByRound.joinToString(", ") { bytes(it.heapBytes.toDouble()) },
+        )
+    }
   }
 
   /**

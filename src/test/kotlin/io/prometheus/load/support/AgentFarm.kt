@@ -164,6 +164,10 @@ internal class Farm(
         return "${ChildJvm.ownCpu().inWholeNanoseconds}"
       }
 
+      FarmCommand.Held -> {
+        throw UnsupportedOperationException("only a Go farm says what it holds")
+      }
+
       FarmCommand.StopAll, FarmCommand.Quit -> {
         stopAll()
       }

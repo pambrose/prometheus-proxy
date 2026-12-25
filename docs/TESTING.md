@@ -55,8 +55,9 @@ properties; `config/config.conf`; the publishing-release skill
 pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
-and test, both subprojects' and the Go agent's (`go`, with its `README.md` and `go.mod`) included, and of the docs site's
-snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
+and test, both subprojects' and the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`) included, and of
+the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
+specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
@@ -93,7 +94,8 @@ make lean-checks      # Check the Lean proofs in specs/lean (needs elan; not run
 make container-tests  # Full Testcontainers end-to-end suite (needs Docker)
 make scaling-tests    # Parameter-driven scaling container test only (needs Docker)
 make load-tests       # The load harness, which proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|
-                      #   large; see Load Tests below; not run by CI or `make all-tests`)
+                      #   large; LOAD_AGENT=go for the Go agent, which needs Go; see Load Tests below; not run by
+                      #   CI or `make all-tests`)
 make all-tests        # Full suite: `make tests` + `make lincheck-tests` + `make container-tests` +
                       #   `make tla-checks-full` + `make lean-checks` (container-tests already includes
                       #   ContainersScalingTest's default table)
@@ -2518,6 +2520,7 @@ make load-tests                                  # The small profile, the defaul
 make load-tests LOAD_PROFILE=smoke               # Every scenario in miniature (about 5 minutes)
 make load-tests LOAD_PROFILE=large               # Up to 1,000 agents and 99,000 paths (about 30 minutes)
 make load-tests LOAD_PROFILE=smoke LOAD_P99_MS=1 # A bound no run can meet, to see a gate fail
+make load-tests LOAD_AGENT=go                    # The small profile, with the Go agent (go/); needs Go
 ```
 
 A `LOAD_` variable on its command line that the harness doesn't read, a misspelling or the `Makefile`'s own
@@ -2541,6 +2544,15 @@ step. A step whose driver fell behind, sending late or not at all, fails as driv
 not the proxy, set the pace, and how long its own garbage collector paused it during the step (`driverGcPauseSeconds`
 in `results.json`), to tell a paused driver from one the machine starved.
 
+`LOAD_AGENT=go` has the farms run the Go agent instead: `go/internal/loadfarm`, a Go program that takes the same
+commands and runs as many agents, which `make load-tests` builds first. The proxy, the driver, the scenarios, and the
+gates are the same, and so is each agent's number of scrapes at once, one for the fleet, where a Go program's agent runs
+four unless told otherwise, so the two agents' reports compare. The Go agent scrapes no URL, so its farm has no target
+server and serves every path in-process, the payload and concurrency scenarios' too. A Go run refuses
+`LOAD_TARGETS=http` and `LOAD_FARM_HEAP`, a JVM's `-Xmx`; `LOAD_JFR` records only its proxy and driver; and its report
+is in `<profile>-go-<time>/`. It has one gate more, on what the agents leave behind in the program that runs them (No
+Leaks). The manual workflow runs the JVM agent alone.
+
 The harness reads the proxy's gauges, its heap, threads, and CPU from its metrics port through the `name[]` filter of
 the Prometheus client's servlet, only the families it needs (`ProxyProcess.metricsUri`): the whole page holds series
 for each path, and at the large profile's 99,000 paths, fetched and parsed whole every quarter second while the fleet
@@ -2553,21 +2565,21 @@ filter, gzip, chunking, and gRPC. The agent's HTTP client (Ktor's CIO, without p
 scrape and closes it first, which holds the local port in TIME_WAIT, and on one machine, where every agent shares the
 kernel's ports, they run out at a few hundred scrapes a second on macOS (16,384 ports, held 30 seconds each), though
 each agent in production, on a host of its own, wouldn't. Linux reuses a loopback TIME_WAIT port (`tcp_tw_reuse=2`), so
-`LOAD_TARGETS=http` holds there. The payload and agent concurrency scenarios always scrape HTTP targets, at rates one
-machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which keeps its connections open, as
-Prometheus does.
+`LOAD_TARGETS=http` holds there. A JVM run's payload and agent concurrency scenarios always scrape HTTP
+targets, at rates one machine sustains. The driver and the probes of the proxy use the JDK's HTTP client, which keeps
+its connections open, as Prometheus does.
 
 | # | Scenario | What it does | Its gates |
 |---|----------|--------------|-----------|
 | 1 | Fleet Ladder | Adds agents in place, step by step; at each, once the proxy shows every agent and path registered, scrapes every path at the Prometheus rate | Each step: 99.9% good scrapes, the p99 bound, 97% of the offered rate achieved, not driver-bound. p50 at the largest step at most 3x the smallest's (or under 20 ms). The proxy's heap after a GC per agent, a least-squares slope across the steps, within the profile's budget |
 | 2 | Ceiling Ramp | On the whole fleet, multiplies the rate by 1.5 a step until a step breaks a gate | The knee, the last rate that passed, at least the profile's headroom (3x for all but large's 1.5x) over the Prometheus rate. The report says whether the proxy, the driver, or the machine was the limit |
-| 3 | Overload and Recovery | Slows the targets to a second and offers 2,000 scrapes a second, twice the 1,000 the proxy holds in flight, and far more than the fleet, each agent scraping one at a time (the default `maxConcurrentClients`), serves, so the proxy holds its limit throughout; then steps back to the Prometheus rate | The proxy stays up, its `/ping` answers within a second throughout, it refuses what it can't take with 503s, and every other failure is a 504, a 408, or the scrape's own timeout, never a 500, a reset, or a wrong body; a step at the Prometheus rate passes within 30 seconds |
+| 3 | Overload and Recovery | Slows the targets to a second and offers 2,000 scrapes a second, twice the 1,000 the proxy holds in flight, and far more than the fleet, each agent scraping one at a time, serves, so the proxy holds its limit throughout; then steps back to the Prometheus rate | The proxy stays up, its `/ping` answers within a second throughout, it refuses what it can't take with 503s, and every other failure is a 504, a 408, or the scrape's own timeout, never a 500, a reset, or a wrong body; a step at the Prometheus rate passes within 30 seconds |
 | 4 | Churn Soak | Scrapes the fleet at the Prometheus rate for the soak while 5% of its agents restart every 10 seconds | The scrapes of agents not restarting at that moment keep the step's gates; each restarted agent serves every path again within 10 seconds: its last path, which it registers last, then its first and middle |
 | 5 | Fleet Teardown | Stops every agent | The proxy's agent, path, scrape, and chunk maps empty within 30 seconds |
 | 6 | Dense Agents | A few agents of thousands of paths each, on one gRPC stream apiece, added step by step | The fleet's step gates, and the proxy's heap per path within its budget |
 | 7 | Payload Sizes | Scrapes of 1,000 to 100,000 series, gzipped and chunked past 32 KB | The step gates, at a looser p99 |
-| 8 | Agent Concurrency | One agent whose targets answer in 100 ms, at `maxConcurrentClients` 1, 4, and 16, as fast as it answers | Each level's throughput at least 70% of its ideal (level / 100 ms), and 16 at least 8x 1's |
-| 9 | No Leaks | Starts the whole fleet, scrapes it for 5 seconds at the Prometheus rate, and stops it, four times over, reading the proxy's heap after a GC each time its agents have gone | Each round's scrapes 99.9% good, the maps empty, the heap at most 4 MiB larger after the last round than after the first, and the threads near their baseline: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together |
+| 8 | Agent Concurrency | One agent whose targets answer in 100 ms, running 1, 4, and 16 scrapes at once (`maxConcurrentClients`, or the Go agent's `MaxConcurrentScrapes`), as fast as it answers | Each level's throughput at least 70% of its ideal (level / 100 ms), and 16 at least 8x 1's |
+| 9 | No Leaks | Starts the whole fleet, scrapes it for 5 seconds at the Prometheus rate, and stops it, four times over, reading the proxy's heap after a GC each time its agents have gone | Each round's scrapes 99.9% good, the maps empty, the heap at most 4 MiB larger after the last round than after the first, and the threads near their baseline: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together. With the Go agent, the farms' goroutines, their agents stopped, at most 10 more after the last round than as the farms launched, so one left by any scenario's agents counts, and their heap after a GC at most 4 MiB larger after the last round than after the first |
 
 The overload's timeouts are the proxy's design: it waits for an agent up to `proxy.internal.scrapeRequestTimeoutSecs`
 (90 seconds), not the scrape's timeout header, which it passes to the agent for the target's fetch, so an admitted
@@ -2736,18 +2748,74 @@ it grew 2.3 MiB a round, 2.4 KiB an agent. Only large starts enough agents to sh
 grow the heap 3.5 MiB over the rounds, and small's 100 would grow it 0.7, within the 4 allowed. A tighter bound for the
 smaller profiles could fail on noise: 10 agents grew it 1.0 and 1.2 MiB in two clean smoke runs.
 
+#### Measured with the Go Agent
+
+Measured on December 24, 2026, on the Mac of Measured on macOS, with the Go agent (`LOAD_AGENT=go`, Go 1.27.5): the four
+profiles, at one version of the agent and the harness, every gate passing. An IDE was open, and work outside the run
+kept 1 to 4 cores busy.
+
+| | smoke | small | medium | large |
+|---|---|---|---|---|
+| Run time | 4.8 min | 14 min | 21 min | 30 min |
+| Fleet, largest step | 10 agents, 50 paths at 50/s: p50 6.7 ms, p99 10.6 ms | 100 agents, 1,000 paths at 66.7/s: p50 4.1 ms, p99 6.0 ms | 500 agents, 10,000 paths at 667/s: p50 1.1 ms, p99 3.5 ms | 1,000 agents, 99,000 paths at 1,650/s: p50 0.6 ms, p99 1.0 ms |
+| Proxy heap per fleet agent | 197 KiB (5 paths) | 81 KiB (10 paths), r² 0.99 | 117 KiB (20 paths), r² 1.00 | 458 KiB (99 paths), r² 1.00 |
+| Ceiling | past 225/s, 4.5x the fleet's rate, every step passing | 5,126/s, 77x; 7,689/s broke it, 16.8 of 18 cores busy, 2.7 with other work | 5,063/s, 7.6x; 7,594/s broke it, 16.9 of 18 cores busy, 4.1 with other work | 5,569/s, 3.4x; 8,353/s broke it, 17.1 of 18 cores busy, 1.6 with other work |
+| Cores at the ceiling: proxy, agents, driver | not reached | 11.2, 1.1, 2.1 | 10.9, 1.2, 1.8 | 10.8, 1.3, 3.0 |
+| Overload | 93.3% shed with 503s, recovered at 5 s | 92.4% shed with 503s, recovered at once | 80.3% shed with 503s, recovered at once | 69.3% shed with 503s, recovered at once |
+| Churn | 1 restart, serving again within 0.12 s | 55 restarts, each serving again within 0.12 s | 725 restarts, each serving again within 0.17 s | 2,950 restarts, each serving again within 0.52 s; the other agents' p99 33 ms |
+| Dense agents, largest step | 2 agents, 400 paths at 400/s: p99 3.1 ms; 5.8 KiB a path | 5 agents, 10,000 paths at 667/s: p99 4.2 ms; 4.3 KiB a path | 10 agents, 50,000 paths at 3,333/s: p99 3.7 ms; 4.4 KiB a path | 10 agents, 99,000 paths at 1,650/s: p99 2.8 ms; 4.3 KiB a path |
+| Payloads, largest | 262 KiB a scrape, 50 KiB gzipped: p99 24 ms | 1.4 MiB a scrape, 249 KiB gzipped, 27 MiB/s unzipped: p99 26 ms | 2.7 MiB a scrape, 496 KiB gzipped, 55 MiB/s unzipped: p99 41 ms | 2.7 MiB a scrape, 496 KiB gzipped, 55 MiB/s unzipped: p99 40 ms |
+| Agent concurrency (ideal 10, 40, 160/s) | 10.6, 41, 162/s | 10.1, 40.0, 160/s | 10.0, 39.6, 158/s | 9.9, 39.5, 158/s |
+| No leaks, the proxy | heap 29 MiB after a GC, from 13 | heap 31 MiB after a GC, from 13 | heap 36 MiB after a GC, from 13 | heap 41 MiB after a GC, from 13 |
+| No leaks, the farms after every round | goroutines 1, as at launch; heap 1.4 MiB | goroutines 1, as at launch; heap 3.8 MiB | goroutines 2, as at launch; heap 9.5 MiB | goroutines 4, as at launch; heap 15.5 MiB |
+
+A farm holds one goroutine with no agent running, so large's four farms hold four. Their heap is the bodies they serve
+and what Go's runtime keeps, and stayed within 0.1 MiB from round to round at every profile.
+
+Medium was run with each agent, one after the other, on that day:
+
+| | Go agent | JVM agent |
+|---|---|---|
+| Fleet, 500 agents, 10,000 paths at 667/s: p50, p99 | 1.1 ms, 3.5 ms | 1.3 ms, 4.1 ms |
+| Its cores: proxy, agents | 1.4, 0.18 | 0.9, 0.85 |
+| Registering the last 300 agents | 0.3 s | 3.1 s |
+| Ceiling | 5,063/s | 5,063/s |
+| At the ceiling: p99 (the bound is 250 ms) | 3.3 ms | 248 ms |
+| At the ceiling, cores: proxy, agents | 10.9, 1.2 | 6.4, 6.6 |
+| Churn: slowest recovery, the other agents' p99 | 0.17 s, 5.1 ms | 0.16 s, 6.3 ms |
+| Dense agents, 50,000 paths at 3,333/s: p99, the agents' cores | 3.7 ms, 0.7 | 9.3 ms, 4.3 |
+
+So the Go agents took about a fifth of the CPU the JVM's did. Both kinds share the machine with the proxy and the
+driver, and it set both ceilings, so what the agents don't use, the proxy can: the rows at the ceiling say more about
+that than about how fast either agent is. In production an agent runs on a host of its own, at a rate where either
+kind's CPU is next to nothing.
+
+Three rows of the two agents' reports don't compare. A JVM run's payload and agent concurrency scenarios scrape HTTP
+targets, with a connection for each scrape, where the Go agent calls a handler. In the overload, the JVM farm's slow
+in-process sources each hold a thread, of the 64 `Dispatchers.IO` has in a JVM, so medium's two farms answer 128 scrapes
+a second between them, where the Go farms, whose handlers hold no thread, answered 389, and shed less.
+
+As three of large's no-leaks rounds started, 32, 38, and 11 of the 1,000 agents connecting at once had their connections
+reset, as 47 of medium's 500 did in one, and each connected on a later try. That's macOS's queue of connections not yet
+accepted, 128 for each listener (`kern.ipc.somaxconn`): a Go listener with no agent or proxy behind it resets
+connections the same way at 500 at once, and none at 100. Medium's JVM agents, which take longer to start, had
+none.
+
 #### Load Harness Support (`load/support/`)
 
 - **LoadRun** — one run: the proxy process, the farms, launched as agents need them, the driver, and the report; it
   starts and stops agents in blocks, waits for the proxy to show them registered, and measures steps
 - **Scenarios** — the nine scenarios in order (`SCENARIOS`), each with its name in the report, the claim that names its
   test, and what runs it, a `LoadRun` extension returning a `ScenarioResult`
-- **LoadProfile** — the profiles, their SLO bounds (`SloLimits`), the fleet's `TargetMode`, and the `LOAD_*` overrides
+- **LoadProfile** — the profiles, their SLO bounds (`SloLimits`), the fleet's `TargetMode`, the agent the farms run
+  (`AgentKind`), and the `LOAD_*` overrides
 - **ProxyProcess** — the proxy's process: its start, `/ping`, metrics, heap after a `jcmd` GC, threads by kind,
   and CPU
-- **FarmProcess** — the test JVM's side of a farm: its commands and replies, and its stop
-- **AgentFarm** — a farm's `main`: its agents, its target server, and its command loop (`Farm`, `FarmTargets`)
-- **FarmCommand** — the line protocol between the test JVM and a farm
+- **FarmProcess** — the test JVM's side of a farm: what launches it, for either agent, its commands and replies, and its
+  stop
+- **AgentFarm** — a JVM farm's `main`: its agents, its target server, and its command loop (`Farm`, `FarmTargets`). The
+  Go agent's is `go/internal/loadfarm`
+- **FarmCommand** — the line protocol between the test JVM and a farm, of either kind
 - **ChildJvm** — how the proxy and farms are launched (the test JVM's `java` and classpath, a Logback config at WARN
   to stderr) and waited for as they stop, `jcmd`, and the free-port check
 - **LoadDriver** — the open- and closed-loop drivers (`ArrivalSchedule`), which ask for gzip and unzip what they get
@@ -2764,17 +2832,19 @@ smaller profiles could fail on noise: 10 agents grew it 1.0 and 1.2 MiB in two c
 The support's own specs, untagged, run in `unitTest`, in seconds:
 
 - **LoadProfileTest** — the profiles fit the proxy's default path limits and the farms' ports, the `LOAD_*`
-  variables override them or fail naming themselves, the `Makefile`'s `LOAD_VARS` are the ones read, and
-  `make load-tests` refuses any other `LOAD_` variable on its command line
+  variables override them or fail naming themselves, the `Makefile`'s `LOAD_VARS` are the ones read,
+  `make load-tests` refuses any other `LOAD_` variable on its command line, and `LOAD_AGENT=go` builds the Go farm and
+  refuses a JVM farm's settings
 - **SloTest** — each gate passes what it should and fails, saying why, on each way it should
 - **StepStatsTest** — what a step counts, its percentiles in milliseconds, and its rates, from many coroutines at once
 - **ScalingFitTest** — the least-squares slope, intercept, and r², and no fit through fewer than two x values
-- **LoadReportTest** — the report's summary, step rows, failures, and charts, and `results.json`
-- **FarmCommandTest** — every command parses back from the line it renders, and a malformed one fails saying why
+- **LoadReportTest** — the report's summary, step rows, failures, and charts, `results.json`, and which agent it names
+- **FarmCommandTest** — every command parses back from the line it renders, a malformed one fails saying why, and the
+  commands and replies are those in the Go farm's `testdata`
 - **FarmProcessTest** — the test JVM's side of a farm against a MockK `Process` whose streams are a fake farm's pipes:
-  replies, log lines, refusals, timeouts, and stopping
+  replies, log lines, refusals, timeouts, and stopping; and what launches a farm of each kind
 - **AgentFarmTest** — a farm in the test JVM, with no proxy, on `LOAD_FARM_TEST_PORT`: its command loop and its target
-  server's bodies and delay
+  server's bodies, the same as the Go farm's, and delay
 - **LoadDriverTest** — the arrival schedule, and the open- and closed-loop drivers against a stub: what they count, the
   in-flight cap, the client's timeout, the headers each scrape carries, and gzipped and corrupt bodies. How late the
   open loop sends is checked everywhere but on GitHub (`GITHUB_ACTIONS`), whose shared runners can stall past the bound
@@ -2942,9 +3012,13 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   stop, whatever it's doing; the token reaching only the proxy; and what's logged, and how often
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
-  or answers with too much fails only its scrape
+  or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served
 - **result_test.go** — which form a body is sent in, and the chunks' counts and checksums
 - **pb_test.go** — that a program can link messages with the names of the proxy's proto's
+- **loadfarm/main_test.go** — the load harness's Go farm: the commands it takes, the replies it gives, and its scrapes'
+  bodies, against the files in its `testdata`, which `FarmCommandTest` and `AgentFarmTest` hold the harness's side to;
+  its agents started, stopped, and restarted; a handler that stops waiting once its scrape has timed out; and nothing
+  left running, agents or goroutines, once they've stopped or the farm's input has ended
 - **examples/docs/docs_test.go** — the code the docs show, in the examples' module, since it uses the Prometheus client:
   that each example's settings are ones the agent takes. `GoAgentDocsTest` checks the docs' copies of it
 
