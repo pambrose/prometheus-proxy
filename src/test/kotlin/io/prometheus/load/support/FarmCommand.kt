@@ -3,9 +3,11 @@
 package io.prometheus.load.support
 
 /**
- * The commands the test JVM sends an agent farm ([AgentFarm]) on its stdin, one a line: a [verb], then its [args]. The
- * farm answers each on its stdout with a line that starts with [REPLY_PREFIX], then `ok <verb>`, with the CPU time for
- * [Cpu], or `err <verb>` and why, so the reply can't be mistaken for anything else a library prints there.
+ * The commands the test JVM sends an agent farm ([AgentFarm], or the Go agent's, `go/internal/loadfarm`) on its stdin,
+ * one a line: a [verb], then its [args]. The farm answers each on its stdout with a line that starts with
+ * [REPLY_PREFIX], then `ok <verb>`, with what [Cpu] and [Held] ask for, or `err <verb>` and why, so the reply can't be
+ * mistaken for anything else a library prints there. The files in the Go farm's `testdata`, which FarmCommandTest and
+ * its own tests read, keep the two sides alike.
  */
 sealed class FarmCommand(
   val verb: String,
@@ -39,8 +41,11 @@ sealed class FarmCommand(
     val millis: Long,
   ) : FarmCommand(DELAY, [millis])
 
-  /** Asks for the CPU time the farm's JVM has used, in nanoseconds, which its reply carries. */
+  /** Asks for the CPU time the farm's process has used, in nanoseconds, which its reply carries. */
   data object Cpu : FarmCommand(CPU)
+
+  /** Asks for what a Go farm holds: its goroutines, then the bytes its heap holds after a GC. A JVM farm refuses it. */
+  data object Held : FarmCommand(HELD)
 
   /** Stops every agent. */
   data object StopAll : FarmCommand(STOP_ALL)
@@ -57,6 +62,7 @@ sealed class FarmCommand(
     private const val DELAY = "delay"
     private const val STOP_ALL = "stopall"
     private const val CPU = "cpu"
+    private const val HELD = "held"
     private const val QUIT = "quit"
     private const val START_ARGS = 6
 
@@ -91,6 +97,10 @@ sealed class FarmCommand(
 
         CPU -> {
           Cpu
+        }
+
+        HELD -> {
+          Held
         }
 
         QUIT -> {

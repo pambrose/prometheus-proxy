@@ -9,22 +9,29 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.load.support.FarmCommand
 import io.prometheus.load.support.TargetMode
+import java.io.File
 
 class FarmCommandTest : StringSpec() {
   init {
     "every command should parse back from the line it renders" {
-      val commands =
-        [
-          FarmCommand.Start(first = 10, count = 5, paths = 20, series = 100, concurrency = 4),
-          FarmCommand.Start(first = 0, count = 1, paths = 1, series = 0, concurrency = 1, TargetMode.SOURCE),
-          FarmCommand.Stop([3, 1, 2]),
-          FarmCommand.Restart([7]),
-          FarmCommand.Delay(1_000),
-          FarmCommand.Cpu,
-          FarmCommand.StopAll,
-          FarmCommand.Quit,
-        ]
-      commands.forEach { FarmCommand.parse(it.render()) shouldBe it }
+      (COMMANDS + FarmCommand.Start(0, 1, 1, 0, 1, TargetMode.HTTP)).forEach {
+        FarmCommand.parse(it.render()) shouldBe it
+      }
+    }
+
+    // The Go farm (go/internal/loadfarm) takes these commands too, and its own tests read the same files.
+    "the commands should be those the Go farm's tests parse" {
+      COMMANDS.map { it.render() } shouldBe File("$GO_FARM_TESTDATA/commands.txt").readLines()
+    }
+
+    "the replies should be those the Go farm writes" {
+      listOf(
+        FarmCommand.ok(FarmCommand.READY),
+        FarmCommand.ok("start"),
+        FarmCommand.ok("cpu", "2500000000"),
+        FarmCommand.ok("held", "12 3456"),
+        FarmCommand.err("restart", "agent 9\nisn't running"),
+      ) shouldBe File("$GO_FARM_TESTDATA/replies.txt").readLines()
     }
 
     "a start should name how its targets are served" {
@@ -59,5 +66,22 @@ class FarmCommandTest : StringSpec() {
         it shouldBe "${FarmCommand.REPLY_PREFIX}err stop agent 3 isn't running"
       }
     }
+  }
+
+  private companion object {
+    const val GO_FARM_TESTDATA = "go/internal/loadfarm/testdata"
+
+    // One of each command, as the Go farm is sent them.
+    val COMMANDS: List<FarmCommand> =
+      [
+        FarmCommand.Start(10, 5, 20, 100, 4, TargetMode.SOURCE),
+        FarmCommand.Stop([3, 1, 2]),
+        FarmCommand.Restart([7]),
+        FarmCommand.Delay(1_000),
+        FarmCommand.Cpu,
+        FarmCommand.Held,
+        FarmCommand.StopAll,
+        FarmCommand.Quit,
+      ]
   }
 }

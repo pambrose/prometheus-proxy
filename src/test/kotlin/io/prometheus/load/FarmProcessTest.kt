@@ -5,16 +5,24 @@ package io.prometheus.load
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.engine.spec.tempdir
 import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.prometheus.common.TestPorts.LOAD_TARGET_BASE_PORT
+import io.prometheus.load.support.AgentKind
+import io.prometheus.load.support.ChildJvm
 import io.prometheus.load.support.FarmCommand
+import io.prometheus.load.support.FarmFootprint
 import io.prometheus.load.support.FarmProcess
+import io.prometheus.load.support.LoadProfile
+import java.io.File
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -82,6 +90,21 @@ class FarmProcessTest : StringSpec() {
       }
     }
 
+    "held should read a Go farm's goroutines and heap" {
+      FakeFarm { line -> if (line == "held") [FarmCommand.ok("held", "12 3456")] else okTo(line) }.use { farm ->
+        farmProcess(farm).use { it.held() shouldBe FarmFootprint(goroutines = 12, heapBytes = 3_456) }
+      }
+    }
+
+    // A report can do without the CPU time, but a gate that skipped a farm it couldn't read would pass a leak.
+    "held should throw for a farm that doesn't say what it holds" {
+      [FarmCommand.err("held", "no"), FarmCommand.ok("held"), FarmCommand.ok("held", "12")].forEach { reply ->
+        FakeFarm { line -> if (line == "held") [reply] else okTo(line) }.use { farm ->
+          farmProcess(farm).use { process -> shouldThrow<IllegalStateException> { process.held() } }
+        }
+      }
+    }
+
     "close should have a running farm quit, and wait for it to exit" {
       FakeFarm(::okTo).use { farm ->
         val process = mockProcess(farm)
@@ -103,6 +126,32 @@ class FarmProcessTest : StringSpec() {
       }
     }
 
+    "a JVM farm should run with its heap, on a target port of its own, and record itself when told to" {
+      val command = command(smoke)
+      command shouldContain "-Xmx${smoke.farmHeap}"
+      command.takeLast(5) shouldBe
+        [
+          "-cp",
+          ChildJvm.classpath,
+          "io.prometheus.load.support.AgentFarm",
+          "${LOAD_TARGET_BASE_PORT + 2}",
+          "127.0.0.1:1",
+        ]
+      command.none { "StartFlightRecording" in it } shouldBe true
+      command(smoke.copy(recordJfr = true)).single { "StartFlightRecording" in it } shouldContain "farm-2.jfr"
+    }
+
+    "a Go farm should be given the proxy's endpoint alone, since it has no target server, heap, or recording" {
+      val farm = tempfile()
+      command(smoke.copy(agent = AgentKind.GO, recordJfr = true), farm) shouldBe [farm.path, "127.0.0.1:1"]
+    }
+
+    "a Go farm that hasn't been built should fail, saying what builds it" {
+      val missing = File(tempdir(), "loadfarm")
+      shouldThrow<IllegalArgumentException> { command(smoke.copy(agent = AgentKind.GO), missing) }.message shouldContain
+        "make load-tests LOAD_AGENT=go"
+    }
+
     "a farm that won't exit should be killed" {
       FakeFarm(::okTo).use { farm ->
         val process = mockProcess(farm)
@@ -113,9 +162,23 @@ class FarmProcessTest : StringSpec() {
     }
   }
 
+  private val smoke = LoadProfile.PROFILES.getValue("smoke")
+
+  private fun command(
+    profile: LoadProfile,
+    goFarm: File = tempfile(),
+  ) = FarmProcess.command(
+    index = 2,
+    profile = profile,
+    proxyEndpoint = "127.0.0.1:1",
+    reportDir = tempdir(),
+    logback = File("logback-load.xml"),
+    goFarm = goFarm,
+  )
+
   private fun farmProcess(
     farm: FakeFarm,
-    log: java.io.File = tempfile(),
+    log: File = tempfile(),
   ) = FarmProcess(0, mockProcess(farm), log)
 
   // A farm's process, its stdin and stdout the fake farm's pipes.

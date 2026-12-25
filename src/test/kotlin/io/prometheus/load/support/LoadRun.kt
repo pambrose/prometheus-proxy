@@ -54,6 +54,10 @@ class LoadRun(
   var baselineThreadGroups: Map<String, Int> = mapOf()
     private set
 
+  /** The goroutines the Go farms had together as each launched, before any agent of theirs; null for JVM farms. */
+  var baselineGoroutines: Int? = null
+    private set
+
   // Stops the children if the test JVM is stopped before afterSpec runs; a farm also exits once its stdin closes.
   private val shutdownHook = thread(start = false, name = "load-run-shutdown") { stopChildren() }
 
@@ -82,8 +86,9 @@ class LoadRun(
   }
 
   /**
-   * Starts [count] agents, each serving [paths] paths of [series] series as [targets], scraping [concurrency] at once,
-   * and returns their indexes. The farms are sent their blocks at once.
+   * Starts [count] agents, each serving [paths] paths of [series] series as [targets], or as the profile's agent can
+   * ([LoadProfile.servedAs]), scraping [concurrency] at once, and returns their indexes. The farms are sent their
+   * blocks at once.
    */
   suspend fun startAgents(
     count: Int,
@@ -108,7 +113,7 @@ class LoadRun(
     }
     atOnce(blocks.entries) { (farm, range) ->
       farm.send(
-        FarmCommand.Start(range.first, range.count(), paths, series, concurrency, targets),
+        FarmCommand.Start(range.first, range.count(), paths, series, concurrency, profile.servedAs(targets)),
         lifecycleTimeout(range.count()),
       )
     }
@@ -266,23 +271,21 @@ class LoadRun(
     return if (null in all) null else all.filterNotNull().fold(Duration.ZERO, Duration::plus)
   }
 
+  /** What the Go farms hold together; null for JVM farms, which don't say, as [baselineGoroutines] is. */
+  suspend fun farmsFootprint(): FarmFootprint? {
+    if (baselineGoroutines == null) return null
+    val each = atOnce(farms) { it.held() }
+    return FarmFootprint(each.sumOf { it.goroutines }, each.sumOf { it.heapBytes })
+  }
+
   // The next farm, launched when every farm running is full.
   private fun launchFarm(): FarmProcess {
     check(farms.size < LoadProfile.MAX_FARMS) {
       "more than ${LoadProfile.MAX_FARMS} farms needed; raise LOAD_AGENTS_PER_FARM"
     }
-    val index = farms.size
-    val farm =
-      FarmProcess.launch(
-        index,
-        LOAD_TARGET_BASE_PORT + index,
-        ProxyProcess.AGENT_ENDPOINT,
-        profile.farmHeap,
-        report.dir,
-        logback,
-        profile.recordJfr,
-      )
+    val farm = FarmProcess.launch(farms.size, profile, ProxyProcess.AGENT_ENDPOINT, report.dir, logback)
     farms += farm
+    if (profile.agent == AgentKind.GO) baselineGoroutines = (baselineGoroutines ?: 0) + farm.held().goroutines
     return farm
   }
 

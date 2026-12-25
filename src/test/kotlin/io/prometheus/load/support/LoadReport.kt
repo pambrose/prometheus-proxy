@@ -67,7 +67,7 @@ class LoadReport(
   fun markdown(): String =
     buildString {
       val failed = scenarios.count { !it.passed }
-      appendLine("# Load Report: ${profile.name} Profile")
+      appendLine("# Load Report: ${profile.name} Profile${if (profile.agent == AgentKind.GO) ", Go Agent" else ""}")
       appendLine()
       val notRun = planned - scenarios.map { it.name }.toSet()
       appendLine(
@@ -203,16 +203,15 @@ class LoadReport(
     const val RESULTS_FILE = "results.json"
     private const val BYTES_PER_GIB = 1024.0 * 1024 * 1024
 
-    /** `build/reports/load/<profile>-<time>`, under [root]. */
+    /** `build/reports/load/<profile>-<time>`, under [root], or `<profile>-go-<time>` for a Go agent's run. */
     fun newDir(
       root: File,
       profile: LoadProfile,
       now: Instant = Instant.now(),
-    ): File =
-      File(
-        root,
-        "${profile.name}-${DIR_TIME.withZone(ZoneId.systemDefault()).format(now)}",
-      )
+    ): File {
+      val go = if (profile.agent == AgentKind.GO) "-go" else ""
+      return File(root, "${profile.name}$go-${DIR_TIME.withZone(ZoneId.systemDefault()).format(now)}")
+    }
 
     fun num(value: Double): String =
       when {
@@ -225,16 +224,27 @@ class LoadReport(
     // A table cell's text, with what would end the cell or the row taken out.
     private fun cell(text: String) = text.replace("|", "\\|").replace("\n", " ")
 
-    /** What the run ran on, which its numbers only make sense beside. */
-    fun environment(profile: LoadProfile): List<Pair<String, String>> {
+    /**
+     * What the run ran on, which its numbers only make sense beside. [commit] and [goVersion] each run a program to
+     * find out, so a spec gives its own.
+     */
+    fun environment(
+      profile: LoadProfile,
+      commit: () -> String = ::checkoutCommit,
+      goVersion: () -> String = ::goFarmVersion,
+    ): List<Pair<String, String>> {
       val runtime = Runtime.getRuntime()
       val memory =
         (ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean)
           ?.totalMemorySize
           ?.let { "%.0f GiB".format(it / BYTES_PER_GIB) }
           ?: "unknown"
+      val go = profile.agent == AgentKind.GO
+      val farmHeap = if (go) "at Go's defaults" else profile.farmHeap
+      val recordings = if (go) "proxy.jfr and driver.jfr" else "proxy.jfr, farm-N.jfr, and driver.jfr"
       return listOfNotNull(
         "Profile" to "${profile.name}: each path every ${profile.interval}, steps of ${profile.stepDuration}",
+        "Agents" to profile.agent.description + (if (go) ", built with ${goVersion()}" else ""),
         "Targets" to "the fleet's and dense agents' paths are ${profile.fleetTargets.description} (LOAD_TARGETS)",
         "Commit" to commit(),
         "Machine" to
@@ -242,16 +252,20 @@ class LoadReport(
           "${System.getProperty("os.version")} ${System.getProperty("os.arch")}",
         "JVM" to "${System.getProperty("java.runtime.version")} (${System.getProperty("java.vendor")})",
         "Heaps" to
-          "proxy ${profile.proxyHeap}, farms ${profile.farmHeap} (${profile.agentsPerFarm} agents each), " +
+          "proxy ${profile.proxyHeap}, farms $farmHeap (${profile.agentsPerFarm} agents each), " +
           "driver ${runtime.maxMemory() / (1024 * 1024)}m",
         "Started" to DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneId.systemDefault()).format(Instant.now()),
-        ("Recordings" to "proxy.jfr, farm-N.jfr, and driver.jfr, at JFR's profile settings (LOAD_JFR)")
-          .takeIf { profile.recordJfr },
+        ("Recordings" to "$recordings, at JFR's profile settings (LOAD_JFR)").takeIf { profile.recordJfr },
       )
     }
 
+    // The Go that built the farm, as `go version` reads it from the program: "build/go/loadfarm: go1.27.5".
+    private fun goFarmVersion(): String =
+      runCatching { ChildJvm.output("go", "version", FarmProcess.GO_FARM.path).substringAfterLast(": ") }
+        .getOrDefault("an unknown version")
+
     // The checkout's commit, marked when it has changes of its own.
-    private fun commit(): String =
+    private fun checkoutCommit(): String =
       runCatching {
         val head = ChildJvm.output("git", "rev-parse", "--short", "HEAD")
         val changes = ChildJvm.output("git", "status", "--porcelain")

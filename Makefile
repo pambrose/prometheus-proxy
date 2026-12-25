@@ -16,7 +16,7 @@
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
         upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
         _tla-tools _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
-        release-sums _check-load-vars
+        release-sums _check-load-vars _load-farm
 
 # No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
 # own rule turned demo.sh into a copy named demo for `make demo`.
@@ -317,8 +317,8 @@ lincheck-tests:  ## Run the Lincheck concurrency tests (excluded from the defaul
 
 # LOAD_* knobs honored by `load-tests` (LoadProfile.fromEnvironment): forwarded to Gradle when set, and shown in the
 # banner.
-LOAD_VARS = LOAD_PROFILE LOAD_PROXY_HEAP LOAD_FARM_HEAP LOAD_AGENTS_PER_FARM LOAD_DURATION_SCALE LOAD_P99_MS \
-            LOAD_TARGETS LOAD_JFR TEST_MAX_HEAP_SIZE
+LOAD_VARS = LOAD_PROFILE LOAD_AGENT LOAD_PROXY_HEAP LOAD_FARM_HEAP LOAD_AGENTS_PER_FARM LOAD_DURATION_SCALE \
+            LOAD_P99_MS LOAD_TARGETS LOAD_JFR TEST_MAX_HEAP_SIZE
 LOAD_SETTINGS = $(strip $(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)=$($(v)))))
 LOAD_REPORTS = build/reports/load
 # The LOAD_ variables given on make's command line that aren't settings, which _check-load-vars refuses: a misspelled
@@ -336,9 +336,13 @@ _check-load-vars:
 		exit 1; \
 	fi
 
+# The program the load harness runs Go agents in, which a run with LOAD_AGENT=go builds first.
+_load-farm: _go
+	cd $(GO_DIR) && go build -o ../build/go/loadfarm ./internal/loadfarm
+
 # The load harness (io.prometheus.load), tagged Load so no other run includes it, then the summary of the report this
 # run wrote: one newer than the marker it touches first, so a run that failed before writing one shows no old one.
-load-tests: _check-load-vars  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large)
+load-tests: _check-load-vars $(if $(filter go,$(LOAD_AGENT)),_load-farm)  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large, LOAD_AGENT=jvm|go)
 	@$(SCALING_BANNER) load-tests "$(if $(LOAD_SETTINGS),$(LOAD_SETTINGS),the small profile)"
 	@mkdir -p $(LOAD_REPORTS) && touch $(LOAD_REPORTS)/.started; \
 	$(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)="$($(v))" )) \

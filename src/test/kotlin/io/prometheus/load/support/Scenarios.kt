@@ -76,7 +76,7 @@ val SCENARIOS: List<Scenario> =
     Scenario(TEARDOWN, "the proxy lets go of every agent and path once the fleet stops") { fleetTeardown() },
     Scenario(DENSE, "agents with thousands of paths each keep latency and the heap per path bounded") { denseLadder() },
     Scenario(PAYLOAD, "large scrape bodies, gzipped and chunked, pass within their SLOs") { payloadSizes() },
-    Scenario(CONCURRENCY, "an agent's throughput grows with its maxConcurrentClients") { agentConcurrency() },
+    Scenario(CONCURRENCY, "an agent's throughput grows with the scrapes it runs at once") { agentConcurrency() },
     Scenario(LEAKS, "nothing is left behind as agents come and go: the proxy's maps, heap, and threads settle") {
       noLeaks()
     },
@@ -340,8 +340,8 @@ private suspend fun LoadRun.overloadAndRecovery(): ScenarioResult =
         [
           "Demand" to
             "${rate(offered)} against targets answering in $OVERLOAD_DELAY: twice the $PROXY_MAX_IN_FLIGHT the " +
-            "proxy holds in flight, and far more than ${liveAgents.size} agents scraping one at a time (the default " +
-            "maxConcurrentClients) serve, so the proxy holds its limit and refuses the rest",
+            "proxy holds in flight, and far more than ${liveAgents.size} agents scraping one at a time serve, so the " +
+            "proxy holds its limit and refuses the rest",
           "Shed" to "$shed of ${overload.sent} scrapes refused with 503 (${pct(shedShare)})",
           "Timed out" to
             "$unanswered admitted scrapes unanswered at their ${LoadProfile.SCRAPE_TIMEOUT_SECS} s scrape timeout, " +
@@ -454,7 +454,7 @@ private suspend fun LoadRun.denseLadder(): ScenarioResult {
           add("Registration" to "${"%.1f".format(it.registrationSeconds)} s for the last step's new agents")
         }
         fit?.let { add("Heap per path" to "${bytes(it.slope)}${fitNote(it)}") }
-        add("Scrapes at once per agent" to "${profile.denseConcurrency} (agent.http.maxConcurrentClients)")
+        add("Scrapes at once per agent" to "${profile.denseConcurrency}")
       },
     charts =
       [
@@ -521,7 +521,7 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
   setTargetDelay(CONCURRENCY_DELAY)
   try {
     for (level in CONCURRENCY_LEVELS) {
-      val label = "maxConcurrentClients $level"
+      val label = "$level at once"
       val workers = 2 * level + CONCURRENCY_WORKER_SLACK
       val step =
         onFreshAgents("$CONCURRENCY: $label", 1, CONCURRENCY_PATHS, CONCURRENCY_SERIES, level, violations) { targets ->
@@ -549,7 +549,7 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
     charts =
       [
         Chart(
-          "Throughput by maxConcurrentClients",
+          "Throughput by Scrapes at Once",
           "scrapes at once",
           throughput.keys.map { "$it" },
           "scrapes/s",
@@ -561,13 +561,15 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
 
 /**
  * 9. The whole fleet starts, is scraped at the Prometheus rate, and stops, [LEAK_ROUNDS] times over: the proxy's maps
- * empty each time, its heap after a GC stops growing from round to round, and its threads end near their baseline.
+ * empty each time, its heap after a GC stops growing from round to round, and its threads end near their baseline. So
+ * do the goroutines and heap of the farms running Go agents, which leave nothing behind in the program they ran in.
  */
 private suspend fun LoadRun.noLeaks(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
   val steps = mutableListOf<StepResult>()
   // Read once each round's agents have gone, where a step's own heap is read with them connected.
   val heaps = mutableListOf<Long>()
+  val farmsByRound = mutableListOf<FarmFootprint>()
   val violations = mutableListOf<String>()
   drained(LEAKS, violations)
   val agents = profile.fleetAgents.max()
@@ -583,6 +585,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
       } ?: break
     steps += step
     heaps += proxy.heapAfterGc()
+    farmsFootprint()?.let { farmsByRound += it }
     violations += Slo.goodScrapes(step, profile.slo)
   }
   // Idle threads past a pool's core (Dispatchers.IO's, gRPC's executor's) retire a minute or so after the load that
@@ -596,18 +599,24 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
   }
   val threads = proxy.threads()
   violations += Slo.heapLeak(heaps) + Slo.threadLeaks(grown, cores)
+  baselineGoroutines?.let { violations += Slo.farmLeak(it, farmsByRound) }
   return ScenarioResult(
     name = LEAKS,
     steps = steps,
     violations = violations,
     facts =
-      [
+      listOfNotNull(
         "Heap after each round" to
           "${heaps.joinToString(", ") { bytes(it.toDouble()) }}, from a baseline of " +
           bytes(baselineHeapBytes.toDouble()),
         "Threads" to "$threads, from a baseline of $baselineThreads",
         "Threads added" to (grown.joinToString(", ") { (name, n) -> "$name +$n" }.ifEmpty { "none" }),
-      ],
+        farmsByRound.takeIf { it.isNotEmpty() }?.let { held ->
+          "Farms after each round" to
+            "goroutines ${held.joinToString(", ") { "${it.goroutines}" }}, from $baselineGoroutines at launch; heap " +
+            held.joinToString(", ") { bytes(it.heapBytes.toDouble()) }
+        },
+      ),
   )
 }
 

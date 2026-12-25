@@ -290,7 +290,8 @@ func (c *connection) readRequests(ctx context.Context) error {
 	}
 }
 
-// runScrapes runs one scrape after another until ctx is done. It never waits for a handler any longer than that.
+// runScrapes runs one scrape after another until ctx is done. It waits for a handler no longer than that, but for the
+// moment one whose scrape had just timed out has to return (handlerStopTime).
 func (c *connection) runScrapes(ctx context.Context) {
 	for {
 		select {

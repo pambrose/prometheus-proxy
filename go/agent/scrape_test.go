@@ -271,6 +271,53 @@ func TestAScrapeStopsAtTheShorterTimeout(t *testing.T) {
 	}
 }
 
+// A scrape that times out lets the next one waiting start, which may be of the same path, so a handler that's stopping
+// gets a moment to return before its path counts as stuck.
+func TestAHandlerThatStopsWithItsScrapeLeavesItsPathServed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		a, _ := serving(t, func(_ http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				<-r.Context().Done()
+				time.Sleep(handlerStopTime / 2)
+			}
+		})
+		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != http.StatusRequestTimeout {
+			t.Errorf("the scrape that timed out got %d", r.status)
+		}
+		if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != http.StatusOK {
+			t.Errorf("the next got %d %q", r.status, r.reason)
+		}
+		time.Sleep(time.Second)
+	})
+}
+
+func TestAHandlerThatDoesNotStopHoldsItsScrapeOnlyAMoment(t *testing.T) {
+	for name, c := range map[string]struct {
+		connected time.Duration
+		want      time.Duration
+	}{
+		"past the scrape's timeout": {time.Hour, 15*time.Second + handlerStopTime},
+		// The agent may be stopping, which waits for no handler
+		"as the connection ends": {5 * time.Second, 5 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, _ := serving(t, func(http.ResponseWriter, *http.Request) { time.Sleep(time.Minute) })
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				time.AfterFunc(c.connected, cancel)
+				started := time.Now()
+				a.scrape(ctx, scrapeOf("metrics"), started)
+				if took := time.Since(started); took != c.want {
+					t.Errorf("took %v, want %v", took, c.want)
+				}
+				time.Sleep(time.Minute)
+			})
+		})
+	}
+}
+
 // Two scrapes can be waiting on a path at once, and its handler isn't called again until both calls return.
 func TestAPathIsStuckUntilEveryCallLeftBehindReturns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

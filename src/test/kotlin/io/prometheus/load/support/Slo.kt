@@ -166,7 +166,7 @@ object Slo {
       throughputByLevel.forEach { (level, throughput) ->
         val ideal = level * 1_000.0 / delayMs
         if (throughput < minEfficiency * ideal)
-          add("maxConcurrentClients $level: ${rate(throughput)} < ${pct(minEfficiency)} of its ideal ${rate(ideal)}")
+          add("$level at once: ${rate(throughput)} < ${pct(minEfficiency)} of its ideal ${rate(ideal)}")
       }
       // A map's keys are distinct, so two entries are two levels.
       val lowest = throughputByLevel.minByOrNull { it.key }?.takeIf { throughputByLevel.size >= 2 && it.value > 0 }
@@ -175,7 +175,7 @@ object Slo {
         val speedup = highest.value / lowest.value
         if (speedup < minSpeedup)
           add(
-            "maxConcurrentClients ${highest.key} ran ${"%.1f".format(speedup)}x the throughput of ${lowest.key}, " +
+            "${highest.key} at once ran ${"%.1f".format(speedup)}x the throughput of ${lowest.key}, " +
               "under ${minSpeedup}x",
           )
       }
@@ -196,18 +196,45 @@ object Slo {
   /**
    * The proxy's heap after a GC, read as each round of the same load ended and its agents had gone, may grow by at most
    * [LoadProfile.LEAK_HEAP_GROWTH_BYTES] from the first round, which fills the pools the proxy keeps, to the last.
+   * [heap] names it in what a broken gate says.
    */
-  fun heapLeak(heapByRound: List<Long>): List<String> {
-    if (heapByRound.size < 2) return ["heap after each round: fewer than two rounds measured, so no growth to judge"]
+  fun heapLeak(
+    heapByRound: List<Long>,
+    heap: String = "heap",
+  ): List<String> {
+    if (heapByRound.size < 2) return ["$heap after each round: fewer than two rounds measured, so no growth to judge"]
     val growth = heapByRound.last() - heapByRound.first()
     val allowed = LoadProfile.LEAK_HEAP_GROWTH_BYTES
     return if (growth > allowed)
       [
-        "heap after a GC grew ${bytes(growth.toDouble())} over ${heapByRound.size} rounds of the same load, past " +
+        "$heap after a GC grew ${bytes(growth.toDouble())} over ${heapByRound.size} rounds of the same load, past " +
           "${bytes(allowed.toDouble())}: ${heapByRound.joinToString(", ") { bytes(it.toDouble()) }}",
       ]
     else
       []
+  }
+
+  /**
+   * What a run of Go agents left behind in the farms, read as each round ended and its agents had stopped. The last
+   * round may leave at most [LoadProfile.LEAK_GOROUTINE_GROWTH] more goroutines than the [goroutinesAtStart] the farms
+   * had as they launched, so one that any scenario's agents left counts, not only the rounds'. The farms' heap has the
+   * proxy's gate ([heapLeak]), whose first round has the farms' own bodies in it.
+   */
+  fun farmLeak(
+    goroutinesAtStart: Int,
+    byRound: List<FarmFootprint>,
+  ): List<String> {
+    val heap = heapLeak(byRound.map { it.heapBytes }, "the farms' heap")
+    val last = byRound.lastOrNull() ?: return heap
+    val goroutines = last.goroutines - goroutinesAtStart
+    return if (goroutines > LoadProfile.LEAK_GOROUTINE_GROWTH)
+      heap + (
+        "the farms' goroutines grew by $goroutines from the $goroutinesAtStart they started with, past " +
+          "${LoadProfile.LEAK_GOROUTINE_GROWTH}, with every agent stopped: after each round, " +
+          byRound.joinToString(", ") { "${it.goroutines}" }
+      )
+    else
+      heap
   }
 
   /**

@@ -287,7 +287,8 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 The scrape body exceeded a configured size limit.
 
 - **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`). Outcome label
-  `content_too_large`.
+  `content_too_large`. A [Go agent](go-agent.md)'s limit is 10 MiB too, but no setting changes it, so split the
+  program's metrics across several paths.
 - **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes`, the limit on a result's size once it's
   unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. It holds the bodies of a
   [consolidated](advanced.md#consolidated-mode) path's agents together, so only the agent whose body passes what the
@@ -318,6 +319,9 @@ normally ends at the agent's, as a 408.
 - Any of them can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
   [Performance Tuning](advanced.md#performance-tuning).
+- For a [Go agent](go-agent.md#settings), the settings are the `ScrapeTimeout` (15 seconds by default) and
+  `MaxConcurrentScrapes` (4) of its `Config`. A scrape's wait for its turn counts toward its timeout, so a saturated
+  Go agent answers 408 too, and logs each as `A scrape failed`.
 
 ## Registration Is Rejected
 
