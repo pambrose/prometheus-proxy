@@ -17,7 +17,6 @@ import io.prometheus.grpc.PathRejectionCause.PATH_BUDGET_FULL
 import io.prometheus.grpc.PathRejectionCause.PATH_FULL
 import io.prometheus.grpc.PathRejectionCause.PATH_LIMIT_REACHED
 import io.prometheus.grpc.UnregisterPathResponse
-import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.proxy.ProxyConstants.FAVICON_FILENAME
@@ -75,8 +74,8 @@ internal class ProxyPathManager(
     // service discovery serves, stay the first registrant's.
     val agentTargets: Map<String, PathTarget> = emptyMap(),
     // The agents of other launches this path was taken from, or whose reclaim it refused, which are told once no agent
-    // serves it, so each can take it back; see takeOverPath. Only agents that read path notices, at most
-    // MAX_WAITERS_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries charges.
+    // serves it, so each can take it back; see PathWaiters. Only agents that read path notices, at most
+    // PathWaiters.MAX_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries charges.
     val waiting: List<AgentContext> = [],
   ) {
     fun isNotValid() = agentContexts.all { it.isNotValid() }
@@ -500,6 +499,8 @@ internal class ProxyPathManager(
           else
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
         recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
+      } else if (reclaim && agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
+        waitOn(path, agentContext, agentInfo)
       }
       return rejection
     }
@@ -527,7 +528,10 @@ internal class ProxyPathManager(
       if (settleDisplaced(path, agentContext, stale, join.held.bytesOf(stale.agentId), told = false))
         orphans += stale
     }
-    return join.kept?.joinedBy(agentContext, entry) ?: entry
+    // With none of its earlier agents left on it, the path starts afresh but for the agents waiting on it, as one an
+    // agent takes over does.
+    return join.kept?.joinedBy(agentContext, entry)
+      ?: entry.copy(waiting = PathWaiters.of(join.held.waiting, agentContext))
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
@@ -663,25 +667,22 @@ internal class ProxyPathManager(
         "agentId ${agentContext.agentId} takes it back once that agent leaves"
     if (agentContext.recordRejection(path, HELD_BY_ANOTHER_AGENT)) logger.info { reason } else logger.debug { reason }
     // The holder the agent was told of may have left since, and the path gone to this one.
-    tellHolder(path, holder, [agentContext])
-    if (agentInfo.waiting.none { it.agentId == agentContext.agentId }) {
-      val waiting = waitersOf(agentInfo.waiting + agentContext, agentInfo.agentContexts)
-      pathMap.store(path, agentInfo.copy(waiting = waiting))
-    }
+    PathWaiters.tellHolder(path, holder, [agentContext])
     return PathRejection(reason, HELD_BY_ANOTHER_AGENT)
   }
 
-  // Of [candidates], the agents to tell once no agent serves a path [holders] serve: valid ones that read path notices
-  // and aren't among the holders, once each, the last MAX_WAITERS_PER_PATH. Callers MUST hold pathMap.
-  private fun waitersOf(
-    candidates: List<AgentContext>,
-    holders: List<AgentContext>,
-  ): List<AgentContext> {
-    val holderIds = holders.mapTo(HashSet()) { it.agentId }
-    return candidates
-      .filter { it.isValid() && it.acceptsPathNotices && it.agentId !in holderIds }
-      .distinctBy { it.agentId }
-      .takeLast(MAX_WAITERS_PER_PATH)
+  // Has [agentContext], whose reclaim of [path] the agents of [agentInfo], its entry, hold off, told once none serves
+  // it. Refused for their identity, or because they're consolidated, an agent wasn't, so it took a freed path back only
+  // at its next paced try, up to rejectedPathRetryMaxSecs later. A path's agents are of one identity, so any of them
+  // stands for the holder. Callers MUST hold pathMap.
+  private fun waitOn(
+    path: String,
+    agentContext: AgentContext,
+    agentInfo: AgentContextInfo,
+  ) {
+    val waiting = PathWaiters.of(agentInfo.waiting + agentContext, agentInfo.agentContexts.first())
+    if (waiting != agentInfo.waiting)
+      pathMap.store(path, agentInfo.copy(waiting = waiting))
   }
 
   // This consolidated path's entry with [agentContext] among its agents, as [entry] registers it. The path takes the
@@ -723,37 +724,15 @@ internal class ProxyPathManager(
     }
     // The agents already waiting on the path are told too, so none names an agent that no longer holds it. Oldest
     // first, so the waiting list keeps the agents displaced last.
-    val told = tellHolder(path, agentContext, agentInfo?.waiting.orEmpty() + displacedContexts)
+    val candidates = agentInfo?.waiting.orEmpty() + displacedContexts
+    val waiting = PathWaiters.of(candidates, agentContext)
+    PathWaiters.tellHolder(path, agentContext, candidates)
     displacedContexts.forEach { displacedContext ->
       val bytes = agentInfo?.bytesOf(displacedContext.agentId) ?: 0L
-      if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in told))
+      if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in waiting))
         orphans += displacedContext
     }
-    // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
-    return if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH))
-  }
-
-  // Tells each valid one of [contexts] of another launch that reads path notices that [agentContext] holds [path], and
-  // returns them. A context of the holder's own launch is a stale copy of it, which needs no telling. Callers MUST hold
-  // pathMap.
-  private fun tellHolder(
-    path: String,
-    agentContext: AgentContext,
-    contexts: List<AgentContext>,
-  ): List<AgentContext> {
-    val told =
-      contexts.filter { it.isValid() && it.launchId != agentContext.launchId && it.acceptsPathNotices }
-        .distinctBy { it.agentId }
-    if (told.isEmpty())
-      return told
-    val notice =
-      pathNotice {
-        this.path = path
-        heldByAgentId = agentContext.agentId
-        heldByAgentName = agentContext.agentName
-      }
-    told.forEach { it.queuePathNotice(notice) }
-    return told
+    return entry.copy(waiting = waiting)
   }
 
   // Takes [path], which [agentContext] took, or joined in a stale connection's place, off [displacedContext]'s count,
@@ -937,8 +916,7 @@ internal class ProxyPathManager(
       pathMap.store(path, null)
       // No agent serves the path now, so the agents waiting on it are told, and each tries to take it back. A waiter
       // that has since disconnected refuses the notice.
-      val free = pathNotice { this.path = path }
-      agentInfo.waiting.forEach { it.queuePathNotice(free) }
+      PathWaiters.tellFree(path, agentInfo.waiting)
       // The dashboard keeps showing the path, marked gone, with what this entry showed: from its scrapes alone, a path
       // never scraped had no row, and none had a target. Recorded under the lock, as the activity feed is, since the
       // history's monitor is a leaf, so the departure is ordered with the path's next registration, which forgets it.
@@ -981,9 +959,6 @@ internal class ProxyPathManager(
 
     // How much of an over-long path a rejection shows.
     private const val SHOWN_PATH_CHARS = 64
-
-    // How many displaced agents one path keeps waiting to be told it's free; see AgentContextInfo.waiting.
-    internal const val MAX_WAITERS_PER_PATH = 16
 
     // [key] as a rejection or a log line shows it: whole up to SHOWN_PATH_CHARS characters, and otherwise cut there and
     // marked "...", with its control characters escaped (November #16). See AgentValues.shownValue.

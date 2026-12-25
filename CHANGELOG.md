@@ -89,6 +89,10 @@ All notable changes to this project are documented in this file.
 - An agent tries again after `agent.internal.rejectedPathRetrySecs` (10 seconds) when its first try to take back a path
   fails, whether the path was just freed or the agent just reconnected. It kept the wait it had grown to while another
   agent held the path, up to `rejectedPathRetryMaxSecs` (5 minutes)
+- The proxy also tells an agent that a path it's waiting for is free when an agent of another identity, or consolidated
+  agents, held it. It told only agents waiting on one of their identity, so the path came back at the agent's next try,
+  up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. One agent of each other identity waits at a time,
+  and it isn't told which agent holds the path
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets

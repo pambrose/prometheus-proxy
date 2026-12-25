@@ -250,6 +250,8 @@ private fun addValidatedPath(
         else
           takeOverPath(path, agentContext, agentInfo, entry, orphans)
       recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
+    } else if (reclaim && agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
+      waitOn(path, agentContext, agentInfo)
     }
     return rejection
   }
@@ -356,7 +358,10 @@ private fun joinPath(
     if (settleDisplaced(path, agentContext, stale, join.held.bytesOf(stale.agentId), told = false))
       orphans += stale
   }
-  return join.kept?.joinedBy(agentContext, entry) ?: entry
+  // With none of its earlier agents left on it, the path starts afresh but for the agents waiting on it, as one an
+  // agent takes over does.
+  return join.kept?.joinedBy(agentContext, entry)
+    ?: entry.copy(waiting = PathWaiters.of(join.held.waiting, agentContext))
 }
 -/
 
@@ -393,14 +398,15 @@ private fun takeOverPath(
   }
   // The agents already waiting on the path are told too, so none names an agent that no longer holds it. Oldest
   // first, so the waiting list keeps the agents displaced last.
-  val told = tellHolder(path, agentContext, agentInfo?.waiting.orEmpty() + displacedContexts)
+  val candidates = agentInfo?.waiting.orEmpty() + displacedContexts
+  val waiting = PathWaiters.of(candidates, agentContext)
+  PathWaiters.tellHolder(path, agentContext, candidates)
   displacedContexts.forEach { displacedContext ->
     val bytes = agentInfo?.bytesOf(displacedContext.agentId) ?: 0L
-    if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in told))
+    if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in waiting))
       orphans += displacedContext
   }
-  // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
-  return if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH))
+  return entry.copy(waiting = waiting)
 }
 -/
 
@@ -581,8 +587,7 @@ private fun dropAgentFromPath(
     pathMap.store(path, null)
     // No agent serves the path now, so the agents waiting on it are told, and each tries to take it back. A waiter
     // that has since disconnected refuses the notice.
-    val free = pathNotice { this.path = path }
-    agentInfo.waiting.forEach { it.queuePathNotice(free) }
+    PathWaiters.tellFree(path, agentInfo.waiting)
     // The dashboard keeps showing the path, marked gone, with what this entry showed: from its scrapes alone, a path
     // never scraped had no row, and none had a target. Recorded under the lock, as the activity feed is, since the
     // history's monitor is a leaf, so the departure is ordered with the path's next registration, which forgets it.

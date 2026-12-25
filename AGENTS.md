@@ -410,7 +410,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   proxy tells the agent of another launch on `readPathNoticesFromProxy` (`AgentContext.queuePathNotice`); it keeps the
   path, its `PathEntry` in `AgentPathManager.paths` carrying the takeover and shown `retrying`, and registers it again
   only with `reclaim`, which `ProxyPathManager.reclaimRejection` refuses while a live agent of another launch serves it.
-  The path entry's `waiting` list gets a "free" notice when the path is dropped, so the reclaim comes at once.
+  The path entry's `waiting` list gets a "free" notice when the path is dropped, so the reclaim comes at once. An agent
+  whose reclaim the holder's identity or consolidation refuses waits too (`waitOn`), one of each other identity, and
+  none in place of the holder's own (`PathWaiters.of`). Never tell it which agent holds the path (`tellHolder`).
   The path map, `PathEntries`, indexes the lists by agent, so a disconnect visits only the paths it waits on, and the
   sweep scans the map only for an agent whose count (`PathCounts`) says it serves a path: every connection to the agent
   port, a port scanner's included, is swept as it closes. `PathEntries.store` is the only way to change an entry, and

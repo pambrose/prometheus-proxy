@@ -89,6 +89,9 @@
 - **A path another agent took over comes back sooner after a failed request.** An agent asks for such a path each time
   it reconnects, and as soon as the other agent leaves. If that request failed, it could wait up to 5 minutes to ask
   again, with no agent serving the path. It now asks again after 10 seconds.
+- **The proxy tells an agent that a path is free whoever held it.** If an agent of another identity, or consolidated
+  agents, had held the path, an agent waiting to take it back wasn't told, so the path could stay down for up to 5
+  minutes. Only the proxy needs the upgrade, for agents from 4.7.0 on.
 
 ## 4.11.0
 

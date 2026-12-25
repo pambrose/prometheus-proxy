@@ -1939,7 +1939,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathBytes.held shouldBe chargeOf("a") + PathFootprint.RING + 20 * PathFootprint.RECORD
     }
 
-    // An exclusive path keeps up to MAX_WAITERS_PER_PATH of the agents it was taken from waiting to take it back, a
+    // An exclusive path keeps up to PathWaiters.MAX_PER_PATH of the agents it was taken from waiting to take it back, a
     // full list about twice what a path with no labels holds, and counted nothing (December 16 #8). The list now counts
     // against the path's identity as it changes, and gives back what it held as agents leave it or the path goes.
     "a path's waiting list should count against its identity, and give back what it held as agents leave it" {
@@ -1998,8 +1998,8 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
     }
 
-    // Past a budget, an agent is left off the list, as one past MAX_WAITERS_PER_PATH is: the latest are kept, and one
-    // left off isn't told once the path is free, so its reclaim loop takes the path back without the notice.
+    // Past a budget, an agent is left off the list, as one past PathWaiters.MAX_PER_PATH is: the latest are kept, and
+    // one left off isn't told once the path is free, so its reclaim loop takes the path back without the notice.
     "an agent the path budgets have no room for should be left off the path's waiting list" {
       val budget = chargeOf("metrics") + PathFootprint.waiting("metrics", 1)
       val manager =
@@ -2671,17 +2671,99 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(reclaimer).shouldBeEmpty()
     }
 
-    // The identity rule decides first, so an identity's agent isn't told to wait for a path it may never hold.
-    "a reclaim of a path another identity serves should be refused for the identity" {
+    // The identity rule decides first, so the agent is told no more than its refusal says: not which agent holds the
+    // path, only once none does.
+    "an agent whose reclaim another identity holds off should be told once the path is free, not who holds it" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
-      val holder = noticed("launch-holder")
+      val teamA = asIdentity("team-a")
+      val holder = noticed("launch-holder", identity = "team-a")
+      val nextHolder = noticed("launch-next-holder", identity = "team-a")
+      val reclaimer = noticed("launch-reclaimer", identity = "team-b")
+      manager.addPath("metrics", "{}", holder, teamA).shouldBeNull()
+
+      manager.addPath("metrics", "{}", reclaimer, PathMetadata(identityName = "team-b", reclaim = true))
+        .shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      waitingNotices(reclaimer).shouldBeEmpty()
+
+      // Taken by another of team-a's agents, which only the displaced one is told, and the reclaimer still waits.
+      manager.addPath("metrics", "{}", nextHolder, teamA).shouldBeNull()
+      waitingNotices(holder) shouldBe [noticeOf("metrics", nextHolder)]
+      waitingNotices(reclaimer).shouldBeEmpty()
+
+      manager.removePath("metrics", nextHolder.agentId)
+      waitingNotices(holder) shouldBe [noticeOf("metrics")]
+      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+    }
+
+    // The path went to consolidated agents once it was free, before the agent took it back, so no reclaim of it can
+    // succeed until the last of them leaves.
+    "an agent whose reclaim a consolidated path refuses should be told once the path is free" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val first = launched("remote-first", "launch-first", consolidated = true, pathNotices = true)
+      val second = launched("remote-second", "launch-second", consolidated = true, pathNotices = true)
       val reclaimer = noticed("launch-reclaimer")
-      manager.addPath("metrics", "{}", holder, PathMetadata(identityName = "team-a"))
+      manager.addPath("metrics", "{}", first).shouldBeNull()
 
-      val rejection =
-        manager.addPath("metrics", "{}", reclaimer, PathMetadata(identityName = "team-b", reclaim = true))
+      manager.addPath("metrics", "{}", reclaimer, reclaim).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.CONSOLIDATION_MISMATCH
+      manager.addPath("metrics", "{}", second).shouldBeNull()
+      manager.removePath("metrics", first.agentId)
+      waitingNotices(reclaimer).shouldBeEmpty()
 
-      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      manager.removePath("metrics", second.agentId)
+      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+    }
+
+    // A join that leaves none of the path's earlier agents on it starts the path afresh, without its waiting list.
+    "a consolidated path should keep its waiting agents when its only agent reconnects" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val old = launched("remote-old", "launch-holder", consolidated = true, pathNotices = true)
+      val reconnected = launched("remote-new", "launch-holder", consolidated = true, pathNotices = true)
+      val reclaimer = noticed("launch-reclaimer")
+      manager.addPath("metrics", "{}", old).shouldBeNull()
+      manager.addPath("metrics", "{}", reclaimer, reclaim).shouldNotBeNull()
+
+      manager.addPath("metrics", "{}", reconnected).shouldBeNull()
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [reclaimer]
+      manager.removePath("metrics", reconnected.agentId)
+      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+    }
+
+    // Only a reclaim is from an agent that waits for the path: one refused a registration retries it on its own pace.
+    "an agent refused a registration for the identity should not wait on the path" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val holder = noticed("launch-holder", identity = "team-a")
+      val refused = noticed("launch-refused", identity = "team-b")
+      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+
+      manager.addPath("metrics", "{}", refused, asIdentity("team-b")).shouldNotBeNull()
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
+    }
+
+    // The list counts against the path's identity, so another's agents mustn't fill it; see PathWaiters.of.
+    "a path should keep one waiting agent of each other identity, and none in place of its own identity's" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val teamA = asIdentity("team-a")
+      val others = ["team-b", "team-b", "team-c"].mapIndexed { i, team -> noticed("launch-other-$i", identity = team) }
+      val own = (0..PathWaiters.MAX_PER_PATH).map { noticed("launch-own-$it", identity = "team-a") }
+
+      fun reclaimAll() =
+        others.forEach {
+          manager.addPath("metrics", "{}", it, PathMetadata(identityName = it.identityName, reclaim = true))
+            .shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+        }
+
+      fun waiting() = manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting
+
+      own.take(2).forEach { manager.addPath("metrics", "{}", it, teamA).shouldBeNull() }
+      reclaimAll()
+      waiting() shouldBe [others[0], others[2], own[0]]
+
+      own.drop(2).forEach { manager.addPath("metrics", "{}", it, teamA).shouldBeNull() }
+      reclaimAll()
+      waiting() shouldBe own.dropLast(1)
     }
 
     // The holder's name is the agent's own words, so a line break in it could forge a log line.
@@ -2861,9 +2943,9 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
     }
 
-    "a path should keep at most MAX_WAITERS_PER_PATH waiting agents, the latest displaced" {
+    "a path should keep at most PathWaiters.MAX_PER_PATH waiting agents, the latest displaced" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
-      val max = ProxyPathManager.MAX_WAITERS_PER_PATH
+      val max = PathWaiters.MAX_PER_PATH
       val agents = (0..max + 1).map { noticed("launch-$it") }
       agents.forEach { manager.addPath("metrics", "{}", it) }
       agents.forEach { waitingNotices(it) }
