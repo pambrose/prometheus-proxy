@@ -123,6 +123,8 @@ func (c *connection) retryPath(ctx context.Context, r *registration) {
 		select {
 		case <-time.After(wait):
 		case <-r.free: // Read without mu, as only this goroutine changes it while the agent waits
+			// The proxy says so only once, so if this try fails, the next mustn't wait as long as one for a path still held
+			wait, next = pathRetryWait, pathRetryWait
 		case <-ctx.Done():
 			return
 		}

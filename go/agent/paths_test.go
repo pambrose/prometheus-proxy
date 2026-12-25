@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -124,6 +126,41 @@ func TestAReconnectDoesNotTakeAPathBack(t *testing.T) {
 		// It's the agent's again, so the next connection takes it as any path
 		proxy.end(readRequests, nil)
 		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0, 10 * second}, 5*second, 6*second)
+	})
+}
+
+// A program that runs its agent again, as one elected leader again does, starts it afresh, and the last agent to start
+// has the path.
+func TestAnAgentRunAgainTakesItsPaths(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		a := start(t, network, nil)
+		proxy.takeOver("orders-2")
+		elapse(second)
+		a.stop()
+		proxy.answerPaths(accepted)
+		ctx, cancel := context.WithCancel(t.Context())
+		a.cancel = cancel
+		go func() { a.ended <- a.Run(ctx) }()
+		defer a.stop()
+		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0, second})
+	})
+}
+
+// The proxy says only once that a path is free, so a call that fails then mustn't leave the path to a wait that has
+// grown to 5 minutes.
+func TestAFreePathIsSoonAskedForAgain(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		a := start(t, network, nil)
+		defer a.stop()
+		proxy.takeOver("orders-2")
+		elapse(800 * second)
+		proxy.failPaths(status.Error(codes.Internal, "no"))
+		proxy.leave()
+		elapse(second)
+		proxy.failPaths(nil)
+		elapse(800 * second)
+		want := append(slices.Clone(retryTimes), 800*second, 810*second)
+		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, want...)
 	})
 }
 

@@ -201,6 +201,10 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	a.current.Store(0)
 	a.warned = map[warning]time.Time{}
+	// Paths lost in an earlier Run are taken again, as a newly started agent takes its own
+	for _, path := range a.paths {
+		path.lost, path.holder = false, ""
+	}
 	for {
 		started := time.Now()
 		registered, err := a.connect(ctx)

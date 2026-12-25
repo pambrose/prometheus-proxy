@@ -194,7 +194,7 @@ document lets an agent leave out. Its rules:
   go-proto`, or `make go-check` fails.
 - A path another agent took stays lost (`servedPath.lost`), across reconnects too, until the proxy accepts the agent's
   reclaim of it (`paths.go`), and is never registered without `reclaim` meanwhile, which would have two agents take it
-  from each other. A notice that comes while a registration is being answered wins over its answer, since the two come
+  from each other. Only another `Run` starts afresh, as another agent would. A notice that comes while a registration is being answered wins over its answer, since the two come
   on different streams, and asking again for a path the agent has does no harm.
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it

@@ -3020,8 +3020,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   stop, whatever it's doing; the token reaching only the proxy; and what's logged, and how often
 - **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
   then, and never taken from an agent that serves it, whatever the connection does meanwhile; each takeover warned of
-  once; a notice that comes before the answer to the registration it's about; a proxy with no notices; a path refused
-  for good while it's lost; a proxy that no longer knows the agent, which isn't a refusal of its path; and many paths
+  once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
+  registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
+  knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths
   due together, asked for a few at a time
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
