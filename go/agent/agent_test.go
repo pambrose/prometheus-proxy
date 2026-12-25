@@ -621,12 +621,19 @@ var retryable = []pb.PathRejectionCause{
 	pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT, pb.PathRejectionCause_PATH_FULL, pb.PathRejectionCause_PATH_BUDGET_FULL,
 }
 
+// retryTimes is when a path the agent doesn't have is asked for in 800 seconds: after 10 twice, then double, up to 5
+// minutes.
+var retryTimes = []time.Duration{
+	10 * second, 20 * second, 40 * second, 80 * second, 160 * second, 320 * second, 620 * second,
+}
+
 func TestARefusedPathIsRetriedOnlyForACauseThatCanClear(t *testing.T) {
 	const unknown = 99
 	causes := []pb.PathRejectionCause{unknown}
 	for number := range pb.PathRejectionCause_name {
-		if number != 0 {
-			causes = append(causes, pb.PathRejectionCause(number))
+		// The proxy accepts a path with the first, and the other is no word on the path
+		if cause := pb.PathRejectionCause(number); cause != accepted && cause != pb.PathRejectionCause_INVALID_AGENT {
+			causes = append(causes, cause)
 		}
 	}
 	for _, cause := range causes {
@@ -636,7 +643,7 @@ func TestARefusedPathIsRetriedOnlyForACauseThatCanClear(t *testing.T) {
 					if path == "refused" {
 						return cause
 					}
-					return pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED
+					return accepted
 				}
 				a := start(t, network, func(c *Config) {
 					c.Paths = append(c.Paths, Path{Path: "refused", Handler: http.HandlerFunc(noMetrics)})
@@ -645,10 +652,7 @@ func TestARefusedPathIsRetriedOnlyForACauseThatCanClear(t *testing.T) {
 				elapse(800 * second)
 				want := []time.Duration{0, 0}
 				if slices.Contains(retryable, cause) {
-					// After 10 seconds twice, then double, up to 5 minutes
-					for _, at := range []int{10, 20, 40, 80, 160, 320, 620} {
-						want = append(want, time.Duration(at)*second)
-					}
+					want = append(want, retryTimes...)
 				}
 				wantTimes(t, "registrations", proxy.seen(registerPath), want...)
 				if len(proxy.seen(registerAgent)) != 1 {
@@ -662,15 +666,13 @@ func TestARefusedPathIsRetriedOnlyForACauseThatCanClear(t *testing.T) {
 // A call that fails says nothing of the path. It ends an attempt to connect, but not a connection that works.
 func TestARetryThatFailsIsTriedAgain(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_PATH_FULL }
+		proxy.answerPaths(pb.PathRejectionCause_PATH_FULL)
 		a := start(t, network, nil)
 		defer a.stop()
 		proxy.change(func() { proxy.pathError = func(string) error { return status.Error(codes.Internal, "no") } })
 		elapse(15 * second)
-		proxy.change(func() {
-			proxy.pathError = func(string) error { return nil }
-			proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED }
-		})
+		proxy.change(func() { proxy.pathError = func(string) error { return nil } })
+		proxy.answerPaths(accepted)
 		elapse(time.Hour)
 		wantTimes(t, "agents", proxy.seen(registerAgent), 0)
 		wantTimes(t, "paths", proxy.seen(registerPath), 0, 10*second, 20*second)
@@ -690,31 +692,48 @@ func TestACallTheProxyNeverAnswersEndsTheAttempt(t *testing.T) {
 }
 
 func TestARegistrationThatFailsEndsTheAttempt(t *testing.T) {
-	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.pathError = func(path string) error {
-			if path == "metrics" {
-				return nil
+	for name, fail := range map[string]func(*fakeProxy){
+		"with an error": func(p *fakeProxy) {
+			p.pathError = func(path string) error {
+				if path == "metrics" {
+					return nil
+				}
+				return status.Error(codes.Internal, "no")
 			}
-			return status.Error(codes.Internal, "no")
-		}
-		a := start(t, network, func(c *Config) {
-			c.Paths = append(c.Paths, Path{Path: "other", Handler: http.HandlerFunc(noMetrics)})
+		},
+		"as the proxy no longer knows the agent": func(p *fakeProxy) {
+			p.pathCause = func(path string) pb.PathRejectionCause {
+				if path == "metrics" {
+					return accepted
+				}
+				return pb.PathRejectionCause_INVALID_AGENT
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+				fail(proxy)
+				a := start(t, network, func(c *Config) {
+					c.Paths = append(c.Paths, Path{Path: "other", Handler: http.HandlerFunc(noMetrics)})
+				})
+				defer a.stop()
+				if a.Connected() {
+					t.Error("connected without one of its paths, which the proxy didn't refuse")
+				}
+				proxy.change(func() { proxy.pathError = func(string) error { return nil } })
+				proxy.answerPaths(accepted)
+				elapse(3 * second)
+				if !a.Connected() {
+					t.Error("didn't try again")
+				}
+			})
 		})
-		defer a.stop()
-		if a.Connected() {
-			t.Error("connected without one of its paths, which the proxy didn't refuse")
-		}
-		proxy.change(func() { proxy.pathError = func(string) error { return nil } })
-		elapse(3 * second)
-		if !a.Connected() {
-			t.Error("didn't try again")
-		}
-	})
+	}
 }
 
 func TestEachRefusedPathIsRetriedAsItFallsDue(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.pathCause = func(string) pb.PathRejectionCause { return pb.PathRejectionCause_PATH_FULL }
+		proxy.answerPaths(pb.PathRejectionCause_PATH_FULL)
 		a := start(t, network, func(c *Config) {
 			c.Paths = append(c.Paths, Path{Path: "other", Handler: http.HandlerFunc(noMetrics)})
 		})

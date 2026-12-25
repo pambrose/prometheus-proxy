@@ -2,7 +2,7 @@ package agent
 
 import (
 	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +13,6 @@ import (
 	"github.com/pambrose/prometheus-proxy/go/internal/pb"
 )
 
-const accepted = pb.PathRejectionCause_REJECTION_CAUSE_UNSPECIFIED
-
 // held is the notice that another agent took "metrics", and free the one that no agent serves it any more.
 func held(holder string) *pb.PathNotice {
 	return &pb.PathNotice{Path: "metrics", HeldByAgentId: "8", HeldByAgentName: holder}
@@ -22,14 +20,15 @@ func held(holder string) *pb.PathNotice {
 
 func free() *pb.PathNotice { return &pb.PathNotice{Path: "metrics"} }
 
-// answerPaths has the proxy answer each registration from now on with cause, as one that accepts them or refuses them.
-func (p *fakeProxy) answerPaths(cause pb.PathRejectionCause) {
-	p.change(func() { p.pathCause = func(string) pb.PathRejectionCause { return cause } })
-}
-
-// takeOver is what a proxy does when another agent takes "metrics": it tells the agent, and refuses it the path.
+// takeOver is what a proxy does when another agent takes "metrics": it tells the agent, and refuses it the path, saying
+// each time who has it.
 func (p *fakeProxy) takeOver(holder string) {
-	p.answerPaths(pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT)
+	p.change(func() {
+		p.pathCause = func(string) pb.PathRejectionCause {
+			p.notices <- held(holder)
+			return pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT
+		}
+	})
 	p.notices <- held(holder)
 }
 
@@ -43,14 +42,13 @@ func (p *fakeProxy) leave() {
 // no other agent serves it.
 func wantReclaims(t *testing.T, registrations []call, taking []time.Duration, reclaiming ...time.Duration) {
 	t.Helper()
-	at := map[bool][]time.Duration{}
+	at := map[bool][]call{}
 	for _, c := range registrations {
 		reclaim := c.message.(*pb.RegisterPathRequest).GetReclaim()
-		at[reclaim] = append(at[reclaim], c.at)
+		at[reclaim] = append(at[reclaim], c)
 	}
-	if !slices.Equal(at[false], taking) || !slices.Equal(at[true], reclaiming) {
-		t.Errorf("took the path at %v, want %v, and reclaimed it at %v, want %v", at[false], taking, at[true], reclaiming)
-	}
+	wantTimes(t, "registrations that take the path", at[false], taking...)
+	wantTimes(t, "reclaims", at[true], reclaiming...)
 }
 
 func TestAPathAnotherAgentTookIsTakenBackOnceItIsFree(t *testing.T) {
@@ -79,19 +77,8 @@ func TestAPathStillHeldIsAskedForLessAndLessOften(t *testing.T) {
 		a := start(t, network, nil)
 		defer a.stop()
 		proxy.takeOver("orders-2")
-		var want []time.Duration
-		for _, at := range []int{10, 20, 40, 80, 160, 320, 620} {
-			want = append(want, time.Duration(at)*second)
-		}
-		// The proxy says who has the path each time it refuses it
-		for range 800 {
-			before := len(proxy.seen(registerPath))
-			elapse(second)
-			if len(proxy.seen(registerPath)) > before {
-				proxy.notices <- held("orders-2")
-			}
-		}
-		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, want...)
+		elapse(800 * second)
+		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, retryTimes...)
 		if warnings := strings.Count(a.logged.String(), "Another agent took"); warnings != 1 {
 			t.Errorf("warned %d times of one takeover: %s", warnings, a.logged)
 		}
@@ -157,7 +144,7 @@ func TestAPathLostBeforeItsRegistrationIsAnsweredIsStillLost(t *testing.T) {
 
 func TestAProxyWithNoPathNoticesKeepsItsAgent(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.noNotices = true
+		proxy.unknown = readPathNotices
 		a := start(t, network, nil)
 		defer a.stop()
 		elapse(time.Hour)
@@ -234,12 +221,51 @@ func TestAReclaimThatFailsIsTriedAgain(t *testing.T) {
 	})
 }
 
-func TestStoppingWhileAPathIsLostIsPrompt(t *testing.T) {
+// The proxy refuses every call of an agent it no longer knows, as when it drops the agent before the agent reads that
+// its streams have ended. That's the connection's end, and no word on the path.
+func TestAProxyThatNoLongerKnowsTheAgentHasNotRefusedItsPath(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		a := start(t, network, nil)
-		proxy.takeOver("orders-2")
+		next := startFakeProxy(t, network, secondProxy)
+		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy} })
+		defer a.stop()
+		elapse(4 * second)
+		proxy.answerPaths(pb.PathRejectionCause_INVALID_AGENT)
+		proxy.notices <- free()
 		elapse(second)
-		a.stop()
+		if strings.Contains(a.logged.String(), "refused a path") {
+			t.Errorf("the log says the proxy refused the path: %s", a.logged)
+		}
+		proxy.answerPaths(accepted)
+		proxy.end(readRequests, nil)
+		elapse(4 * second)
+		if !a.Connected() || a.ProxyEndpoint() != firstProxy || len(next.seen(connectAgent)) != 0 {
+			t.Errorf("connected %t, to %s, want the first proxy again", a.Connected(), a.ProxyEndpoint())
+		}
+		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 4*second, 5*second)
+	})
+}
+
+// An agent can lose every path at once, as in a deploy, and the proxy takes only so many of its calls at a time.
+func TestPathsDueTogetherAreAskedForAFewAtATime(t *testing.T) {
+	const paths = 50
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.answerPaths(pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT)
+		a := start(t, network, func(c *Config) {
+			for n := range paths - 1 {
+				c.Paths = append(c.Paths, Path{Path: "p" + strconv.Itoa(n), Handler: http.HandlerFunc(noMetrics)})
+			}
+		})
+		defer a.stop()
+		answer := make(chan struct{})
+		proxy.change(func() { proxy.pathError = func(string) error { <-answer; return nil } })
+		elapse(10 * second)
+		if asked := len(proxy.seen(registerPath)) - paths; asked != maxRetriesAtOnce {
+			t.Errorf("asked for %d at once, want %d", asked, maxRetriesAtOnce)
+		}
+		close(answer)
+		if asked := len(proxy.seen(registerPath)) - paths; asked != paths {
+			t.Errorf("then asked for %d in all, want %d", asked, paths)
+		}
 	})
 }
 

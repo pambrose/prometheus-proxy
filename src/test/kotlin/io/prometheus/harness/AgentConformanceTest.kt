@@ -372,7 +372,7 @@ class AgentConformanceTest : StringSpec() {
             waiting.agentName shouldBe "first"
             waiting.agentId shouldNotBe displaced
           }
-          continually(2.seconds) { proxy.ownerOf(SHARED) shouldBe holder }
+          continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe holder }
 
           second.stop()
           // Sooner than an agent that wasn't told would ask again

@@ -23,8 +23,9 @@ for each attempt, on a new connection:
         readRequestsFromProxy         <- scrape requests
         writeResponsesToProxy         -> results
         writeChunkedResponsesToProxy  -> large results, in chunks
+        readPathNoticesFromProxy      <- which paths other agents took, or left
         sendHeartBeat                 -> when nothing else has been sent
-        registerPath                  -> again, for each path refused for now
+        registerPath                  -> again, for each path refused for now, or lost
     pause, then try the next endpoint, or the first
 ```
 
@@ -134,13 +135,16 @@ The answer's `rejection_cause` says whether a refused path is worth another try 
 
 - A refused path doesn't end the connection while the agent serves another, or has one to retry. An agent left with
   neither should fail the attempt, so it moves on to its next proxy.
-- Pace the retries. At its defaults, the JVM agent waits 10 seconds twice, then 20, 40, and so on, up to 5 minutes.
+- `INVALID_AGENT` says nothing of the path: the proxy no longer knows the agent, as a heartbeat's answer can say too.
+  The connection is ending, so don't count the path as refused.
+- Pace the retries. At its defaults, the JVM agent waits 10 seconds twice, then 20, 40, and so on, up to 5 minutes. Make
+  only a few at once, since every path can fall due together.
 - Register every path again after a reconnect, refused ones included.
 
 ## While Connected
 
-**The end of any stream ends the connection, whether or not it ended with an error**, but for the one
-[Path Takeovers](#path-takeovers) names. The proxy closes
+**The end of any stream ends the connection, whether or not it ended with an error.** The one exception is an older
+proxy's `UNIMPLEMENTED` answer to `readPathNoticesFromProxy` ([Path Takeovers](#path-takeovers)). The proxy closes
 `readRequestsFromProxy` when it evicts an agent, and a reverse proxy can end one stream and leave the rest open. An
 agent that carried on would look connected and answer nothing. Each response stream's own reply comes only when the
 stream ends, so wait for it, or its end goes unnoticed until the next result is sent.
@@ -250,8 +254,8 @@ without the path. The proxy tells an agent that registered with `path_notices` o
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.
 - Skip a notice with no path, which is a keepalive. The proxy sends them whatever the agent said at registration.
-- A proxy older than the notices ends the stream as `UNIMPLEMENTED`. That one stream's end isn't the connection's: carry
-  on without it, or the agent would reconnect to that proxy without end.
+- A proxy older than the notices answers the call as `UNIMPLEMENTED`. Carry on without the stream then, or the agent
+  would reconnect to that proxy without end. Any other end of it ends the connection.
 
 ## Reconnecting
 

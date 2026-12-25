@@ -53,10 +53,11 @@ type connection struct {
 	agentID   string        // The ID the proxy gave the agent, for this connection
 	keepalive time.Duration // How long a response stream may be quiet, or 0 for as long as it likes
 
-	paths          map[string]*registration // Every path of the agent's, by its name
-	mu             sync.Mutex               // Guards what changes in them once the agent has registered
-	nothingToServe chan struct{}            // Closed once the proxy has refused each of them for good
+	paths   map[string]*registration // By their names, those the agent serves or waits for
+	mu      sync.Mutex               // Guards them once the agent has registered
+	retries chan struct{}            // Holds one for each path being retried
 
+	end       context.CancelCauseFunc // Ends the connection, and says why; the first call counts
 	tasks     sync.WaitGroup
 	scrapes   chan scrape          // Those to run
 	responses chan []proto.Message // Results to send whole, each one message
@@ -71,14 +72,14 @@ type scrape struct {
 
 func newConnection(a *Agent, conn grpc.ClientConnInterface) *connection {
 	return &connection{
-		agent:          a,
-		client:         pb.NewClient(conn),
-		paths:          make(map[string]*registration, len(a.paths)),
-		nothingToServe: make(chan struct{}),
-		scrapes:        make(chan scrape, maxWaitingScrapes),
-		responses:      make(chan []proto.Message),
-		chunked:        make(chan []proto.Message),
-		heartbeat:      time.NewTimer(heartbeatInterval),
+		agent:     a,
+		client:    pb.NewClient(conn),
+		paths:     map[string]*registration{},
+		retries:   make(chan struct{}, maxRetriesAtOnce),
+		scrapes:   make(chan scrape, maxWaitingScrapes),
+		responses: make(chan []proto.Message),
+		chunked:   make(chan []proto.Message),
+		heartbeat: time.NewTimer(heartbeatInterval),
 	}
 }
 
@@ -94,8 +95,8 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 		"proxy", c.agent.ProxyEndpoint(), "agent_id", c.agentID, "paths", c.countServed())
 
 	// The first task to end ends the rest, and says why
-	ctx, end := context.WithCancelCause(ctx)
-	defer end(nil)
+	ctx, c.end = context.WithCancelCause(ctx)
+	defer c.end(nil)
 	c.retryRefusedPaths(ctx)
 	for step, task := range map[string]func(context.Context) error{
 		"readRequestsFromProxy":        c.readRequests,
@@ -103,9 +104,8 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 		"writeResponsesToProxy":        c.writeResponses,
 		"writeChunkedResponsesToProxy": c.writeChunkedResponses,
 		"sendHeartBeat":                c.sendHeartbeats,
-		"registerPath":                 c.awaitNothingToServe,
 	} {
-		c.tasks.Go(func() { end(&stepError{step, task(ctx)}) })
+		c.tasks.Go(func() { c.end(&stepError{step, task(ctx)}) })
 	}
 	for range c.agent.config.MaxConcurrentScrapes {
 		c.tasks.Go(func() { c.runScrapes(ctx) })
@@ -126,7 +126,7 @@ func (c *connection) register(ctx context.Context) error {
 			return &stepError{"registerPath", err}
 		}
 	}
-	if c.servesNothing() {
+	if len(c.paths) == 0 {
 		return &stepError{"registerPath", errNothingToServe}
 	}
 	return nil
@@ -312,11 +312,15 @@ func (c *connection) sendHeartbeats(ctx context.Context) error {
 				return fmt.Errorf("%d heartbeats in a row failed: %w", failures, err)
 			}
 		case !answer.GetValid():
-			return errors.New("the proxy no longer knows the agent: " + answer.GetReason())
+			return errUnknownAgent(answer.GetReason())
 		default:
 			failures = 0
 		}
 	}
+}
+
+func errUnknownAgent(reason string) error {
+	return errors.New("the proxy no longer knows the agent: " + reason)
 }
 
 func (c *connection) sendHeartbeat(ctx context.Context) (*pb.HeartBeatResponse, error) {
