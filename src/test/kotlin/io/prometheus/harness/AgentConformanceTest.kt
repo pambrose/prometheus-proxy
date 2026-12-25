@@ -10,6 +10,7 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.nondeterministic.eventuallyConfig
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
@@ -58,6 +59,7 @@ import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.expositionformats.PrometheusProtobufWriter
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ProxyServiceImpl
 import io.prometheus.proxy.RemovalReason
 import io.prometheus.proxy.ScrapeHeaders.Companion.SCRAPE_TIMEOUT_HEADER
@@ -361,22 +363,74 @@ class AgentConformanceTest : StringSpec() {
           agent(AgentSettings(PROXY, name = "first", bodies = mapOf(SHARED to "from_first 1\n")))
           scrapeEventually(SHARED) shouldBe "from_first 1\n"
           val displaced = proxy.ownerOf(SHARED).shouldNotBeNull()
-          val second = agent(AgentSettings(PROXY, name = "second", bodies = mapOf(SHARED to "from_second 1\n")))
-          awaiting { scrape(SHARED).bodyAsText() shouldBe "from_second 1\n" }
-          val holder = proxy.ownerOf(SHARED)
+          val takeovers =
+            takeoversOf(SHARED) {
+              val second = agent(AgentSettings(PROXY, name = "second", bodies = mapOf(SHARED to "from_second 1\n")))
+              awaiting { scrape(SHARED).bodyAsText() shouldBe "from_second 1\n" }
+              val holder = proxy.ownerOf(SHARED)
 
-          proxy.removeAgentContext(displaced, RemovalReason.EVICTION)
-          // The proxy has refused the first agent's new connection the path, and will tell it when it's free
-          awaiting {
-            val waiting = proxy.pathManager.getAgentContextInfo(SHARED).shouldNotBeNull().waiting.single()
-            waiting.agentName shouldBe "first"
-            waiting.agentId shouldNotBe displaced
-          }
-          continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe holder }
+              proxy.removeAgentContext(displaced, RemovalReason.EVICTION)
+              // The proxy has refused the first agent's new connection the path, and will tell it when it's free
+              awaiting {
+                val waiting = proxy.pathManager.getAgentContextInfo(SHARED).shouldNotBeNull().waiting.single()
+                waiting.agentName shouldBe "first"
+                waiting.agentId shouldNotBe displaced
+              }
+              continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe holder }
 
-          second.stop()
-          // Sooner than an agent that wasn't told would ask again
-          eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "from_first 1\n" }
+              second.stop()
+              // Sooner than an agent that wasn't told would ask again
+              eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "from_first 1\n" }
+            }
+          // The second agent's alone: agents that go on taking the path from each other can pass every check above
+          takeovers shouldBe 1
+        }
+      }
+
+    // The proxy tells an agent when a path it was refused comes free, though the agent never had it. An agent that pays
+    // no attention asks again 10 seconds after the refusal, at the default timings.
+    "a path the proxy refused an agent should be served as soon as the agent holding it leaves"
+      .config(enabled = !leavesOutNotices) {
+        conformance {
+          val proxy = proxy(configArgs = ["--config", "config/test-configs/path-retry.conf"])
+          val holder =
+            agent(AgentSettings(PROXY, name = "holder", bodies = mapOf(SHARED to "held 1\n"), token = "team-a-token"))
+          scrapeEventually(SHARED) shouldBe "held 1\n"
+          agent(AgentSettings(PROXY, name = "waiting", bodies = mapOf(SHARED to "freed 1\n"), token = "team-b-token"))
+          awaiting { proxy.waitersOf(SHARED) shouldBe ["waiting"] }
+
+          holder.stop()
+          eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "freed 1\n" }
+        }
+      }
+
+    // Both are told at once that it's free, and both ask for it. Without reclaim, the second to ask would take it from
+    // the first, which had just got it.
+    "a path the proxy refused two agents should go to one of them once it's free, which keeps it"
+      .config(enabled = !leavesOutNotices) {
+        conformance {
+          val proxy = proxy()
+          val holder = agent(SERVING_SMALL.copy(name = "holder", consolidated = true))
+          scrapeEventually(SMALL)
+          val refused = ["one", "two"]
+          refused.forEach { agent(SERVING_SMALL.copy(name = it)) }
+          awaiting { proxy.waitersOf(SMALL) shouldContainExactlyInAnyOrder refused }
+
+          val takeovers =
+            takeoversOf(SMALL) {
+              holder.stop()
+              // One has the path, and the proxy has refused the other again
+              val served =
+                eventually(PROMPTLY) {
+                  val path = proxy.pathManager.getAgentContextInfo(SMALL).shouldNotBeNull()
+                  val names = path.agentContexts.map { it.agentName } + path.waiting.map { it.agentName }
+                  names shouldContainExactlyInAnyOrder refused
+                  path.agentContexts.single().agentId
+                }
+              continually(1.seconds) { proxy.ownerOf(SMALL) shouldBe served }
+              scrape(SMALL).bodyAsText() shouldBe SMALL_BODY
+            }
+          takeovers shouldBe 0
         }
       }
 
@@ -460,6 +514,17 @@ class AgentConformanceTest : StringSpec() {
       }
     }
   }
+
+  // How many times an agent took [path] from another while [block] ran, by the proxy's log: one can be over within
+  // milliseconds, too soon to see in which agent has the path
+  private suspend fun takeoversOf(
+    path: String,
+    block: suspend () -> Unit,
+  ): Int = captureLogs<ProxyPathManager>(Level.INFO) { block() }.levelsOf("Overwriting path /$path for ").size
+
+  // The names of the agents the proxy tells once [path] is free
+  private fun Proxy.waitersOf(path: String): List<String> =
+    pathManager.getAgentContextInfo(path)?.waiting.orEmpty().map { it.agentName }
 
   // Runs [block] with a fresh case, then stops the agents and proxies it started. A failure names the agents' logs.
   private suspend fun conformance(block: suspend Case.() -> Unit) {
