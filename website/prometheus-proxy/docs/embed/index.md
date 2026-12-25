@@ -96,4 +96,9 @@ Each runs on your laptop with `make up`, in Docker, with a guided tour.
 
     A bakery's ovens: workers with no framework or HTTP server, each running the agent from a few lines of its `main`.
 
+- [Go Demo](../go-demo.md)
+
+    Three food trucks: Go programs with no HTTP server, whose agents reach the proxy through an HTTP proxy, their only
+    way out.
+
 </div>

@@ -28,7 +28,7 @@ class AgentProtocolDocTest : StringSpec() {
 
     "the causes the protocol says to retry should be the ones the Go agent does" {
       val isRetryable =
-        File("go/agent/connection.go").readText().substringAfter("func isRetryable(").substringBefore("return true")
+        File("go/agent/paths.go").readText().substringAfter("func isRetryable(").substringBefore("return true")
       val causes = Regex("""pb\.PathRejectionCause_(\w+)""").findAll(isRetryable).map { it.groupValues[1] }.toList()
       causes shouldBe RETRYABLE_CAUSES.map { it.name }
     }

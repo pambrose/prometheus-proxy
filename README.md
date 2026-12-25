@@ -25,7 +25,7 @@ works, with the agent beside an app in any language, or embedded in a Java or Ko
 
 <a href="https://youtu.be/jYlvJiahM5w"><img alt="Watch the video on YouTube: See behind the firewall" src="website/prometheus-proxy/docs/images/video-thumbnail.webp" width="640"></a>
 
-**See it work on your laptop:** seven self-contained [demos](#-try-the-demos) run the proxy, its agents, and
+**See it work on your laptop:** eight self-contained [demos](#-try-the-demos) run the proxy, its agents, and
 Prometheus, with Grafana in four of them, with one command, and a guided tour walks you through each one.
 
 ## Table of Contents
@@ -43,7 +43,7 @@ Prometheus, with Grafana in four of them, with one command, and a guided tour wa
 
 ## 🎬 Try the Demos
 
-The quickest way to understand Prometheus Proxy is to watch it work. The repository ships seven self-contained demos,
+The quickest way to understand Prometheus Proxy is to watch it work. The repository ships eight self-contained demos,
 each started with `make up` and run locally. Each has a guided tour, `make tour`, that walks you through
 it one step at a time: what to open, what to look for, and how each step does what it does.
 
@@ -59,11 +59,12 @@ it one step at a time: what to open, what to look for, and how each step does wh
 | [Ktor](demos/ktor) | A Ktor coffee shop with the agent embedded in it, its metrics in Grafana with no port opened for them. A rush fires an alert, a deploy hands the agent's paths to the new version, the shop keeps serving while the proxy is away, the agent's direct dashboard runs inside the app, and every secret comes from the environment. | 7 parts, about 20 minutes |
 | [Spring Boot](demos/spring-boot) | A Spring Boot roastery, written in Java, with the agent embedded by the project's Spring Boot starter. The agent starts and stops with the app, reports its connection in Actuator's health, reads the app's metrics in-process, with no `/actuator/prometheus`, runs with the versions of its libraries Spring Boot picks, serves its direct dashboard from inside the app, and goes first in a graceful shutdown. | 5 parts, about 10 minutes |
 | [Plain Kotlin](demos/plain-kotlin) | A bakery whose ovens are plain Kotlin programs, with no framework or HTTP server, each with the agent embedded in a few lines of its `main`. An oven listens on no port and is scraped through the proxy all the same, a rush builds a backlog that two more ovens clear, each a separate Prometheus target through the proxy's service discovery with no config change, a scale-in stops ovens cleanly, and ovens with no proxy, a bad certificate, or a wrong token bake all the same. | 5 parts, about 12 minutes |
+| [Go](demos/go) | Three food trucks, Go programs with no HTTP server, each with the agent embedded in a few lines of its `main`, on a network whose only way out is an HTTP proxy. A truck listens on no port and is scraped all the same, its order times reach Prometheus as native histograms, the agents come back by themselves after the HTTP proxy stops, and a metrics handler that panics or hangs fails only its path. | 5 parts, about 12 minutes |
 
 Start with the basics demo. The proxy and agent are the released images, from Docker Hub, so there's nothing to build:
-on macOS or Linux, the basics, network, nginx, Ktor, Spring Boot, and plain Kotlin demos need only
+on macOS or Linux, the basics, network, nginx, Ktor, Spring Boot, plain Kotlin, and Go demos need only
 [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, `make`, `curl`, and a browser; the
-Ktor, Spring Boot, and plain Kotlin demos build their apps inside Docker. The Kubernetes demo runs two Kubernetes clusters in Docker, so it also
+Ktor, Spring Boot, plain Kotlin, and Go demos build their apps inside Docker. The Kubernetes demo runs two Kubernetes clusters in Docker, so it also
 needs [kind](https://kind.sigs.k8s.io/) 0.33.0 or later, [`kubectl`](https://kubernetes.io/docs/tasks/tools/), and
 [Helm](https://helm.sh/) 3 or 4. From the repository's root, `make demos-up` (or `make demos-up-local`, to build them
 from the checkout) starts every demo, one after another, and `make demos-down` stops them all; together they take a lot
@@ -84,8 +85,9 @@ script, and the website's
 [nginx Demo](https://prometheus-proxy.com/nginx-demo/),
 [Kubernetes Demo](https://prometheus-proxy.com/kubernetes-demo/),
 [Ktor Demo](https://prometheus-proxy.com/ktor-demo/),
-[Spring Boot Demo](https://prometheus-proxy.com/spring-boot-demo/), and
-[Plain Kotlin Demo](https://prometheus-proxy.com/plain-kotlin-demo/) pages walk through the same
+[Spring Boot Demo](https://prometheus-proxy.com/spring-boot-demo/),
+[Plain Kotlin Demo](https://prometheus-proxy.com/plain-kotlin-demo/), and
+[Go Demo](https://prometheus-proxy.com/go-demo/) pages walk through the same
 scenarios.
 
 ## ✨ New Features

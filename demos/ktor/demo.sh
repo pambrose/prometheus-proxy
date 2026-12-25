@@ -21,7 +21,7 @@ load_saved_ports
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the coffee shop's
 # is built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/ktor-app:local)
-RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
+RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # The newest release that lacks something the demo shows (the agent's TLS certificate expiry metric, which comes after
 # 4.8.0). up runs the release the docs give (make site-version) once it's later than this and its proxy image is on
 # Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
@@ -125,25 +125,10 @@ shop() {
   echo "$answer"
 }
 
-# Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
-# wait_until <seconds> <command>...
-wait_until() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 1
-  done
-}
-
-answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
-
 # Fails unless the demo is running, naming how to start it. The coffee shop's address answers while either version runs.
 require_demo() {
   answers "$APP_URL/healthz" || die "the demo isn't running; start it with '$MAKE_NAME up' in demos/ktor"
 }
-
-wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
 # Whether the coffee shop's address, its load balancer, answers from version $1.
 serves_version() { curl -fsS "$APP_URL/status" 2>/dev/null | grep -Eq "^Version: +$1\$"; }
@@ -211,17 +196,6 @@ EOF
   )
 }
 
-# Tags a release's proxy image from Docker Hub as the demo's, pulling it only if Docker doesn't have it: a release's
-# images don't change, and the demo then starts again without a network connection. pull_proxy <version>
-pull_proxy() {
-  local released="$RELEASED_PROXY_IMAGE:$1"
-  if ! docker image inspect "$released" >/dev/null 2>&1; then
-    docker pull --quiet "$released" >/dev/null ||
-      die "can't pull $released; check the network, or run '$MAKE_NAME up-local' to build from this checkout"
-  fi
-  docker tag "$released" "${IMAGES[0]}"
-}
-
 # The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
 cmd_up() {
   local release
@@ -231,7 +205,7 @@ cmd_up() {
     wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the coffee" \
       "shop from this checkout, which takes a JDK 17 or later."
     start_demo
-  elif ! published "$release" "$RELEASED_PROXY_IMAGE"; then
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
       "proxy, and the coffee shop from this checkout, which takes a JDK 17 or later."
     start_demo
@@ -259,7 +233,7 @@ start_demo() {
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the coffee shop built against it"
-    pull_proxy "$1"
+    pull_images "$1"
     # The first build downloads Gradle's dependencies, which takes a few minutes; Docker keeps them for the next.
     KTOR_DEMO_APP_BUILD=compiled KTOR_DEMO_PROXY_VERSION="$1" "${COMPOSE[@]}" build coffee-shop
     "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
@@ -293,11 +267,6 @@ start_demo() {
   wait_for "$GRAFANA_URL/api/health" "Grafana"
   wait_for "$SCREENS_URL" "The proxy's screens page"
   print_urls
-}
-
-cmd_down() {
-  # With the on-demand services' profiles, so one left running goes too.
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" down --remove-orphans
 }
 
 cmd_status() {

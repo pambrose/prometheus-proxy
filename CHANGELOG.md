@@ -10,8 +10,14 @@ All notable changes to this project are documented in this file.
 
 - An embedded agent for Go programs, the module `github.com/pambrose/prometheus-proxy/go`, which serves a program's
   metrics `http.Handler` through the proxy, with no metrics port. It has failover, TLS, tokens, consolidated mode, and
-  native histograms, but not the JVM agent's other features, and works with released proxies too. The module is v0,
-  versioned apart from the proxy by `go/v<version>` tags, and the coding-agent skill covers it
+  native histograms, and takes back a path another agent took once no agent serves it, but not the JVM agent's other
+  features. It works with released proxies too. The module is v0, versioned apart from the proxy by `go/v<version>`
+  tags, and the coding-agent skill covers it
+- A Go demo, in `demos/go`: three food trucks, Go programs with no HTTP server, each with the Go agent embedded, on a
+  network whose only way out is an HTTP proxy, Squid. Its tour, about 12 minutes, shows a truck that listens on no port
+  and is scraped all the same, order times stored as native histograms (`histogram`), the agents reconnecting once Squid
+  is back (`way-out`, `squid-stop`, `squid-start`), and a metrics handler that panics or hangs while the truck's other
+  path answers (`fridge`). `make go-demo-check`, in CI's `go` job, tests the truck against the checkout's agent
 - Native histograms reach Prometheus through the proxy: a job that sets `scrape_native_histograms: true` gets its
   targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
   both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that
@@ -83,6 +89,9 @@ All notable changes to this project are documented in this file.
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
+- `make down` removes the volume its Prometheus kept its data in, for the Ktor, network, nginx, plain Kotlin, and Spring
+  Boot demos, which left one behind each time. `docker volume prune` removes those of earlier runs, with every other
+  project's unused unnamed volumes
 
 ### Build & Tooling
 

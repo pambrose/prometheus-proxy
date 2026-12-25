@@ -1,0 +1,232 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/pambrose/prometheus-proxy/go/internal/pb"
+)
+
+// How long a path the agent doesn't have waits for its first retry, and its second; each wait after that is twice the
+// last. The JVM agent's defaults (docs/AGENT_PROTOCOL.md).
+const (
+	pathRetryWait    = 10 * time.Second
+	maxPathRetryWait = 5 * time.Minute
+)
+
+// How many paths the agent asks for again at once. It can lose thousands together, and the proxy allows a connection 64
+// open calls, its streams and heartbeats among them.
+const maxRetriesAtOnce = 16
+
+var errNothingToServe = errors.New("the proxy refused every path")
+
+// registration is a path the agent serves on a connection, or waits for. The connection's mu guards it.
+type registration struct {
+	path *servedPath
+	// Nil while the agent has the path. While it waits, what tells it that no agent serves the path now, so that it asks
+	// at once
+	free    chan struct{}
+	noticed bool // Whether the proxy has sent a notice of it since the agent last asked for it
+}
+
+func (c *connection) registerNewPath(ctx context.Context, path *servedPath) error {
+	answer, err := c.registerPath(ctx, path)
+	if err != nil {
+		return err
+	}
+	if answer.GetValid() {
+		path.lost, path.holder = false, ""
+		c.paths[path.name] = &registration{path: path}
+		return nil
+	}
+	cause := answer.GetRejectionCause()
+	retried := isRetryable(cause)
+	if retried {
+		c.paths[path.name] = &registration{path: path, free: make(chan struct{}, 1)}
+	}
+	c.agent.warn(path.name, cause, "The proxy refused a path",
+		"path", path.name, "cause", cause, "reason", shown(answer.GetReason()), "retried", retried)
+	return nil
+}
+
+// registerPath asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took
+// is asked for only if no other agent serves it now, or the two would take it from each other.
+func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.RegisterPathResponse, error) {
+	c.mu.Lock()
+	lost := path.lost
+	c.mu.Unlock()
+	answer, err := c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
+		AgentId:    c.agentID,
+		Path:       path.name,
+		Labels:     path.labels,
+		TargetUrl:  inProcess,
+		PathSource: "STATIC",
+		Reclaim:    lost,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if answer.GetRejectionCause() == pb.PathRejectionCause_INVALID_AGENT {
+		// The proxy has dropped the agent, and answers its every registration so, which says nothing of the path. The
+		// connection ends with its streams, or at the next heartbeat, which this answer mustn't put off.
+		return nil, errUnknownAgent(answer.GetReason())
+	}
+	c.noteSent()
+	return answer, nil
+}
+
+// isRetryable says whether what a path was refused for can clear while the agent stays connected.
+func isRetryable(cause pb.PathRejectionCause) bool {
+	switch cause {
+	case pb.PathRejectionCause_HELD_BY_ANOTHER_IDENTITY,
+		pb.PathRejectionCause_CONSOLIDATION_MISMATCH,
+		pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT,
+		pb.PathRejectionCause_PATH_FULL,
+		pb.PathRejectionCause_PATH_BUDGET_FULL:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *connection) countServed() int {
+	served := 0
+	for _, r := range c.paths {
+		if r.free == nil {
+			served++
+		}
+	}
+	return served
+}
+
+// retryRefusedPaths starts to retry each path refused as the agent registered, for a cause that can clear.
+func (c *connection) retryRefusedPaths(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range c.paths {
+		if r.free != nil {
+			c.tasks.Go(func() { c.retryPath(ctx, r) })
+		}
+	}
+}
+
+// retryPath tries to register a path until the proxy takes it, or refuses it for good, or ctx is done.
+func (c *connection) retryPath(ctx context.Context, r *registration) {
+	wait, next := pathRetryWait, pathRetryWait
+	for {
+		select {
+		case <-time.After(wait):
+		case <-r.free: // Read without mu, as only this goroutine changes it while the agent waits
+			// The proxy says so only once, so if this try fails, the next mustn't wait as long as one for a path still held
+			wait, next = pathRetryWait, pathRetryWait
+		case <-ctx.Done():
+			return
+		}
+		if c.retryInTurn(ctx, r) {
+			return
+		}
+		wait, next = next, min(next*2, maxPathRetryWait)
+	}
+}
+
+// retryInTurn retries a path once fewer than maxRetriesAtOnce others are being retried, or gives up when ctx is done.
+func (c *connection) retryInTurn(ctx context.Context, r *registration) (settled bool) {
+	select {
+	case c.retries <- struct{}{}:
+		defer func() { <-c.retries }()
+		return c.retry(ctx, r)
+	case <-ctx.Done():
+		return true
+	}
+}
+
+// retry registers a path again, and returns whether that settled it, one way or the other.
+func (c *connection) retry(ctx context.Context, r *registration) (settled bool) {
+	c.mu.Lock()
+	r.noticed = false
+	c.mu.Unlock()
+	answer, err := c.registerPath(ctx, r.path)
+	cause := answer.GetRejectionCause()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case answer.GetValid() && !r.noticed:
+		r.path.lost, r.path.holder, r.free = false, "", nil
+		c.agent.config.Logger.Info("The proxy took a path the agent was waiting for", "path", r.path.name)
+		return true
+	// Not settled. A failed call says nothing of the path, and if the connection is gone, its streams say so. Nor does an
+	// accepted one settle it when a notice came meanwhile: notices come on another stream, so this one can be of a later
+	// takeover. Asking again tells.
+	case err != nil || answer.GetValid() || isRetryable(cause):
+		c.agent.config.Logger.Debug("The agent still waits for a path",
+			"path", r.path.name, "cause", cause, "error", shown(fmt.Sprint(err)))
+		return false
+	default:
+		// If it was lost it still is, so the next connection only reclaims it: another agent may serve it by then. The JVM
+		// agent forgets that here.
+		delete(c.paths, r.path.name)
+		c.agent.warn(r.path.name, cause, "The proxy refused a path, which isn't tried again on this connection",
+			"path", r.path.name, "cause", cause, "reason", shown(answer.GetReason()))
+		if len(c.paths) == 0 {
+			c.end(&stepError{"registerPath", errNothingToServe})
+		}
+		return true
+	}
+}
+
+// readPathNotices reads what the proxy says of the agent's paths that other agents take.
+func (c *connection) readPathNotices(ctx context.Context) error {
+	stream, err := c.client.ReadPathNotices(ctx, &pb.AgentInfo{AgentId: c.agentID})
+	if err != nil {
+		return err
+	}
+	for {
+		notice, err := stream.Recv()
+		if status.Code(err) == codes.Unimplemented {
+			// The proxy is older than the notices, and works without them
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		if err != nil {
+			return streamError(err)
+		}
+		c.notePathNotice(ctx, notice)
+	}
+}
+
+// notePathNotice takes the proxy's word that another agent took a path from this one, or that none serves it any more.
+// Either way the path is lost, until the proxy takes the agent's reclaim of it: the proxy keeps only its last notice of
+// a path, so the second can come without the first.
+func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := c.paths[notice.GetPath()]
+	if r == nil {
+		return // A keepalive, which has no path, or of a path the proxy has refused for good
+	}
+	r.noticed = true
+	if r.free == nil {
+		r.free = make(chan struct{}, 1)
+		c.tasks.Go(func() { c.retryPath(ctx, r) })
+	}
+	holder := cmp.Or(notice.GetHeldByAgentName(), notice.GetHeldByAgentId())
+	if holder == "" {
+		c.agent.config.Logger.Info("No agent serves a path another had taken; taking it back", "path", r.path.name)
+		select {
+		case r.free <- struct{}{}:
+		default:
+		}
+	} else if holder != r.path.holder { // The proxy says who has a path each time it refuses the agent's reclaim
+		// Each takeover is news, not a failure that repeats, so it isn't Agent.warn's
+		c.agent.config.Logger.Warn("Another agent took a path, which this one takes back once it's free",
+			"path", r.path.name, "by", shown(holder), "proxy", c.agent.ProxyEndpoint())
+	}
+	r.path.lost, r.path.holder = true, holder
+}

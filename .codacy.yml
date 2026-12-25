@@ -15,4 +15,4 @@ engines:
   duplication:
     exclude_paths:
       - "src/test/**"
-      - "go/**/*_test.go"
+      - "**/*_test.go"

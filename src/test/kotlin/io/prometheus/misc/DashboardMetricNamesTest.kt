@@ -365,6 +365,7 @@ class DashboardMetricNamesTest : StringSpec() {
         "$DEMOS_DIR/network/$DEMO_PROMETHEUS/network-alerts.yml",
         "$DEMOS_DIR/ktor/$DEMO_DASHBOARDS/coffee-shop.json",
         "$DEMOS_DIR/plain-kotlin/$DEMO_DASHBOARDS/bakery.json",
+        "$DEMOS_DIR/go/$DEMO_DASHBOARDS/food-trucks.json",
       ]
     private const val LATENCY_SUFFIX = "_latency_seconds"
     private const val LATENCY_BOUNDS = "Latency buckets:"

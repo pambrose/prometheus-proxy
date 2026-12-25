@@ -227,9 +227,10 @@ jobs:
       - name: Build the docs site
         run: make build-site
 
-  # Checks the Go agent (go/), a module of its own (make go-check), then runs the agent conformance suite with it against
-  # this commit's proxy (make go-conformance). The build job runs that suite with the JVM's agent, so only this one sees
-  # a change to the proxy that breaks the Go agent alone.
+  # Checks the Go agent (go/), a module of its own (make go-check), and the Go demo's truck, which embeds it (make
+  # go-demo-check), then runs the agent conformance suite with it against this commit's proxy (make go-conformance). The
+  # build job runs that suite with the JVM's agent, so only this one sees a change to the proxy that breaks the Go agent
+  # alone.
   go:
     if: >-
       github.event_name != 'pull_request' || github.base_ref != 'develop' ||
@@ -244,7 +245,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/**/go.sum
+          cache-dependency-path: |
+            go/**/go.sum
+            demos/go/app/go.sum
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -257,6 +260,8 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
       - name: Check the Go agent
         run: make go-check
+      - name: Check the Go demo's truck
+        run: make go-demo-check
       - name: Run the agent conformance suite with the Go agent
         run: make go-conformance
 
