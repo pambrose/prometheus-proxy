@@ -18,8 +18,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # `make ci` runs these jobs locally (CI_JOBS and the ci-build target in the Makefile); keep it in step with them.
+#
+# The slow jobs, build, tla, go, and consumer-check here and both of container-tests.yml's, skip the repository owner's
+# own pull requests into develop, with the `if` each has: their checks run locally before each commit instead
+# (AGENTS.md's Before Each Commit), and here once the pull request is merged, by the push to develop, which make
+# release-check requires to have passed. Anyone else's pull request, Dependabot's included, and any into master runs
+# them all, as does `gh workflow run ci.yml --ref <branch>`. The branch protection takes a skipped job for a passed one,
+# but a skipped matrix job reports under its name unexpanded, which would leave a required check waiting, so
+# security.yml's image-scan has no such `if` (CiHygieneTest checks).
 jobs:
   build:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     # About 5 minutes; without a limit, a hung harness test would hold this required check for GitHub's 6-hour default.
     timeout-minutes: 30
@@ -96,7 +107,8 @@ jobs:
   # without one. An upload never fails CI: fail_ci_if_error for Codecov's answer, continue-on-error for the rest.
   coverage:
     needs: build
-    if: ${{ !cancelled() }}
+    # Not when the build was skipped, which leaves no report.
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -138,6 +150,9 @@ jobs:
   # base; a manual run, or one whose base can't be read, checks the full set. A push to master, a release
   # fast-forwarded there, compares only its last commit, which develop's runs checked each commit of already.
   tla:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -216,6 +231,9 @@ jobs:
   # this commit's proxy (make go-conformance). The build job runs that suite with the JVM's agent, so only this one sees
   # a change to the proxy that breaks the Go agent alone.
   go:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -258,6 +276,9 @@ jobs:
   # check even when one fails, so each reports. The runner's Maven builds the Maven projects; setup-java caches what
   # they download, keyed on their poms and the version catalog.
   consumer-check:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

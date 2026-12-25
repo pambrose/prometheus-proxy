@@ -87,6 +87,12 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- The repository owner's own pull requests into `develop` skip CI's slow jobs, `build`, `tla`, `go`, `consumer-check`,
+  `container-tests`, and `helm-smoke`, whose checks run locally before each commit instead (`AGENTS.md`). They run on
+  every push to `develop`, which a release requires, and on everyone else's pull requests, Dependabot's included
+- `make pre-merge` runs, on demand, every job those pull requests skip, on the working tree: `make ci`,
+  `make container-tests`, and the new `make helm-smoke`, which installs the charts into a kind cluster of its own and
+  scrapes through them
 - `docs/AGENT_PROTOCOL.md` says what an agent has to do to work with the proxy, for one in any language, and
   `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go agent with
   `make go-conformance`, in CI's new `go` job
