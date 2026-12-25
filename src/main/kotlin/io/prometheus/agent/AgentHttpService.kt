@@ -150,9 +150,9 @@ internal class AgentHttpService(
   // thread (see callSource); cancelled by close().
   private val sourceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-  // The sources with calls their scrapes stopped waiting for that haven't returned, and how many, which aren't called
-  // again until all have. A source called by overlapping scrapes can have more than one: kept as a set, the mark went
-  // with the first to return, though another was still stuck (November 26 #14).
+  // The sources with calls that outlasted their scrapes and haven't returned, and how many, which aren't called again
+  // until all have. A source called by overlapping scrapes can have more than one: kept as a set, the mark went with
+  // the first to return, though another was still stuck (November 26 #14).
   private val stuckSources = ConcurrentHashMap<MetricsSource, Int>()
 
   // Which paths a scrape request named that the agent doesn't serve may be logged at WARN now; the rest go to DEBUG,
@@ -333,13 +333,12 @@ internal class AgentHttpService(
     return scrapedResults(ScrapedBody(out.toByteArray(), contentType, HttpStatusCode.OK.value), label, req, filter)
   }
 
-  // Calls [source] for [req], in a format [accept] allows, writing to [out], apart from the scrape: its timeout
-  // interrupts the call and, SOURCE_STOP_TIME later, stops waiting for it, so a source stuck in a call that ignores
-  // interrupts, such as a socket read, holds a thread of its own, but not the scrape, the agent's other scrapes, or its
-  // shutdown. Until every call so abandoned returns, the source isn't called again, so stuck calls don't pile up. What
-  // the source throws, short of a VirtualMachineError, fails only the scrape (see sourceFailure). Returns what the
-  // source returned, its content type, null from a source in Java that returns it, though the interface's type says it
-  // can't.
+  // Calls [source] for [req], in a format [accept] allows, writing to [out], apart from the scrape, so a source stuck
+  // in a call that ignores interrupts, such as a socket read, holds a thread of its own, but not the scrape, the
+  // agent's other scrapes, or its shutdown (see awaitSource). Until every such call returns, the source isn't called
+  // again, so stuck calls don't pile up. What the source throws, short of a VirtualMachineError, fails only the scrape
+  // (see sourceFailure). Returns what the source returned, its content type, null from a source in Java that returns
+  // it, though the interface's type says it can't.
   private suspend fun callSource(
     source: MetricsSource,
     req: ScrapeRequest,
@@ -363,8 +362,9 @@ internal class AgentHttpService(
 
   // What a [call] to [source] returns. One whose scrape times out, or is cancelled, is interrupted, and counts as stuck
   // until it returns. At a timeout it has SOURCE_STOP_TIME to return first, since the next scrape may be waiting for
-  // its turn to read this source, and one that stops at the interrupt isn't stuck. A scrape is cancelled as its
-  // connection ends, when nothing waits.
+  // its turn to read this source, and one that stops at the interrupt isn't stuck. One whose scrape is cancelled, as
+  // its connection ends, has none: no scrape of that connection waits behind it, and the connection's end, which waits
+  // for its scrapes, would come later.
   private suspend fun awaitSource(
     source: MetricsSource,
     call: Deferred<String?>,
@@ -373,7 +373,7 @@ internal class AgentHttpService(
       call.await()
     } catch (e: CancellationException) {
       call.cancel()
-      // The scrape's own coroutine has been cancelled, which would end the wait at once
+      // NonCancellable, since the scrape's own coroutine has been cancelled, which would end the wait at once
       if (e is TimeoutCancellationException)
         withContext(NonCancellable) { withTimeoutOrNull(SOURCE_STOP_TIME) { call.join() } }
       // Counted before the handler is added, which runs at once for a call that has just completed.

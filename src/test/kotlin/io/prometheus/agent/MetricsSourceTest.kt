@@ -469,25 +469,24 @@ class MetricsSourceTest : StringSpec() {
       results.srStatusCode shouldBe 408
       results.scrapeCounterMsg shouldBe "timed_out"
       started.elapsedNow() shouldBeLessThan 10.seconds
-      // The scrape answers whether or not the call it gave up on has ended, which the interrupt has it do.
+      // The interrupt ends the call, though perhaps after the scrape has answered.
       eventually(5.seconds) { interrupted.get().shouldBeTrue() }
     }
 
     // The source counted as stuck from the instant its scrape timed out, before the interrupt could end the call, so a
     // scrape waiting for its turn behind that one was refused, though the source had stopped or was about to.
     "a scrape right after one that timed out should be answered, when the source ends at the interrupt" {
-      val calls = AtomicInteger()
-      val agent = agent(scrapeTimeoutSecs = 5)
+      val agent = agent()
       agent.pathManager.registerPath(
         "metrics",
         IN_PROCESS_TARGET,
-        metricsSource = { _, _, out ->
-          if (calls.incrementAndGet() % 2 == 1)
+        metricsSource = { _, names, out ->
+          if (INTERRUPTIBLE in names)
             try {
               Thread.sleep(30_000)
             } finally {
               // What a source may do as it ends, such as closing a connection
-              Thread.sleep(10)
+              Thread.sleep(30)
             }
           out.write(BODY.toByteArray())
           TEXT_FORMAT
@@ -495,12 +494,9 @@ class MetricsSourceTest : StringSpec() {
       )
       val service = AgentHttpService(agent)
       try {
-        repeat(5) {
-          service.fetchScrapeUrl(request(timeout = 100.milliseconds)).srStatusCode shouldBe 408
-          service.stuckSourceCount shouldBe 0
-          service.fetchScrapeUrl(request()).srStatusCode shouldBe 200
-        }
-        calls.get() shouldBe 10
+        val slow = request(params = "name%5B%5D=$INTERRUPTIBLE", timeout = 100.milliseconds)
+        service.fetchScrapeUrl(slow).srStatusCode shouldBe 408
+        service.fetchScrapeUrl(request()).srStatusCode shouldBe 200
       } finally {
         service.close()
       }

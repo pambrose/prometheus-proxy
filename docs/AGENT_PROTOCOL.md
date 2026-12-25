@@ -160,7 +160,7 @@ stream ends, so wait for it, or its end goes unnoticed until the next result is 
 - An embedded agent runs its host's code to collect metrics. Whatever that code does, it should fail only its scrape: a
   crash is a 503, and a call that outlasts its scrape is left behind, and not made again until it returns, or each
   scrape would add another. Give one that's told to stop at its scrape's timeout a moment to do so first, as this
-  repository's agents give it 100 ms: a scrape waiting behind it would otherwise be refused, though the call was ending.
+  repository's agents do: a scrape waiting behind it would otherwise be refused, though the call was ending.
 
 ### Results
 
