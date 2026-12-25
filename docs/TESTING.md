@@ -41,6 +41,25 @@ it names outside the harness. Only the harness JVM takes a harness profile's hea
 1g, since only the harness specs read the profile. To recompute coverage from the last run without rerunning it,
 exclude both partitions: `./gradlew koverVerify koverVerifyPerClass -x unitTest -x harnessTest`.
 
+### Runs in Two Checkouts
+
+Two checkouts on one machine, such as the main one and a worktree, take turns: at once, their runs would bind the same
+fixed ports and fail each other's specs with `Address already in use`. Each `Test` task holds a lock the checkouts share
+while it runs (`TestRunLocks` in `build.gradle.kts`), and one that has to wait names the run it waits for:
+
+```
+:harnessTest is waiting for :harnessTest in /Users/me/prometheus-proxy (Gradle pid 34888, started 22:01), which uses the same ports
+```
+
+`harnessTest`, `unitTest`, each subproject's tests, the Lincheck specs, and the load harness each have a lock of their
+own. A `test` run that names specs takes the lock of the partition they're in, or both when a pattern such as
+`*PathManager*` could match either. The container specs take none, and neither does a task that's up to date. A run
+gives up after 20 minutes; stop the one it names if that hangs.
+
+The locks are the operating system's, on files in `~/.gradle/prometheus-proxy-tests`, held by the Gradle process, so
+they're free once it's gone, even killed: there's never one to clear. Don't delete the files, which would let two runs
+each lock a copy. A checkout from before the locks takes none, so its runs can still collide with another's.
+
 ### Test Inputs
 
 Gradle reruns a `Test` task when its classpath changes, not when a file its specs open does, so the files the specs
@@ -1881,6 +1900,8 @@ These support helpers also live here (not test classes themselves):
   plugin, at its directory, whose manifest names it as the skill is named, at the version the docs' Maven coordinate
   gives. `WebsitePages` adds the skill's files to the pages whose config keys, defaults, and metric names
   `WebsiteConfigKeysTest` and `DashboardMetricNamesTest` check, and `ConfigFileKeysTest` checks its HOCON blocks
+- **TestRunLocksTest** — a test run holds the locks its build took for it (`TestRunLocks` in `build.gradle.kts`),
+  so another checkout's run finds them taken, and each lock's file names this checkout (see Runs in Two Checkouts)
 - **CiHygieneTest** — every job in `.github/workflows` sets `timeout-minutes`, every tool image the `Makefile` runs
   (`*_IMAGE`) and every third-party image `ContainerTestSupport` gives the container suite is pinned by digest, in a
   form Testcontainers pulls by digest, the suite's Prometheus is the `Makefile`'s, every image each demo's compose file

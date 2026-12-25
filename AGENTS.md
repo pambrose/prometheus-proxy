@@ -713,6 +713,13 @@ run on its own, filtered or not (`./gradlew unitTest --tests …`). A harness pr
 the harness JVM alone; `unitTest` keeps 1g. To recompute coverage from the last run without rerunning it, exclude both
 partitions: `./gradlew koverVerify koverVerifyPerClass -x unitTest -x harnessTest`.
 
+Runs in two checkouts, worktrees among them, take turns, since the specs bind fixed ports: each Test task, the
+subprojects' too, holds a lock the checkouts share (`TestRunLocks` in `build.gradle.kts`, and Runs in Two Checkouts in
+`docs/TESTING.md`), and one that waits prints which run it waits for, so let it wait. The locks go with the Gradle
+process that holds them, so never delete their files. Call the service only as the function it is: a cast to
+`TestRunLocks` in a task's action fails once a daemon has loaded the script's classes twice, as it can after switching
+branches.
+
 Gradle reruns a `Test` task when its classpath changes, not when a file its specs open does, so the files specs read
 are its inputs (`testConfigFiles()` and `checkedFiles()` in `build.gradle.kts`, listed in `docs/TESTING.md`'s Test
 Inputs): the test configs and certificates for every `Test` task, and the docs, workflows, `Makefile`, demos, sources'
