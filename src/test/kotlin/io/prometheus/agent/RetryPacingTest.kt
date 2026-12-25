@@ -11,16 +11,16 @@ import kotlin.time.TestTimeSource
 class RetryPacingTest : StringSpec() {
   init {
     "the first try should be due at once, and the waits after it should double up to the longest" {
-      val pacing = RetryPacing(TestTimeSource(), 300.seconds)
+      val pacing = RetryPacing(TestTimeSource(), 10.seconds, 300.seconds)
 
-      val waits = generateSequence(pacing.next(null, 10.seconds)) { pacing.next(it, 10.seconds) }.map { it.wait }
+      val waits = generateSequence(pacing.next(null)) { pacing.next(it) }.map { it.wait }
 
       waits.take(8).toList() shouldBe [0, 10, 20, 40, 80, 160, 300, 300].map { it.seconds }
     }
 
     "a backoff should be due once its wait is up" {
       val clock = TestTimeSource()
-      val backoff = RetryPacing(clock, 300.seconds).after(10.seconds)
+      val backoff = RetryPacing(clock, 10.seconds, 300.seconds).afterInterval()
 
       clock += 9.seconds
       backoff.isDue.shouldBeFalse()
@@ -32,10 +32,8 @@ class RetryPacingTest : StringSpec() {
     }
 
     "paths should back off only with a longest wait past their loop's interval" {
-      val pacing = RetryPacing(TestTimeSource(), 30.seconds)
-
-      pacing.backsOff(10.seconds).shouldBeTrue()
-      pacing.backsOff(30.seconds).shouldBeFalse()
+      RetryPacing(TestTimeSource(), 10.seconds, 30.seconds).backsOff.shouldBeTrue()
+      RetryPacing(TestTimeSource(), 30.seconds, 30.seconds).backsOff.shouldBeFalse()
     }
   }
 }

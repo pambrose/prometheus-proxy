@@ -2672,27 +2672,30 @@ class ProxyPathManagerTest : StringSpec() {
     }
 
     // The identity rule decides first, so the agent is told no more than its refusal says: not which agent holds the
-    // path, only once none does.
-    "an agent whose reclaim another identity holds off should be told once the path is free, not who holds it" {
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
-      val teamA = asIdentity("team-a")
-      val holder = noticed("launch-holder", identity = "team-a")
-      val nextHolder = noticed("launch-next-holder", identity = "team-a")
-      val reclaimer = noticed("launch-reclaimer", identity = "team-b")
-      manager.addPath("metrics", "{}", holder, teamA).shouldBeNull()
+    // path, only once none does. An agent moved to another identity never had the path, while its old launch still
+    // serves it; only one taking a path back was told, so the other came for it only at its next paced try.
+    listOf("whose reclaim" to true, "whose first registration" to false).forEach { (request, reclaim) ->
+      "an agent $request another identity holds off should be told once the path is free, not who holds it" {
+        val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+        val teamA = asIdentity("team-a")
+        val holder = noticed("launch-holder", identity = "team-a")
+        val nextHolder = noticed("launch-next-holder", identity = "team-a")
+        val refused = noticed("launch-refused", identity = "team-b")
+        manager.addPath("metrics", "{}", holder, teamA).shouldBeNull()
 
-      manager.addPath("metrics", "{}", reclaimer, PathMetadata(identityName = "team-b", reclaim = true))
-        .shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
-      waitingNotices(reclaimer).shouldBeEmpty()
+        manager.addPath("metrics", "{}", refused, PathMetadata(identityName = "team-b", reclaim = reclaim))
+          .shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+        waitingNotices(refused).shouldBeEmpty()
 
-      // Taken by another of team-a's agents, which only the displaced one is told, and the reclaimer still waits.
-      manager.addPath("metrics", "{}", nextHolder, teamA).shouldBeNull()
-      waitingNotices(holder) shouldBe [noticeOf("metrics", nextHolder)]
-      waitingNotices(reclaimer).shouldBeEmpty()
+        // Taken by another of team-a's agents, which only the displaced one is told, and the refused one still waits.
+        manager.addPath("metrics", "{}", nextHolder, teamA).shouldBeNull()
+        waitingNotices(holder) shouldBe [noticeOf("metrics", nextHolder)]
+        waitingNotices(refused).shouldBeEmpty()
 
-      manager.removePath("metrics", nextHolder.agentId)
-      waitingNotices(holder) shouldBe [noticeOf("metrics")]
-      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+        manager.removePath("metrics", nextHolder.agentId)
+        waitingNotices(holder) shouldBe [noticeOf("metrics")]
+        waitingNotices(refused) shouldBe [noticeOf("metrics")]
+      }
     }
 
     // The path went to consolidated agents once it was free, before the agent took it back, so no reclaim of it can
@@ -2728,21 +2731,6 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [reclaimer]
       manager.removePath("metrics", reconnected.agentId)
       waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
-    }
-
-    // As an agent moved to another identity is, while its old launch still serves the path. Only an agent taking a path
-    // back was told, so one that never had it came for it only at its next paced try.
-    "an agent refused a path it never had should be told once the path is free" {
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
-      val holder = noticed("launch-holder", identity = "team-a")
-      val refused = noticed("launch-refused", identity = "team-b")
-      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-
-      manager.addPath("metrics", "{}", refused, asIdentity("team-b")).shouldNotBeNull()
-      waitingNotices(refused).shouldBeEmpty()
-
-      manager.removePath("metrics", holder.agentId)
-      waitingNotices(refused) shouldBe [noticeOf("metrics")]
     }
 
     // It has no other agent to wait out: its next try goes by the limit.

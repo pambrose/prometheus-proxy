@@ -532,8 +532,8 @@ class Agent(
       startHeartBeat(connectionContext)
     }
 
-    // The proxy's notices about paths another agent took over, and the task that takes each back once it's free, which
-    // ends the connection once a refusal that can't clear leaves it serving nothing.
+    // The proxy's notices about paths other agents hold, and the task that takes back each one they took over once it's
+    // free, which ends the connection once a refusal that can't clear leaves it serving nothing.
     launchConnectionTask(connectionContext, "readPathNoticesFromProxy") {
       grpcService.readPathNoticesFromProxy()
     }

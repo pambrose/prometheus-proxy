@@ -735,7 +735,7 @@ class AgentPathManagerTest : StringSpec() {
       clock.tick(3, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
       coEvery { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) } coAnswers {
         manager.notePathNotice(freeNotice("d_metrics"))
-        throw RequestFailureException("held", rejectionCause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+        throw heldRefusal(cause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
       }
       clock.tick(1, 60.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
 
@@ -1521,7 +1521,7 @@ class AgentPathManagerTest : StringSpec() {
     // The notice and the answer come on different streams, so the notice can come first. The path starts its waits over
     // all the same, though not with a try at once: the notice may be older than the refusal.
     listOf(
-      "refusal" to RequestFailureException("held", rejectionCause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY),
+      "refusal" to heldRefusal(cause = PathRejectionCause.HELD_BY_ANOTHER_IDENTITY),
       "failure to be asked for" to StatusException(Status.UNAVAILABLE),
     ).forEach { (outcome, failure) ->
       "a notice that a static path is free which comes before the path's $outcome should start its waits over" {
@@ -1549,7 +1549,9 @@ class AgentPathManagerTest : StringSpec() {
       acceptMetrics2(grpcService)
 
       coroutineScope {
-        val loop = launch { manager.retryRejectedStaticPathsWhile(1.hours) { true } }
+        // Undispatched, so the loop sleeps before the notice comes.
+        val loop =
+          launch(start = CoroutineStart.UNDISPATCHED) { manager.retryRejectedStaticPathsWhile(1.hours) { true } }
         manager.notePathNotice(freeNotice("metrics2"))
         withTimeout(5.seconds) { loop.join() }
       }
@@ -3180,9 +3182,11 @@ private fun takenNotice(
 
 private fun freeNotice(path: String): PathNotice = pathNotice { this.path = path }
 
-// The proxy's refusal of a reclaim while another agent holds the path, for [reason].
-private fun heldRefusal(reason: String = "held"): RequestFailureException =
-  RequestFailureException.fromProxy("registerPathOnProxy", reason, PathRejectionCause.HELD_BY_ANOTHER_AGENT)
+// The proxy's refusal of a path another agent holds, for [reason]; a reclaim's, unless [cause] is another.
+private fun heldRefusal(
+  reason: String = "held",
+  cause: PathRejectionCause = PathRejectionCause.HELD_BY_ANOTHER_AGENT,
+): RequestFailureException = RequestFailureException.fromProxy("registerPathOnProxy", reason, cause)
 
 // The proxy's refusal of a path the agent's identity isn't authorized for, which can't clear while it stays connected.
 private fun notAuthorized(): RequestFailureException =

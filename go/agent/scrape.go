@@ -43,8 +43,9 @@ type servedPath struct {
 	// How large the last scrape's body was, which the next one's is likely to be
 	lastSize atomic.Int64
 
-	// Whether the proxy gave the path to another agent, and the one that has it, "" for none or one not known. It
-	// outlasts the connection, whose mu guards it, so the next one doesn't take the path from an agent that serves it.
+	// Whether the proxy gave the path to another agent, or refused it to this one and then said it's free, and the agent
+	// that has it, "" for none or one not known. It outlasts the connection, whose mu guards it, so the next one doesn't
+	// take the path from an agent that serves it.
 	lost   bool
 	holder string
 }

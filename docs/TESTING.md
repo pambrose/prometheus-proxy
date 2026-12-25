@@ -2287,11 +2287,11 @@ mechanism that the standard suite cannot reach:
 - **AgentHttpProxyTest** — an agent reaches its proxy through an HTTP proxy's `CONNECT` tunnel, with a login and over
   TLS, and is scraped through it, its own scrapes of its target staying out of it; one whose login is refused logs the
   HTTP proxy's 407, and shows it on its dashboard, without the login. Netty only, as an in-process channel dials nothing
-- **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it
-  registers once that agent disconnects, with no reconnect, while a path the agent's identity may never register
-  reaches the proxy once rather than on every retry, whether static or discovered; and a path taken from an agent, which
-  went to one of another identity, comes back within seconds of that one leaving, though the agent retries every 60s, as
-  a path the agent was refused and never had does; Netty, so each token resolves to its own identity
+- **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it registers
+  within seconds of that agent disconnecting, though the agent retries every 60s, with no reconnect, while a path the
+  agent's identity may never register reaches the proxy once rather than on every retry, whether static or discovered;
+  and a path taken from an agent, which went to one of another identity, comes back as soon; Netty, so each token
+  resolves to its own identity
 - **EmbeddedAgentApiTest** — the public `startAsyncAgent()` handle connects from a config file, reports its
   identity, and disconnects on `shutdown()`; the `EmbeddedAgentConfig` builder's `start()` starts an agent from
   settings built in memory, whose path the proxy serves, and the overload of `startAsyncAgent()` that takes an

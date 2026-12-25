@@ -187,8 +187,8 @@ active), so you can adopt per-agent identities incrementally:
    keep connecting with the shared token.
 2. Move each agent onto a separate identity token, one at a time, stopping the old agent before starting
    its replacement. While the old agent still serves a path, the proxy rejects the new identity's
-   registration of it. The proxy tells the new agent once the old one is gone, and it then registers a
-   static path at once, and a [discovered](../configuration/agent.md#dynamic-target-discovery) one on its next poll.
+   registration of it. The proxy tells the new agent once the old one is gone, and it then
+   [registers the path](../architecture.md#connection-lifecycle).
 3. Once every agent presents an identity token, remove `proxy.agentToken` to close the shared
    allow-all path.
 

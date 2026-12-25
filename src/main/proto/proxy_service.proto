@@ -284,9 +284,9 @@ service ProxyService {
   rpc sendHeartBeat (HeartBeatRequest) returns (HeartBeatResponse) {
   }
 
-  // The notices about paths this agent waits for, for the connection's lifetime, with a keepalive, a notice
-  // with no path, after a while with none (see PathNotice). Only an agent that sent path_notices at registration calls
-  // it; a proxy predating it answers UNIMPLEMENTED.
+  // The notices about paths other agents hold, for the connection's lifetime, with a keepalive, a notice with no path,
+  // after a while with none (see PathNotice). Only an agent that sent path_notices at registration calls it; a proxy
+  // predating it answers UNIMPLEMENTED.
   rpc readPathNoticesFromProxy (AgentInfo) returns (stream PathNotice) {
   }
 

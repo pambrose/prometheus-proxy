@@ -3,6 +3,7 @@ package io.prometheus.agent
 import io.prometheus.common.shownSummary
 import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ShownThrowable
+import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.common.runCatchingNonFatal
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
@@ -84,12 +85,14 @@ internal class AgentPathManager(
 ) {
   private val agentConfigVals = agent.configVals.agent
 
-  // The retry backoff (see RetryPacing): each kind of path's base is the tick of the loop that retries it --
-  // Agent.retryRejectedStaticPathsForConnection for static paths, the discovery reconcile for discovered ones -- and
-  // one cap bounds both.
-  private val staticRetryInterval = agentConfigVals.internal.rejectedPathRetrySecs.seconds
-  private val discoveredRetryInterval = agentConfigVals.discovery.reconcileIntervalSecs.seconds
-  private val pacing = RetryPacing(timeSource, agentConfigVals.internal.rejectedPathRetryMaxSecs.seconds)
+  // The retry backoffs, each for the loop that retries its paths: Agent.retryRejectedStaticPathsForConnection for
+  // static ones, whose pace the reclaims keep too, and the discovery reconcile for discovered ones. One cap bounds
+  // both.
+  private val maxRetryWait = agentConfigVals.internal.rejectedPathRetryMaxSecs.seconds
+  private val staticPacing =
+    RetryPacing(timeSource, agentConfigVals.internal.rejectedPathRetrySecs.seconds, maxRetryWait)
+  private val discoveredPacing =
+    RetryPacing(timeSource, agentConfigVals.discovery.reconcileIntervalSecs.seconds, maxRetryWait)
 
   // Each path this agent serves, by normalized path: what it points at, and whether the proxy said another agent took
   // it over (see notePathNotice), until this agent takes it back or unregisters it; a reconnect keeps a taken-over path
@@ -118,8 +121,9 @@ internal class AgentPathManager(
 
   // The path doRegisterPath is registering, with the latest notice about it that came while the proxy answered, or
   // NO_NOTICE. The notice and the answer come on different streams, so the notice can come first: it applies once the
-  // path is recorded, before the registration's caller sees the answer, and goes with a refusal. Written under
-  // pathMutex, and by a notice only through computeIfPresent, so it never outlives the registration.
+  // path is recorded, before the registration's caller sees the answer. With a refusal, there is no path to mark, and
+  // it only starts over the waits of one refused before (see retryFreed). Written under pathMutex, and by a notice only
+  // through computeIfPresent, so it never outlives the registration.
   private val registering = ConcurrentHashMap<String, PathNotice>()
 
   // Every scrape's lookup of the path it asks for comes through here, which looks it up by its key (see
@@ -144,7 +148,7 @@ internal class AgentPathManager(
       discoveryConflicts = DiscoveryConflicts([], [])
       registrationFailures.clear()
       paths.replaceAll { _, entry ->
-        entry.copy(takenOver = entry.takenOver?.let { TakenOver(it.holder, pacing.next(null, staticRetryInterval)) })
+        entry.copy(takenOver = entry.takenOver?.let { TakenOver(it.holder, staticPacing.next(null)) })
       }
     }
 
@@ -217,16 +221,16 @@ internal class AgentPathManager(
         logger.info { "Proxy path /${it.path} will be assigned to ${sanitizeUrl(it.url)} with labels ${it.labels}" }
       }
 
-  // Normalized pathConfigs paths. reconcileDiscoveredPaths skips these even while unregistered -- rejected by the
-  // proxy and awaiting retryRejectedStaticPaths -- so a discovered entry never takes over a configured static path.
-  private val configuredStaticPaths: Set<String> = pathConfigs.mapTo(HashSet()) { it.path.removePrefix("/") }
+  // The pathConfigs by normalized path. reconcileDiscoveredPaths skips these paths even while unregistered -- rejected
+  // by the proxy and awaiting retryRejectedStaticPaths -- so a discovered entry never takes over a configured one.
+  private val configuredStaticPaths: Map<String, PathConfig> = pathConfigs.associateBy { it.path.removePrefix("/") }
 
   // A cap at or below a loop's interval turns that loop's backoff off (see RetryPacing.backsOff).
   // Nothing else would show it, so say so once, at startup. Only pathConfigs entries go through the static loop.
   init {
-    if (pathConfigs.isNotEmpty() && !pacing.backsOff(staticRetryInterval))
+    if (pathConfigs.isNotEmpty() && !staticPacing.backsOff)
       logger.info { "Retry backoff is off for static paths: rejectedPathRetryMaxSecs <= rejectedPathRetrySecs" }
-    if (agentConfigVals.discovery.enabled && !pacing.backsOff(discoveredRetryInterval))
+    if (agentConfigVals.discovery.enabled && !discoveredPacing.backsOff)
       logger.info { "Retry backoff is off for discovered paths: rejectedPathRetryMaxSecs <= reconcileIntervalSecs" }
   }
 
@@ -298,7 +302,7 @@ internal class AgentPathManager(
       // answered, so the record starts with no transport failure: one that comes back is news.
       val retry =
         rejectedStaticPaths.compute(config) { _, prior ->
-          if (e.retryable) StaticRetry(pacing.next(prior?.backoff, staticRetryInterval)) else null
+          if (e.retryable) StaticRetry(staticPacing.next(prior?.backoff)) else null
         }
       val path = config.path.removePrefix("/")
       recordFailure(path, e, retrying = e.retryable, retryAt = retry?.backoff?.dueAt)
@@ -343,13 +347,11 @@ internal class AgentPathManager(
     val failure = failureKey(e)
     // Only a path still waiting to be retried changes, so a concurrent clear() isn't undone. Its backoff may no longer
     // be prior's: a notice that the path is free, which came meanwhile, started its waits over.
-    val changed =
+    val next =
       rejectedStaticPaths.computeIfPresent(config) { _, latest ->
-        StaticRetry(pacing.next(latest.backoff, staticRetryInterval), failure)
-      }
-    val next = changed ?: prior
-    if (changed != null)
-      recordFailure(path, e, retrying = true, retryAt = next.backoff.dueAt)
+        StaticRetry(staticPacing.next(latest.backoff), failure)
+      } ?: return
+    recordFailure(path, e, retrying = true, retryAt = next.backoff.dueAt)
     val retrying = retryingIn(next.backoff.wait)
     if (prior.failure == failure)
       logger.debug { "Still failing to retry static path /$path, $retrying: ${e.shownSummary}" }
@@ -365,7 +367,7 @@ internal class AgentPathManager(
     active: () -> Boolean,
   ) {
     while (active() && hasRejectedStaticPaths) {
-      withTimeoutOrNull(interval) { staticRetryWake.receive() }
+      staticRetryWake.receiveCatchingWithin(interval)
       retryRejectedStaticPaths()
     }
   }
@@ -409,10 +411,10 @@ internal class AgentPathManager(
   }
 
   /**
-   * Notes the proxy's [notice] about a path it took from this agent, or refused it: that another agent holds it now, or
-   * that no agent serves it any more. A path this agent neither serves nor waits for is ignored, and one it is
-   * registering waits (see [registering]). Taken over, the path shows as retrying, with who holds it, until
-   * [reclaimTakenOverPaths] takes it back; freed, its next try is due at once.
+   * Notes the proxy's [notice] about a path it took from this agent, that another agent holds it now or that no agent
+   * serves it any more, or about one it refused this agent, for which only the second counts. One about any other path
+   * is ignored, and one about a path this agent is registering waits (see [registering]). Taken over, the path shows as
+   * retrying, with who holds it, until [reclaimTakenOverPaths] takes it back; freed, its next try is due at once.
    */
   fun notePathNotice(notice: PathNotice) {
     val path = notice.path.removePrefix("/")
@@ -443,23 +445,24 @@ internal class AgentPathManager(
   }
 
   // Makes the next try of [path] due at once, and starts its waits over, as takenOverBy does, if the proxy refused it
-  // for a cause that can clear, and returns whether it had. A static path is tried right away, and a discovered one on
-  // the next reconcile. The proxy says only once that a path is free, and a refused path's paced retries alone left one
-  // unserved for up to rejectedPathRetryMaxSecs.
+  // for a cause that can clear, and returns whether it had. A static path is tried right away, and a discovered one,
+  // whose rejection has a backoff only if it can clear, on the next reconcile.
   private fun retryFreed(path: String): Boolean {
-    val afresh = pacing.next(null, staticRetryInterval)
-    val static =
-      rejectedStaticPaths.keys.filter { it.path.removePrefix("/") == path }
-        .mapNotNull { rejectedStaticPaths.computeIfPresent(it) { _, retry -> retry.copy(backoff = afresh) } }
-    // Only a rejection that can clear has a backoff.
-    val discovered =
-      discoveredRejections.computeIfPresent(path) { _, rejection ->
-        if (rejection.backoff == null) rejection else rejection.copy(backoff = afresh)
-      }
-    if (static.isEmpty() && discovered?.backoff == null)
+    val config = configuredStaticPaths[path]
+    val freed =
+      if (config != null)
+        rejectedStaticPaths.computeIfPresent(config) { _, retry ->
+          retry.copy(backoff = staticPacing.next(null))
+        } != null
+      else
+        discoveredRejections.computeIfPresent(path) { _, rejection ->
+          rejection.copy(backoff = rejection.backoff?.let { discoveredPacing.next(null) })
+        }?.backoff != null
+    if (!freed)
       return false
     registrationFailures.computeIfPresent(path) { _, failure -> failure.copy(retryAt = null) }
-    staticRetryWake.trySend(Unit)
+    if (config != null)
+      staticRetryWake.trySend(Unit)
     return true
   }
 
@@ -481,10 +484,10 @@ internal class AgentPathManager(
     current: TakenOver?,
   ): TakenOver {
     if (holder == Holder.Nobody)
-      return TakenOver(holder, pacing.next(null, staticRetryInterval))
+      return TakenOver(holder, staticPacing.next(null))
     if (current != null && current.holder == holder)
       return current
-    return TakenOver(holder, current?.backoff ?: pacing.after(staticRetryInterval))
+    return TakenOver(holder, current?.backoff ?: staticPacing.afterInterval())
   }
 
   // Reports that the proxy gave [path] to [holder]: news, so at WARN and in the activity feed, as the proxy's own feed
@@ -555,7 +558,7 @@ internal class AgentPathManager(
     val updated =
       paths.computeIfPresent(path) { _, entry ->
         if (entry.takenOver === tried)
-          entry.copy(takenOver = tried.refusedFor(rejection, pacing.next(tried.backoff, staticRetryInterval)))
+          entry.copy(takenOver = tried.refusedFor(rejection, staticPacing.next(tried.backoff)))
         else
           entry
       }?.takenOver ?: return
@@ -777,9 +780,8 @@ internal class AgentPathManager(
       val record =
         checkNotNull(
           discoveredRejections.compute(path) { _, latest ->
-            DiscoveredRejection.of(entry.url, labels, e) {
-              pacing.next(latest?.takeIf { it.matches(entry.url, labels) }?.backoff, discoveredRetryInterval)
-            }
+            val waited = latest?.takeIf { it.matches(entry.url, labels) }?.backoff
+            DiscoveredRejection.of(entry.url, labels, e, discoveredPacing.next(waited))
           },
         )
       recordFailure(path, e, retrying = record.retryable, retryAt = record.backoff?.dueAt)
@@ -876,7 +878,7 @@ internal class AgentPathManager(
     e: RequestFailureException,
   ) {
     val path = context.path
-    val takenOver = TakenOver.unnamed(e, pacing.after(staticRetryInterval))
+    val takenOver = TakenOver.unnamed(e, staticPacing.afterInterval())
     paths[path] = PathEntry(context, takenOver)
     reclaimWake.trySend(Unit)
     logRejection(context.source, path, e, repeat = true, retryIn = takenOver.backoff.wait)
@@ -1055,7 +1057,7 @@ internal class AgentPathManager(
     val labels: String,
     val retryable: Boolean,
     val failure: String,
-    // Null when the failure was not a rejection, which is not backed off; see of.
+    // Null when the failure was not a rejection, which is not backed off; see DiscoveredRejection.of.
     val backoff: RetryBackoff?,
   ) {
     // Whether this failure was for an entry with [url] and [labels]; an edited entry starts over.
@@ -1069,22 +1071,22 @@ internal class AgentPathManager(
     val mayRetryNow: Boolean get() = retryable && backoff?.isDue != false
 
     companion object {
-      // The record of [e], the latest failure to register a discovered entry with [url] and [labels], with the backoff
-      // [nextBackoff] gives. Only a rejection is backed off: any other failure never reached the proxy, so it keeps
-      // the reconcile's pace. The failure is recorded by gRPC status code, or by class and message without one: a
-      // deadline's description carries its elapsed time, so recording the message made every timeout a new failure,
-      // and each logged a WARN with its stack trace (November #39). A rejection keeps its message, the proxy's reason,
-      // so one for another reason is still news.
+      // The record of [e], the latest failure to register a discovered entry with [url] and [labels]. Only a rejection
+      // is backed off, by [next]: any other failure never reached the proxy, so it keeps the reconcile's pace. The
+      // failure is recorded by gRPC status code, or by class and message without one: a deadline's description carries
+      // its elapsed time, so recording the message made every timeout a new failure, and each logged a WARN with its
+      // stack trace (November #39). A rejection keeps its message, the proxy's reason, so one for another reason is
+      // still news.
       fun of(
         url: String,
         labels: String,
         e: Throwable,
-        nextBackoff: () -> RetryBackoff,
+        next: RetryBackoff,
       ): DiscoveredRejection {
         val rejection = e as? RequestFailureException
         // Every failure but a rejection that can't clear is retried.
         val retryable = rejection?.retryable != false
-        val backoff = if (rejection?.retryable == true) nextBackoff() else null
+        val backoff = next.takeIf { rejection?.retryable == true }
         return DiscoveredRejection(url, labels, retryable, failureKey(e, withMessage = true), backoff)
       }
     }

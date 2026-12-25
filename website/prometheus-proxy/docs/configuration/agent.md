@@ -834,7 +834,7 @@ agent {
 |:---------------------------------------------------|:--------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `agent.internal.reconnectPauseSecs`                | 3       | Seconds between attempts to connect to the proxy                                                                                                                |
 | `agent.internal.rejectedPathRetrySecs`             | 10      | Seconds before the agent retries a static path the proxy refused for a cause that can clear, or reclaims one another agent took over; doubles with each refusal |
-| `agent.internal.rejectedPathRetryMaxSecs`          | 300     | Longest wait between those retries, and a discovered path's                                                                                                     |
+| `agent.internal.rejectedPathRetryMaxSecs`          | 300     | Longest wait between those retries, and a discovered path's. A retry comes sooner once the proxy says no agent holds the path                                   |
 | `agent.internal.heartbeatEnabled`                  | true    | Send a heartbeat when the connection goes quiet                                                                                                                 |
 | `agent.internal.heartbeatMaxInactivitySecs`        | 5       | Seconds the connection goes quiet before a heartbeat                                                                                                            |
 | `agent.internal.heartbeatCheckPauseMillis`         | 500     | Milliseconds between checks for a quiet connection                                                                                                              |
@@ -843,8 +843,7 @@ agent {
 
 A heartbeat keeps the proxy from evicting a quiet agent as inactive (`proxy.internal.maxAgentInactivitySecs`, 60
 seconds by default), and finds a connection that died: after three failed heartbeats in a row, the agent drops the
-connection and reconnects. The agent doesn't wait out a retry's pause once the proxy tells it that no agent holds the
-path any more. `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
+connection and reconnects. `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
 `heartbeatCheckPauseMillis`, and `scrapeRequestBacklogUnhealthySize` must be more than zero, or the agent fails at
 startup. `agent.internal.zipkin` sends traces of the agent's scrapes and gRPC calls to Zipkin, off by default; see
 [Zipkin Tracing](../advanced.md#zipkin-tracing).

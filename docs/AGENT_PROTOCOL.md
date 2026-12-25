@@ -259,7 +259,7 @@ without the path. The proxy tells an agent that registered with `path_notices` o
 - Otherwise, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
 - **Do the same for a path the proxy refused the agent, though the agent never had it.** The proxy says nobody holds it
   once the agents that did have left, if it refused the path as `HELD_BY_ANOTHER_IDENTITY`, `HELD_BY_ANOTHER_AGENT`, or
-  `CONSOLIDATION_MISMATCH`. Register it with `reclaim` or without.
+  `CONSOLIDATION_MISMATCH`. Register it as before, or reclaim it, as the Go agent does.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.
