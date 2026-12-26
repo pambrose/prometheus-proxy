@@ -4,7 +4,7 @@ use std::{
     collections::VecDeque,
     convert::Infallible,
     error, fmt,
-    future::ready,
+    future::{pending, ready},
     pin::pin,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
@@ -412,13 +412,18 @@ impl<'a> Connection<'a> {
         loop {
             // A proxy that asks for no keepalives would take one for a result
             let quiet = self.keepalive.unwrap_or(Duration::MAX);
-            let Ok(result) = timeout(quiet, results.recv()).await else {
-                let _ = messages.send(T::keepalive()).await;
-                continue;
-            };
-            for message in result.into_iter().flatten() {
-                let _ = messages.send(message).await;
-                self.note_sent();
+            match timeout(quiet, results.recv()).await {
+                Ok(Some(result)) => {
+                    for message in result {
+                        let _ = messages.send(message).await;
+                        self.note_sent();
+                    }
+                }
+                // No more to come, so there's nothing to do but wait for the connection to end
+                Ok(None) => pending().await,
+                Err(_) => {
+                    let _ = messages.send(T::keepalive()).await;
+                }
             }
         }
     }

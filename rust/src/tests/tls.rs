@@ -2,7 +2,7 @@
 
 use std::{env, process::Command};
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, date_time_ymd};
+use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, SanType, date_time_ymd};
 use tonic::transport::{Certificate, Identity, ServerTlsConfig};
 
 use super::{
@@ -119,6 +119,18 @@ async fn a_proxys_certificate_can_be_trusted_itself() {
         let (_proxy, agent) = connect_as((&certificate, &key), settings, FIRST, false).await;
         assert_eq!(agent.status.is_connected(), is_connected, "{case}: {}", agent.log.text());
     }
+}
+
+// The address has brackets where a call goes, but not in the certificate
+#[tokio::test(start_paused = true)]
+async fn the_name_can_be_an_ipv6_address() {
+    let ipv6 = |params: &mut CertificateParams| {
+        params.subject_alt_names = vec![SanType::IpAddress("fd00::1".parse().unwrap())];
+    };
+    let (certificate, key) = self_signed(false, ipv6);
+    let tls = Tls::new().ca_certificate(certificate.as_str()).server_name("fd00::1");
+    let (proxy, _agent) = connect_as((&certificate, &key), serving_metrics().tls(tls), FIRST, false).await;
+    assert_eq!(proxy.state().authority.as_deref(), Some("[fd00::1]"));
 }
 
 /// Set for a run of this program in which the machine trusts the test CA.

@@ -15,7 +15,10 @@ use rustls::{
 };
 use tonic::transport::{ClientTlsConfig, Endpoint, Identity};
 
-use crate::{dial::Address, log::describe};
+use crate::{
+    dial::{Address, in_url},
+    log::describe,
+};
 
 /// How to connect to a proxy with TLS. As it is, the agent trusts the machine's root certificates, and checks that the
 /// proxy's certificate is for the host it connects to.
@@ -83,7 +86,6 @@ impl Tls {
     }
 
     fn client_config(&self, address: &Address) -> ClientTlsConfig {
-        // Not left to tonic, which would look for an IPv6 address's brackets in the certificate
         let config = ClientTlsConfig::new().domain_name(self.server_name.as_ref().unwrap_or(&address.host));
         match &self.identity {
             Some((certificate, key)) => config.identity(Identity::from_pem(certificate, key)),
@@ -184,7 +186,7 @@ pub(crate) fn endpoint(address: &Address, tls: Option<&Tls>) -> Result<Endpoint,
     let Some(tls) = tls else { return Ok(Endpoint::from(address.uri("http"))) };
     let mut endpoint = Endpoint::from(address.uri("https"));
     // A reverse proxy can choose where a call goes by the name, as the JVM's agent and Go's have it
-    if let Some(origin) = tls.server_name.as_ref().and_then(|name| format!("https://{name}").parse().ok()) {
+    if let Some(origin) = tls.server_name.as_ref().and_then(|name| format!("https://{}", in_url(name)).parse().ok()) {
         endpoint = endpoint.origin(origin);
     }
     let config = tls.client_config(address);

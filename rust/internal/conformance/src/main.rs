@@ -51,8 +51,10 @@ fn agent(mut arguments: impl Iterator<Item = String>) -> Result<Agent, Box<dyn E
             _ => return Err(format!("there is no {argument}").into()),
         }
     }
-    if let (Some(certificate), Some(key)) = (certificate, key) {
-        settings = settings.client_certificate(certificate, key);
+    match (certificate, key) {
+        (Some(certificate), Some(key)) => settings = settings.client_certificate(certificate, key),
+        (None, None) => {}
+        _ => return Err("--client-cert and --client-key need each other".into()),
     }
     for path in paths {
         settings = settings.path(labels.iter().fold(path, |path, (name, value)| path.label(name, value)));

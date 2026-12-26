@@ -75,12 +75,13 @@ impl Address {
 
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.host.contains(':') {
-            write!(f, "[{}]:{}", self.host, self.port)
-        } else {
-            write!(f, "{}:{}", self.host, self.port)
-        }
+        write!(f, "{}:{}", in_url(&self.host), self.port)
     }
+}
+
+/// `host` as a URL has it, with brackets around an IPv6 address.
+pub(crate) fn in_url(host: &str) -> String {
+    if host.contains(':') { format!("[{host}]") } else { host.to_owned() }
 }
 
 /// The host and the port, if there is one, of `address`: `host`, `host:port`, an IPv6 address, or `[an IPv6 address]`

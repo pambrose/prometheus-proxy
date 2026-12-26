@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::prelude::*;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -166,8 +167,8 @@ async fn the_agent_tunnels_through_the_http_proxy() {
     assert_eq!(&through, b"tunneled");
     let request = serving.await.unwrap().unwrap();
     assert!(request.starts_with("CONNECT proxy.invalid:50051 HTTP/1.1\r\n"), "{request}");
-    // user:p@ss:word
-    assert!(request.contains("Proxy-Authorization: Basic dXNlcjpwQHNzOndvcmQ=\r\n"), "{request}");
+    let login = BASE64_STANDARD.encode("user:p@ss:word");
+    assert!(request.contains(&format!("Proxy-Authorization: Basic {login}\r\n")), "{request}");
 }
 
 #[tokio::test]
