@@ -4,11 +4,11 @@ import io.grpc.Status
 import io.grpc.StatusException
 import io.prometheus.common.receiveCatchingWithin
 import kotlinx.coroutines.channels.Channel.Factory.RENDEZVOUS
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.supervisorScope
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -29,7 +29,9 @@ private val KEEPALIVE_GRACE = 1.minutes
 internal fun <T> Flow<T>.failingOnceQuiet(keepalive: Duration): Flow<T> =
   flow {
     val longest = keepalive + KEEPALIVE_GRACE
-    coroutineScope {
+    // Not a coroutineScope, which the stream's failure would cancel, losing the message that came just before it: the
+    // notice that another agent took a path, say, which the agent would then take back as it reconnects.
+    supervisorScope {
       val messages = buffer(RENDEZVOUS).produceIn(this)
       while (true) {
         val next =
@@ -37,9 +39,10 @@ internal fun <T> Flow<T>.failingOnceQuiet(keepalive: Duration): Flow<T> =
             ?: throw StatusException(
               Status.UNAVAILABLE.withDescription("the proxy sent nothing in $longest, not even a keepalive"),
             )
-        // The stream's end, whose failure, if it has one, ends this scope too.
-        if (next.isClosed)
+        if (next.isClosed) {
+          next.exceptionOrNull()?.let { throw it }
           break
+        }
         emit(next.getOrThrow())
       }
     }

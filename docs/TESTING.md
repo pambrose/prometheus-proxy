@@ -500,7 +500,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
   exactly
 - **QuietStreamsTest** — a stream from the proxy that goes quiet (`failingOnceQuiet`), in virtual time: the time its
-  collector takes over a message not counted, and a stream's end or failure passed on
+  collector takes over a message not counted, a stream's end or failure passed on, and the messages before a failure
+  handed over first
 - **AgentOptionsTest** — CLI parsing, defaults at the values `config/config.conf` documents, validation, SSL settings,
   gRPC options; embedded, a setting the options reject, a wrong-typed or unparseable `-D` override included, throws
   `ConfigLoadException`; `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it, and a blank

@@ -4,6 +4,7 @@ package io.prometheus.agent
 
 import io.grpc.StatusException
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.awaitCancellation
@@ -50,6 +51,32 @@ class QuietStreamsTest : StringSpec() {
 
         val failing = flow<Int> { throw IOException("gone") }
         shouldThrow<IOException> { failing.failingOnceQuiet(30.seconds).toList() }.message shouldBe "gone"
+      }
+    }
+
+    // The proxy's notice that another agent took a path can be the last a connection brings. An agent that lost it took
+    // the path back as it reconnected.
+    "a stream that fails should first hand over the messages it sent, whether or not the collector is busy" {
+      runTest {
+        for (busy in [0.seconds, 5.seconds]) {
+          val read = mutableListOf<Int>()
+          val failing =
+            flow {
+              emit(1)
+              delay(1.seconds)
+              emit(2)
+              throw IOException("gone")
+            }
+
+          shouldThrow<IOException> {
+            failing.failingOnceQuiet(30.seconds).collect {
+              delay(busy)
+              read += it
+            }
+          }.message shouldBe "gone"
+
+          withClue("a collector busy for $busy") { read shouldBe [1, 2] }
+        }
       }
     }
   }
