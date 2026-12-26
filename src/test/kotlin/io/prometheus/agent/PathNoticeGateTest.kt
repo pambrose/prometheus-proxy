@@ -53,6 +53,21 @@ class PathNoticeGateTest : StringSpec() {
       applied shouldBe ["other" to "agent-b"]
     }
 
+    // Two at once would share one held notice, which the first to end applied before the other's answer was recorded.
+    "a path being registered should not be registered again meanwhile, and its notice should still wait" {
+      val applied = mutableListOf<Pair<String, String>>()
+      val gate = gateAddingTo(applied)
+
+      gate.holding("metrics") {
+        gate.note("metrics", heldBy("agent-b"))
+        shouldThrow<IllegalStateException> { gate.holding("metrics") { error("ran") } }
+          .message shouldBe "Path /metrics is already being registered"
+        applied.shouldBeEmpty()
+      }
+
+      applied shouldBe ["metrics" to "agent-b"]
+    }
+
     // As when the call to the proxy fails: the path was refused before, or served, and the notice is still of it.
     "a registration that throws should still have its notice applied" {
       val applied = mutableListOf<Pair<String, String>>()

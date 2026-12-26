@@ -636,12 +636,14 @@ internal class AgentPathManager(
   suspend fun reconcileDiscoveredPaths(desired: List<DiscoveredPath>) =
     pathMutex.withLock {
       val desiredByPath = desiredDiscoveredPaths(desired)
-      unregisterStaleDiscoveredPaths(desiredByPath.keys)
 
-      // Forget the rejections of paths no longer desired.
+      // Forget the rejections of paths no longer desired, before the stale ones are listed: the proxy can say meanwhile
+      // that one is free, and keepFreed, finding its rejection, would keep it to take back until the next reconcile.
       discoveredRejections.keys.retainAll(desiredByPath.keys)
       // And their registration failures: every recorded failure is a configured path's or a desired discovered one's.
       registrationFailures.keys.retainAll { it in configuredStaticPaths || it in desiredByPath }
+
+      unregisterStaleDiscoveredPaths(desiredByPath.keys)
 
       // Re-register changed discovered paths, and only then register new ones (see registerDiscoveredPath). A
       // consolidated agent's changed path is off the proxy for a moment, and a new one asked for meanwhile could take
