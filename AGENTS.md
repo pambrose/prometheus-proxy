@@ -404,8 +404,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   own stop's doing, which fails every call in flight: ask `Agent.isStopping` before counting it, or a disconnect, or
   recording it in the activity feed, and log it with `cutShort`, at DEBUG (`agent/AgentStopping.kt`), rather than
   reading `isRunning` and writing a DEBUG line at each site. A retired connection's failures are the agent's own doing
-  too, though its end still counts as a disconnect: `endedConnectionBecause` covers both, so ask that before counting a
-  failed call.
+  too: `endedConnectionBecause` covers both, so ask that before counting a failed call. Its end still counts, though, as
+  a disconnect, or, before the agent has registered, as a failed connect, which `registrationFailed` gives the real
+  reason for, and which moves the agent on to its next proxy: one whose connections never last through a registration
+  would fail every attempt.
 - **Retired connections**: a connection past the proxy's `maxConnectionAgeSecs` takes no more calls, though its open
   streams go on (HTTP/2's GOAWAY), and gRPC's channel then dials again for the next call by itself. With the transport
   filter on, the proxy would refuse the agent's ID there, and count it in `proxy_binding_mismatches_total`, whose alert

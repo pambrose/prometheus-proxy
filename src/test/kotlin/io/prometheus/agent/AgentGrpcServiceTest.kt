@@ -749,6 +749,32 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    // The agent isn't registered, so it's a failed connect, as any before that is, and a proxy whose connections never
+    // last through it isn't tried for good. But the call it cuts short says only "Channel shutdownNow invoked", which
+    // is the agent's own doing, and read as the proxy's.
+    "a connection retired as the agent registers should be a failed connect, for that reason" {
+      withTwoProxies { service, first, second ->
+        val log = AgentActivityLog(capacity = 20)
+        every { service.agent.activityLog } returns log
+        service.connectAgent().shouldBeTrue()
+        first.retire(second, lastCall = "connectAgent")
+
+        val warnings =
+          captureLogs<AgentGrpcService>(Level.WARN) {
+            val e = shouldThrow<StatusException> { service.registerAgent(CountDownLatch(1)) }
+            service.registrationFailed("registerAgent", e, null)
+          }
+
+        second.calls.shouldBeEmpty()
+        val reason = "IOException: The connection takes no more calls"
+        warnings.map { it.formattedMessage } shouldBe
+          ["Cannot connect to proxy at localhost:$PROXY_AGENT_PORT using plaintext - $reason"]
+        service.lastConnectFailed.shouldBeTrue()
+        service.connectFailuresByEndpoint.values.map { it.message } shouldBe [reason]
+        log.snapshot().entries.first().detail shouldBe "localhost:$PROXY_AGENT_PORT: $reason"
+      }
+    }
+
     // An agent with one proxy keeps its channel after a failed connect, whose next connect can need a new connection.
     "a connect after a failed one should go out on another connection" {
       withTwoProxies { service, first, second ->

@@ -347,8 +347,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the channel's backoff reset only after a failed connect; a call its connection no longer takes (an in-process server's
   `shutdown()`, which lets its open streams go on) going out on no other, with the connection ended, for that reason,
   one INFO line, and no heartbeat counted, but on another with the transport filter disabled, or for a connect after a
-  failed one; channel shutdown, which waits for the channel through an interrupt and keeps it, and logs a WARN when the
-  channel (a MockK mock) doesn't terminate in time; a reconnect after one whose channel couldn't be built
+  failed one; a connection retired so as the agent registers a failed connect, for that reason in the log, the
+  dashboard, and the feed; channel shutdown, which waits for the channel through an interrupt and keeps it, and logs a
+  WARN when the channel (a MockK mock) doesn't terminate in time; a reconnect after one whose channel couldn't be built
   (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
   with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
   traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code (or class),

@@ -571,8 +571,9 @@ internal class AgentGrpcService(
    * holds the attempt's own lines in the feed, its connect and its paths', which are released with the failure when
    * it's news and dropped when it isn't. Compared by [step], by gRPC status code, or class without one, and by the
    * cause under it, but not by its own message: the proxy's refusal of the agent names the agent ID the connect gave
-   * it, which changes every attempt. Nothing, as the agent stops: its attempt was cut short, and its dashboard is
-   * stopping too (see isStopping).
+   * it, which changes every attempt. A connection that takes no more calls by then (see [ConnectionBinding]) fails the
+   * attempt for that reason, since [e] says only that the channel was shut down. Nothing, as the agent stops: its
+   * attempt was cut short, and its dashboard is stopping too (see isStopping).
    */
   fun registrationFailed(
     step: String,
@@ -580,7 +581,7 @@ internal class AgentGrpcService(
     attempt: AgentActivityLog.Hold?,
   ) {
     if (!agent.isStopping)
-      connectFailed(agent.proxyHost, e, "$step ${failureKey(e)}", attempt)
+      binding.causeOf(e).let { connectFailed(agent.proxyHost, it, "$step ${failureKey(it)}", attempt) }
   }
 
   // A failed connect to [proxyHost]: kept for the agent's dashboard, told to the activity feed when it's news, with the

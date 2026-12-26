@@ -34,6 +34,9 @@ internal class ConnectionBinding(
     isBound = true
   }
 
+  /** Why a running agent's call failed with [e], which says only that the channel was shut down if this did that. */
+  fun causeOf(e: Throwable): Throwable = if (channel.isShutdown) retired() else e
+
   override fun transportReady(transportAttrs: Attributes): Attributes {
     if (isBound)
       retire()
@@ -46,10 +49,12 @@ internal class ConnectionBinding(
   // AgentGrpcService's grpcLock, which shutDownChannelLocked holds as it waits for that thread.
   private fun retire() {
     logger.info { "The connection to proxy at ${agent.proxyHost} takes no more calls; connecting again" }
-    agent.currentConnection?.noteFailure(IOException("The connection takes no more calls"))
+    agent.currentConnection?.noteFailure(retired())
     // For its effect: it returns the channel
     val _ = channel.shutdownNow()
   }
+
+  private fun retired() = IOException("The connection takes no more calls")
 
   companion object {
     private val logger = logger {}

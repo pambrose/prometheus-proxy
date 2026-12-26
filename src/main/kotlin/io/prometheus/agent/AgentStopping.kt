@@ -21,7 +21,8 @@ internal val Agent.isStopping: Boolean get() = !isRunning
  * Why the agent itself ended its connection, failing every call in flight, in the words of [cutShort]'s log line: it
  * stops (see [isStopping]), or the connection takes no more calls ([AgentGrpcService.isConnectionRetired], which is
  * logged once, there). Null while it hasn't. Such a failure isn't the proxy's, so it's no failed call to count. The end
- * of a connection that takes no more calls is still a disconnect, though, where a stop's isn't.
+ * of a connection that takes no more calls is still a disconnect, though, or a failed connect if the agent hadn't
+ * registered on it yet (see [AgentGrpcService.registrationFailed]), where a stop's is neither.
  */
 internal val Agent.endedConnectionBecause: String?
   get() =
