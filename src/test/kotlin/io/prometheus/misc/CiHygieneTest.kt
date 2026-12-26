@@ -283,8 +283,6 @@ class CiHygieneTest : StringSpec() {
       jobRuns shouldContainAll ["$DOCS_WORKFLOW/build", "security.yml/image-scan (proxy)"]
       requiredJobs.shouldNotBeEmpty()
       requiredJobs.filterNot { it in jobRuns }.shouldBeEmpty()
-      // The ones make go-release and make rust-release wait for
-      jobRuns shouldContainAll ["GO", "RUST"].map { makeVars.getValue("${it}_RELEASE_REQUIRED_JOBS") }
     }
 
     // The live site describes the release its visitors can install, so only make release deploys it, through the

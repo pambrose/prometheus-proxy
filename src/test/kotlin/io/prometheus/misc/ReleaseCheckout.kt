@@ -2,7 +2,10 @@ package io.prometheus.misc
 
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
@@ -12,6 +15,8 @@ import kotlin.io.path.createTempDirectory
 // answers for GitHub's CI, and the spec adds the stubs of what its release publishes with.
 internal class ReleaseCheckout private constructor(
   root: File,
+  private val target: String,
+  private val versionVariable: String,
 ) {
   class Result(
     val exitCode: Int,
@@ -33,10 +38,16 @@ internal class ReleaseCheckout private constructor(
     name: String,
     script: String,
   ) {
-    File(stub, "bin/$name").apply {
-      writeText(script)
-      setExecutable(true).shouldBeTrue()
-    }
+    writeScript(File(stub, "bin/$name"), script)
+  }
+
+  fun writeScript(
+    file: File,
+    script: String,
+  ) {
+    file.parentFile.mkdirs()
+    file.writeText(script)
+    file.setExecutable(true).shouldBeTrue()
   }
 
   // What the spec's stub was asked, a line each, as it writes them to $STUB_DIR/asked
@@ -46,6 +57,24 @@ internal class ReleaseCheckout private constructor(
 
   // The commit origin has the tag on, or none
   fun published(tag: String) = git("ls-remote", "origin", "refs/tags/$tag").substringBefore('\t')
+
+  // Runs the release of [version], and gives [answer] when it asks whether to go on.
+  fun release(
+    version: String = VERSION,
+    answer: String = "y\n",
+  ) = make(target, "$versionVariable=$version", answer = answer)
+
+  // Answers yes, so that only the refusal keeps the version from being published.
+  fun shouldRefuse(
+    error: String,
+    version: String = VERSION,
+  ) {
+    val result = release(version)
+    result.exitCode.shouldNotBeZero()
+    result.errors shouldContain error
+    publishedTags() shouldBe ""
+    asked().shouldBeEmpty()
+  }
 
   // Every tag origin has
   fun publishedTags() = git("ls-remote", "--tags", "origin")
@@ -89,7 +118,7 @@ internal class ReleaseCheckout private constructor(
   }
 
   private fun create(files: Map<String, String>) {
-    File(stub, "bin").mkdirs()
+    stub.mkdirs()
     File(stub, "gitconfig").writeText("[user]\n\tname = Releaser\n\temail = releaser@example.invalid\n")
     stubProgram("gh", GH_STUB)
     (files + (MAKEFILE to File(MAKEFILE).readText())).forEach { (path, text) ->
@@ -104,17 +133,21 @@ internal class ReleaseCheckout private constructor(
   }
 
   companion object {
+    const val VERSION = "v0.1.0"
     private const val MAKEFILE = "Makefile"
     private const val TIMEOUT_SECS = 60L
 
-    // Runs [block] with a checkout that holds [files] too, the text of each by its path
+    // Runs [block] with a checkout whose release is make's [target], which takes the version in [versionVariable], and
+    // which holds [files] too, the text of each by its path
     fun with(
+      target: String,
+      versionVariable: String,
       files: Map<String, String> = emptyMap(),
       block: (ReleaseCheckout) -> Unit,
     ) {
       val root = createTempDirectory("agent-release").toFile()
       try {
-        block(ReleaseCheckout(root).apply { create(files) })
+        block(ReleaseCheckout(root, target, versionVariable).apply { create(files) })
       } finally {
         root.deleteRecursively()
       }

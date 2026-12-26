@@ -28,11 +28,7 @@ proxy works too, without the features its release lacks
 ## Adding the Crate
 
 ```toml
-[dependencies]
-prometheus-client = "0.26"
-prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-tracing-subscriber = "0.3"
+--8<-- "RustAgent.txt:dependencies"
 ```
 
 The `prometheus-client` feature serves a registry of that library's 0.26. Leave out both for
@@ -275,13 +271,9 @@ deploy's new version should. The proxy tells the agent that had it, which stays 
 takes it back once no agent serves it, as when the new version stops. It never takes the path from an agent that still
 serves it, even after it reconnects.
 
-An older proxy tells the agent less:
-
-- **One from 4.7.0 to 4.11.0** doesn't say when a path it *refused* the agent, such as one an agent of another
-  [identity](security/index.md#per-agent-identities-and-path-authorization) serves, is free. The agent asks again by
-  itself, within 5 minutes.
-- **One from 4.6.0 or earlier** doesn't tell the agent of a takeover either. The agent takes the path back when it next
-  reconnects, whoever serves it.
+An older proxy tells the agent less. One from 4.11.0 or earlier doesn't say when a path it refused the agent is free,
+and one from 4.6.0 or earlier doesn't tell it of a takeover either
+([Versions That Work Together](upgrading.md#versions-that-work-together)).
 
 So only one of a program's replicas is scraped at a path they share. Give each a separate path, such as one with its
 host name in it. Or set `consolidated` in all of them, and give each one's series a label that tells them apart

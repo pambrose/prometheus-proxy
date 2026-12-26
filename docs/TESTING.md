@@ -2210,17 +2210,19 @@ These support helpers also live here (not test classes themselves):
   the startup log and the dashboard are gRPC's. A list's or an object's default isn't checked, nor the `logLevel` the
   CLI Reference gives
 
-Three support helpers also live here (not test classes themselves):
+Four support helpers also live here (not test classes themselves):
 
+- **AgentDocs** — the Go or the Rust agent's page on the docs site and the skill's reference on it, with what
+  `GoAgentDocsTest` and `RustAgentDocsTest` check of both alike: the language version, the variables, and the log lines
 - **MakeRecipes** — a `Makefile` target's recipe, for `CiHygieneTest` and `ReleaseCheckTest`
 - **ReleaseCheckout** — a clone of a repository made for the test, with the `Makefile`, a stub `gh` that gives CI's jobs,
-  and the stubs a spec adds, for `GoReleaseTest` and `RustReleaseTest`
+  and the stubs a spec adds, and an agent's release run in it, or refused, for `GoReleaseTest` and `RustReleaseTest`
 - **WebsitePages** — the docs site's pages, the plugin's skill files, `llms.txt`, and the Using a Coding Agent page's
   block for an app's `AGENTS.md` with their fenced code blocks removed, and the inline code in them, for
   `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; the skill's files, for `AgentSkillTest` and
   `ConfigFileKeysTest`; the block, for `LlmsTxtTest`; and the page a link to the site reaches and the sections the page
   has, for `AgentSkillTest`, `DemoTourTablesTest`, and `LlmsTxtTest`; and a doc's tables and a directory's snippet
-  sections, for `GoAgentDocsTest` and `RustAgentDocsTest`
+  sections, for `CliReferenceTest`, `GoAgentDocsTest`, and `RustAgentDocsTest`
 
 ### Integration Tests (`harness/`)
 

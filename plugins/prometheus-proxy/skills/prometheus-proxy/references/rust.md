@@ -5,11 +5,22 @@ that gives the program's metrics, so the program opens no port. It's a smaller a
 code alone: no config file, HOCON key, or option applies to it. The page is
 [Rust Agent](https://prometheus-proxy.com/rust-agent/).
 
-Add the crate `prometheus-proxy-agent`, version `0.1`, to `Cargo.toml`'s dependencies, with its `prometheus-client`
-feature and `prometheus-client` `0.26` to serve that library's `Registry`: another version's isn't the type the crate
-takes. Add `tokio` 1 with the features `macros` and `rt-multi-thread`, and `tracing-subscriber` `0.3`, without which the
-agent's log lines go nowhere. The agent needs Rust 1.88 or later. The crate is 0.x, versioned apart from the proxy, and
-works with released proxies.
+Add the crate to `Cargo.toml`:
+
+<!-- snippet: RustAgent.txt:dependencies -->
+```toml
+[dependencies]
+prometheus-client = "0.26"
+prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing-subscriber = "0.3"
+```
+
+- **Keep `prometheus-client` at that version** to serve its `Registry`: another version's isn't the type the crate takes.
+  Leave out the crate and the feature for another metrics library.
+- **Keep a `tracing` subscriber,** without which the agent's log lines go nowhere.
+- **The agent needs Rust 1.88 or later.** The crate is 0.x, versioned apart from the proxy, and works with released
+  proxies.
 
 ## A Program with No HTTP Server
 
@@ -45,7 +56,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 ```
 
 `build` refuses settings with no proxy. For a program that also runs where there's none, as on a developer's machine,
-which needs `tracing` `0.1` too:
+which needs `tracing = "0.1"` too:
 
 <!-- snippet: rust/examples/docs/optional.rs:optional -->
 ```rust

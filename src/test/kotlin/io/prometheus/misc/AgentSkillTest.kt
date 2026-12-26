@@ -53,7 +53,7 @@ class AgentSkillTest : StringSpec() {
       blocks.filter { it.source == null }.map { it.location }.shouldBeEmpty()
       blocks
         .filter { it.source != null }
-        .filterNot { block -> WebsitePages.snippet(block.source!!)?.trimIndent() == block.code.trimIndent() }
+        .filterNot { block -> WebsitePages.snippet(block.source!!) == block.code }
         .map { "${it.location}: not ${it.source} as it is" }
         .shouldBeEmpty()
     }

@@ -91,9 +91,7 @@ class RustReleaseTest : StringSpec() {
     "rust-release should say the version is published when its tag can't be pushed, and give what pushes it" {
       withCheckout { checkout ->
         val hook = File(checkout.origin, "hooks/pre-receive")
-        hook.parentFile.mkdirs()
-        hook.writeText("#!/bin/sh\nexit 1\n")
-        hook.setExecutable(true).shouldBeTrue()
+        checkout.writeScript(hook, "#!/bin/sh\nexit 1\n")
         val result = checkout.release()
         result.exitCode.shouldNotBeZero()
         result.errors shouldContain "the version is published, but its tag isn't pushed"
@@ -107,26 +105,9 @@ class RustReleaseTest : StringSpec() {
     }
   }
 
-  private fun ReleaseCheckout.release(
-    version: String = VERSION,
-    answer: String = "y\n",
-  ) = make("rust-release", "RUST_VERSION=$version", answer = answer)
-
-  // Answers yes, so that only the refusal keeps the version from being published.
-  private fun ReleaseCheckout.shouldRefuse(
-    error: String,
-    version: String = VERSION,
-  ) {
-    val result = release(version)
-    result.exitCode.shouldNotBeZero()
-    result.errors shouldContain error
-    publishedTags() shouldBe ""
-    asked().shouldBeEmpty()
-  }
-
   // A checkout with the crate's manifest that CI's rust job passed for, with the stub cargo
   private fun withCheckout(block: (ReleaseCheckout) -> Unit) =
-    ReleaseCheckout.with(mapOf(MANIFEST to CRATE_MANIFEST)) { checkout ->
+    ReleaseCheckout.with("rust-release", "RUST_VERSION", mapOf(MANIFEST to CRATE_MANIFEST)) { checkout ->
       checkout.stubProgram("cargo", CARGO_STUB)
       checkout.jobs("ci.yml/build failure", "ci.yml/rust success")
       block(checkout)
@@ -135,9 +116,9 @@ class RustReleaseTest : StringSpec() {
   companion object {
     private const val CRATE = "prometheus-proxy-agent"
     private const val MANIFEST = "rust/Cargo.toml"
-    private const val VERSION = "v0.1.0"
+    private const val VERSION = ReleaseCheckout.VERSION
     private const val TAG = "rust/$VERSION"
-    private const val PUBLISH = "publish -p $CRATE --locked --all-features"
+    private const val PUBLISH = "publish -p $CRATE --locked --all-features --target-dir target"
 
     // The crate's version, and a dependency's that isn't
     private val CRATE_MANIFEST =

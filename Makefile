@@ -154,15 +154,11 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 # proto with this protoc, downloaded under build/ when it's missing. The SHA-256s are the release's zips', as GitHub
 # gives them; a download that doesn't match is refused. Update them together with PROTOC_VERSION, then run go-proto.
 GO_DIR := go
-# The module go-release publishes, and the CI job that must have passed for its commit, which runs go-check,
-# go-demo-check, and go-conformance.
+# The module go-release publishes
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
-GO_RELEASE_REQUIRED_JOBS := ci.yml/go
 RUST_DIR := rust
-# The crate rust-release publishes, and the CI job that must have passed for its commit, which runs rust-check and
-# rust-conformance.
+# The crate rust-release publishes
 RUST_CRATE := prometheus-proxy-agent
-RUST_RELEASE_REQUIRED_JOBS := ci.yml/rust
 PROTOC_VERSION := 36.2
 PROTOC_SHA256_osx-universal_binary := 83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b
 PROTOC_SHA256_linux-x86_64 := 121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
@@ -496,7 +492,7 @@ rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without
 	$(call check_rust_crate,)
 	$(call check_rust_crate,--all-features)
 	cd $(RUST_DIR) && cargo test -q --locked -p loadfarm
-	cd $(RUST_DIR) && cargo package -q --locked --allow-dirty --all-features
+	cd $(RUST_DIR) && cargo package -q --locked --allow-dirty --all-features --target-dir target
 	$(call generate_rust_messages,$(CURDIR)/build/rust/pb)
 	@diff $(RUST_DIR)/src/pb/proxy_service.rs build/rust/pb/proxy_service.rs >/dev/null \
 		|| { echo "Error: the Rust agent's messages aren't those of the proxy's proto; run make rust-proto" >&2; exit 1; }
@@ -1214,17 +1210,17 @@ _tag-head: _check-release-tag
 go-release-check: _go  ## Fail unless this checkout is fit to publish the Go agent as GO_VERSION
 	@echo '$(GO_VERSION)' | grep -Eqx 'v[01]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' \
 		|| { echo "ERROR: GO_VERSION must be a version such as v0.1.0, not '$(GO_VERSION)'" >&2; exit 1; }
-	@$(MAKE) --no-print-directory _check-agent-release AGENT=go AGENT_VERSION='$(GO_VERSION)' \
-		REQUIRED_JOBS='$(GO_RELEASE_REQUIRED_JOBS)'
+	@$(MAKE) --no-print-directory _check-agent-release AGENT=go AGENT_VERSION='$(GO_VERSION)'
 	@echo "Ready to release the Go agent $(GO_VERSION) from $$(git rev-parse --short HEAD)"
 
 # Fails unless the go or rust AGENT can be released from this checkout as AGENT_VERSION: the checkout is what origin's
-# RELEASE_BRANCH has, no other commit has the version's tag, here or on origin, and REQUIRED_JOBS passed for the commit.
+# RELEASE_BRANCH has, no other commit has the version's tag, here or on origin, and CI's job for the agent, which runs
+# its checks and its conformance suite, passed for the commit.
 _check-agent-release: _check-release-checkout
 	@git fetch -q origin 'refs/tags/$(AGENT)/v*:refs/tags/$(AGENT)/v*' \
 		|| { echo "ERROR: could not fetch the $(AGENT) agent's tags from origin" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _check-release-tag TAG='$(AGENT)/$(AGENT_VERSION)'
-	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='$(REQUIRED_JOBS)'
+	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='ci.yml/$(AGENT)'
 
 # In a recipe, the last release of the go or rust agent: $(call last_agent_tag,<agent>)
 last_agent_tag = $$(git tag --list '$(1)/v*' --sort=-version:refname | grep -m1 . || echo none)
@@ -1252,12 +1248,11 @@ rust-release-check: _rust  ## Fail unless this checkout is fit to publish the Ru
 		|| { echo "ERROR: RUST_VERSION must be a version such as v0.1.0, not '$(RUST_VERSION)'" >&2; exit 1; }
 	@grep -qFx 'version = "$(RUST_VERSION:v%=%)"' $(RUST_DIR)/Cargo.toml \
 		|| { echo "ERROR: $(RUST_DIR)/Cargo.toml doesn't give the crate the version $(RUST_VERSION:v%=%)" >&2; exit 1; }
-	@$(MAKE) --no-print-directory _check-agent-release AGENT=rust AGENT_VERSION='$(RUST_VERSION)' \
-		REQUIRED_JOBS='$(RUST_RELEASE_REQUIRED_JOBS)'
+	@$(MAKE) --no-print-directory _check-agent-release AGENT=rust AGENT_VERSION='$(RUST_VERSION)'
 	$(publish_crate) --dry-run
 	@echo "Ready to release the Rust agent $(RUST_VERSION) from $$(git rev-parse --short HEAD)"
 
-publish_crate = cd $(RUST_DIR) && cargo publish -p $(RUST_CRATE) --locked --all-features
+publish_crate = cd $(RUST_DIR) && cargo publish -p $(RUST_CRATE) --locked --all-features --target-dir target
 
 _confirm-rust-release:
 	@echo "About to publish $(RUST_CRATE) $(RUST_VERSION) to crates.io (the last tag: $(call last_agent_tag,rust))." \

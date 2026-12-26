@@ -474,14 +474,20 @@ Each of these needs both the proxy and the agent on the release named, or later:
   them, an agent behind nginx or another reverse proxy is cut off whenever a stream stays quiet for the idle timeout,
   and reconnects. Until both are upgraded, raise the timeouts ([nginx Reverse Proxy](advanced.md#nginx-reverse-proxy)).
 - **Takeover notices, 4.7.0**, which tell an agent that another agent took its path. Without them, the displaced agent
-  shows the path as registered, and takes it back only when it reconnects
+  shows the path as registered, and takes it back only when it reconnects, whoever serves it then
   ([An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths)).
 - **Agents' dashboards on the [screens page](screens-page.md#agent-screens), 4.8.0.** An agent from 4.7.0 or earlier
   gets no tab there.
 - **Retrying a path the path budgets refused, 4.11.0.** An agent from 4.10.0 or earlier tries such a path again only
   when it reconnects.
+- **Notice that a refused path is free, the release after 4.11.0.** Without it, an agent the proxy refused a path that an agent of
+  another [identity](security/index.md#per-agent-identities-and-path-authorization) serves asks for it again by itself,
+  at most 5 minutes after the path is free, rather than at once.
 - **[Native histograms](configuration/agent.md#native-histograms), the release after 4.11.0.** With either side older,
   Prometheus gets classic histograms, whatever the scrape job asks for.
+
+The [Go](go-agent.md) and [Rust](rust-agent.md) agents, whose versions are separate, have all of these but the
+dashboard, so with one of them only the proxy has to be on the release named.
 
 The project names no range of releases that work together, and its tests run a proxy and agents of the same release.
 The [nginx demo](nginx-demo.md#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) does mix them: its proxy

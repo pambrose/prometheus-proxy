@@ -20,7 +20,7 @@ class GoReleaseTest : StringSpec() {
     "go-release should tag HEAD, push the tag, and then have Go's module proxy fetch the version" {
       withCheckout { checkout ->
         checkout.git("tag", "go/v0.0.9")
-        val result = checkout.make("go-release", "GO_VERSION=$VERSION", answer = "y\n")
+        val result = checkout.release()
 
         withClue(result.errors) { result.exitCode shouldBe 0 }
         result.output shouldContain "About to publish $MODULE $VERSION (the last tag: go/v0.0.9)"
@@ -34,7 +34,7 @@ class GoReleaseTest : StringSpec() {
     "go-release should publish nothing unless its user says yes" {
       withCheckout { checkout ->
         ["n\n", "\n", ""].forEach { answer ->
-          checkout.make("go-release", "GO_VERSION=$VERSION", answer = answer).exitCode.shouldNotBeZero()
+          checkout.release(answer = answer).exitCode.shouldNotBeZero()
           checkout.published(TAG) shouldBe ""
           checkout.git("tag") shouldBe ""
           checkout.asked().shouldBeEmpty()
@@ -80,7 +80,7 @@ class GoReleaseTest : StringSpec() {
         checkout.commit("Since the version")
         checkout.git("push", "-q", "origin", "develop")
 
-        val result = checkout.make("go-release", "GO_VERSION=$VERSION", answer = "y\n")
+        val result = checkout.release()
         result.exitCode.shouldNotBeZero()
         result.errors shouldContain "tag $TAG points at another commit"
         checkout.published(TAG) shouldBe released
@@ -90,14 +90,14 @@ class GoReleaseTest : StringSpec() {
     "go-release should say the version is tagged when the module proxy doesn't give it, and finish it when run again" {
       withCheckout { checkout ->
         val lost = File(checkout.stub, "lost").apply { writeText("") }
-        val result = checkout.make("go-release", "GO_VERSION=$VERSION", answer = "y\n")
+        val result = checkout.release()
         result.exitCode.shouldNotBeZero()
         result.errors shouldContain "the tag is pushed, but Go's module proxy didn't give the version"
         result.errors shouldContain "GOPROXY=https://proxy.golang.org go list -m $MODULE@$VERSION"
         checkout.published(TAG) shouldBe checkout.head()
 
         lost.delete().shouldBeTrue()
-        checkout.make("go-release", "GO_VERSION=$VERSION", answer = "y\n").exitCode shouldBe 0
+        checkout.release().exitCode shouldBe 0
       }
     }
 
@@ -122,21 +122,9 @@ class GoReleaseTest : StringSpec() {
     }
   }
 
-  // Answers yes, so that only the refusal keeps the version from being published.
-  private fun ReleaseCheckout.shouldRefuse(
-    error: String,
-    version: String = VERSION,
-  ) {
-    val result = make("go-release", "GO_VERSION=$version", answer = "y\n")
-    result.exitCode.shouldNotBeZero()
-    result.errors shouldContain error
-    publishedTags() shouldBe ""
-    asked().shouldBeEmpty()
-  }
-
   // A checkout that CI's go job passed for, with the stub go
   private fun withCheckout(block: (ReleaseCheckout) -> Unit) =
-    ReleaseCheckout.with { checkout ->
+    ReleaseCheckout.with("go-release", "GO_VERSION") { checkout ->
       checkout.stubProgram("go", GO_STUB)
       checkout.jobs("ci.yml/build failure", "ci.yml/go success")
       block(checkout)
@@ -144,7 +132,7 @@ class GoReleaseTest : StringSpec() {
 
   companion object {
     private const val MODULE = "github.com/pambrose/prometheus-proxy/go"
-    private const val VERSION = "v0.1.0"
+    private const val VERSION = ReleaseCheckout.VERSION
     private const val TAG = "go/$VERSION"
 
     // go list -m <module>@<version>, as go-release asks Go's module proxy for the version: it writes what it was asked,
