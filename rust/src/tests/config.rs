@@ -153,6 +153,23 @@ fn a_token_without_tls_is_warned_of() {
     }
 }
 
+// The scheme is dropped, and sets nothing up
+#[test]
+fn https_without_tls_is_warned_of() {
+    for (name, builder, warned) in [
+        ("https", valid().proxy("HTTPS://two.example.com:443"), true),
+        ("https and TLS", valid().proxy("https://two.example.com:443").tls(Tls::new()), false),
+        ("http", valid().proxy("http://two.example.com:443"), false),
+    ] {
+        let log = Log::capture();
+        builder.build().unwrap();
+        let said = log.text().contains(r#"given with https://, but the agent has no TLS"#)
+            && log.text().contains(r#"proxy="two.example.com:443""#);
+        assert_eq!(said, warned, "{name}: {}", log.text());
+        assert_eq!(log.count("WARN"), usize::from(warned), "{name}: {}", log.text());
+    }
+}
+
 #[test]
 fn debugging_shows_no_secret() {
     let tls = Tls::new().client_certificate("secret", "secret");

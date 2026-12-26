@@ -38,7 +38,7 @@ use crate::{
     agent::Known,
     connection::{Connection, answer_to},
     dial::{Address, Dial, Dialing},
-    pb::{PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
+    pb::{PathNotice, PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
 };
 
@@ -236,7 +236,30 @@ async fn each_response_stream_sends_keepalives_when_quiet() {
     assert_eq!(chunks, [10, 20, 30].map(|at| (secs(at), true, true)));
 }
 
-// A proxy that asks for none would take one for a result
+// A connection can go with nothing to say so while the heartbeats, over a newer one, are answered
+#[tokio::test(start_paused = true)]
+async fn a_stream_that_goes_quiet_ends_the_connection() {
+    for quiet in [REQUESTS, NOTICES, "neither"] {
+        let (network, proxy, settings) = one_proxy();
+        proxy.state().keepalive_millis = 30_000;
+        let agent = network.run(settings).await;
+        for _ in 0..5 {
+            elapse(secs(29)).await;
+            if quiet != REQUESTS {
+                proxy.scrape(ScrapeRequest { keepalive: true, ..Default::default() });
+            }
+            if quiet != NOTICES {
+                proxy.notify(PathNotice::default());
+            }
+        }
+        let is_quiet = quiet != "neither";
+        assert_eq!(proxy.times_of("registerAgent"), at(if is_quiet { &[0, 90] } else { &[0] }), "{quiet}");
+        let said = format!(r#"error="the proxy sent nothing in 90s, not even a keepalive" during="{quiet}""#);
+        assert_eq!(agent.log.text().contains(&said), is_quiet, "{}", agent.log.text());
+    }
+}
+
+// A proxy that asks for none would take one for a result, and sends none, so its streams can be quiet for ever
 #[tokio::test(start_paused = true)]
 async fn no_keepalives_unless_the_proxy_asks() {
     let (network, proxy, settings) = one_proxy();
@@ -244,7 +267,7 @@ async fn no_keepalives_unless_the_proxy_asks() {
     elapse(secs(3600)).await;
     assert_eq!(proxy.times_of("sendHeartBeat").len(), 720);
     let state = proxy.state();
-    assert_eq!((state.responses.len(), state.chunks.len()), (0, 0));
+    assert_eq!((state.responses.len(), state.chunks.len(), state.agents.len()), (0, 0, 1));
 }
 
 #[tokio::test(start_paused = true)]

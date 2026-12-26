@@ -158,11 +158,11 @@ internal class AgentGrpcService(
   private val grpcLock = ReentrantLock()
   private var grpcStarted by atomicBoolean(false)
 
-  // How long the response streams go without a result before they send a keepalive, as the proxy this connection
+  // How long either side leaves a stream without a message before it sends a keepalive, as the proxy this connection
   // registered with says in its answer to registerAgent. INFINITE when it gives 0: keepalives off, or a proxy predating
   // them, which would take one for a result.
   @Volatile
-  private var responseKeepalive = Duration.INFINITE
+  private var streamKeepalive = Duration.INFINITE
 
   /**
    * Whether the proxy this connection registered with wants the agent's dashboard
@@ -173,7 +173,7 @@ internal class AgentGrpcService(
   internal var proxyWantsRelay = false
 
   /** How long the relay's update stream goes with no update before it sends a keepalive, as the response streams do. */
-  internal val writeKeepalive: Duration get() = responseKeepalive
+  internal val writeKeepalive: Duration get() = streamKeepalive
 
   /** The relay's streams on the connection's current stub, for the agent the proxy registered. */
   internal val relayTransport: RelayTransport =
@@ -184,7 +184,7 @@ internal class AgentGrpcService(
             require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
             agentId = agent.agentId
           },
-        )
+        ).failingOnceQuiet(streamKeepalive)
 
       override suspend fun write(updates: Flow<DashboardUpdate>) {
         val _ = grpcStub.writeDashboardUpdatesToProxy(updates)
@@ -716,11 +716,11 @@ internal class AgentGrpcService(
         agent.markMsgSent()
         if (!response.valid)
           throw RequestFailureException.fromProxy("registerAgent", response.reason)
-        responseKeepalive =
+        streamKeepalive =
           if (response.streamKeepaliveMillis > 0) response.streamKeepaliveMillis.milliseconds else Duration.INFINITE
         logger.info {
-          if (responseKeepalive.isFinite())
-            "Sending stream keepalives to proxy $agentHostName after $responseKeepalive without a result"
+          if (streamKeepalive.isFinite())
+            "Sending stream keepalives to proxy $agentHostName after $streamKeepalive without a result"
           else
             "Sending no stream keepalives to proxy $agentHostName: it gives no interval"
         }
@@ -857,7 +857,8 @@ internal class AgentGrpcService(
         agentId = agent.agentId
       }
     try {
-      grpcStub.readPathNoticesFromProxy(agentInfo).collect { notice -> agent.pathManager.notePathNotice(notice) }
+      grpcStub.readPathNoticesFromProxy(agentInfo).failingOnceQuiet(streamKeepalive)
+        .collect { notice -> agent.pathManager.notePathNotice(notice) }
     } catch (e: StatusException) {
       if (e.status.code != Status.Code.UNIMPLEMENTED)
         throw e
@@ -877,7 +878,7 @@ internal class AgentGrpcService(
         require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
         agentId = agent.agentId
       }
-    grpcStub.readRequestsFromProxy(agentInfo)
+    grpcStub.readRequestsFromProxy(agentInfo).failingOnceQuiet(streamKeepalive)
       .collect { grpcRequest: ScrapeRequest ->
         // The proxy keeping the stream open: nothing to scrape.
         if (grpcRequest.keepalive)
@@ -995,7 +996,7 @@ internal class AgentGrpcService(
     }
   }
 
-  // The messages of [channel], for one of the response streams, and [keepalive] after responseKeepalive with none.
+  // The messages of [channel], for one of the response streams, and [keepalive] after streamKeepalive with none.
   // Consumes [channel] as consumeAsFlow does: once the flow ends, by its end or a failure, what's left in it is
   // dropped. A message that comes as a wait ends isn't lost (see receiveCatchingWithin).
   private fun <T> streamOf(
@@ -1006,7 +1007,7 @@ internal class AgentGrpcService(
     flow {
       channel.consume {
         while (true) {
-          val next = channel.receiveCatchingWithin(responseKeepalive)
+          val next = channel.receiveCatchingWithin(streamKeepalive)
           when {
             next == null -> emit(keepalive)
             next.isClosed -> next.exceptionOrNull()?.let { throw it } ?: break

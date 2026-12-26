@@ -188,7 +188,7 @@ func (c *connection) readPathNotices(ctx context.Context) error {
 		return err
 	}
 	for {
-		notice, err := stream.Recv()
+		notice, err := next(c, "readPathNoticesFromProxy", stream)
 		if status.Code(err) == codes.Unimplemented {
 			// The proxy is older than the notices, and works without them
 			<-ctx.Done()

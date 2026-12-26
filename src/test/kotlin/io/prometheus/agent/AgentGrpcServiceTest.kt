@@ -102,6 +102,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -120,6 +122,7 @@ import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.jvm.isAccessible
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -210,6 +213,36 @@ class AgentGrpcServiceTest : StringSpec() {
     service.unaryDeadlineSecs = 0
     block(service, stub)
   }
+
+  private suspend fun registerWithKeepalive(
+    service: AgentGrpcService,
+    stub: ProxyServiceGrpcKt.ProxyServiceCoroutineStub,
+    millis: Long,
+  ) {
+    coEvery { stub.registerAgent(any(), any<Metadata>()) } returns registerAgentResponse {
+      valid = true
+      streamKeepaliveMillis = millis
+    }
+    service.registerAgent(CountDownLatch(1))
+  }
+
+  // Has [send] run each stream the proxy sends on, whose argument sends a keepalive.
+  private fun ProxyServiceGrpcKt.ProxyServiceCoroutineStub.streamsSending(
+    send: suspend (emit: suspend () -> Unit) -> Unit,
+  ) {
+    every { readRequestsFromProxy(any(), any()) } returns flow { send { emit(scrapeRequest { keepalive = true }) } }
+    every { readPathNoticesFromProxy(any(), any()) } returns flow { send { emit(pathNotice {}) } }
+    every { readDashboardRequestsFromProxy(any(), any()) } returns
+      flow { send { emit(dashboardRequest { keepalive = true }) } }
+  }
+
+  // The agent's read of each stream the proxy sends on.
+  private fun AgentGrpcService.reads(): List<suspend () -> Unit> =
+    [
+      { readRequestsFromProxy(mockk(), AgentConnectionContext(128)) },
+      { readPathNoticesFromProxy() },
+      { relayTransport.requests().collect {} },
+    ]
 
   // The log lines of a failed connect for each of [causes], in turn, which gRPC gives one status and description.
   private suspend fun failedConnects(
@@ -1391,6 +1424,46 @@ class AgentGrpcServiceTest : StringSpec() {
           flow { throw StatusException(Status.UNAVAILABLE) }
 
         shouldThrow<StatusException> { service.readPathNoticesFromProxy() }.status.code shouldBe Status.Code.UNAVAILABLE
+      }
+    }
+
+    // ==================== Streams That Go Quiet ====================
+
+    // A connection can go with nothing to say so. With the transport filter off, the heartbeats may be on a newer one
+    // by then, where the proxy answers them, so the agent took itself for connected while no scrape reached it.
+    // In virtual time, as the agent waits a minute past the keepalive.
+    "a stream the proxy sends on should fail once a keepalive is a minute overdue" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
+        registerWithKeepalive(service, stub, 30_000)
+        stub.streamsSending { emit ->
+          repeat(3) {
+            delay(30.seconds)
+            emit()
+          }
+          awaitCancellation()
+        }
+
+        service.reads().forEach { read ->
+          runTest {
+            val e = shouldThrow<StatusException> { read() }
+
+            e.status.code shouldBe Status.Code.UNAVAILABLE
+            e.status.description shouldBe "the proxy sent nothing in 1m 30s, not even a keepalive"
+            currentTime shouldBe (90 + 90).seconds.inWholeMilliseconds
+          }
+        }
+      }
+    }
+
+    // Off, or a proxy predating keepalives.
+    "a stream the proxy sends no keepalives on should be let be, however quiet" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
+        registerWithKeepalive(service, stub, 0)
+        stub.streamsSending { awaitCancellation() }
+
+        service.reads().forEach { read ->
+          runTest { withTimeoutOrNull(1.days) { read() }.shouldBeNull() }
+        }
       }
     }
 

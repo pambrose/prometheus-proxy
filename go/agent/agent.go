@@ -92,10 +92,24 @@ func New(config Config) (*Agent, error) {
 	if err := errors.Join(checkSettings(config), a.addEndpoints(config.Proxies), a.addPaths(config.Paths)); err != nil {
 		return nil, fmt.Errorf("agent: %w", err)
 	}
-	if config.Token != "" && config.TLS == nil {
-		config.Logger.Warn("The agent has a token but not TLS, so anyone who can see its traffic can read the token")
+	if config.TLS == nil {
+		a.warnOfPlaintext()
 	}
 	return a, nil
+}
+
+// warnOfPlaintext warns of an agent without TLS that sends a token, or whose settings read as if it had TLS.
+func (a *Agent) warnOfPlaintext() {
+	log := a.config.Logger
+	if a.config.Token != "" {
+		log.Warn("The agent has a token but not TLS, so anyone who can see its traffic can read the token")
+	}
+	for i, proxy := range a.config.Proxies {
+		if httpsScheme.MatchString(proxy) {
+			log.Warn("The proxy is given with https://, but the agent has no TLS settings, so it connects in plaintext",
+				"proxy", a.endpoints[i])
+		}
+	}
 }
 
 func checkSettings(config Config) error {

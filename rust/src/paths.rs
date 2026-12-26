@@ -9,7 +9,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     agent::{Known, Loss},
-    connection::{Connection, Ended, Reason, answer_to, messages_of, next_of},
+    connection::{Connection, Ended, Reason, answer_to, next_of},
     log::{shown, warn_if},
     pb::{PathNotice, PathRejectionCause, RegisterPathRequest, RegisterPathResponse},
     scrape::IN_PROCESS,
@@ -103,12 +103,12 @@ impl<'a> Paths<'a> {
         let call = connection.call(connection.info(), |mut client, agent| async move {
             client.read_path_notices_from_proxy(agent).await
         });
-        let mut notices = pin!(messages_of(call).or_else(|status| async move {
-            match status.code() {
+        let mut notices = pin!(connection.messages_of(call).or_else(|reason| async move {
+            match reason {
                 // The proxy is older than the notices, or something before it doesn't know the call, and the agent works
                 // without them
-                Code::Unimplemented => pending().await,
-                _ => Err(status),
+                Reason::Failed(status) if status.code() == Code::Unimplemented => pending().await,
+                reason => Err(reason),
             }
         }));
         let mut asking = FuturesUnordered::new();

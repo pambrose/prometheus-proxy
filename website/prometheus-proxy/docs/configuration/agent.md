@@ -841,9 +841,11 @@ agent {
 | `agent.internal.scrapeRequestBacklogUnhealthySize` | 25      | Scrape requests waiting for the agent that mark it unhealthy; its queue holds twice this                                                                        |
 | `agent.internal.cioTimeoutSecs`                    | 90      | Deprecated, has no effect: a scrape's timeout is `agent.scrapeTimeoutSecs`                                                                                      |
 
-A heartbeat keeps the proxy from evicting a quiet agent as inactive (`proxy.internal.maxAgentInactivitySecs`, 60
-seconds by default), and finds a connection that died: after three failed heartbeats in a row, the agent drops the
-connection and reconnects. `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
+A heartbeat keeps the proxy from evicting a quiet agent as inactive (`proxy.internal.maxAgentInactivitySecs`, 60 seconds
+by default), and finds a connection that died: after three failed heartbeats in a row, the agent drops the connection
+and reconnects. Behind a reverse proxy, the heartbeats can go over a newer connection than the agent's streams, so the
+agent also reconnects once a stream from the proxy has been quiet a minute longer than the proxy's keepalives are apart
+(`proxy.internal.streamKeepAliveSecs`). `reconnectPauseSecs`, `rejectedPathRetrySecs`, `rejectedPathRetryMaxSecs`,
 `heartbeatCheckPauseMillis`, and `scrapeRequestBacklogUnhealthySize` must be more than zero, or the agent fails at
 startup. `agent.internal.zipkin` sends traces of the agent's scrapes and gRPC calls to Zipkin, off by default; see
 [Zipkin Tracing](../advanced.md#zipkin-tracing).

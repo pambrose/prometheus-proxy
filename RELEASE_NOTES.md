@@ -103,6 +103,13 @@
   agent whose connection reached that age was counted in `proxy_binding_mismatches_total`, as one agent posing as
   another, and the `ProxyBindingMismatches` alert fired. The agent now connects again without causing it. Only the agent
   needs the upgrade: until every agent has it, the alert can still fire. The limit is off by default.
+- **An agent behind nginx notices when its connection has died.** If a firewall or a network change dropped the
+  connection without closing it, the agent could go on looking connected, on both dashboards, while every scrape of it
+  timed out. It now connects again after 90 seconds. Only the agent needs the upgrade, if its proxy is 4.7.0 or later
+  and hasn't set `proxy.internal.streamKeepAliveSecs` to 0.
+- **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
+  connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
+  TLS.
 
 ## 4.11.0
 

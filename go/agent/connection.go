@@ -26,6 +26,8 @@ const (
 	heartbeatInterval = 5 * time.Second
 	// How many heartbeats in a row fail before the connection is taken for gone.
 	maxHeartbeatFailures = 3
+	// How late the proxy's keepalive on a stream may be before the stream's connection is taken for gone.
+	keepaliveGrace = time.Minute
 )
 
 // How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
@@ -52,7 +54,7 @@ type connection struct {
 	binding *binding // Whether the client's channel may dial again
 
 	agentID   string        // The ID the proxy gave the agent, for this connection
-	keepalive time.Duration // How long a response stream may be quiet, or 0 for as long as it likes
+	keepalive time.Duration // How long either side leaves a stream quiet, or 0 for as long as it likes
 
 	paths   map[string]*registration // By their names, those the agent serves or waits for
 	mu      sync.Mutex               // Guards them once the agent has registered
@@ -181,8 +183,8 @@ func (c *connection) registerAgent(ctx context.Context) error {
 	if !answer.GetValid() {
 		return errors.New("the proxy refused the agent: " + answer.GetReason())
 	}
-	// No more than a day, as a Duration can't hold every number of milliseconds
-	millis := min(max(answer.GetStreamKeepaliveMillis(), 0), (24 * time.Hour).Milliseconds())
+	// No more than a century, as a Duration can't hold every number of milliseconds
+	millis := min(max(answer.GetStreamKeepaliveMillis(), 0), (100 * 365 * 24 * time.Hour).Milliseconds())
 	c.keepalive = time.Duration(millis) * time.Millisecond
 	return nil
 }
@@ -193,7 +195,7 @@ func (c *connection) readRequests(ctx context.Context) error {
 		return err
 	}
 	for {
-		request, err := stream.Recv()
+		request, err := next(c, "readRequestsFromProxy", stream)
 		if err != nil {
 			return streamError(err)
 		}
@@ -206,6 +208,20 @@ func (c *connection) readRequests(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// next returns the next message of a stream from the proxy, which step opened. The proxy leaves none quiet for longer than
+// its keepalives are apart, so one that is has lost its connection with nothing to say so, and ends the agent's. The
+// heartbeats needn't show it: with the proxy's transport filter off, they may go over a newer connection by then.
+func next[M any](c *connection, step string, stream grpc.ServerStreamingClient[M]) (*M, error) {
+	if c.keepalive > 0 {
+		longest := c.keepalive + keepaliveGrace
+		overdue := time.AfterFunc(longest, func() {
+			c.end(&stepError{step, fmt.Errorf("the proxy sent nothing in %v, not even a keepalive", longest)})
+		})
+		defer overdue.Stop()
+	}
+	return stream.Recv()
 }
 
 // runScrapes runs one scrape after another until ctx is done. It waits for a handler no longer than that, but for the

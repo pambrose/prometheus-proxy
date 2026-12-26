@@ -184,7 +184,10 @@ class AgentConnectionEndingTest : StringSpec() {
     "a connection the agent has given up should be live no more, though none of its tasks has ended" {
       val agent = agentOf()
       val _ = start(agent, stubFor(agent))
-      val connection = eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
+      eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
+      // Not the agent's, which its heartbeat task closes when it next looks whether it's live, within half a second of
+      // the shutdown: a slow run saw it closed.
+      val connection = AgentConnectionContext(1)
       agent.isConnectionLive(connection).shouldBeTrue()
 
       val _ = agent.grpcService.channel.shutdownNow()

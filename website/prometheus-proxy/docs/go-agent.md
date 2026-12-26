@@ -133,7 +133,7 @@ the JVM agent's [`fromEnvironment()`](embedded-agent.md#settings-from-the-enviro
 |:-----------------------------|:---------------------------------------------------------------------------------------------------------------------------|
 | `PROMETHEUS_PROXY`           | `Proxies`, separated by commas                                                                                             |
 | `PROMETHEUS_AGENT_TOKEN`     | `Token`                                                                                                                    |
-| `PROMETHEUS_PROXY_CERT`      | `TLS`, trusting this certificate, as PEM or its base64                                                                     |
+| `PROMETHEUS_PROXY_CERT`      | `TLS`, trusting this certificate, as PEM, on one line or not, or its base64                                                |
 | `PROMETHEUS_PROXY_AUTHORITY` | The name to check the proxy's certificate for, `prometheus-proxy` when unset. Read only with the certificate               |
 
 A variable that's unset, or blank, leaves its field empty. The agent reads none of the JVM agent's other variables, such

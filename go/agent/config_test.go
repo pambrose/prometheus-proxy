@@ -168,6 +168,33 @@ func TestATokenWithoutTLSIsWarnedOf(t *testing.T) {
 	}
 }
 
+// The scheme is dropped, and sets nothing up.
+func TestHTTPSWithoutTLSIsWarnedOf(t *testing.T) {
+	for name, c := range map[string]struct {
+		proxy  string
+		tls    *tls.Config
+		warned bool
+	}{
+		"https":         {"HTTPS://two.example.com:443", nil, true},
+		"https and TLS": {"https://two.example.com:443", &tls.Config{MinVersion: tls.VersionTLS12}, false},
+		"http":          {"http://two.example.com:443", nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged bytes.Buffer
+			config := validConfig()
+			config.Proxies = append(config.Proxies, c.proxy)
+			config.TLS = c.tls
+			config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+			newAgent(t, config)
+			said := strings.Contains(logged.String(), "given with https://, but the agent has no TLS") &&
+				strings.Contains(logged.String(), "proxy=two.example.com:443")
+			if said != c.warned || strings.Count(logged.String(), "level=WARN") > 1 {
+				t.Errorf("got the log %q", logged.String())
+			}
+		})
+	}
+}
+
 func clearEnv(t *testing.T) {
 	for _, name := range []string{
 		"PROMETHEUS_PROXY", "PROMETHEUS_AGENT_TOKEN", "PROMETHEUS_PROXY_CERT", "PROMETHEUS_PROXY_AUTHORITY",
@@ -181,8 +208,11 @@ func TestConfigFromEnv(t *testing.T) {
 	server.Close()
 	trusted := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	encoded := base64.StdEncoding.EncodeToString(trusted)
+	// As the TLS guide has it, for a field that takes one line
+	oneLine := strings.ReplaceAll(strings.TrimSpace(string(trusted)), "\n", `\n`)
 	for form, cert := range map[string]string{
 		"PEM": string(trusted), "base64": encoded, "wrapped base64": encoded[:76] + "\n " + encoded[76:] + "\n",
+		"PEM on one line": oneLine,
 	} {
 		t.Run(form, func(t *testing.T) {
 			clearEnv(t)

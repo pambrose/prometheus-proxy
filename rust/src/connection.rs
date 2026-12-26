@@ -53,6 +53,10 @@ const MAX_RESENDS: u32 = 2;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 /// How many heartbeats in a row fail before the connection is taken for gone.
 const MAX_HEARTBEAT_FAILURES: u32 = 3;
+/// How late the proxy's keepalive on a stream may be before the stream's connection is taken for gone.
+const KEEPALIVE_GRACE: Duration = Duration::from_secs(60);
+/// How long a stream may be quiet when the proxy sends no keepalives: longer than any lasts, and a time the clock can hold.
+const FOR_EVER: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
 /// How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
 const MAX_WAITING_SCRAPES: usize = 64;
 /// The most characters of an agent's ID the agent takes.
@@ -109,6 +113,7 @@ pub(crate) enum Reason {
     BadId(&'static str),
     AgentUnknown(String),
     HeartbeatsFailed(Box<Reason>),
+    WentQuiet(Duration),
     TakesNoCalls,
     NothingToServe,
 }
@@ -129,6 +134,7 @@ impl Reason {
             | Self::Unanswered(_)
             | Self::StreamEnded
             | Self::BadId(_)
+            | Self::WentQuiet(_)
             | Self::TakesNoCalls
             | Self::NothingToServe => self.to_string(),
         }
@@ -169,6 +175,7 @@ impl fmt::Display for Reason {
             Self::BadId(problem) => write!(f, "the ID the proxy gave the agent {problem}"),
             Self::AgentUnknown(reason) => write!(f, "the proxy no longer knows the agent: {reason}"),
             Self::HeartbeatsFailed(last) => write!(f, "{MAX_HEARTBEAT_FAILURES} heartbeats in a row failed: {last}"),
+            Self::WentQuiet(longest) => write!(f, "the proxy sent nothing in {longest:?}, not even a keepalive"),
             Self::TakesNoCalls => TakesNoCalls.fmt(f),
             Self::NothingToServe => f.write_str("the proxy refused every path"),
         }
@@ -192,22 +199,14 @@ async fn within<T, E>(
     timeout(deadline, asked).await.map_err(|_| Reason::Unanswered(deadline))?.map_err(failed)
 }
 
-/// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come only
-/// with the first message, which may be long in coming.
-pub(crate) fn messages_of<T>(
-    call: impl Future<Output = Result<Response<Streaming<T>>, Status>>,
-) -> impl Stream<Item = Result<T, Status>> {
-    call.map_ok(Response::into_inner).try_flatten_stream()
-}
-
 /// The next message of a stream that `step` opened, or how the stream ended.
 pub(crate) async fn next_of<T>(
     step: &'static str,
-    messages: &mut (impl Stream<Item = Result<T, Status>> + Unpin),
+    messages: &mut (impl Stream<Item = Result<T, Reason>> + Unpin),
 ) -> Result<T, Ended> {
     let reason = match messages.next().await {
         Some(Ok(message)) => return Ok(message),
-        Some(Err(status)) => status.into(),
+        Some(Err(reason)) => reason,
         None => Reason::StreamEnded,
     };
     Err(Ended { step, reason })
@@ -266,7 +265,7 @@ pub(crate) struct Connection<'a> {
     redials: Arc<Redials>,
     /// The ID the proxy gave the agent, for this connection.
     pub(crate) agent_id: String,
-    /// How long a response stream may be quiet, if the proxy said.
+    /// How long either side leaves a stream quiet, if the proxy said.
     keepalive: Option<Duration>,
     /// When the agent last sent something the proxy counts as word from it.
     last_sent: Mutex<Instant>,
@@ -333,6 +332,23 @@ impl<'a> Connection<'a> {
         }
     }
 
+    /// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come
+    /// only with the first message, which may be long in coming.
+    ///
+    /// The proxy leaves no stream quiet for longer than its keepalives are apart, so one that is has lost its connection
+    /// with nothing to say so. The heartbeats needn't show it: with the proxy's transport filter off, they may go over a
+    /// newer connection by then.
+    pub(crate) fn messages_of<T>(
+        &self,
+        call: impl Future<Output = Result<Response<Streaming<T>>, Status>>,
+    ) -> impl Stream<Item = Result<T, Reason>> {
+        let longest = self.keepalive.map_or(FOR_EVER, |keepalive| keepalive + KEEPALIVE_GRACE);
+        let messages = call.map_ok(Response::into_inner).try_flatten_stream();
+        tokio_stream::StreamExt::timeout(messages, longest).map(move |message| {
+            message.map_or(Err(Reason::WentQuiet(longest)), |message| message.map_err(Reason::from))
+        })
+    }
+
     /// Answers the proxy's scrapes, and keeps the agent's paths, until a stream ends.
     pub(crate) async fn serve(&self, standings: Vec<Standing>, known: &mut Known) -> Ended {
         let _connected = self.agent.status.connected();
@@ -358,7 +374,7 @@ impl<'a> Connection<'a> {
     async fn answer_scrapes(&self, results: Results) -> Result<Infallible, Ended> {
         let call =
             self.call(self.info(), |mut client, agent| async move { client.read_requests_from_proxy(agent).await });
-        let mut requests = pin!(messages_of(call).try_filter(|request| ready(!request.keepalive)));
+        let mut requests = pin!(self.messages_of(call).try_filter(|request| ready(!request.keepalive)));
         let mut waiting = VecDeque::new();
         let mut running = FuturesUnordered::new();
         loop {

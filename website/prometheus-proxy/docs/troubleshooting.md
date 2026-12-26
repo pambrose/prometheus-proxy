@@ -438,6 +438,17 @@ until [`proxy.internal.maxAgentInactivitySecs`](configuration/proxy.md#internal-
 This is expected; see
 [nginx Reverse Proxy](advanced.md#nginx-reverse-proxy).
 
+### An Agent Looks Connected, but Its Scrapes Time Out
+
+The proxy and the agent both show the agent as connected, its heartbeats go on, and every scrape of it times out.
+
+- **Cause:** once an agent has made 1,000 calls on a connection, nginx's default `keepalive_requests`, nginx takes no
+  more on it. The agent's heartbeats go over a new connection, while its streams, which carry the scrapes, stay on the
+  old one. If that one then dies without closing, as when a firewall drops it, the heartbeats don't show it.
+- **Fix:** upgrade the agent. One from after 4.11.0 logs `the proxy sent nothing in 1m 30s, not even a keepalive`, and
+  connects again, once a stream has been quiet a minute longer than `proxy.internal.streamKeepAliveSecs`. It can't with
+  that set to 0, or with a proxy from 4.6.0 or earlier. Until then, restart the agent.
+
 ### Agents Reconnect Every Minute behind nginx
 
 The agent logs `RST_STREAM closed stream` on `writeChunkedResponsesToProxy()` or `writeResponsesToProxy()`, or

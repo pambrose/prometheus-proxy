@@ -11,7 +11,7 @@ use super::{
 use crate::{
     Builder,
     paths::{MAX_ASKED_AT_ONCE, is_retryable},
-    pb::{PathNotice, PathRejectionCause},
+    pb::{PathNotice, PathRejectionCause, ScrapeRequest},
 };
 
 /// When a path the agent doesn't have is asked for in 800 seconds: after 10 twice, then double, up to 5 minutes.
@@ -215,8 +215,12 @@ async fn a_path_freed_before_its_registration_is_answered_is_asked_for_at_once()
 async fn a_proxy_with_no_path_notices_keeps_its_agent() {
     let (network, proxy, settings) = one_proxy();
     proxy.state().no_notices = true;
+    proxy.state().keepalive_millis = 30_000;
     let _agent = network.run(settings).await;
-    elapse(secs(800)).await;
+    for _ in 0..27 {
+        elapse(secs(30)).await;
+        proxy.scrape(ScrapeRequest { keepalive: true, ..Default::default() });
+    }
     assert_eq!((proxy.times_of("registerAgent").len(), proxy.times_of(NOTICES).len()), (1, 1));
 }
 
