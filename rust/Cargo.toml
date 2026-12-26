@@ -53,6 +53,7 @@ prometheus-client = { version = "0.26", features = ["prometheus_protobuf", "prot
 prost = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-stream = { version = "0.1", default-features = false }
 tonic = { version = "0.14.11", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-ring"] }
 tonic-prost = "0.14.11"
 tower-service = "0.3"
@@ -60,6 +61,5 @@ tracing = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
-tokio-stream = "0.1"
 tonic = { version = "0.14.11", default-features = false, features = ["router", "server"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

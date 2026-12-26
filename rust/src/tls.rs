@@ -64,7 +64,7 @@ impl Tls {
             problems.push(format!("the server name {name:?} isn't a host's"));
         }
         if let Some((certificate, key)) = &self.identity {
-            if CertificateDer::pem_slice_iter(certificate).next().is_none_or(|first| first.is_err()) {
+            if CertificateDer::from_pem_slice(certificate).is_err() {
                 problems.push("the client certificate isn't one in PEM".to_owned());
             }
             if PrivateKeyDer::from_pem_slice(key).is_err() {
@@ -104,11 +104,10 @@ pub(crate) fn holds_certificates(pem: &[u8]) -> bool {
     all && !roots.is_empty()
 }
 
-/// How to call the proxy at `address`, or why the agent can't. The host may not be one a URL holds.
+/// How to call the proxy at `address`, or why TLS can't be set up.
 pub(crate) fn endpoint(address: &Address, tls: Option<&Tls>) -> Result<Endpoint, String> {
-    let uri = |scheme| address.uri(scheme).ok_or_else(|| format!("proxy \"{address}\" isn't a host and port"));
-    let Some(tls) = tls else { return Ok(Endpoint::from(uri("http")?)) };
-    let mut endpoint = Endpoint::from(uri("https")?);
+    let Some(tls) = tls else { return Ok(Endpoint::from(address.uri("http"))) };
+    let mut endpoint = Endpoint::from(address.uri("https"));
     // A reverse proxy can choose where a call goes by the name, as the JVM's agent and Go's have it
     if let Some(origin) = tls.server_name.as_ref().and_then(|name| format!("https://{name}").parse().ok()) {
         endpoint = endpoint.origin(origin);

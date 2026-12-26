@@ -1,7 +1,7 @@
 //! The agent: what it's made of, and how it stays connected.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     convert::Infallible,
     fmt,
     sync::{
@@ -17,7 +17,7 @@ use tracing::{debug, info, warn};
 use crate::{
     Builder, Error,
     config::{Proxy, Settings},
-    connection::Connection,
+    connection::{Connection, Reason},
     dial::Dial,
     log::{shown, warn_if},
     scrape::ServedPath,
@@ -95,10 +95,9 @@ impl Agent {
     }
 
     async fn stay_connected(&self) -> Infallible {
-        let mut known = Known::of(self.paths.len());
+        let mut known = Known::of(self.proxies.len(), self.paths.len());
         let mut current = 0;
         loop {
-            self.status.0.current.store(current, SeqCst);
             let next_attempt = Instant::now() + RECONNECT_PAUSE;
             let (was_registered, ended) = match Connection::open(self, current, &mut known).await {
                 Ok((connection, standings)) => (true, connection.serve(standings, &mut known).await),
@@ -109,7 +108,7 @@ impl Agent {
             let error = shown(&ended.reason.to_string());
             warn_if!(is_news, error = ?error, during = ended.step, proxy, "The agent isn't connected to its proxy, and tries again");
             // The list is an order of preference, so a connection that worked and dropped starts it again
-            let has_dropped = was_registered && !ended.is_nothing_to_serve();
+            let has_dropped = was_registered && !matches!(ended.reason, Reason::NothingToServe);
             current = if has_dropped { 0 } else { (current + 1) % self.proxies.len() };
             self.status.0.current.store(current, SeqCst);
             sleep_until(next_attempt).await;
@@ -175,8 +174,8 @@ impl fmt::Debug for Status {
 
 /// What the agent knows from its earlier connections.
 pub(crate) struct Known {
-    /// The proxies, by their indexes, that said their transport filter is off.
-    pub(crate) filter_off: HashSet<usize>,
+    /// Whether each proxy, by its index, said its transport filter is off.
+    pub(crate) filter_off: Vec<bool>,
     /// Who has each of the agent's paths, by their indexes.
     pub(crate) losses: Vec<Loss>,
     pub(crate) warnings: Warnings,
@@ -192,8 +191,8 @@ pub(crate) struct Loss {
 }
 
 impl Known {
-    fn of(paths: usize) -> Self {
-        Self { filter_off: HashSet::new(), losses: vec![Loss::default(); paths], warnings: Warnings::default() }
+    fn of(proxies: usize, paths: usize) -> Self {
+        Self { filter_off: vec![false; proxies], losses: vec![Loss::default(); paths], warnings: Warnings::default() }
     }
 }
 

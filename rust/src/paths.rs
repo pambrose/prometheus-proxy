@@ -1,6 +1,6 @@
 //! The agent's paths on a connection: those it serves, and those it waits for.
 
-use std::{cmp::min, collections::BTreeSet, convert::Infallible, future::pending, pin::pin, time::Duration};
+use std::{collections::BTreeSet, convert::Infallible, future::pending, pin::pin, time::Duration};
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::time::{Instant, sleep_until};
@@ -84,18 +84,14 @@ impl<'a> Paths<'a> {
             let is_retried = is_retryable(answer.rejection_cause);
             standings.push(if is_retried { Standing::Waiting(Wait::default()) } else { Standing::Refused });
         }
-        if standings.iter().all(|standing| *standing == Standing::Refused) {
-            return Err(NOTHING_TO_SERVE);
-        }
+        any_left(&standings)?;
         Ok(standings)
     }
 
     pub(crate) fn new(connection: &'a Connection<'a>, standings: Vec<Standing>, known: &'a mut Known) -> Self {
         let mut paths = Self { connection, known, standings, due: BTreeSet::new() };
         for index in 0..paths.standings.len() {
-            if paths.wait_of(index).is_some() {
-                paths.schedule(index);
-            }
+            paths.schedule(index);
         }
         paths
     }
@@ -154,8 +150,8 @@ impl<'a> Paths<'a> {
         if wait.is_free {
             wait.tries = 0;
         } else {
-            let doublings = wait.tries.saturating_sub(1).min(MAX_RETRY_WAIT.as_secs().ilog2());
-            due += min(RETRY_WAIT * 2u32.pow(doublings), MAX_RETRY_WAIT);
+            let doublings = wait.tries.saturating_sub(1);
+            due += RETRY_WAIT.saturating_mul(2u32.saturating_pow(doublings)).min(MAX_RETRY_WAIT);
         }
         wait.due = Some(due);
         self.due.insert((due, index));
@@ -210,11 +206,7 @@ impl<'a> Paths<'a> {
     fn refused(&mut self, index: usize, answer: &RegisterPathResponse) -> Result<(), Ended> {
         self.standings[index] = Standing::Refused;
         note_refusal(self.connection, self.known, &self.connection.agent.paths[index].name, answer);
-        if self.standings.iter().all(|standing| *standing == Standing::Refused) {
-            Err(NOTHING_TO_SERVE)
-        } else {
-            Ok(())
-        }
+        any_left(&self.standings)
     }
 
     /// Takes the proxy's word that another agent took a path from this one, or that none serves it any more. Either way the
@@ -232,11 +224,10 @@ impl<'a> Paths<'a> {
         let holder = [notice.held_by_agent_name, notice.held_by_agent_id].into_iter().find(|name| !name.is_empty());
         wait.is_noticed = true;
         wait.is_free = holder.is_none();
-        // One being asked for is scheduled once it's answered
-        let is_asking = wait.due.is_none() && !was_served;
-        let is_due = wait.is_free || was_served;
+        // One being asked for, which has no time due, is scheduled once it's answered
+        let is_due = was_served || (wait.is_free && wait.due.is_some());
         self.lose(index, holder);
-        if is_due && !is_asking {
+        if is_due {
             self.schedule(index);
         }
     }
@@ -266,7 +257,13 @@ fn note_refusal(connection: &Connection<'_>, known: &mut Known, path: &str, answ
     warn_if!(is_news, path, cause, ?reason, retried, proxy, "The proxy refused a path");
 }
 
-const NOTHING_TO_SERVE: Ended = Ended { step: "registerPath", reason: Reason::NothingToServe };
+/// Fails a connection on which the proxy has refused every path for good.
+fn any_left(standings: &[Standing]) -> Result<(), Ended> {
+    if standings.iter().all(|standing| *standing == Standing::Refused) {
+        return Err(Ended { step: "registerPath", reason: Reason::NothingToServe });
+    }
+    Ok(())
+}
 
 /// Asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took is asked for
 /// only if no other agent serves it now, or the two would take it from each other.

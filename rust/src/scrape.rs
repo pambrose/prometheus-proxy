@@ -8,19 +8,18 @@ use std::{
         Arc, Mutex, PoisonError, Weak,
         atomic::{AtomicBool, Ordering::SeqCst},
     },
-    thread,
     time::Duration,
 };
 
 use tokio::{
     runtime::Handle,
-    sync::oneshot,
     time::{Instant, timeout, timeout_at},
 };
 use tracing::warn;
 
 use crate::{
     Agent,
+    dial::on_own_thread,
     log::{describe, shown},
     pb::ScrapeRequest,
     result::ScrapeResult,
@@ -48,6 +47,7 @@ pub struct Scrape {
     query: String,
     authorization: String,
     timeout: Duration,
+    /// The only strong one, whose end is how the agent knows that the source returned: so a scrape can't be cloned
     over: Arc<AtomicBool>,
 }
 
@@ -168,7 +168,7 @@ pub(crate) struct ServedPath {
     source: Source,
     /// The calls to the source that outlasted their scrapes, each gone once it has returned. While one hasn't, the source
     /// isn't called, or each scrape would leave another behind.
-    left_behind: Mutex<Vec<Weak<()>>>,
+    left_behind: Mutex<Vec<Weak<AtomicBool>>>,
 }
 
 impl ServedPath {
@@ -193,35 +193,32 @@ impl ServedPath {
             return Err(Failure::new(503, "a call to the path's source that outlasted its scrape hasn't returned"));
         }
 
-        let over = Arc::new(AtomicBool::new(false));
         let scrape = Scrape {
             accept: if request.protobuf { request.accept.clone() } else { text_only_accept(&request.accept) },
             query: request.encoded_query_params.clone(),
             authorization: request.auth_header.clone(),
             timeout: limit,
-            over: over.clone(),
+            over: Arc::default(),
         };
-        let running = Arc::new(());
-        let call = Call { path: self, running: Arc::downgrade(&running), over };
+        let call = Call { path: self, over: Arc::downgrade(&scrape.over) };
         let source = self.source.clone();
         let runtime = Handle::current();
-        let (answer, mut answered) = oneshot::channel();
-        // Not one of tokio's blocking threads, which a runtime waits for as it shuts down: a source that hangs would keep
-        // the program from exiting
-        let started = thread::Builder::new().name("proxy-scrape".to_owned()).spawn(move || {
+        let mut answered = on_own_thread("proxy-scrape", move || {
             let _entered = runtime.enter();
             let given = catch_unwind(AssertUnwindSafe(|| source(&scrape)));
-            // Before the answer, since the next scrape may come at once
-            drop(running);
-            let _ = answer.send(result_of(given));
-        });
-        started.map_err(|error| Failure::unavailable("no thread to call the path's source on", error.to_string()))?;
+            // Nothing takes the result by then, and compressing it takes time
+            let is_late = scrape.is_over();
+            // As the source returns, not once its result is ready, so the next scrape can call it
+            drop(scrape);
+            (!is_late).then(|| result_of(given))
+        })
+        .map_err(|error| Failure::unavailable("no thread to call the path's source on", error.to_string()))?;
 
         match timeout_at(deadline, &mut answered).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(Failure::new(503, "the call to the path's source ended with no answer")),
+            Ok(Ok(Some(result))) => result,
+            Ok(_) => Err(Failure::new(503, "the call to the path's source ended with no answer")),
             Err(_) => {
-                call.over.store(true, SeqCst);
+                call.end();
                 // The next scrape waiting may be of this path, and a source that stops as its scrape does isn't stuck
                 let _ = timeout(SOURCE_STOP_TIME, answered).await;
                 Err(too_long())
@@ -239,17 +236,22 @@ impl ServedPath {
 /// A call to a path's source, until its scrape ends, or is dropped.
 struct Call<'a> {
     path: &'a ServedPath,
-    /// Gone once the source has returned.
-    running: Weak<()>,
-    over: Arc<AtomicBool>,
+    /// What tells the source that its scrape is over, which is gone once the source has returned.
+    over: Weak<AtomicBool>,
+}
+
+impl Call<'_> {
+    /// Tells the source that its scrape is over, and returns whether it's still running.
+    fn end(&self) -> bool {
+        self.over.upgrade().inspect(|over| over.store(true, SeqCst)).is_some()
+    }
 }
 
 impl Drop for Call<'_> {
     fn drop(&mut self) {
-        self.over.store(true, SeqCst);
-        if self.running.strong_count() > 0 {
+        if self.end() {
             let mut left_behind = self.path.left_behind.lock().unwrap_or_else(PoisonError::into_inner);
-            left_behind.push(self.running.clone());
+            left_behind.push(self.over.clone());
         }
     }
 }

@@ -40,8 +40,8 @@ shared document and suite, not copies between agents, define what it must do.
 
 | Trap | What the agent does |
 |:-----|:--------------------|
-| A tonic `Channel` dials again by itself after a drop, though the agent's ID belongs to one connection | Uses a new `Channel` for each attempt, with a connector that dials once and then refuses, which ends the connection |
-| nginx, or the proxy, has an old connection take no more calls while its streams go on, so its scrapes would hide that its heartbeats and registrations fail | Dials again if the proxy's transport filter is off, where each call names its agent, and connects again if it's on |
+| A tonic `Channel` dials again by itself after a drop, though the agent's ID belongs to one connection | Uses a new `Channel` for each attempt, whose connector refuses a second dial, which ends the connection |
+| nginx, or the proxy, has an old connection take no more calls while its streams go on, so its scrapes would hide that its heartbeats and registrations fail | Its connector dials again only if the proxy's transport filter is off, where each call names its agent |
 | tokio waits for `spawn_blocking` tasks at shutdown, so a hung source would keep the program from exiting | Runs each call to a source on a plain thread; one that fails to start is a 503 |
 | tonic ignores `HTTPS_PROXY` | Opens the tunnel itself, reading `NO_PROXY` by the rules in `NoProxy.kt` |
 | hyper-util's `Tunnel` drops bytes that come right behind the HTTP proxy's answer, as a plaintext proxy's first frame does | Reads the answer with its own code, and keeps what follows |

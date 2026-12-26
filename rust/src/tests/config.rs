@@ -1,14 +1,12 @@
-use std::{fs, time::Duration};
+use std::time::Duration;
 
 use base64::prelude::*;
 
-use super::{log::Log, *};
+use super::{log::Log, tls::CA, *};
 use crate::{
     Tls,
     config::{Builder, labels_json, path_problem},
 };
-
-const CA_CERT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testing/certs/ca.pem");
 
 fn no_metrics(_: &Scrape) -> Result<Metrics, SourceError> {
     Ok(Metrics::text(""))
@@ -52,9 +50,9 @@ fn a_setting_that_cannot_work_is_refused() {
     for (name, builder, want) in [
         ("no proxy", Agent::builder().path(Path::new("m", no_metrics)), "no proxy"),
         ("blank proxy", with_proxy(" "), "no host"),
-        ("port not a number", with_proxy("host:http"), r#"port "http""#),
-        ("port out of range", with_proxy("host:65536"), r#"port "65536""#),
-        ("port zero", with_proxy("host:0"), r#"port "0""#),
+        ("port not a number", with_proxy("host:http"), "port that isn't"),
+        ("port out of range", with_proxy("host:65536"), "port that isn't"),
+        ("port zero", with_proxy("host:0"), "port that isn't"),
         ("no host", with_proxy(":50051"), "no host"),
         ("path after a host", with_proxy("host/path:50051"), r#""host/path:50051""#),
         ("user before a host", with_proxy("user@host:50051"), r#""user@host:50051""#),
@@ -142,13 +140,13 @@ fn the_defaults() {
     assert_ne!(settings.launch_id, with_proxy("host").build().unwrap().settings.launch_id);
 }
 
-// The JVM agent warns of it too
 // So that no library's own log line shows it
 #[test]
 fn the_tokens_header_is_marked_as_a_secret() {
     assert!(valid().token("secret").build().unwrap().settings.token.unwrap().is_sensitive());
 }
 
+// The JVM agent warns of it too
 #[test]
 fn a_token_without_tls_is_warned_of() {
     for (name, builder, warned) in [
@@ -176,10 +174,9 @@ fn from_vars(vars: &[(&str, &str)]) -> Result<Builder, Error> {
 
 #[test]
 fn settings_from_the_environment() {
-    let pem = fs::read_to_string(CA_CERT).unwrap();
-    let encoded = BASE64_STANDARD.encode(&pem);
+    let encoded = BASE64_STANDARD.encode(CA);
     let wrapped = format!("{}\n {}\n", &encoded[..76], &encoded[76..]);
-    for (form, cert) in [("PEM", &pem), ("base64", &encoded), ("wrapped base64", &wrapped)] {
+    for (form, cert) in [("PEM", CA), ("base64", &encoded), ("wrapped base64", &wrapped)] {
         let vars = [
             ("PROMETHEUS_PROXY", " one.example.com:50051, two.example.com ,"),
             ("PROMETHEUS_AGENT_TOKEN", " secret\n"),
@@ -192,7 +189,7 @@ fn settings_from_the_environment() {
         // As the JVM agent's fromEnvironment() has it, the name the docs' certificate is issued to
         let tls = builder.tls.as_ref().unwrap();
         assert_eq!(tls.name(), Some("prometheus-proxy"), "{form}");
-        assert_eq!(tls.trusted(), [pem.as_bytes()], "{form}: it doesn't trust the certificate, and that one alone");
+        assert_eq!(tls.trusted(), [CA.as_bytes()], "{form}: it doesn't trust the certificate, and that one alone");
         builder.path(Path::new("m", no_metrics)).build().unwrap_or_else(|error| panic!("{form}: {error}"));
 
         let named = from_vars(&[vars[2], ("PROMETHEUS_PROXY_AUTHORITY", " proxy.example.com ")]).unwrap();

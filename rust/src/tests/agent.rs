@@ -16,28 +16,16 @@ use super::{
     Agent, Metrics, Path,
     log::Log,
     proxy::{
-        Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, elapse, secs,
-        serving_metrics, until, up,
+        Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, elapse,
+        one_proxy, secs, serving_metrics, until, up,
     },
     result::{body_of, random_bytes, unzipped},
 };
 use crate::{
-    Builder,
     dial::{Address, Dial, Dialing},
     pb::{PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
 };
-
-/// A network with a proxy at [`FIRST`], and the settings of an agent that connects to it.
-fn one_proxy() -> (Network, FakeProxy, Builder) {
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
-    (network, proxy, serving_metrics().proxy(FIRST))
-}
-
-fn at(times: &[u64]) -> Vec<Duration> {
-    times.iter().copied().map(secs).collect()
-}
 
 fn scrape(scrape_id: i64, path: &str) -> ScrapeRequest {
     ScrapeRequest { scrape_id, path: path.to_owned(), ..Default::default() }
@@ -520,7 +508,7 @@ fn a_source_that_hangs_does_not_keep_the_program_from_ending() {
     let runtime = runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
     let (tell, called) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
-    let released = std::sync::Mutex::new(released);
+    let released = Mutex::new(released);
     let source = move |_: &crate::Scrape| {
         let _ = tell.send(());
         let _ = released.lock().unwrap().recv();
@@ -531,13 +519,9 @@ fn a_source_that_hangs_does_not_keep_the_program_from_ending() {
         let agent = Agent::builder().proxy(FIRST).path(Path::new("metrics", source)).build().unwrap().dialing(network);
         let status = agent.status();
         let running = tokio::spawn(agent.run(std::future::pending::<()>()));
-        while proxy.times_of(REQUESTS).is_empty() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        until(|| !proxy.times_of(REQUESTS).is_empty()).await;
         proxy.scrape(scrape(1, "metrics"));
-        while called.try_recv().is_err() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        until(|| called.try_recv().is_ok()).await;
         assert!(status.is_connected());
         // As good as stopping it
         running.abort();

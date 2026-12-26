@@ -1,7 +1,7 @@
 //! How the agent reaches a proxy: at its address, or through the network's HTTP proxy.
 
 use std::{
-    env, fmt,
+    fmt,
     future::ready,
     io,
     net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs},
@@ -32,6 +32,8 @@ use tokio::{
 use tower_service::Service;
 use tracing::warn;
 
+use crate::config::env_var;
+
 /// An error whose type matters to nobody.
 pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -46,9 +48,26 @@ pub(crate) struct Address {
 }
 
 impl Address {
-    /// The address's URL, or `None` for a host that can't be in one.
-    pub(crate) fn uri(&self, scheme: &str) -> Option<Uri> {
-        format!("{scheme}://{self}").parse().ok()
+    /// The address `text` gives, with `default_port` when it has none, or why the agent can't dial it. That never quotes
+    /// `text`, which can hold a password.
+    pub(crate) fn parse(text: &str, default_port: u16) -> Result<Self, &'static str> {
+        const NOT_ONE: &str = "isn't a host and port";
+        let (host, port) = split_address(text).ok_or(NOT_ONE)?;
+        if host.is_empty() {
+            return Err("has no host");
+        }
+        let port = port.map_or(Some(default_port), port_number).ok_or("has a port that isn't from 1 to 65535")?;
+        let address = Self { host: host.to_owned(), port };
+        // Anything with a colon has to be an IPv6 address, and a URL's other parts would end the host early
+        let is_host = !host.contains('@') && (!host.contains(':') || Ipv6Addr::from_str(host).is_ok());
+        let shown = address.to_string();
+        let url = format!("http://{shown}").parse::<Uri>().ok().filter(|_| is_host);
+        let is_whole = url.is_some_and(|url| url.authority().is_some_and(|authority| *authority == *shown));
+        if is_whole { Ok(address) } else { Err(NOT_ONE) }
+    }
+
+    pub(crate) fn uri(&self, scheme: &str) -> Uri {
+        format!("{scheme}://{self}").parse().expect("an address is one a URL holds")
     }
 }
 
@@ -64,7 +83,7 @@ impl fmt::Display for Address {
 
 /// The host and the port, if there is one, of `address`: `host`, `host:port`, an IPv6 address, or `[an IPv6 address]`
 /// with or without `:port`. `None` for brackets that don't match, or have something else after them.
-pub(crate) fn split_address(address: &str) -> Option<(&str, Option<&str>)> {
+fn split_address(address: &str) -> Option<(&str, Option<&str>)> {
     if let Some(bracketed) = address.strip_prefix('[') {
         let (host, rest) = bracketed.split_once(']')?;
         return if rest.is_empty() { Some((host, None)) } else { Some((host, Some(rest.strip_prefix(':')?))) };
@@ -76,7 +95,7 @@ pub(crate) fn split_address(address: &str) -> Option<(&str, Option<&str>)> {
 }
 
 /// `port` as a number from 1 to 65535, which `u16`'s parser alone would take with a sign.
-pub(crate) fn port_number(port: &str) -> Option<u16> {
+fn port_number(port: &str) -> Option<u16> {
     let digits = port.bytes().all(|byte| byte.is_ascii_digit());
     port.parse().ok().filter(|number| digits && *number > 0)
 }
@@ -175,7 +194,7 @@ pub(crate) struct Network {
 impl Network {
     /// The network as the environment describes it, for an agent that dials `endpoints`.
     pub(crate) fn from_env(endpoints: &[Address]) -> Self {
-        Self::from_vars(|name| Some(env::var_os(name)?.to_string_lossy().into_owned()), endpoints)
+        Self::from_vars(env_var, endpoints)
     }
 
     /// The network as the variables that other programs read too describe it: `HTTPS_PROXY` names the HTTP proxy to go
@@ -236,7 +255,7 @@ impl Tcp {
         let mut connector = HttpConnector::new_with_resolver(Resolver(self.lookup.clone()));
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(self.limit));
-        Ok(connector.call(to.uri("http").ok_or("the host can't be in a URL")?).await?.into_inner())
+        Ok(connector.call(to.uri("http")).await?.into_inner())
     }
 
     /// Connects to the HTTP proxy at `through`, and asks it, with HTTP CONNECT, for a tunnel to `to`, whose name it looks
@@ -287,8 +306,7 @@ impl std::error::Error for ThroughHttpProxy {
     }
 }
 
-/// Looks names up on a thread of its own. tokio's own lookup is a blocking task, which a runtime waits for as it shuts
-/// down, so a DNS server that doesn't answer would keep the program from exiting.
+/// Looks names up, each on a thread of its own, since a DNS server may not answer.
 #[derive(Clone)]
 struct Resolver(Arc<Lookup>);
 
@@ -302,17 +320,23 @@ impl Service<Name> for Resolver {
     }
 
     fn call(&mut self, name: Name) -> Self::Future {
-        let (answer, resolved) = oneshot::channel();
         let lookup = self.0.clone();
-        let lookup = move || {
-            let _ = answer.send(lookup(name.as_str()));
-        };
-        let started = thread::Builder::new().name("proxy-lookup".to_owned()).spawn(lookup);
-        Box::pin(async move {
-            started?;
-            Ok(resolved.await.map_err(io::Error::other)??.into_iter())
-        })
+        let resolved = on_own_thread("proxy-lookup", move || lookup(name.as_str()));
+        Box::pin(async move { Ok(resolved?.await.map_err(io::Error::other)??.into_iter()) })
     }
+}
+
+/// Runs `work`, which may hang, on a thread of its own, and gives where its answer comes. One of tokio's blocking threads
+/// won't do: a runtime waits for those as it shuts down, so `work` could keep the program from exiting.
+pub(crate) fn on_own_thread<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<oneshot::Receiver<T>> {
+    let (answer, answered) = oneshot::channel();
+    thread::Builder::new().name(name.to_owned()).spawn(move || {
+        let _ = answer.send(work());
+    })?;
+    Ok(answered)
 }
 
 /// The HTTP proxy that is the way out of the network.
@@ -337,16 +361,9 @@ impl HttpProxy {
             None => (None, authority),
         };
         let address = address.strip_suffix('/').unwrap_or(address);
-        let address = split_address(address).filter(|(host, _)| !host.is_empty()).and_then(|(host, port)| {
-            let port = port.map_or(Some(80), port_number)?;
-            // In a URL with its host left out, this is the login
-            is_host(host).then(|| Address { host: host.to_owned(), port })
-        });
-        let unusable = "it isn't a URL such as http://host:port or http://user:password@host:port";
-        // A path in it would be taken for the end of the host
-        let is_whole =
-            |address: &Address| address.uri("http").is_some_and(|uri| uri.path() == "/" && uri.query().is_none());
-        let address = address.filter(is_whole).ok_or(unusable)?;
+        // In a URL with its host left out, this is the login
+        let address = Address::parse(address, 80)
+            .map_err(|_| "it isn't a URL such as http://host:port or http://user:password@host:port")?;
         Ok(Self { address, login: login.map(basic_auth).transpose()? })
     }
 }
@@ -418,9 +435,4 @@ fn in_range(address: IpAddr, network: &str, bits: &str) -> bool {
 /// `text` as an IP address, an IPv4 one written as IPv6 being the same.
 fn ip_address(text: &str) -> Option<IpAddr> {
     IpAddr::from_str(text).ok().map(|address| address.to_canonical())
-}
-
-/// Whether `host` is one to dial: anything with a colon has to be an IPv6 address.
-pub(crate) fn is_host(host: &str) -> bool {
-    !host.contains(':') || Ipv6Addr::from_str(host).is_ok()
 }

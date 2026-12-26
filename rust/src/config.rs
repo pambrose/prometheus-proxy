@@ -11,7 +11,7 @@ use tracing::warn;
 
 use crate::{
     Agent, Metrics, Scrape, SourceError, Tls,
-    dial::{Address, Network, is_host, port_number, split_address},
+    dial::{Address, Network},
     scrape::{ServedPath, Source},
     tls,
 };
@@ -21,7 +21,7 @@ const DEFAULT_PORT: u16 = 50051;
 /// The longest a scrape may take, which is the JVM agent's default.
 const DEFAULT_SCRAPE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest the agent waits for anything, which is any time at all to a scrape, and one its clock can hold.
-pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
+const LONGEST_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
 /// The JVM agent runs one at once, but here a slow path would hold up every other.
 const DEFAULT_MAX_CONCURRENT_SCRAPES: usize = 4;
 /// The name a proxy's certificate is checked for when `PROMETHEUS_PROXY_AUTHORITY` doesn't give one, as the JVM agent's
@@ -87,7 +87,7 @@ impl Builder {
     }
 
     pub(crate) fn from_env() -> Result<Self, Error> {
-        Self::from_vars(|name| Some(env::var_os(name)?.to_string_lossy().into_owned()))
+        Self::from_vars(env_var)
     }
 
     pub(crate) fn from_vars(vars: impl Fn(&str) -> Option<String>) -> Result<Self, Error> {
@@ -288,6 +288,11 @@ pub(crate) struct Proxy {
     pub(crate) endpoint: Endpoint,
 }
 
+/// An environment variable's value.
+pub(crate) fn env_var(name: &str) -> Option<String> {
+    Some(env::var_os(name)?.to_string_lossy().into_owned())
+}
+
 fn launch_id() -> Result<String, getrandom::Error> {
     let mut id = [0; 16];
     getrandom::fill(&mut id)?;
@@ -310,19 +315,7 @@ fn parse_endpoint(spec: &str) -> Result<Address, String> {
         Some((scheme, rest)) if ["http", "https"].iter().any(|known| scheme.eq_ignore_ascii_case(known)) => rest,
         _ => address,
     };
-    let unusable = |c: char| matches!(c, '/' | '@') || is_unusable_in_path(c);
-    let (host, port) = split_address(address)
-        .filter(|(host, _)| is_host(host) && !host.contains(unusable))
-        .ok_or_else(|| format!("proxy {spec:?} isn't a host and port"))?;
-    if host.is_empty() {
-        return Err(format!("proxy {spec:?} has no host"));
-    }
-    let port = match port {
-        None => DEFAULT_PORT,
-        Some(port) => port_number(port)
-            .ok_or_else(|| format!("proxy {spec:?} has the port {port:?}, which isn't from 1 to 65535"))?,
-    };
-    Ok(Address { host: host.to_owned(), port })
+    Address::parse(address, DEFAULT_PORT).map_err(|problem| format!("proxy {spec:?} {problem}"))
 }
 
 fn served_paths(paths: Vec<Path>, problems: &mut Vec<String>) -> Vec<ServedPath> {

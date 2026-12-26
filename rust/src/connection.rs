@@ -6,9 +6,9 @@ use std::{
     error, fmt,
     future::ready,
     io,
-    pin::{Pin, pin},
+    iter::successors,
+    pin::pin,
     sync::{Arc, Mutex, PoisonError},
-    task::{Context, Poll},
     time::Duration,
 };
 
@@ -17,11 +17,12 @@ use tokio::{
     sync::mpsc,
     time::{Instant, sleep_until, timeout},
 };
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{
     Code, Request, Response, Status, Streaming,
     metadata::{Ascii, MetadataValue},
     service::{Interceptor, interceptor::InterceptedService},
-    transport::Channel,
+    transport::{self, Channel},
 };
 use tracing::info;
 
@@ -29,7 +30,7 @@ use crate::{
     Agent,
     agent::Known,
     config::is_formatting,
-    dial::{BoxError, BoxFuture, Dialer, Redials},
+    dial::{Dialer, Redials},
     log::{describe, with_causes},
     paths::{Paths, Standing},
     pb::{
@@ -76,7 +77,7 @@ pub(crate) struct Ended {
 }
 
 pub(crate) enum Reason {
-    Connecting(BoxError),
+    Connecting(transport::Error),
     Unanswered(Duration),
     Failed(Status),
     StreamEnded,
@@ -88,17 +89,11 @@ pub(crate) enum Reason {
     NothingToServe,
 }
 
-impl Ended {
-    pub(crate) fn is_nothing_to_serve(&self) -> bool {
-        matches!(self.reason, Reason::NothingToServe)
-    }
-}
-
 impl Reason {
     /// What tells one failure from another: its message can differ each time, as by the port it was dialed from.
     pub(crate) fn kind(&self) -> String {
         match self {
-            Self::Connecting(error) => io_error_in(&**error).map(|kind| format!("{kind:?}")).unwrap_or_default(),
+            Self::Connecting(error) => io_error_in(error).map(|kind| format!("{kind:?}")).unwrap_or_default(),
             Self::Failed(status) => format!("{:?}", status.code()),
             Self::Unanswered(_) => "unanswered".to_owned(),
             Self::NothingToServe => "nothing to serve".to_owned(),
@@ -108,20 +103,15 @@ impl Reason {
 }
 
 fn io_error_in(error: &(dyn error::Error + 'static)) -> Option<io::ErrorKind> {
-    let mut cause = Some(error);
-    while let Some(error) = cause {
-        if let Some(error) = error.downcast_ref::<io::Error>() {
-            return Some(error.kind());
-        }
-        cause = error.source();
-    }
-    None
+    successors(Some(error), |error| error.source())
+        .find_map(|error| error.downcast_ref::<io::Error>())
+        .map(io::Error::kind)
 }
 
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Connecting(error) => f.write_str(&describe(&**error)),
+            Self::Connecting(error) => f.write_str(&describe(error)),
             Self::Unanswered(deadline) => write!(f, "no answer in {deadline:?}"),
             Self::Failed(status) => {
                 let text = format!("{:?}: {}", status.code(), status.message());
@@ -175,14 +165,17 @@ pub(crate) async fn next_of<T>(
 }
 
 /// A message that carries a scrape's result, or a part of one, to the proxy, on a stream of its own kind.
-trait ResultMessage: Clone + Send + Sized + 'static {
+trait ResultMessage: Send + Sized + 'static {
     const STEP: &'static str;
 
     /// What keeps a quiet stream open.
     fn keepalive() -> Self;
 
     /// The call that streams the messages, which the proxy answers as it ends the stream.
-    fn write(client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>>;
+    fn write(
+        client: Client,
+        messages: ReceiverStream<Self>,
+    ) -> impl Future<Output = Result<Response<()>, Status>> + Send;
 }
 
 impl ResultMessage for ScrapeResponse {
@@ -192,8 +185,8 @@ impl ResultMessage for ScrapeResponse {
         Self { keepalive: true, ..Default::default() }
     }
 
-    fn write(mut client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>> {
-        Box::pin(async move { client.write_responses_to_proxy(messages).await })
+    async fn write(mut client: Client, messages: ReceiverStream<Self>) -> Result<Response<()>, Status> {
+        client.write_responses_to_proxy(messages).await
     }
 }
 
@@ -204,20 +197,8 @@ impl ResultMessage for ChunkedScrapeResponse {
         Self { keepalive: true, ..Default::default() }
     }
 
-    fn write(mut client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>> {
-        Box::pin(async move { client.write_chunked_responses_to_proxy(messages).await })
-    }
-}
-
-/// Messages to stream to the proxy. A type of its own, since the compiler can't tell that tonic's call can go from thread to
-/// thread when it holds a boxed stream.
-struct Outgoing<T>(mpsc::Receiver<T>);
-
-impl<T> Stream for Outgoing<T> {
-    type Item = T;
-
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<T>> {
-        self.0.poll_recv(context)
+    async fn write(mut client: Client, messages: ReceiverStream<Self>) -> Result<Response<()>, Status> {
+        client.write_chunked_responses_to_proxy(messages).await
     }
 }
 
@@ -252,7 +233,7 @@ impl<'a> Connection<'a> {
         let client = connect(agent, proxy, redials.clone()).await?;
         let agent_id = agent_id(client.clone(), proxy, known).await?;
         // Its ID goes in each call, and otherwise belongs to the connection it came on
-        if known.filter_off.contains(&proxy) {
+        if known.filter_off[proxy] {
             redials.allow();
         }
         let last_sent = Mutex::new(Instant::now());
@@ -343,7 +324,7 @@ impl<'a> Connection<'a> {
     async fn write<T: ResultMessage>(&self, results: mpsc::Receiver<Vec<T>>) -> Result<Infallible, Ended> {
         // One at a time, so a message waits here, and not in memory, for a proxy that is slow to read
         let (messages, outgoing) = mpsc::channel(1);
-        let call = T::write(self.client.clone(), Outgoing(outgoing));
+        let call = T::write(self.client.clone(), outgoing.into());
         // The proxy answers only as it ends the stream, which may be while a message waits
         tokio::select! {
             how = call => {
@@ -428,7 +409,7 @@ async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<C
     let dialer = Dialer::new(agent.dial.clone(), proxy.address.clone(), redials);
     let channel = match timeout(DEADLINE, proxy.endpoint.connect_with_connector(dialer)).await {
         Ok(Ok(channel)) => channel,
-        Ok(Err(error)) => return Err(Ended { step, reason: Reason::Connecting(error.into()) }),
+        Ok(Err(error)) => return Err(Ended { step, reason: Reason::Connecting(error) }),
         Err(_) => return Err(Ended { step, reason: Reason::Unanswered(DEADLINE) }),
     };
     Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
@@ -437,13 +418,12 @@ async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<C
 /// The agent's ID, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the proxy
 /// refuses the other, which is how the agent finds out.
 async fn agent_id(mut client: Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
-    let mut answer = ask_for_id(&mut client, known.filter_off.contains(&proxy)).await;
+    let is_filter_off = &mut known.filter_off[proxy];
+    let mut answer = ask_for_id(&mut client, *is_filter_off).await;
     if matches!(&answer, Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition)
     {
-        if !known.filter_off.remove(&proxy) {
-            known.filter_off.insert(proxy);
-        }
-        answer = ask_for_id(&mut client, known.filter_off.contains(&proxy)).await;
+        *is_filter_off = !*is_filter_off;
+        answer = ask_for_id(&mut client, *is_filter_off).await;
     }
     let id = answer?;
     match agent_id_problem(&id) {

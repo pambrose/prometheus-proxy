@@ -472,16 +472,18 @@ endef
 rust-proto: _rust _protoc  ## Regenerate the Rust agent's protobuf messages from the proxy's proto (needs Rust)
 	$(call generate_rust_messages,$(CURDIR)/$(RUST_DIR)/src/pb)
 
-# Lints, tests, and documents the Rust crate, with these features: $(call check_rust_crate,<cargo's options for them>)
+# Tests and documents the Rust crate, with these features: $(call check_rust_crate,<cargo's options for them>)
 define check_rust_crate
-cd $(RUST_DIR) && cargo clippy -q --locked --all-targets $(1) -- -D warnings
 cd $(RUST_DIR) && cargo test -q --locked $(1)
 cd $(RUST_DIR) && RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps $(1)
 endef
 
 rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, and its generated messages (needs Rust)
+	@grep -q "^channel = \"$$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $(RUST_DIR)/Cargo.toml)[.\"]" $(RUST_DIR)/rust-toolchain.toml \
+		|| { echo "Error: rust-version in $(RUST_DIR)/Cargo.toml isn't the Rust of $(RUST_DIR)/rust-toolchain.toml" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo fmt --all --check
 	cd $(RUST_DIR) && cargo clippy -q --locked --workspace --all-targets --all-features -- -D warnings
+	cd $(RUST_DIR) && cargo clippy -q --locked --all-targets -- -D warnings
 	$(call check_rust_crate,)
 	$(call check_rust_crate,--all-features)
 	$(call generate_rust_messages,$(CURDIR)/build/rust/pb)
@@ -490,9 +492,7 @@ rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without
 
 rust-conformance: _rust  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Rust agent, against this checkout's proxy (needs Rust)
 	cd $(RUST_DIR) && cargo build -q --locked -p conformance --target-dir target
-	@mkdir -p build/rust
-	cp $(RUST_DIR)/target/debug/conformance build/rust/conformance
-	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/rust/conformance
+	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=$(RUST_DIR)/target/debug/conformance
 
 # Lean 4 proofs (specs/lean), which all-tests, and so make release, checks. Lake, which elan installs, is taken from the
 # PATH or, for an elan installed without changing the PATH, from ~/.elan/bin, and looked up only when a recipe asks; it

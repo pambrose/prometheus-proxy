@@ -1,6 +1,6 @@
 //! What goes in the agent's log.
 
-use std::error::Error;
+use std::{error::Error, iter::successors};
 
 /// The most of a text from the proxy that goes in a log line.
 const MAX_SHOWN: usize = 256;
@@ -21,13 +21,12 @@ pub(crate) fn describe(error: &(dyn Error + 'static)) -> String {
 }
 
 /// `text` with `cause` and its own causes. One the text before it gives isn't given again.
-pub(crate) fn with_causes(mut text: String, mut cause: Option<&(dyn Error + 'static)>) -> String {
-    while let Some(error) = cause {
+pub(crate) fn with_causes(mut text: String, cause: Option<&(dyn Error + 'static)>) -> String {
+    for error in successors(cause, |&error| error.source()) {
         let said = error.to_string();
         if !text.contains(&said) {
             text = format!("{text}: {said}");
         }
-        cause = error.source();
     }
     text
 }

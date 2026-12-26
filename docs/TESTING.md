@@ -75,7 +75,7 @@ pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `dem
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
 and test, both subprojects', the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`), and the Rust agent's
-(`rust`, but not Cargo's build files) included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
+`rust/src/paths.rs` included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
 specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.

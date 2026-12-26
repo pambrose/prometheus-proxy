@@ -151,6 +151,18 @@ pub(super) fn serving_metrics() -> Builder {
     Agent::builder().name("orders").path(Path::new("metrics", up))
 }
 
+/// A network with a proxy at [`FIRST`], and the settings of an agent that connects to it.
+pub(super) fn one_proxy() -> (Network, FakeProxy, Builder) {
+    let network = Network::new();
+    let proxy = FakeProxy::start(&network, FIRST);
+    (network, proxy, serving_metrics().proxy(FIRST))
+}
+
+/// These many seconds into a test, each.
+pub(super) fn at(times: &[u64]) -> Vec<Duration> {
+    times.iter().copied().map(secs).collect()
+}
+
 /// How a proxy answers a heartbeat.
 #[derive(Clone, Copy)]
 pub(super) enum Beat {

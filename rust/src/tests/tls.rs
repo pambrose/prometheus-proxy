@@ -11,7 +11,7 @@ use super::{
 
 /// A host the proxy's certificate names, and the CA that signed it.
 const NAMED: &str = "foo.test.google.fr:50051";
-const CA: &str = include_str!("../../../testing/certs/ca.pem");
+pub(super) const CA: &str = include_str!("../../../testing/certs/ca.pem");
 const CLIENT: (&str, &str) =
     (include_str!("../../../testing/certs/client.pem"), include_str!("../../../testing/certs/client.key"));
 /// A client certificate of another CA's.

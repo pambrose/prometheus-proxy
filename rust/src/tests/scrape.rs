@@ -38,11 +38,11 @@ fn serving(
 const AMPLE: Duration = Duration::from_secs(60);
 const BRIEF: Duration = Duration::from_millis(50);
 
-fn scrape_of(path: &str) -> ScrapeRequest {
+pub(super) fn scrape_of(path: &str) -> ScrapeRequest {
     ScrapeRequest { path: path.to_owned(), scrape_id: 1, ..Default::default() }
 }
 
-async fn answer(agent: &Agent, request: &ScrapeRequest) -> ScrapeResponse {
+pub(super) async fn answer(agent: &Agent, request: &ScrapeRequest) -> ScrapeResponse {
     agent.scrape(request, Instant::now()).await.into_response("7", 1)
 }
 
@@ -303,7 +303,7 @@ async fn a_scrape_that_is_dropped_leaves_its_source_behind_too() {
 
 #[tokio::test]
 async fn a_source_is_told_when_its_scrape_is_dropped() {
-    let (told, stopped) = tokio::sync::mpsc::unbounded_channel();
+    let (told, mut stopped) = tokio::sync::mpsc::unbounded_channel();
     let agent = serving(AMPLE, move |scrape| {
         while !scrape.is_over() {
             thread::sleep(Duration::from_millis(1));
@@ -311,7 +311,6 @@ async fn a_source_is_told_when_its_scrape_is_dropped() {
         let _ = told.send(());
         Ok(Metrics::text(""))
     });
-    let mut stopped = stopped;
     tokio::select! {
         biased;
         _ = answer_metrics(&agent) => panic!("the scrape ended"),

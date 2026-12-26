@@ -4,7 +4,7 @@ use tonic::Status;
 
 use super::{
     Path,
-    proxy::{FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, elapse, secs, serving_metrics, up},
+    proxy::{FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, up},
 };
 use crate::{
     Builder,
@@ -48,12 +48,11 @@ impl FakeProxy {
     /// Checks when the agent registered a path as any is, taking it from an agent that serves it, and when it asked for
     /// one only if no other agent does.
     fn assert_registered(&self, taking: &[u64], reclaiming: &[u64]) {
-        let at = |reclaim| {
+        let asked = |reclaim| {
             let paths = self.paths().into_iter().filter(|(_, path)| path.reclaim == reclaim);
             paths.map(|(at, _)| at).collect::<Vec<_>>()
         };
-        let secs = |times: &[u64]| times.iter().copied().map(secs).collect::<Vec<_>>();
-        assert_eq!((at(false), at(true)), (secs(taking), secs(reclaiming)), "(those that take the path, reclaims)");
+        assert_eq!((asked(false), asked(true)), (at(taking), at(reclaiming)), "(those that take the path, reclaims)");
     }
 }
 
@@ -63,9 +62,8 @@ async fn one_agent() -> (Network, FakeProxy, Running) {
 
 /// An agent of the proxy at [`FIRST`].
 async fn agent_with(change: impl FnOnce(Builder) -> Builder) -> (Network, FakeProxy, Running) {
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
-    let agent = network.run(change(serving_metrics().proxy(FIRST))).await;
+    let (network, proxy, settings) = one_proxy();
+    let agent = network.run(change(settings)).await;
     (network, proxy, agent)
 }
 
@@ -157,10 +155,9 @@ async fn a_free_path_is_soon_asked_for_again() {
 // that another agent took it. Every agent waiting is told together, so it asks only for a path nobody else got first.
 #[tokio::test(start_paused = true)]
 async fn a_refused_path_is_registered_once_it_is_free() {
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
+    let (network, proxy, settings) = one_proxy();
     proxy.answer_paths(PathRejectionCause::HeldByAnotherIdentity);
-    let agent = network.run(serving_metrics().proxy(FIRST)).await;
+    let agent = network.run(settings).await;
     elapse(secs(800)).await;
     proxy.leave();
     elapse(secs(800)).await;
@@ -214,10 +211,9 @@ async fn a_path_freed_before_its_registration_is_answered_is_asked_for_at_once()
 
 #[tokio::test(start_paused = true)]
 async fn a_proxy_with_no_path_notices_keeps_its_agent() {
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
+    let (network, proxy, settings) = one_proxy();
     proxy.state().no_notices = true;
-    let _agent = network.run(serving_metrics().proxy(FIRST)).await;
+    let _agent = network.run(settings).await;
     elapse(secs(800)).await;
     assert_eq!((proxy.times_of("registerAgent").len(), proxy.times_of(NOTICES).len()), (1, 1));
 }
@@ -304,11 +300,9 @@ async fn a_proxy_that_no_longer_knows_the_agent_has_not_refused_its_path() {
 #[tokio::test(start_paused = true)]
 async fn paths_due_together_are_asked_for_a_few_at_a_time() {
     const PATHS: usize = 50;
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
+    let (network, proxy, settings) = one_proxy();
     proxy.answer_paths(PathRejectionCause::HeldByAnotherAgent);
-    let settings =
-        (1..PATHS).fold(serving_metrics().proxy(FIRST), |settings, n| settings.path(Path::new(format!("p{n}"), up)));
+    let settings = (1..PATHS).fold(settings, |settings, n| settings.path(Path::new(format!("p{n}"), up)));
     let _agent = network.run(settings).await;
     assert_eq!(proxy.paths().len(), PATHS);
     proxy.hold_answers_to_paths(true);
@@ -351,13 +345,12 @@ async fn a_refused_path_is_retried_only_for_a_cause_that_can_clear() {
         (PathRejectionCause::PathFull, [&[0, 0], &RETRIES[..]].concat()),
         (PathRejectionCause::NotAuthorized, vec![0, 0]),
     ] {
-        let network = Network::new();
-        let proxy = FakeProxy::start(&network, FIRST);
+        let (network, proxy, settings) = one_proxy();
         proxy.state().path_cause = Box::new(move |path| match path {
             "refused" => cause,
             _ => PathRejectionCause::RejectionCauseUnspecified,
         });
-        let _agent = network.run(serving_metrics().proxy(FIRST).path(Path::new("refused", up))).await;
+        let _agent = network.run(settings.path(Path::new("refused", up))).await;
         elapse(secs(800)).await;
         proxy.assert_registered(&times, &[]);
         assert_eq!(proxy.times_of("registerAgent").len(), 1);
@@ -367,10 +360,9 @@ async fn a_refused_path_is_retried_only_for_a_cause_that_can_clear() {
 // A call that fails says nothing of the path. It ends an attempt to connect, but not a connection that works
 #[tokio::test(start_paused = true)]
 async fn a_retry_that_fails_is_tried_again() {
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, FIRST);
+    let (network, proxy, settings) = one_proxy();
     proxy.answer_paths(PathRejectionCause::PathFull);
-    let _agent = network.run(serving_metrics().proxy(FIRST)).await;
+    let _agent = network.run(settings).await;
     proxy.fail_paths(Some(Status::internal("no")));
     elapse(secs(15)).await;
     proxy.fail_paths(None);
@@ -383,15 +375,15 @@ async fn a_retry_that_fails_is_tried_again() {
 #[tokio::test(start_paused = true)]
 async fn an_agent_left_with_nothing_to_serve_tries_its_next_proxy() {
     for retried in [false, true] {
-        let network = Network::new();
-        let (proxy, _next) = (FakeProxy::start(&network, FIRST), FakeProxy::start(&network, SECOND));
+        let (network, proxy, settings) = one_proxy();
+        let _next = FakeProxy::start(&network, SECOND);
         let mut first = retried;
         proxy.state().path_cause = Box::new(move |_| {
             let cause = if first { PathRejectionCause::PathFull } else { PathRejectionCause::NotAuthorized };
             first = false;
             cause
         });
-        let agent = network.run(serving_metrics().proxy(FIRST).proxy(SECOND)).await;
+        let agent = network.run(settings.proxy(SECOND)).await;
         // The retry is at 10 seconds, and a second attempt at the first proxy would put off the next one's
         elapse(secs(10)).await;
         agent.assert_connected_to(SECOND);

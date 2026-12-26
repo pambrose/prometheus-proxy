@@ -35,15 +35,10 @@ fn covers(no_proxy: &str, host: &str) -> bool {
 // The table is NoProxyTest.kt's, so one value means the same to every agent
 #[test]
 fn no_proxy_is_read_as_the_jvm_agent_does() {
-    let both = |hosts: &[(&str, &str, bool)]| {
-        for (list, host, want) in hosts {
-            assert_eq!(covers(list, host), *want, "NO_PROXY={list:?}, {host}");
-        }
-    };
     for host in ["localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1"] {
         assert!(covers("", host), "{host}");
     }
-    both(&[
+    for (list, host, want) in [
         ("", "proxy.example.com", false),
         ("", "10.0.0.5", false),
         ("", "localhost.example.com", false),
@@ -84,7 +79,9 @@ fn no_proxy_is_read_as_the_jvm_agent_does() {
         (",, ,", "example.com", false),
         ("example.com:port,[fd00::1,10.0.0.0/99,10.0.0.0/x,junk/8", "10.0.0.1", false),
         ("example.com:port,b.net", "b.net", true),
-    ]);
+    ] {
+        assert_eq!(covers(list, host), want, "NO_PROXY={list:?}, {host}");
+    }
 }
 
 #[test]
@@ -117,6 +114,9 @@ fn an_https_proxy_the_agent_cannot_use_is_ignored_with_a_warning() {
         "http://squid:port",
         "http://squid:0",
         "http://squid/secret",
+        // What a URL has after its host would be left out, the port with it
+        "http://squid#secret:3128",
+        "http://squid?secret:3128",
         "http://us%3Aer:secret@squid",
         "secret with spaces",
         // With its host left out

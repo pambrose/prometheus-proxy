@@ -5,9 +5,12 @@ use prometheus_client::{
     },
     registry::Registry,
 };
-use tokio::time::Instant;
 
-use super::{Agent, Path, result::body_of};
+use super::{
+    Agent, Path,
+    result::body_of,
+    scrape::{answer, scrape_of},
+};
 use crate::{
     pb::{ScrapeRequest, ScrapeResponse},
     scrape::is_protobuf,
@@ -20,9 +23,8 @@ const TEXT: &str = "text/plain;version=0.0.4;q=0.3";
 /// What a scrape that names these formats, of a proxy that carries protobuf, gets from an agent that serves `registry`.
 async fn scrape(registry: Registry, accept: &str) -> ScrapeResponse {
     let agent = Agent::builder().proxy("localhost").path(Path::registry("metrics", registry)).build().unwrap();
-    let request =
-        ScrapeRequest { path: "metrics".to_owned(), accept: accept.to_owned(), protobuf: true, ..Default::default() };
-    agent.scrape(&request, Instant::now()).await.into_response("7", 1)
+    let request = ScrapeRequest { accept: accept.to_owned(), protobuf: true, ..scrape_of("metrics") };
+    answer(&agent, &request).await
 }
 
 async fn text_of(registry: Registry, accept: &str) -> (String, String) {
