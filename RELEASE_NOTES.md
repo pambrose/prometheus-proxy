@@ -96,6 +96,10 @@
   one its paths, and it could take up to 5 minutes to register them after the old one stopped. The proxy now tells it
   that they're free, and it registers them at once, unless another agent got there first. This needs the upgrade on both
   the proxy and the agent.
+- **A limit on connection age no longer sets off a security alert.** If you set `proxy.grpc.maxConnectionAgeSecs`, each
+  agent whose connection reached that age was counted in `proxy_binding_mismatches_total`, as one agent posing as
+  another, and the `ProxyBindingMismatches` alert fired. The agent now connects again without causing it. Only the agent
+  needs the upgrade: until every agent has it, the alert can still fire. The limit is off by default.
 
 ## 4.11.0
 

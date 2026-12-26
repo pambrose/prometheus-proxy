@@ -9,6 +9,7 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -176,6 +177,20 @@ class AgentConnectionEndingTest : StringSpec() {
       errors.map { it.level to it.formattedMessage.substringBefore(": ") } shouldBe
         [Level.ERROR to "readRequestsFromProxy()"]
       agent.disconnects() shouldBe ["localhost:$PROXY_AGENT_PORT: IOException: stream reset by proxy"]
+    }
+
+    // ConnectionBinding shuts the channel down, which fails every stream at once, before any task's end closes the
+    // connection. The dashboard relay, which asks this of each failure, logged and counted that one as its own.
+    "a connection the agent has given up should be live no more, though none of its tasks has ended" {
+      val agent = agentOf()
+      val _ = start(agent, stubFor(agent))
+      val connection = eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
+      agent.isConnectionLive(connection).shouldBeTrue()
+
+      val _ = agent.grpcService.channel.shutdownNow()
+
+      agent.isConnectionLive(connection).shouldBeFalse()
+      connection.connected.shouldBeTrue()
     }
 
     // Each rejection that could clear is retried; once the last retried path's rejection can't, and no discovery runs

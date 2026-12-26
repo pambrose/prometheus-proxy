@@ -53,6 +53,7 @@ type Agent struct {
 	launchID    string
 	endpoints   []string
 	paths       []*servedPath
+	transport   credentials.TransportCredentials
 	dialOptions []grpc.DialOption
 
 	running   atomic.Bool
@@ -84,6 +85,7 @@ func New(config Config) (*Agent, error) {
 		config:      config,
 		hostName:    hostName,
 		launchID:    rand.Text(),
+		transport:   transport(config),
 		dialOptions: dialOptions(config),
 		filterOff:   map[string]bool{},
 	}
@@ -150,13 +152,15 @@ func (a *Agent) addPaths(paths []Path) error {
 	return errors.Join(problems...)
 }
 
-func dialOptions(config Config) []grpc.DialOption {
-	transport := insecure.NewCredentials()
+func transport(config Config) credentials.TransportCredentials {
 	if config.TLS != nil {
-		transport = credentials.NewTLS(config.TLS)
+		return credentials.NewTLS(config.TLS)
 	}
+	return insecure.NewCredentials()
+}
+
+func dialOptions(config Config) []grpc.DialOption {
 	return []grpc.DialOption{
-		grpc.WithTransportCredentials(transport),
 		// The proxy publishes no service config, so gRPC needn't look in DNS for one
 		grpc.WithDisableServiceConfig(),
 		grpc.WithUnaryInterceptor(func(
@@ -235,12 +239,18 @@ func (a *Agent) ProxyEndpoint() string { return a.endpoints[a.current.Load()] }
 // registered. The connection isn't kept for the next attempt: gRPC would dial again only after a backoff, which grows to
 // 2 minutes.
 func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
-	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), a.dialOptions...)
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	binding := &binding{TransportCredentials: a.transport, retire: end}
+	options := append([]grpc.DialOption{grpc.WithTransportCredentials(binding)}, a.dialOptions...)
+	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), options...)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = conn.Close() }()
-	return newConnection(a, conn).run(ctx)
+	registered, err = newConnection(a, conn, binding).run(ctx)
+	// A call that was cut short as the connection was retired says only that it was canceled
+	return registered, cmp.Or(context.Cause(ctx), err)
 }
 
 // warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.

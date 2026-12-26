@@ -96,7 +96,10 @@ proxy logs and counts every call it refuses.
 
 - **Take a new ID on every connection.** With the filter on, the ID belongs to the connection, and a call that names
   another is refused. The proxy forgets it when the connection closes.
-- **Make every call of an attempt on one connection.** Don't let a client library balance or pool them.
+- **Make every call of an attempt on one connection.** Don't let a client library balance or pool them. A connection can
+  stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, and a
+  proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can go on another connection.
+  With it on, connect again.
 - An agent should refuse an ID that is blank, longer than 64 characters, or has a control or invisible formatting
   character in it, and count the attempt as failed. It ends up in the agent's logs.
 

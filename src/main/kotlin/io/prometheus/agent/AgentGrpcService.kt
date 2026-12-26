@@ -212,6 +212,15 @@ internal class AgentGrpcService(
 
   lateinit var channel: ManagedChannel
 
+  // The channel's, built with it
+  private lateinit var binding: ConnectionBinding
+
+  /**
+   * Whether a running agent has given up its connection, which takes no more calls, as [ConnectionBinding] does by
+   * shutting the channel down. Only the agent's stop shuts it down otherwise, but for a reconnect, between connections.
+   */
+  val isConnectionRetired: Boolean get() = channel.isShutdown
+
   // Ordered failover endpoints, parsed once. Never empty -- parseEndpointList throws on a spec that
   // yields none, and AgentOptions already validated the same string at startup. A single-endpoint list
   // (the overwhelmingly common case) makes every rotation call below a no-op, which is what keeps the
@@ -449,6 +458,7 @@ internal class AgentGrpcService(
         shutDownChannelLocked()
 
       val endpoint = currentEndpoint
+      binding = ConnectionBinding(agent)
       channel =
         channel(
           hostName = endpoint.host,
@@ -469,6 +479,8 @@ internal class AgentGrpcService(
           // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
           options.httpProxies[endpoint]?.also { proxyDetector(it) }
 
+          addTransportFilter(binding)
+
           if (options.keepAliveTimeSecs > -1L)
             keepAliveTime(options.keepAliveTimeSecs, SECONDS)
 
@@ -478,6 +490,7 @@ internal class AgentGrpcService(
           if (options.keepAliveWithoutCalls)
             keepAliveWithoutCalls(options.keepAliveWithoutCalls)
         }
+      binding.channel = channel
 
       grpcStarted = true
 
@@ -516,12 +529,13 @@ internal class AgentGrpcService(
       else
         logger.info { "Connecting to proxy at $proxyHost using $transportDesc..." }
       // The agent keeps the agentId the proxy assigns only once AssignedAgentId takes it, as AgentClientInterceptor
-      // does the header's (December 16 #28).
+      // does the header's (December 16 #28). The header's is good on this connection alone, where the other goes with
+      // each call, on any.
       if (options.transportFilterDisabled)
         unaryStub().connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE)
           .also { agent.agentId = AssignedAgentId.fromAnswer(it.agentId) }
       else
-        unaryStub().connectAgent(EMPTY_INSTANCE)
+        unaryStub().connectAgent(EMPTY_INSTANCE).also { binding.bind() }
 
       // The endpoint's failure stays until the proxy registers the agent and its paths (see registrationSucceeded).
       logger.info { "Connected to proxy at $proxyHost using $transportDesc" }
@@ -533,7 +547,7 @@ internal class AgentGrpcService(
       // will retry". Only transient connection failures return false. One as the agent stops is no failed connect
       // (see isStopping): nearly every stop of an agent whose connect was still waiting for an unreachable proxy
       // catches one.
-      if (!agent.failedAsItStops(logger, e, "Connect to proxy at $proxyHost cut short"))
+      if (!agent.cutShort(logger, e, "Connect to proxy at $proxyHost cut short"))
         connectFailed(proxyHost, e)
       false
     }
@@ -557,8 +571,9 @@ internal class AgentGrpcService(
    * holds the attempt's own lines in the feed, its connect and its paths', which are released with the failure when
    * it's news and dropped when it isn't. Compared by [step], by gRPC status code, or class without one, and by the
    * cause under it, but not by its own message: the proxy's refusal of the agent names the agent ID the connect gave
-   * it, which changes every attempt. Nothing, as the agent stops: its attempt was cut short, and its dashboard is
-   * stopping too (see isStopping).
+   * it, which changes every attempt. A connection that takes no more calls by then (see [ConnectionBinding]) fails the
+   * attempt for that reason, since [e] says only that the channel was shut down. Nothing, as the agent stops: its
+   * attempt was cut short, and its dashboard is stopping too (see isStopping).
    */
   fun registrationFailed(
     step: String,
@@ -566,7 +581,7 @@ internal class AgentGrpcService(
     attempt: AgentActivityLog.Hold?,
   ) {
     if (!agent.isStopping)
-      connectFailed(agent.proxyHost, e, "$step ${failureKey(e)}", attempt)
+      binding.causeOf(e).let { connectFailed(agent.proxyHost, it, "$step ${failureKey(it)}", attempt) }
   }
 
   // A failed connect to [proxyHost]: kept for the agent's dashboard, told to the activity feed when it's news, with the
@@ -802,8 +817,8 @@ internal class AgentGrpcService(
   // half-open transport (finding 2). Cancellation propagates for clean shutdown, and a JVM Error to stop the agent
   // (runCatchingNonFatal, November #7).
   // Takes its own deadline (see Agent.heartbeatDeadlineSecs) so a half-open connection is detected within a few
-  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is logged at DEBUG and
-  // counts no heartbeat (see isStopping).
+  // heartbeat intervals rather than several unary deadlines. A failure of the agent's own doing is logged at DEBUG
+  // and counts no heartbeat (see endedConnectionBecause).
   suspend fun sendHeartBeat(deadlineSecs: Long = unaryDeadlineSecs): HeartBeatResult {
     val anAgentId = agent.agentId
     if (anAgentId.isEmpty())
@@ -822,11 +837,11 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      if (!agent.failedAsItStops(logger, e, "Heartbeat cut short"))
+      if (!agent.cutShort(logger, e, "Heartbeat cut short"))
         logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result ->
-      if (!agent.isStopping)
+      if (agent.endedConnectionBecause == null)
         agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() }
     }
   }
