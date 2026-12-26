@@ -119,6 +119,11 @@ All notable changes to this project are documented in this file.
   earlier. Only the agent needs the upgrade
 - An agent whose proxy is given with `https://` warns when it has no TLS settings, since the scheme is dropped and the
   agent connects in plaintext
+- An agent with many paths connects sooner over a slow link, since it registers up to 16 at once, static or discovered,
+  where it waited for the proxy's answer to each before the next. With a 40 ms round trip, 1,000 paths take 3 seconds in
+  place of 45. When an agent has more paths than one of the proxy's limits allows, which of them are refused can now
+  change from one connect to the next. **Behind an nginx whose `keepalive_requests` is below 16**, not the default
+  1,000, an agent with many paths can no longer connect: raise it. Only the agent needs the upgrade
 
 ### Build & Tooling
 

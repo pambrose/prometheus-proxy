@@ -135,14 +135,16 @@ func TestTheAgentSaysWhoItIs(t *testing.T) {
 		if !agent.GetPathNotices() || agent.GetDashboardRelay() {
 			t.Errorf("the agent doesn't offer what it does: %v", agent)
 		}
-		paths := proxy.seen(registerPath)
-		if len(paths) != 2 {
-			t.Fatalf("got %d paths", len(paths))
+		paths := map[string]*pb.RegisterPathRequest{}
+		for _, c := range proxy.seen(registerPath) {
+			path := c.message.(*pb.RegisterPathRequest)
+			paths[path.GetPath()] = path
 		}
-		other := paths[1].message.(*pb.RegisterPathRequest)
-		if other.GetAgentId() != "7" || other.GetPath() != "other" || other.GetLabels() != `{"team":"a"}` ||
-			other.GetPathSource() != "STATIC" || other.GetTargetUrl() != "in-process" || other.GetReclaim() {
-			t.Errorf("got %v", other)
+		other := paths["other"]
+		if len(paths) != 2 || paths["metrics"] == nil || other.GetAgentId() != "7" ||
+			other.GetLabels() != `{"team":"a"}` || other.GetPathSource() != "STATIC" ||
+			other.GetTargetUrl() != "in-process" || other.GetReclaim() {
+			t.Errorf("got %v", paths)
 		}
 		for _, stream := range []string{readRequests, readPathNotices} {
 			opened := proxy.seen(stream)

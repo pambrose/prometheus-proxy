@@ -5,7 +5,8 @@ use tonic::Status;
 use super::{
     Path,
     proxy::{
-        FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, serving_metrics, up,
+        FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, serving_metrics,
+        up, with_paths,
     },
 };
 use crate::{
@@ -335,8 +336,7 @@ async fn paths_due_together_are_asked_for_a_few_at_a_time() {
     const PATHS: usize = 50;
     let (network, proxy, settings) = one_proxy();
     proxy.answer_paths(PathRejectionCause::HeldByAnotherAgent);
-    let settings = (1..PATHS).fold(settings, |settings, n| settings.path(Path::new(format!("p{n}"), up)));
-    let _agent = network.run(settings).await;
+    let _agent = network.run(with_paths(settings, PATHS)).await;
     assert_eq!(proxy.paths().len(), PATHS);
     proxy.hold_answers_to_paths(true);
     elapse(secs(10)).await;
@@ -344,6 +344,37 @@ async fn paths_due_together_are_asked_for_a_few_at_a_time() {
     proxy.hold_answers_to_paths(false);
     elapse(Duration::ZERO).await;
     assert_eq!(proxy.paths().len(), 2 * PATHS);
+}
+
+// Over a slow link, an agent with thousands of paths took minutes to connect when it asked for one after another
+#[tokio::test(start_paused = true)]
+async fn an_agent_asks_for_several_paths_at_once_as_it_connects() {
+    const PATHS: usize = 50;
+    for failure in [None, Some(Status::internal("no"))] {
+        let (network, proxy, settings) = one_proxy();
+        proxy.hold_answers_to_paths(true);
+        proxy.fail_paths(failure.clone());
+        let agent = network.run(with_paths(settings, PATHS)).await;
+        assert_eq!((proxy.paths().len(), agent.status.is_connected()), (MAX_ASKED_AT_ONCE, false));
+        proxy.hold_answers_to_paths(false);
+        elapse(Duration::ZERO).await;
+        // The first failure ends the attempt, and is what the log gives as the reason
+        let (asked, warnings) = if failure.is_none() { (PATHS, 0) } else { (MAX_ASKED_AT_ONCE, 1) };
+        assert_eq!((proxy.paths().len(), agent.status.is_connected()), (asked, failure.is_none()));
+        let log = &agent.log;
+        assert_eq!((log.count("WARN"), log.count(r#"during="registerPath""#)), (warnings, warnings), "{}", log.text());
+    }
+}
+
+// One the proxy never answers ends only at its deadline, and the agent would connect again only then
+#[tokio::test(start_paused = true)]
+async fn a_path_that_fails_as_the_agent_connects_ends_the_others() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.hold_answers_to_paths(true);
+    proxy.state().failing_path = Some("p1");
+    let _agent = network.run(with_paths(settings, 3)).await;
+    elapse(secs(3)).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 3]));
 }
 
 #[tokio::test(start_paused = true)]

@@ -103,10 +103,14 @@ internal class AgentPathManager(
   // notice never waits on a reconcile; the wake rouses reclaimTakenOverPathsWhile.
   private val paths = ConcurrentHashMap<String, PathEntry>()
   private val reclaimWake = Channel<Unit>(CONFLATED)
+
+  // Held across a whole pass of registrations, of which askAtOnce runs several at once, each of another path. So it
+  // keeps one pass from another, but not a pass's registrations from each other: what they touch must be safe to share.
   private val pathMutex = Mutex()
 
   // The proxy's latest rejection of each discovered path, by normalized path; see registerDiscoveredPath. Guarded
-  // by pathMutex, but for a notice, which only removes one (see keepFreed).
+  // by pathMutex, but for a notice, which only removes one (see keepFreed), and a pass's registrations, each of which
+  // writes its path's.
   private val discoveredRejections = ConcurrentHashMap<String, DiscoveredRejection>()
 
   // The failure that last kept each stale discovered path registered, by normalized path, as Utils.failureKey gives
@@ -254,8 +258,8 @@ internal class AgentPathManager(
   // (December 16 #23), while the same refusals on a later retry kept the connection. Transport failures still
   // propagate: the connection is gone. A path another agent took over counts as served.
   suspend fun registerPaths() {
-    for (config in pathConfigs) {
-      registerStaticPath(config, repeat = false)
+    pathMutex.withLock {
+      pathConfigs.askAtOnce { registerStaticPath(it, repeat = false) }
     }
     if (servesNothing)
       throw RequestFailureException("Proxy rejected all ${pathConfigs.size} static paths")
@@ -284,10 +288,11 @@ internal class AgentPathManager(
   // stays for retrying; any other can't clear before a reconnect. repeat says whether this is a retry of a retryable
   // rejection, already logged. A transport failure propagates. A path the reclaim task has, or has taken back, is left
   // alone: one taken over that a reconnect kept (see clear), or one freed since the retry pass began (see keepFreed).
+  // Callers MUST hold pathMutex.
   private suspend fun registerStaticPath(
     config: PathConfig,
     repeat: Boolean,
-  ) = pathMutex.withLock {
+  ) {
     val context = contextOf(config)
     val path = context.path
     noticeGate.holding(path) {
@@ -321,7 +326,7 @@ internal class AgentPathManager(
     for ((config, retry) in rejectedStaticPaths.toList()) {
       // Each path waits out its own backoff; see RetryPacing.next.
       if (retry.backoff.isDue)
-        runCatchingNonFatal { registerStaticPath(config, repeat = true) }
+        runCatchingNonFatal { pathMutex.withLock { registerStaticPath(config, repeat = true) } }
           .onFailure { e -> staticRetryFailed(config, retry, e) }
     }
   }
@@ -639,9 +644,14 @@ internal class AgentPathManager(
       // And their registration failures: every recorded failure is a configured path's or a desired discovered one's.
       registrationFailures.keys.retainAll { it in configuredStaticPaths || it in desiredByPath }
 
-      // Register new discovered paths and re-register changed ones (see registerDiscoveredPath).
-      for ((path, entry) in desiredByPath) {
-        noticeGate.holding(path) { reconcileDiscoveredEntry(path, entry) }
+      // Re-register changed discovered paths, and only then register new ones (see registerDiscoveredPath). A
+      // consolidated agent's changed path is off the proxy for a moment, and a new one asked for meanwhile could take
+      // its place under the proxy's limit on an agent's paths, a refusal that isn't retried.
+      val (known, new) = desiredByPath.entries.partition { (path, _) -> paths.containsKey(path) }
+      for (entries in [known, new]) {
+        entries.askAtOnce { (path, entry) ->
+          noticeGate.holding(path) { reconcileDiscoveredEntry(path, entry) }
+        }
       }
     }
 

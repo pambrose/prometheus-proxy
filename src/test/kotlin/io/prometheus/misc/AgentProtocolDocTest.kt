@@ -7,6 +7,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.agent.AgentPathManager.Companion.RETRYABLE_CAUSES
+import io.prometheus.agent.MAX_ASKED_AT_ONCE
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.harness.support.AgentUnderTest
 import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_CALLS_PER_CONNECTION
@@ -41,6 +42,12 @@ class AgentProtocolDocTest : StringSpec() {
       // prost names a cause HeldByAnotherAgent for HELD_BY_ANOTHER_AGENT
       val names = causes.map { CaseFormat.UPPER_CAMEL.to(CaseFormat.UPPER_UNDERSCORE, it) }.toList()
       names shouldBe RETRYABLE_CAUSES.map { it.name }
+    }
+
+    "the protocol should give how many paths each agent asks for at once" {
+      doc shouldContain "ask for up to $MAX_ASKED_AT_ONCE at once"
+      File("go/agent/paths.go").readText() shouldContain "const maxAskedAtOnce = $MAX_ASKED_AT_ONCE\n"
+      File("rust/src/paths.rs").readText() shouldContain "const MAX_ASKED_AT_ONCE: usize = $MAX_ASKED_AT_ONCE;"
     }
 
     "the protocol should give the limits every proxy has" {
