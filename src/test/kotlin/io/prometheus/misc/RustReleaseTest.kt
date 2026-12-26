@@ -9,6 +9,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.prometheus.misc.MakeRecipes.recipe
 import java.io.File
 
 // make rust-release, run in a ReleaseCheckout, with a cargo on the PATH that publishes nothing. crates.io never lets a
@@ -95,14 +96,56 @@ class RustReleaseTest : StringSpec() {
         val result = checkout.release()
         result.exitCode.shouldNotBeZero()
         result.errors shouldContain "the version is published, but its tag isn't pushed"
-        val command = Regex("""^ {2}make (_tag-head TAG=\S+)$""", RegexOption.MULTILINE).find(result.errors)!!
         checkout.published(TAG) shouldBe ""
 
         hook.delete().shouldBeTrue()
-        checkout.make(*command.groupValues[1].split(" ").toTypedArray()).exitCode shouldBe 0
-        checkout.published(TAG) shouldBe checkout.head()
+        checkout.shouldTagWithCommandIn(result.errors)
       }
     }
+
+    // cargo waits for the version it uploaded to be in crates.io's index, and fails if it can't read the index.
+    "rust-release should say crates.io may have the version when cargo fails to publish it, and give what tags it" {
+      withCheckout { checkout ->
+        File(checkout.stub, "refused").writeText("publish")
+        val result = checkout.release()
+        result.exitCode.shouldNotBeZero()
+        result.errors shouldContain "crates.io may have taken the version even so"
+        result.errors shouldContain "https://crates.io/crates/$CRATE/0.1.0"
+        checkout.publishedTags() shouldBe ""
+
+        checkout.shouldTagWithCommandIn(result.errors)
+      }
+    }
+
+    // The docs make release deploys tell users to add the crate, whose name is anyone's until it's published.
+    "release-check should refuse a release whose Rust crate isn't on crates.io, is yanked there, or isn't tagged" {
+      withCheckout { checkout ->
+        checkout.stubProgram("curl", CURL_STUB)
+        val index = File(checkout.stub, "index")
+        val missing = "crates.io doesn't give $CRATE 0.1.0"
+
+        checkout.make(CRATE_CHECK).errors shouldContain missing
+        index.writeText(indexLine("0.1.1") + indexLine("0.1.0", yanked = true))
+        checkout.make(CRATE_CHECK).errors shouldContain missing
+        index.writeText(indexLine("0.1.0") + indexLine("0.1.1"))
+        val untagged = checkout.make(CRATE_CHECK)
+        untagged.exitCode.shouldNotBeZero()
+        untagged.errors shouldContain "origin has no tag $TAG"
+
+        checkout.git("push", "-q", "origin", "HEAD:refs/tags/$TAG")
+        checkout.make(CRATE_CHECK).exitCode shouldBe 0
+        index.delete().shouldBeTrue()
+        checkout.make(CRATE_CHECK).exitCode.shouldNotBeZero()
+      }
+      recipe(File("Makefile").readText(), "release-check") shouldContain "$(MAKE) --no-print-directory $CRATE_CHECK\n"
+    }
+  }
+
+  // Runs the make command that [errors] give, which tags the commit and pushes the tag.
+  private fun ReleaseCheckout.shouldTagWithCommandIn(errors: String) {
+    val command = Regex("""^ {2}make (_tag-head TAG=\S+)$""", RegexOption.MULTILINE).find(errors)!!
+    make(*command.groupValues[1].split(" ").toTypedArray()).exitCode shouldBe 0
+    published(TAG) shouldBe head()
   }
 
   // A checkout with the crate's manifest that CI's rust job passed for, with the stub cargo
@@ -119,6 +162,14 @@ class RustReleaseTest : StringSpec() {
     private const val VERSION = ReleaseCheckout.VERSION
     private const val TAG = "rust/$VERSION"
     private const val PUBLISH = "publish -p $CRATE --locked --all-features --target-dir target"
+
+    private const val CRATE_CHECK = "_check-rust-crate"
+
+    // A version's line of the crate's file in crates.io's index
+    private fun indexLine(
+      version: String,
+      yanked: Boolean = false,
+    ) = """{"name":"$CRATE","vers":"$version","deps":[{"name":"tokio","req":"^1"}],"yanked":$yanked,"v":2}""" + "\n"
 
     // The crate's version, and a dependency's that isn't
     private val CRATE_MANIFEST =
@@ -141,6 +192,15 @@ class RustReleaseTest : StringSpec() {
       echo "$*, ${tagged:-not tagged}" >>"$STUB_DIR/asked"
       case "$*" in *--dry-run) step=--dry-run ;; *) step=publish ;; esac
       [ "$(cat "$STUB_DIR/refused" 2>/dev/null)" != "$step" ] || { echo "error: refused" >&2; exit 101; }
+      """.trimIndent() + "\n"
+
+    // curl of the crate's file in crates.io's index: $STUB_DIR/index, or the failure -f gives a crate it doesn't have
+    private val CURL_STUB =
+      $$"""
+      #!/bin/sh
+      case "$*" in *" https://index.crates.io/pr/om/prometheus-proxy-agent") ;; *) echo "stub curl: $*" >&2; exit 2 ;; esac
+      [ -f "$STUB_DIR/index" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+      cat "$STUB_DIR/index"
       """.trimIndent() + "\n"
   }
 }

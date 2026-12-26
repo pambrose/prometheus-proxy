@@ -11,7 +11,8 @@
         coverage-open coverage-packages coverage-clean reports site-version gh-docs \
         gh-status tsconfig distro docker-push docker-verify homebrew-formulae release release-check _confirm-release \
         go-release go-release-check _confirm-go-release rust-release rust-release-check _confirm-rust-release \
-        _check-agent-release _check-release-checkout _check-release-tag _check-ci-jobs _tag-head \
+        _check-agent-release _check-release-checkout _check-release-tag _check-ci-jobs _check-rust-crate \
+        _tag-head \
         release-tag tree depends lint detekt detekt-baseline \
         versions versions-all kdocs clean-site check-site upgrade-site build-site site readme-diagram \
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
@@ -157,8 +158,9 @@ GO_DIR := go
 # The module go-release publishes
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
 RUST_DIR := rust
-# The crate rust-release publishes
+# The crate rust-release publishes, and crates.io's index, whose file on it _check-rust-crate reads
 RUST_CRATE := prometheus-proxy-agent
+CRATES_INDEX_URL := https://index.crates.io
 PROTOC_VERSION := 36.2
 PROTOC_SHA256_osx-universal_binary := 83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b
 PROTOC_SHA256_linux-x86_64 := 121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
@@ -986,6 +988,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 	failed=$$(echo "$$runs" | grep -Ev '^completed (success|skipped|neutral) ' | sed 's/^/  /'); \
 	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='$(RELEASE_REQUIRED_JOBS)'
+	@$(MAKE) --no-print-directory _check-rust-crate
 	@for a in $(MAVEN_ARTIFACTS); do \
 		! curl -fsI "$(MAVEN_CENTRAL_URL)/$$a/$(VERSION)/$$a-$(VERSION).pom" >/dev/null 2>&1 \
 			|| { echo "ERROR: com.pambrose:$$a:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }; \
@@ -1011,6 +1014,18 @@ _check-release-tag:
 	@tagged=$$(git rev-parse -q --verify "refs/tags/$(TAG)^{commit}"); \
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
 		|| { echo "ERROR: tag $(TAG) points at another commit" >&2; exit 1; }
+
+# Fails unless make rust-release has published the version of the Rust agent that its Cargo.toml gives, which the docs a
+# release deploys have users add: crates.io's index has the version, not yanked, and origin has its tag, the last thing
+# rust-release does. Without the tag, the crate there could be another's, as its name is anyone's until it's published.
+_check-rust-crate:
+	@version=$$(awk -F'"' '/^version = / { print $$2; exit }' $(RUST_DIR)/Cargo.toml); \
+	curl -fsS $(CRATES_INDEX_URL)/pr/om/$(RUST_CRATE) | grep -F "\"vers\":\"$$version\"" | grep -qF '"yanked":false' \
+		|| { echo "ERROR: crates.io doesn't give $(RUST_CRATE) $$version, which the docs have users add; publish it first" \
+			"with make rust-release RUST_VERSION=v$$version" >&2; exit 1; }; \
+	git ls-remote --exit-code origin "refs/tags/rust/v$$version" >/dev/null \
+		|| { echo "ERROR: crates.io has $(RUST_CRATE) $$version, but origin has no tag rust/v$$version, which make" \
+			"rust-release pushes; check that the crate is ours, then tag the commit it was published from" >&2; exit 1; }
 
 # Fails unless each of REQUIRED_JOBS, a list as RELEASE_REQUIRED_JOBS is, has run for HEAD and passed.
 _check-ci-jobs:
@@ -1257,14 +1272,21 @@ publish_crate = cd $(RUST_DIR) && cargo publish -p $(RUST_CRATE) --locked --all-
 _confirm-rust-release:
 	@echo "About to publish $(RUST_CRATE) $(RUST_VERSION) to crates.io (the last tag: $(call last_agent_tag,rust))." \
 		"A crates.io version can't be replaced."
+	@echo "Don't press Ctrl-C when cargo offers it as it waits for crates.io: the tag comes after."
 	$(ask_to_continue)
 
 # The tag, the repository's record of the commit, comes last, since crates.io can still refuse the version, as it does
-# one it has.
+# one it has. cargo can also fail once crates.io has taken the version, as it does when it can't read the index
+# afterwards, and then only the tag is missing. Whether this run published the version is the user's to say, since an
+# earlier one can have, from another commit.
 rust-release:  ## Check and publish the Rust agent as RUST_VERSION to crates.io, then tag it rust/v<version> (asks first)
 	$(MAKE) rust-release-check
 	@$(MAKE) --no-print-directory _confirm-rust-release
-	$(publish_crate)
+	@$(publish_crate) \
+		|| { echo "ERROR: cargo publish failed, but crates.io may have taken the version even so. Look at" >&2; \
+			echo "  https://crates.io/crates/$(RUST_CRATE)/$(RUST_VERSION:v%=%)" >&2; \
+			echo "and, if this run published it, tag this commit with" >&2; \
+			echo "  make _tag-head TAG=rust/$(RUST_VERSION)" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _tag-head TAG='rust/$(RUST_VERSION)' \
 		|| { echo "ERROR: the version is published, but its tag isn't pushed; push it from this commit with" >&2; \
 			echo "  make _tag-head TAG=rust/$(RUST_VERSION)" >&2; exit 1; }

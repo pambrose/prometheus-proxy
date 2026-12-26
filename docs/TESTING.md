@@ -2177,8 +2177,10 @@ These support helpers also live here (not test classes themselves):
 - **RustReleaseTest** — `make rust-release`, run as `GoReleaseTest` runs its target, with a stub `cargo`: it builds the
   package, asks, publishes it, and only then tags HEAD and pushes the tag; it publishes nothing without a yes, nor a
   malformed version, one that isn't `Cargo.toml`'s, a commit the `rust` job hasn't passed for, a version whose tag
-  `origin` has on another commit, or a package that doesn't build; it tags nothing crates.io refuses; and when the tag
-  can't be pushed, the command it prints pushes it
+  `origin` has on another commit, or a package that doesn't build; it tags nothing crates.io refuses; and when cargo
+  fails to publish the version, or its tag can't be pushed, the command it prints tags the commit and pushes the tag.
+  `_check-rust-crate`, which `make release-check` runs, passes only once crates.io's index, from a stub `curl`, has
+  `Cargo.toml`'s version, not yanked, and `origin` has its tag
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
   directory, fails rather than being passed over, and `check_tools` fails a caller with no `set -e`; every `curl` has a

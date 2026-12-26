@@ -9,8 +9,9 @@ Pull requests go to `develop`. `master`, the default branch GitHub shows visitor
 `make release` moves it, fast-forwarding it to the release commit, and a hotfix (see [Hotfixes](#hotfixes)).
 `AGENTS.md`'s Branches section has the rules.
 
-Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps 4-8 from a clean, up-to-date
-`develop` checkout. It first runs `make release-check`, which publishes nothing and fails unless:
+Steps 1-3 are edits to merge to `develop`. After that, publish the Rust agent if it has a new version (step 4), and
+`make release` runs steps 4-8 from a clean, up-to-date `develop` checkout. It first runs `make release-check`, which
+publishes nothing and fails unless:
 
 - the working tree is clean, on `develop`, and matches `origin/develop`, and `origin/master` is an ancestor of it, so
   `master` can fast-forward to the release;
@@ -25,6 +26,8 @@ Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps
   `raw.githubusercontent.com` link, or a GitHub release's page or download link, as the Quick Start's JAR tab has);
 - every demo's `NEEDS_RELEASE_AFTER` is below the version, so `make up` from the release's tag pulls the release's
   images instead of building the proxy and agent from source (step 2);
+- `make rust-release` has published the version of the Rust agent `rust/Cargo.toml` gives, which the docs have users
+  add: crates.io has it, not yanked, and `origin` has its tag (step 4);
 - the version isn't a pre-release, its tag (if one exists) points at this commit, and none of the agent, the Spring
   Boot starter, and the Ktor plugin is already on Maven Central at it, nor the images on Docker Hub;
 - the GPG setup and Maven Central credentials `publish-maven-central` needs are in place (step 6), Docker is
@@ -117,7 +120,9 @@ merged to `master`, `make gh-docs` deploys it.
    dates them again first.
 
 4) Verify everything passes before merging: `make tests` (or `make all-tests` to also run Lincheck, the
-   Docker-based container suite, the full TLA+ checks, and the Lean proofs).
+   Docker-based container suite, the full TLA+ checks, and the Lean proofs). Once they're merged and CI has passed, and
+   just before `make release`, run `make rust-release` ([The Rust Agent](#the-rust-agent)) if `rust/Cargo.toml` has a
+   version crates.io doesn't: the README, the coding-agent skill, and the docs site tell users to add it.
 
 5) Build the standalone fat jars: `make distro`. This produces `build/libs/prometheus-agent.jar` and
    `build/libs/prometheus-proxy.jar`.
@@ -257,8 +262,12 @@ and fails unless:
 - CI's `rust` job, which runs `make rust-check` and `make rust-conformance`, passed for the commit itself;
 - cargo builds the crate from what its package would hold (`cargo publish --dry-run`).
 
-It then asks before it publishes. If the version is published but its tag can't be pushed, run the `make _tag-head`
-command it prints, from the same commit; `make rust-release` can't be run again, as crates.io refuses a version it has.
+It then asks before it publishes. `make rust-release` can't be run again once crates.io has the version, so if it stops
+before it says it published the agent, look at the
+[crate's versions](https://crates.io/crates/prometheus-proxy-agent/versions). `cargo publish` can fail after crates.io
+has taken the version, or be interrupted, as cargo itself offers while it waits for the version to be available. If that
+run published it, only the tag is missing: from the same commit, run `make _tag-head TAG=rust/v0.1.0`, with its version.
+`make rust-release` prints the command when `cargo publish` or the tag's push fails, but not when you interrupt it.
 
 - A version is permanent. `cargo yank` keeps new projects off a bad one, and only a new version fixes it.
 - While the crate is 0.x, a change to its API raises the minor version, and any other the patch. A breaking release of
@@ -268,7 +277,7 @@ command it prints, from the same commit; `make rust-release` can't be run again,
   `RustAgentDocsTest` checks. Merge the change to `develop` before the release.
 - As with the Go agent, don't create a GitHub release for the tag, and expect the docs site's Rust Agent page only with
   the proxy's next release. crates.io shows `rust/README.md`, which links to that page, so publish the first version
-  along with that release.
+  just before that release, which `make release-check` refuses without it.
 
 ## Hotfixes
 
