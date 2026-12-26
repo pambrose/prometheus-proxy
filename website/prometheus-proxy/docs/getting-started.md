@@ -656,6 +656,6 @@ Scrape now, and links from each path into other tools, such as Grafana.
 - [Embed the agent](embed/index.md)
 
     Run the agent inside a JVM app, by hand or through the Ktor plugin or the Spring Boot starter, or inside a Go
-    program.
+    or Rust program.
 
 </div>

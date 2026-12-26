@@ -153,10 +153,8 @@ def first_sentence(text: str) -> str:
 
 def snippet_resolver(config: dict):
     options = config["project"]["markdown_extensions"]["pymdownx"]["snippets"]
-    settings = {
-        "base_path": [str((SITE_SRC / path).resolve()) for path in options.get("base_path", ["."])],
-        "check_paths": options.get("check_paths", False),
-    }
+    base_path = [str((SITE_SRC / path).resolve()) for path in options.get("base_path", ["."])]
+    settings = {**options, "base_path": base_path}
 
     def resolve(text: str) -> str:
         md = markdown.Markdown(extensions=["pymdownx.snippets"], extension_configs={"pymdownx.snippets": settings})

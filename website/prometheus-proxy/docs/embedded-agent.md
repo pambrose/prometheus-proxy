@@ -5,8 +5,8 @@ icon: lucide/package
 # Embedded Agent
 
 A JVM app can run the agent in-process, instead of as a separate process beside it. The agent then connects out to the
-proxy from within the app, and can read the app's metrics without an HTTP request. For a program written in Go, see
-[Go Agent](go-agent.md).
+proxy from within the app, and can read the app's metrics without an HTTP request. For a program written in Go or Rust,
+see [Go Agent](go-agent.md) or [Rust Agent](rust-agent.md).
 
 ## When to Embed { #when-to-use }
 
@@ -24,7 +24,8 @@ Run a [standalone agent](getting-started.md#start-the-agent) beside the app inst
 
 - **One agent should scrape several services,** such as every service on a host. Embedding puts an agent in each app,
   and in each of its replicas.
-- **The app is neither on the JVM nor written in [Go](go-agent.md), or isn't yours to rebuild.**
+- **The app is neither on the JVM nor written in [Go](go-agent.md) or [Rust](rust-agent.md), or isn't yours to
+  rebuild.**
 - **The agent should upgrade apart from the app.** An embedded agent changes only when the app is released. Its
   libraries, such as gRPC, Netty, and Ktor, share the app's classpath, so a Ktor or Spring Boot app lines their
   versions up with the agent's.

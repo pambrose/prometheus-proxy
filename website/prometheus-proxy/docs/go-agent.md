@@ -220,8 +220,11 @@ If you've embedded the JVM agent before, these work another way in Go:
 Unless they all set `Consolidated`, the last agent to register a path [takes it over](glossary.md#takeover), as a
 deploy's new version should. The proxy tells the agent that had it, which stays connected, logs who took the path, and
 takes it back once no agent serves it, as when the new version stops. It never takes the path from an agent that still
-serves it, even after it reconnects. A proxy from 4.6.0 or earlier doesn't tell the agent, which then takes the path
-back when it next reconnects, whoever serves it.
+serves it, even after it reconnects.
+
+An older proxy tells the agent less. One from 4.11.0 or earlier doesn't say when a path it refused the agent is free,
+and one from 4.6.0 or earlier doesn't tell it of a takeover either
+([Versions That Work Together](upgrading.md#versions-that-work-together)).
 
 So only one of a program's replicas is scraped at a path they share. Give each a separate path, such as one with its
 host name in it. Or set `Consolidated` in all of them, and give each one's series a label that tells them apart

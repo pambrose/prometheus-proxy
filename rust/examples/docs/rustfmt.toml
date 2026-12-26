@@ -1,0 +1,3 @@
+# As the crate's, but narrower, since the docs site shows this code
+max_width = 84
+use_small_heuristics = "Max"

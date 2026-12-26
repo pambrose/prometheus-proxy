@@ -4,8 +4,8 @@ import java.io.File
 
 // The docs site's pages, and the plugin's skill, llms.txt, and the Using a Coding Agent page's block for an app's
 // AGENTS.md, which a user's coding agent reads as a reader reads the pages, for the specs that check the metric names,
-// config keys, and defaults their prose gives; the links to the pages; and a Markdown file's code blocks, and the
-// snippets they show.
+// config keys, and defaults their prose gives; the links to the pages; and a Markdown file's code blocks, the snippets
+// they show, and its tables.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
   const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
@@ -40,6 +40,8 @@ internal object WebsitePages {
   // The comment that names a code block's snippet: <!-- snippet: GettingStarted.txt:quick-start-agent -->
   private val SNIPPET_COMMENT = Regex("""<!-- snippet: (\S+:[a-z0-9-]+) -->""")
   private val SECTION_MARKER = Regex("""--8<-- \[(start|end):""")
+  private val SEPARATOR_CELL = Regex(""":?-+:?""")
+  private val SECTION_START = Regex("""--8<-- \[start:([a-z0-9-]+)]""")
 
   // A fenced code block of a Markdown file, with the snippet the comment on the line above it names, if any.
   class CodeBlock(
@@ -49,17 +51,17 @@ internal object WebsitePages {
     val code: String,
   )
 
+  // The Markdown file of each page
+  val pages: List<File> by lazy {
+    File(DOCS_DIR).walkTopDown().filter { it.isFile && it.extension == "md" }.sortedBy { it.path }.toList()
+  }
+
   // Each page without its fenced code blocks, keyed by the page's path under the docs directory, then each of the
   // skill's files, llms.txt, and the coding agent block, keyed by its path in the repository.
   val prose: Map<String, String> by lazy {
     val root = File(DOCS_DIR)
-    val pages =
-      root
-        .walkTopDown()
-        .filter { it.isFile && it.extension == "md" }
-        .sortedBy { it.path }
-        .associate { page -> page.relativeTo(root).invariantSeparatorsPath to withoutCode(page) }
-    pages + skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) } +
+    pages.associate { page -> page.relativeTo(root).invariantSeparatorsPath to withoutCode(page) } +
+      skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) } +
       (LLMS_TXT to withoutCode(File(LLMS_TXT))) + (CODING_AGENT_BLOCK to codingAgentBlock)
   }
 
@@ -94,7 +96,8 @@ internal object WebsitePages {
   }
 
   // The section a snippet names, file:section, as the docs site resolves it: the lines between its start and end
-  // markers, without the markers of the sections inside it. The file is found from the snippet base paths, in order.
+  // markers, less the indent they share, without the markers of the sections inside it. The file is found from the
+  // snippet base paths, in order.
   fun snippet(source: String): String? {
     val path = source.substringBeforeLast(':')
     val section = source.substringAfterLast(':')
@@ -103,8 +106,44 @@ internal object WebsitePages {
     val start = lines.indexOfFirst { "--8<-- [start:$section]" in it }
     val end = lines.indexOfFirst { "--8<-- [end:$section]" in it }
     if (start < 0 || end < start) return null
-    return lines.subList(start + 1, end).filterNot { SECTION_MARKER.containsMatchIn(it) }.joinToString("\n")
+    return lines
+      .subList(start + 1, end)
+      .filterNot { SECTION_MARKER.containsMatchIn(it) }
+      .joinToString("\n")
+      .trimIndent()
   }
+
+  // Each section marked in the files of [dir], as the docs show it
+  fun sections(dir: String): List<String> =
+    File(dir).listFiles { file -> file.isFile }!!.flatMap { file ->
+      SECTION_START.findAll(file.readText()).map { snippet("${file.path}:${it.groupValues[1]}")!! }
+    }
+
+  // Each data row of the Markdown tables in [text], as its cells, with its table's header.
+  fun tableRows(text: String): List<Pair<List<String>, List<String>>> {
+    val rows = mutableListOf<Pair<List<String>, List<String>>>()
+    var header: List<String>? = null
+    for (line in text.lines()) {
+      val cells = line.trim().removeSurrounding("|").split("|").map { it.trim() }
+      val columns = header
+      when {
+        !line.startsWith("|") -> header = null
+        columns == null -> header = cells
+        cells.all { SEPARATOR_CELL.matches(it) } -> Unit
+        else -> rows += cells to columns
+      }
+    }
+    return rows
+  }
+
+  // The rows of the table in [text] whose first column is [column], by what each names there
+  fun table(
+    text: String,
+    column: String,
+  ): Map<String, List<String>> =
+    tableRows(text)
+      .filter { (_, header) -> header.first() == column }
+      .associate { (cells, _) -> cells.first().removeSurrounding("`") to cells }
 
   // The skill's Markdown files: its SKILL.md and the references it reads as it needs them.
   val skillFiles: List<File> by lazy {

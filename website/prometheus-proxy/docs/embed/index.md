@@ -1,8 +1,8 @@
 # Embed
 
-For developers whose app runs on the JVM or is written in Go: the agent can run inside the app instead of as a separate
-process. It reads the app's metrics in-process, so the app needs no `/metrics` endpoint and no port for the agent to
-scrape. Set it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
+For developers whose app runs on the JVM, or is written in Go or Rust: the agent can run inside the app instead of as a
+separate process. It reads the app's metrics in-process, so the app needs no `/metrics` endpoint and no port for the
+agent to scrape. Set it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
 
 To see it on the JVM first, [watch the video's two minutes on embedding](https://youtu.be/jYlvJiahM5w?t=167): the code
 for a plain Kotlin or Java app, the Ktor plugin, the Spring Boot starter, and a worker that Prometheus scrapes though it
@@ -55,6 +55,11 @@ agent where it is with a `proxy` setting, which its examples read from `PROMETHE
 
     A Go module, a smaller agent that serves a program's `http.Handler`, such as `promhttp.Handler()`, through the
     proxy.
+
+- [Rust Agent](../rust-agent.md)
+
+    A crate, with the Go agent's features, that serves a program's `prometheus-client` registry, or any closure that
+    gives its metrics, through the proxy.
 
 </div>
 

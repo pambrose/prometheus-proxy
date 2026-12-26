@@ -194,7 +194,7 @@ class CliReferenceTest : StringSpec() {
     "each configuration page row for a key with an option or a variable should link to its CLI Reference row" {
       val unlinked =
         WebsitePages.prose.filterKeys { it.startsWith(CONFIGURATION_PAGES) }.flatMap { (page, prose) ->
-          tableRows(prose).mapNotNull { (cells, _) ->
+          WebsitePages.tableRows(prose).mapNotNull { (cells, _) ->
             PLAIN_KEY.matchEntire(cells.first())?.groupValues?.get(1)?.let { key -> "$page: $key" to key }
           }
         }
@@ -253,7 +253,7 @@ class CliReferenceTest : StringSpec() {
   // "## Agent Options".
   private fun cliReferenceRows(text: String): List<Row> =
     sections(text).flatMap { (role, section) ->
-      tableRows(section).filter { (_, header) -> "Setting" in header }.map { (cells, header) ->
+      WebsitePages.tableRows(section).filter { (_, header) -> "Setting" in header }.map { (cells, header) ->
         val first = cells.first()
         Row(
           role = role,
@@ -286,7 +286,7 @@ class CliReferenceTest : StringSpec() {
     page: String,
     prose: String,
   ): List<Triple<String, String, Row>> =
-    tableRows(prose).mapNotNull { (cells, header) ->
+    WebsitePages.tableRows(prose).mapNotNull { (cells, header) ->
       val link = LINKED_KEY.find(cells.first()) ?: return@mapNotNull null
       val key = link.groupValues[1]
       val rest = cells.first().substring(link.range.last + 1)
@@ -302,23 +302,6 @@ class CliReferenceTest : StringSpec() {
         )
       Triple("$page: $key", link.groupValues[2], row)
     }
-
-  // Each data row of the Markdown tables in [text], as its cells, with its table's header.
-  private fun tableRows(text: String): List<Pair<List<String>, List<String>>> {
-    val rows = mutableListOf<Pair<List<String>, List<String>>>()
-    var header: List<String>? = null
-    for (line in text.lines()) {
-      val cells = line.trim().removeSurrounding("|").split("|").map { it.trim() }
-      val columns = header
-      when {
-        !line.startsWith("|") -> header = null
-        columns == null -> header = cells
-        cells.all { SEPARATOR_CELL.matches(it) } -> Unit
-        else -> rows += cells to columns
-      }
-    }
-    return rows
-  }
 
   private fun optionsIn(cell: String) =
     CODE.findAll(cell).map { it.groupValues[1] }.filter { it.startsWith("-") }
@@ -348,7 +331,6 @@ class CliReferenceTest : StringSpec() {
     private val SPAN_ID = Regex("""<span id="([^"]+)"></span>""")
     private val CODE = Regex("""`([^`]+)`""")
     private val ENV_NAME = Regex("""[A-Z][A-Z0-9_]+""")
-    private val SEPARATOR_CELL = Regex(""":?-+:?""")
     private val ENV_VAR_IMPORT =
       Regex("""^import io\.prometheus\.common\.EnvVars\.([A-Z0-9_]+)$""", RegexOption.MULTILINE)
 

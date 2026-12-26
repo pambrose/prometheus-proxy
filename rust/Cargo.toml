@@ -61,7 +61,20 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 
 [dev-dependencies]
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
+prometheus = { version = "0.14", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
-tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "signal", "test-util"] }
 tonic = { version = "0.14.11", default-features = false, features = ["router", "server"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+
+# The program for users to run
+[[example]]
+name = "orders"
+required-features = ["prometheus-client"]
+
+# The code the docs show, and its tests
+[[example]]
+name = "docs"
+required-features = ["prometheus-client"]
+test = true

@@ -34,8 +34,8 @@ Prometheus --> proxy's scrape port (:8080) /<path> --> the agent serving <path>,
   target; agents connect to it on port 50051 (gRPC). Its dashboard, off by default, is on port 8094.
 - **The agent** runs inside the firewall, beside the services it scrapes, and needs only outbound access to the proxy.
   It registers a path for each target it's given, scrapes the target when the proxy asks, and sends back the result.
-  It runs on its own (a JAR, Docker, Homebrew, or a Helm chart) or embedded in a JVM app or a Go program. Its own
-  dashboard, off by default, is on port 8095; the Go agent has none.
+  It runs on its own (a JAR, Docker, Homebrew, or a Helm chart) or embedded in a JVM app, or a Go or Rust
+  program. Its own dashboard, off by default, is on port 8095; the Go and Rust agents have none.
 
 ## Choosing How to Run the Agent
 
@@ -46,20 +46,23 @@ Prometheus --> proxy's scrape port (:8080) /<path> --> the agent serving <path>,
 | A Ktor app                             | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.11.0`, `install(PrometheusProxyAgent)` | `prometheus-proxy.agent` in the app's config file, and the install block |
 | A Spring Boot app                      | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.11.0`        | The `prometheus-proxy.agent.*` properties, and a customizer bean     |
 | A Go program you build                 | The Go agent, the package `github.com/pambrose/prometheus-proxy/go/agent`, with `agent.New(agent.Config{...})` and `Run(ctx)` | The `Config` struct, and `agent.ConfigFromEnv()` |
+| A Rust program you build               | The Rust agent, the crate `prometheus-proxy-agent`, with `Agent::builder()` and `run(shutdown)` | The builder's methods, and `Agent::from_env()` |
 
 The proxy always runs standalone. Pages:
 [Embedded Agent](https://prometheus-proxy.com/embedded-agent/index.md),
 [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/index.md),
 [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/index.md),
 [Embedded Agent API](https://prometheus-proxy.com/embedded-api/index.md),
-[Go Agent](https://prometheus-proxy.com/go-agent/index.md), and
+[Go Agent](https://prometheus-proxy.com/go-agent/index.md),
+[Rust Agent](https://prometheus-proxy.com/rust-agent/index.md), and
 [Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md) for a standalone agent.
 
 ## Rules for Writing Code and Config
 
-- **Requirements.** Java 17 or later, but for a Go program, which needs Go 1.26 or later. A Kotlin app that embeds the
-  agent compiles with Kotlin 2.4 or later. A JVM app that embeds the agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or later, and the Prometheus Java
-  client 1.7.0 or later; the agent refuses to start below the last two, naming each. Spring Boot 4.0 and 4.1 set both
+- **Requirements.** Java 17 or later, but for a Go program, which needs Go 1.26 or later, and a Rust one, which needs
+  Rust 1.88 or later. A Kotlin app that embeds the agent compiles with Kotlin 2.4 or later. A JVM app that embeds the
+  agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or
+  later; the agent refuses to start below the last two, naming each. Spring Boot 4.0 and 4.1 set both
   below that: set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`.
   Spring Boot 4.2 or later needs neither.
 - **Use only settings that exist.** A config key the agent or proxy doesn't know has no effect. Each logs a WARN at
@@ -191,6 +194,20 @@ The Go agent serves the program's metrics from an `http.Handler`, such as `promh
 reads the same four `PROMETHEUS_` variables as `fromEnvironment()`, and has none of the JVM agent's HOCON settings,
 metric filters, discovery, or dashboard. The [Go Agent](https://prometheus-proxy.com/go-agent/index.md) page has its code
 and settings.
+
+### Embedded in a Rust Program
+
+```toml
+[dependencies]
+prometheus-client = "0.26"
+prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+The Rust agent is the Go one's counterpart: it serves a `prometheus-client` `Registry` with `Path::registry`, or, without
+that feature, the text a closure returns with `Path::new`, called in-process on a thread of its own. It needs a tokio
+runtime, logs through `tracing`, and reads the same four variables with `Agent::from_env()`. The
+[Rust Agent](https://prometheus-proxy.com/rust-agent/index.md) page has its code and settings.
 
 ## Configuration
 

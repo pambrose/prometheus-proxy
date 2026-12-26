@@ -34,7 +34,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Prometheus then scrapes `/orders_metrics` on the proxy.
+Prometheus then scrapes `/orders_metrics` on the proxy. The
+[Rust Agent](https://prometheus-proxy.com/rust-agent/) page of the proxy's docs has every setting, and what to do when
+something fails, and
+[`examples/orders.rs`](https://github.com/pambrose/prometheus-proxy/blob/master/rust/examples/orders.rs) is a whole
+program to run.
 
 Any other metrics library works too, with no feature: give the path a closure that returns the metrics as text.
 
