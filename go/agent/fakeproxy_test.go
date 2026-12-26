@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
@@ -81,6 +82,7 @@ type call struct {
 	at       time.Duration
 	message  proto.Message
 	metadata metadata.MD
+	conn     int // Which of the proxy's connections it came on, from 1
 }
 
 // fakeProxy is a proxy that keeps what an agent sends it, and fails as a test asks, which a real one can't be made to.
@@ -103,16 +105,16 @@ type fakeProxy struct {
 
 	mu       sync.Mutex
 	calls    []call
+	conns    int
 	requests chan *pb.ScrapeRequest
 	notices  chan *pb.PathNotice
 	ends     map[string]chan error
 }
 
-func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
+func startFakeProxy(t *testing.T, network *fakeNet, address string, options ...grpc.ServerOption) *fakeProxy {
 	t.Helper()
 	p := &fakeProxy{
 		net:       network,
-		server:    grpc.NewServer(),
 		agentID:   "7",
 		pathCause: func(string) pb.PathRejectionCause { return accepted },
 		pathError: func(string) error { return nil },
@@ -123,6 +125,7 @@ func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
 		notices:  make(chan *pb.PathNotice, 100),
 		ends:     map[string]chan error{},
 	}
+	p.server = grpc.NewServer(append(options, grpc.StatsHandler(connCounter{p}))...)
 	p.server.RegisterService(&fakeService, p)
 	listener := bufconn.Listen(1024 * 1024)
 	network.mu.Lock()
@@ -132,6 +135,22 @@ func startFakeProxy(t *testing.T, network *fakeNet, address string) *fakeProxy {
 	t.Cleanup(p.server.Stop)
 	return p
 }
+
+// connCounter numbers a proxy's connections, for its calls to say which they came on.
+type connCounter struct{ proxy *fakeProxy }
+
+type connKey struct{}
+
+func (c connCounter) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+	c.proxy.mu.Lock()
+	defer c.proxy.mu.Unlock()
+	c.proxy.conns++
+	return context.WithValue(ctx, connKey{}, c.proxy.conns)
+}
+
+func (connCounter) HandleConn(context.Context, stats.ConnStats)                     {}
+func (connCounter) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+func (connCounter) HandleRPC(context.Context, stats.RPCStats)                       {}
 
 func (p *fakeProxy) change(change func()) {
 	p.mu.Lock()
@@ -151,9 +170,12 @@ func (p *fakeProxy) failPaths(err error) {
 
 func (p *fakeProxy) keep(ctx context.Context, name string, message proto.Message) {
 	incoming, _ := metadata.FromIncomingContext(ctx)
+	conn, _ := ctx.Value(connKey{}).(int)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.calls = append(p.calls, call{name: name, at: time.Since(p.net.started), message: message, metadata: incoming})
+	p.calls = append(p.calls, call{
+		name: name, at: time.Since(p.net.started), message: message, metadata: incoming, conn: conn,
+	})
 }
 
 // seen returns the calls of a method, and the messages of a stream, that the proxy has got.

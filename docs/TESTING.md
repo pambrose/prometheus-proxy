@@ -344,7 +344,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   without one; a connect, registration, heartbeat, or response stream the agent's stop cuts short logged at DEBUG, with
   no WARN, kept as no failed connect, counted as no heartbeat, and not noted as what ended the connection; a connect
   after failed ones dialing an in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and
-  the channel's backoff reset only after a failed connect; channel shutdown, which waits for the channel through an
+  the channel's backoff reset only after a failed connect; a call its connection no longer takes (an in-process server's
+  `shutdown()`, which lets its open streams go on) going out on no other, with the connection ended, for that reason,
+  and one INFO line, but on another with the transport filter disabled, or for a connect after a failed one; channel
+  shutdown, which waits for the channel through an
   interrupt and keeps it, and logs a WARN when the channel (a MockK mock) doesn't terminate in time; a reconnect after
   one whose channel couldn't be built (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
   with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
@@ -419,11 +422,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **ShownFailureTest** — a failure as the agent's dashboard shows it: an exception as its class and the first line of
   its message with text, cut at 200 characters and marked `...`, redacted and escaped, and one with no message, or
   only blank lines, as its class alone; and a reason in the proxy's words kept to the longer limit, every line escaped
-- **AgentStoppingTest** — `isStopping` and `failedAsItStops`, which every site handling a call's failure asks
-  whether the agent's own stop failed it: a stopping agent's failure logged once at DEBUG with the caller's logger, as
-  what became of the call, on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller,
-  logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
-  context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
+- **AgentStoppingTest** — `isStopping` and `cutShort`, which every site handling a call's failure asks whether the agent
+  itself failed it: a stopping agent's failure logged once at DEBUG with the caller's logger, as what became of the call,
+  on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller, logged nowhere; and
+  `streamFailed`, a connection task's or stream's failure logged and noted in its connection context (a MockK mock)
+  while the agent runs, and only logged at DEBUG as it stops, or gives up a connection that takes no more calls
 - **AgentConnectionEndingTest** — how a started agent's connection ends, through a MockK stub, with the run loop's
   reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
   with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
@@ -2242,8 +2245,9 @@ mechanism that the standard suite cannot reach:
   proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an idle agent from eviction;
   the token, refused and then taken; TLS, a certificate for another host refused, and mutual TLS; a held path retried on
   the same connection and a denied one tried once; consolidated agents; a prompt stop, connected or not; the transport
-  filter disabled; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, and a
-  reconnect when any one of them ends
+  filter disabled; a connection past the proxy's `maxConnectionAgeSecs` replaced with no call refused, by connecting
+  again, or with the filter disabled, under the same agent ID; and, through a reverse proxy (`ReverseProxyStandIn`),
+  streams kept open by keepalives, and a reconnect when any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -3071,6 +3075,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
   knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths
   due together, asked for a few at a time
+- **binding_test.go** — a connection past the proxy's age limit, which takes no more calls: an idle agent, and a busy one
+  at its next call, connecting again, with no call on a connection that didn't give the agent its ID; one goes on over
+  another connection with the transport filter off; and a dial that gRPC called off retires nothing
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
   or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served

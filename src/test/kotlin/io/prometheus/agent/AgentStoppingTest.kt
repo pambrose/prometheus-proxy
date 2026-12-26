@@ -21,14 +21,22 @@ import io.prometheus.Agent
 import io.prometheus.common.captureLogs
 
 /**
- * [isStopping] and [failedAsItStops], which every site that handles a call's failure asks whether the agent's own stop
- * failed it: a stopping agent's failure logged at DEBUG with the caller's logger, as what became of the call, and a
- * running one's left to the caller, unlogged; and [streamFailed], the connection tasks' and streams' handling of one.
+ * [isStopping] and [cutShort], which every site that handles a call's failure asks whether the agent itself failed it,
+ * as it stops or gives up a connection that takes no more calls: such a failure logged at DEBUG with the caller's
+ * logger, as what became of the call, and any other left to the caller, unlogged; and [streamFailed], the connection
+ * tasks' and streams' handling of one.
  */
 class AgentStoppingTest : StringSpec() {
-  // An agent whose isRunning answers [running] in turn, as a MockK mock.
-  private fun agentRunning(vararg running: Boolean): Agent =
-    mockk<Agent> { every { isRunning } returnsMany running.toList() }
+  // An agent whose isRunning answers [running] in turn, as a MockK mock, and whose connection takes calls unless
+  // [retired].
+  private fun agentRunning(
+    vararg running: Boolean,
+    retired: Boolean = false,
+  ): Agent =
+    mockk<Agent> {
+      every { isRunning } returnsMany running.toList()
+      every { grpcService.isConnectionRetired } returns retired
+    }
 
   init {
     "an agent should be stopping once it has left RUNNING, and not while it runs" {
@@ -41,7 +49,7 @@ class AgentStoppingTest : StringSpec() {
     "a running agent's failure should be left to the caller, logged nowhere" {
       val events =
         captureLogs(CALLER, Level.DEBUG) {
-          agentRunning(true).failedAsItStops(callerLogger, SHUTDOWN_NOW, "Heartbeat cut short").shouldBeFalse()
+          agentRunning(true).cutShort(callerLogger, SHUTDOWN_NOW, "Heartbeat cut short").shouldBeFalse()
         }
 
       events.shouldBeEmpty()
@@ -51,7 +59,7 @@ class AgentStoppingTest : StringSpec() {
     "a stopping agent's failure should be logged once, at DEBUG, with the caller's logger, as what became of the call" {
       val events =
         captureLogs(CALLER, Level.DEBUG) {
-          agentRunning(false).failedAsItStops(callerLogger, SHUTDOWN_NOW, "Heartbeat cut short").shouldBeTrue()
+          agentRunning(false).cutShort(callerLogger, SHUTDOWN_NOW, "Heartbeat cut short").shouldBeTrue()
         }
 
       events shouldHaveSize 1
@@ -63,12 +71,27 @@ class AgentStoppingTest : StringSpec() {
       }
     }
 
+    "a failure as the agent gives up a connection that takes no more calls should be logged at DEBUG, and not noted" {
+      val connection = mockk<AgentConnectionContext>(relaxed = true)
+      val events =
+        captureLogs(CALLER, Level.DEBUG) {
+          agentRunning(true, retired = true).streamFailed(callerLogger, "startHeartBeat", SHUTDOWN_NOW, connection)
+        }
+
+      verify(exactly = 0) { connection.noteFailure(any()) }
+      events.map { it.level to it.formattedMessage } shouldBe
+        [
+          Level.DEBUG to "startHeartBeat() as its connection takes no more calls: " +
+            "StatusException: UNAVAILABLE: Channel shutdownNow invoked",
+        ]
+    }
+
     // A status's description can come from the proxy, so a line break in it would forge a log line.
     "a stopping agent's failure should be logged on one line, its message escaped" {
       val events =
         captureLogs(CALLER, Level.DEBUG) {
           agentRunning(false)
-            .failedAsItStops(callerLogger, IllegalStateException("gone\nINFO forged line"), "Retry of static path /m")
+            .cutShort(callerLogger, IllegalStateException("gone\nINFO forged line"), "Retry of static path /m")
             .shouldBeTrue()
         }
 

@@ -201,7 +201,9 @@ Since 4.3.0, three more groups are available, also off by default:
 - `proxy_agent_auth_failures_total` counts every refused call, though the proxy's warning about a host's bad token is
   logged at most once a minute. An agent with a wrong token reconnects every few seconds, so it climbs steadily.
 - `proxy_binding_mismatches_total` stays at zero for the stock agent. Its `rpc` label names the call, such as
-  `registerPath` or `writeResponsesToProxy`.
+  `registerPath` or `writeResponsesToProxy`. An agent from 4.11.0 or earlier adds one, most often `sendHeartBeat`, each
+  time its connection reaches [`proxy.grpc.maxConnectionAgeSecs`](cli-reference.md#proxy.grpc.maxConnectionAgeSecs), if
+  you set it. That's no attack, and upgrading the agent stops it.
 - `proxy_tls_handshake_failures_total`'s `reason` is `not_tls`, a client that didn't speak TLS, as an agent with TLS
   off doesn't; `refused`, a certificate one side didn't accept, such as an agent offering none to a mutual-TLS proxy,
   or no TLS version or cipher suite in common; `timeout`, a client that sent no handshake within 10 seconds; or

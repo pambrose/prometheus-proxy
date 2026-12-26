@@ -212,6 +212,13 @@ internal class AgentGrpcService(
 
   lateinit var channel: ManagedChannel
 
+  // The channel's, built with it
+  @Volatile
+  private lateinit var binding: ConnectionBinding
+
+  /** Whether the agent has given up its connection, which takes no more calls (see [ConnectionBinding]). */
+  val isConnectionRetired: Boolean get() = binding.isRetired
+
   // Ordered failover endpoints, parsed once. Never empty -- parseEndpointList throws on a spec that
   // yields none, and AgentOptions already validated the same string at startup. A single-endpoint list
   // (the overwhelmingly common case) makes every rotation call below a no-op, which is what keeps the
@@ -449,6 +456,7 @@ internal class AgentGrpcService(
         shutDownChannelLocked()
 
       val endpoint = currentEndpoint
+      binding = ConnectionBinding(agent)
       channel =
         channel(
           hostName = endpoint.host,
@@ -469,6 +477,8 @@ internal class AgentGrpcService(
           // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
           options.httpProxies[endpoint]?.also { proxyDetector(it) }
 
+          addTransportFilter(binding)
+
           if (options.keepAliveTimeSecs > -1L)
             keepAliveTime(options.keepAliveTimeSecs, SECONDS)
 
@@ -478,6 +488,7 @@ internal class AgentGrpcService(
           if (options.keepAliveWithoutCalls)
             keepAliveWithoutCalls(options.keepAliveWithoutCalls)
         }
+      binding.channel = channel
 
       grpcStarted = true
 
@@ -516,12 +527,13 @@ internal class AgentGrpcService(
       else
         logger.info { "Connecting to proxy at $proxyHost using $transportDesc..." }
       // The agent keeps the agentId the proxy assigns only once AssignedAgentId takes it, as AgentClientInterceptor
-      // does the header's (December 16 #28).
+      // does the header's (December 16 #28). The header's is good on this connection alone, where the other goes with
+      // each call, on any.
       if (options.transportFilterDisabled)
         unaryStub().connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE)
           .also { agent.agentId = AssignedAgentId.fromAnswer(it.agentId) }
       else
-        unaryStub().connectAgent(EMPTY_INSTANCE)
+        unaryStub().connectAgent(EMPTY_INSTANCE).also { binding.bind() }
 
       // The endpoint's failure stays until the proxy registers the agent and its paths (see registrationSucceeded).
       logger.info { "Connected to proxy at $proxyHost using $transportDesc" }
@@ -533,7 +545,7 @@ internal class AgentGrpcService(
       // will retry". Only transient connection failures return false. One as the agent stops is no failed connect
       // (see isStopping): nearly every stop of an agent whose connect was still waiting for an unreachable proxy
       // catches one.
-      if (!agent.failedAsItStops(logger, e, "Connect to proxy at $proxyHost cut short"))
+      if (!agent.cutShort(logger, e, "Connect to proxy at $proxyHost cut short"))
         connectFailed(proxyHost, e)
       false
     }
@@ -822,7 +834,7 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      if (!agent.failedAsItStops(logger, e, "Heartbeat cut short"))
+      if (!agent.cutShort(logger, e, "Heartbeat cut short"))
         logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result ->

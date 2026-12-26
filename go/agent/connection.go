@@ -47,8 +47,9 @@ func (e *stepError) Unwrap() error { return e.err }
 
 // connection is an agent's connection to a proxy, from its first call to the end of any of its streams.
 type connection struct {
-	agent  *Agent
-	client pb.Client
+	agent   *Agent
+	client  pb.Client
+	binding *binding // Whether the client's channel may dial again
 
 	agentID   string        // The ID the proxy gave the agent, for this connection
 	keepalive time.Duration // How long a response stream may be quiet, or 0 for as long as it likes
@@ -70,10 +71,11 @@ type scrape struct {
 	arrived time.Time
 }
 
-func newConnection(a *Agent, conn grpc.ClientConnInterface) *connection {
+func newConnection(a *Agent, conn grpc.ClientConnInterface, binding *binding) *connection {
 	return &connection{
 		agent:     a,
 		client:    pb.NewClient(conn),
+		binding:   binding,
 		paths:     map[string]*registration{},
 		retries:   make(chan struct{}, maxRetriesAtOnce),
 		scrapes:   make(chan scrape, maxWaitingScrapes),
@@ -103,6 +105,7 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 		"writeResponsesToProxy":        c.writeResponses,
 		"writeChunkedResponsesToProxy": c.writeChunkedResponses,
 		"sendHeartBeat":                c.sendHeartbeats,
+		"connecting":                   c.binding.wait,
 	} {
 		c.tasks.Go(func() { c.end(&stepError{step, task(ctx)}) })
 	}
@@ -147,6 +150,10 @@ func (c *connection) connectAgent(ctx context.Context) error {
 		return errors.New("the ID the proxy gave the agent " + problem)
 	}
 	c.agentID = id
+	// With the filter off, the ID is good on any connection
+	if !c.agent.filterOff[c.agent.ProxyEndpoint()] {
+		c.binding.bind()
+	}
 	return nil
 }
 

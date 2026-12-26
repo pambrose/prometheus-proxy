@@ -28,6 +28,7 @@ import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -66,10 +67,13 @@ import io.prometheus.common.deadlineExceeded
 import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
+import io.prometheus.grpc.HeartBeatRequest
+import io.prometheus.grpc.HeartBeatResponse
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterAgentRequest
+import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardRequest
@@ -81,6 +85,9 @@ import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.grpc.unregisterPathResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
@@ -102,6 +109,7 @@ import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.cert.CertificateException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
@@ -697,6 +705,58 @@ class AgentGrpcServiceTest : StringSpec() {
         } finally {
           service.channel = builtChannel
         }
+      }
+    }
+
+    // A connection can stop taking calls while its open streams go on, as one past the proxy's maxConnectionAgeSecs
+    // does, and gRPC makes the next call on another by itself. The proxy knew the agent by the first, so it refused the
+    // call, and counted it in proxy_binding_mismatches_total, on which the shipped alerts fire.
+    "a call its connection no longer takes should go out on no other, and end the connection" {
+      retiredConnection { service, second ->
+        val connection = AgentConnectionContext(128)
+        every { service.agent.currentConnection } returns connection
+        every { service.agent.grpcService } returns service
+        service.connectAgent().shouldBeTrue()
+        val requests = async { runCatchingCancellable { service.readRequestsFromProxy(mockk(), connection) } }
+        retireFirst()
+
+        // The whole agent's: the heartbeat's and the stream's failures are its own doing, so neither is a WARN
+        val events =
+          captureLogs("io.prometheus.agent", Level.INFO) {
+            service.sendHeartBeat() shouldBe HeartBeatResult.TRANSIENT_FAILURE
+            withTimeout(5.seconds) { requests.await() }.isFailure.shouldBeTrue()
+          }
+
+        second.shouldBeEmpty()
+        connection.endedBy.shouldNotBeNull().message.shouldNotBeNull() shouldContain "takes no more calls"
+        events.map { it.level to it.formattedMessage } shouldBe
+          [Level.INFO to "The connection to proxy at localhost:$PROXY_AGENT_PORT takes no more calls; connecting again"]
+      }
+    }
+
+    // Behind a reverse proxy such as nginx, which retires a connection after an hour, each call names its agent.
+    "a call its connection no longer takes should go out on another with transportFilterDisabled" {
+      retiredConnection(transportFilterDisabled = true) { service, second ->
+        service.connectAgent().shouldBeTrue()
+        val requests = launch { service.readRequestsFromProxy(mockk(), AgentConnectionContext(128)) }
+        retireFirst()
+
+        service.sendHeartBeat() shouldBe HeartBeatResult.SUCCESS
+        second shouldBe ["sendHeartBeat"]
+        requests.isActive.shouldBeTrue()
+        requests.cancel()
+      }
+    }
+
+    // An agent with one proxy keeps its channel after a failed connect, whose next connect can need a new connection.
+    "a connect after a failed one should go out on another connection" {
+      retiredConnection { service, second ->
+        refuseConnects()
+        service.connectAgent().shouldBeFalse()
+        retireFirst()
+
+        service.connectAgent().shouldBeTrue()
+        second shouldBe ["connectAgent"]
       }
     }
 
@@ -2822,6 +2882,82 @@ class AgentGrpcServiceTest : StringSpec() {
       proxy.shutdownNow().awaitTermination()
     }
     return headers.single().get(META_AGENT_TOKEN_KEY)
+  }
+
+  // Runs [block] with a service connected to an in-process proxy, and the names of the calls a second one gets, which
+  // takes the first's place once the block calls retireFirst: a server's shutdown() lets its open streams go on, and
+  // takes no more calls.
+  private suspend fun retiredConnection(
+    transportFilterDisabled: Boolean = false,
+    block: suspend RetiredConnection.(AgentGrpcService, List<String>) -> Unit,
+  ) {
+    val serverName = "agent-retired-connection-${System.nanoTime()}"
+    val proxies = List(2) { CallRecordingProxy(serverName) }
+    proxies.first().server.start()
+    try {
+      withService(
+        "localhost:$PROXY_AGENT_PORT",
+        transportFilterDisabled = transportFilterDisabled,
+        inProcessServerName = serverName,
+      ) { service ->
+        coroutineScope { RetiredConnection(this, proxies).block(service, proxies.last().calls) }
+      }
+    } finally {
+      proxies.forEach { it.server.shutdownNow().awaitTermination() }
+    }
+  }
+
+  private class RetiredConnection(
+    scope: CoroutineScope,
+    private val proxies: List<CallRecordingProxy>,
+  ) : CoroutineScope by scope {
+    fun refuseConnects() {
+      proxies.first().refusesConnects = true
+    }
+
+    // Once the service's calls, of which the last a spec makes can still be on its way, have come to the first proxy.
+    suspend fun retireFirst() {
+      val calls = proxies.first().calls
+      eventually(5.seconds) { ("readRequestsFromProxy" in calls || proxies.first().refusesConnects).shouldBeTrue() }
+      proxies.first().server.shutdown()
+      proxies.last().server.start()
+    }
+  }
+
+  // An in-process proxy, its [server] not yet started, that keeps the names of the [calls] it gets, and a scrape
+  // request stream open.
+  private class CallRecordingProxy(
+    serverName: String,
+  ) : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
+    val calls = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    var refusesConnects = false
+
+    val server: Server = server(inProcessServerName = serverName) { addService(this@CallRecordingProxy) }
+
+    override suspend fun connectAgent(request: Empty): Empty {
+      calls += "connectAgent"
+      if (refusesConnects)
+        throw StatusException(Status.UNAUTHENTICATED)
+      return EMPTY_INSTANCE
+    }
+
+    override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo {
+      calls += "connectAgentWithTransportFilterDisabled"
+      return agentInfo { agentId = "7" }
+    }
+
+    override suspend fun sendHeartBeat(request: HeartBeatRequest): HeartBeatResponse {
+      calls += "sendHeartBeat"
+      return heartBeatResponse { valid = true }
+    }
+
+    override fun readRequestsFromProxy(request: AgentInfo): Flow<ScrapeRequest> =
+      flow {
+        calls += "readRequestsFromProxy"
+        awaitCancellation()
+      }
   }
 
   // An in-process proxy, not yet started, that answers only an agent's connect, in either transport filter mode,
