@@ -41,7 +41,7 @@ Arguments, Global Conditionals), and the first two for the Spring Boot starter's
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
 (`website/prometheus-proxy/docs/vendor`) and the Go and Rust agents' generated messages, which `.codacy.yml` excludes
-too, and for Go tests, which sit beside the code, and the Rust agent's; the other Go sources, the agent's and the Go
+too, and for Go tests, which sit beside the code, and Rust ones; the other Go sources, the agent's and the Go
 demo's, have Primitive Obsession and String Heavy Function Arguments off, and the Rust agent's `tls.rs` Excess Number of
 Function Arguments, as it implements a trait of rustls's whose method takes six.
 
@@ -218,11 +218,11 @@ document lets an agent leave out. Its rules:
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
   one whose scrape has just timed out gets to return before its path counts as stuck.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
-  `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes both, the Rust farm, and the files
-  in its `testdata`, which every side's tests read. It binds no port and serves only in-process handlers, which must
-  stop with their scrape's context, since a path whose handler outlasted a scrape is refused until it returns. Its
-  `held` reply is what the No Leaks scenario gates the Go agent's goroutines and heap on (`Slo.farmLeak`), which nothing
-  does for a JVM farm.
+  `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes all three farms and the files in
+  its `testdata`, which each one's tests read. It binds no port and serves only in-process handlers, which must stop
+  with their scrape's context, since a path whose handler outlasted a scrape is refused until it returns. Its `held`
+  reply is what the No Leaks scenario gates the Go agent's goroutines and heap on (`Slo.farmLeak`), which nothing does
+  for a JVM farm.
 - A failure that every connection can repeat is logged with `Agent.warn`, at DEBUG for 10 minutes after a warning of it,
   since an agent that can't connect, or is refused its paths, tries every 3 seconds.
 
@@ -268,9 +268,9 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
 - What the proxy or another agent said goes in a log line through `shown`, which cuts it, and can be logged only with
   `?`, which escapes it. As it came, in the message or with `%`, it could forge a line.
 - `internal/loadfarm` is the load harness's Rust farm (`make load-tests LOAD_AGENT=rust`), what `go/internal/loadfarm`
-  is for Go, whose `testdata` its tests read. Its `held` reply counts tokio's live tasks and the sources the agents
-  still have, and the bytes its allocator (`heap.rs`) has given out, the workspace's only unsafe code. `make load-tests`
-  builds it optimized, since a run measures its CPU.
+  is for Go. Its `held` reply counts tokio's live tasks and the sources the agents still have, and the bytes its
+  allocator (`heap.rs`) has given out, the workspace's only unsafe code. `make load-tests` builds it optimized, since a
+  run measures its CPU.
 
 `make rust-check` runs its checks and tests, with the feature and without, on tokio's paused clock where no source's
 thread runs, and `make rust-conformance` runs `AgentConformanceTest` with it; CI's `rust` job runs both, and a release

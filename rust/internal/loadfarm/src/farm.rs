@@ -58,14 +58,14 @@ impl Farm {
     /// Answers the commands of `input`, one at a time, until quit or the end of them, which is how the farm learns that
     /// the harness has gone. Either way it leaves no agent running.
     pub fn serve(&mut self, input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-        writeln!(output, "{}", reply("ready", &Ok(String::new())))?;
+        writeln!(output, "{}", reply("ready", Ok(String::new())))?;
         for line in input.lines() {
             let line = line?;
             let Some(verb) = line.split_whitespace().next() else { continue };
             let command = Command::parse(&line);
             let is_last = command == Ok(Command::Quit);
             let outcome = command.and_then(|command| self.run(command));
-            writeln!(output, "{}", reply(verb, &outcome))?;
+            writeln!(output, "{}", reply(verb, outcome))?;
             if is_last {
                 return Ok(());
             }
@@ -84,7 +84,7 @@ impl Farm {
                 let started = self.stop(agent)?.ok_or_else(|| format!("agent {agent} isn't running"))?;
                 self.start(agent, started)
             })?,
-            Command::Delay(delay) => self.delay.store(delay.as_millis() as u64, Relaxed),
+            Command::Delay(millis) => self.delay.store(millis, Relaxed),
             Command::Cpu => return Ok(cpu_nanos().to_string()),
             Command::Held => return Ok(self.held()),
             Command::StopAll | Command::Quit => self.stop_all()?,
@@ -159,9 +159,9 @@ impl Farm {
 /// Runs `action` for each agent, and returns how many failed, and why the first did, once it has run for them all.
 fn each(
     agents: impl IntoIterator<Item = usize>,
-    mut action: impl FnMut(usize) -> Result<(), String>,
+    action: impl FnMut(usize) -> Result<(), String>,
 ) -> Result<(), String> {
-    let outcomes: Vec<_> = agents.into_iter().map(&mut action).collect();
+    let outcomes: Vec<_> = agents.into_iter().map(action).collect();
     let count = outcomes.len();
     let failures: Vec<_> = outcomes.into_iter().filter_map(Result::err).collect();
     match failures.first() {
@@ -185,7 +185,7 @@ impl Source {
         loop {
             let left = ready.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Ok(format!("{}{}", self.filler, self.sentinel));
+                return Ok([&*self.filler, &self.sentinel].concat());
             }
             if is_over() {
                 return Err("the scrape was over before the delay".into());

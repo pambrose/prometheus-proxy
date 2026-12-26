@@ -1,7 +1,4 @@
-use std::{
-    cell::Cell,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use crate::{
     command::{Block, Command, reply},
@@ -36,7 +33,7 @@ fn parses_every_command() {
             Command::Start(block),
             Command::Stop(vec![3, 1, 2]),
             Command::Restart(vec![7]),
-            Command::Delay(Duration::from_secs(1)),
+            Command::Delay(1_000),
             Command::Cpu,
             Command::Held,
             Command::StopAll,
@@ -66,11 +63,11 @@ fn refuses_a_malformed_command() {
 fn replies_as_the_harness_expects() {
     let nothing = || Ok(String::new());
     let replies = [
-        reply("ready", &nothing()),
-        reply("start", &nothing()),
-        reply("cpu", &Ok("2500000000".to_owned())),
-        reply("held", &Ok("12 3456".to_owned())),
-        reply("restart", &Err("agent 9\nisn't running".to_owned())),
+        reply("ready", nothing()),
+        reply("start", nothing()),
+        reply("cpu", Ok("2500000000".to_owned())),
+        reply("held", Ok("12 3456".to_owned())),
+        reply("restart", Err("agent 9\nisn't running".to_owned())),
     ];
     assert_eq!(replies.to_vec(), testdata!("replies.txt").lines().collect::<Vec<_>>());
 }
@@ -106,10 +103,8 @@ fn a_source_stops_waiting_once_its_scrape_is_over() {
     let mut farm = farm();
     let source = farm.source(0, 7, 2);
     run(&mut farm, "delay 60000").unwrap();
-    let asked = Cell::new(0);
-    let is_over = || asked.replace(asked.get() + 1) == 2;
     let started = Instant::now();
-    source.answer(is_over).unwrap_err();
+    source.answer(|| started.elapsed() > Duration::from_millis(50)).unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(5), "it took {:?}", started.elapsed());
 }
 
@@ -123,11 +118,11 @@ fn starts_stops_and_restarts_agents() {
         ("restart 9 3", "1 of 2 failed; first: agent 9 isn't running", 6),
         ("stop 9", "", 6),
         ("stop 0 1", "", 4),
-        ("restart 0", "agent 0 isn't running", 4),
+        ("restart 0", "1 of 1 failed; first: agent 0 isn't running", 4),
         ("stopall", "", 0),
     ] {
         let failed = run(&mut farm, line).err().unwrap_or_default();
-        assert!(failed.contains(problem) && failed.is_empty() == problem.is_empty(), "{line}: {failed:?}");
+        assert_eq!(failed, problem, "{line}");
         assert_eq!(farm.running(), running, "agents running after {line}");
     }
 }
@@ -167,19 +162,21 @@ fn counts_a_source_that_something_still_has() {
 fn the_heap_is_what_is_allocated_and_not_yet_freed() {
     const LARGE: usize = 256 << 20;
     const OTHERS: usize = 64 << 20;
-    let holds = |expected: usize, before: usize| {
+    let before = heap::held();
+    let holds = |expected: usize| {
         let grown = heap::held().saturating_sub(before);
         assert!(grown.abs_diff(expected) < OTHERS, "it grew {grown}, not about {expected}");
     };
-    let before = heap::held();
     let mut allocated = Vec::<u8>::with_capacity(LARGE);
-    holds(LARGE, before);
+    holds(LARGE);
     allocated.reserve_exact(2 * LARGE);
-    holds(2 * LARGE, before);
+    holds(2 * LARGE);
     let zeroed = vec![0_u8; LARGE];
-    holds(3 * LARGE, before);
+    holds(3 * LARGE);
+    allocated.shrink_to(LARGE);
+    holds(2 * LARGE);
     drop((allocated, zeroed));
-    holds(0, before);
+    holds(0);
 }
 
 #[test]

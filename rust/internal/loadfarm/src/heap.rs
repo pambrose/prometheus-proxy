@@ -42,8 +42,8 @@ unsafe impl GlobalAlloc for Counted {
 /// Counts a block of `now` bytes in place of one of `before`, unless there was no memory for it, which leaves that one.
 fn counted(block: *mut u8, before: usize, now: usize) -> *mut u8 {
     if !block.is_null() {
-        HELD.fetch_add(now, Relaxed);
-        HELD.fetch_sub(before, Relaxed);
+        // It wraps, so a block that shrank takes away what it gave up
+        HELD.fetch_add(now.wrapping_sub(before), Relaxed);
     }
     block
 }

@@ -1,15 +1,13 @@
 //! The harness's side of the farm: the commands it's sent, and the replies it gives.
 
-use std::time::Duration;
-
 /// One line of the farm's input.
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Start(Block),
     Stop(Vec<usize>),
     Restart(Vec<usize>),
-    /// How long each source waits before it answers, to make slow ones.
-    Delay(Duration),
+    /// How many milliseconds each source waits before it answers, to make slow ones.
+    Delay(u64),
     /// Asks for the CPU time the process has used, in nanoseconds.
     Cpu,
     /// Asks what the farm's agents have left behind, and the bytes its heap holds.
@@ -37,7 +35,7 @@ impl Command {
             ["start", block @ ..] => Block::parse(block).map(Self::Start),
             ["stop", agents @ ..] => agents_of(agents).map(Self::Stop),
             ["restart", agents @ ..] => agents_of(agents).map(Self::Restart),
-            ["delay", millis] => Ok(Self::Delay(Duration::from_millis(count(millis)? as u64))),
+            ["delay", millis] => Ok(Self::Delay(count(millis)? as u64)),
             ["delay", ..] => Err("delay takes millis".to_owned()),
             ["cpu"] => Ok(Self::Cpu),
             ["held"] => Ok(Self::Held),
@@ -75,9 +73,9 @@ fn count(word: &str) -> Result<usize, String> {
 }
 
 /// The line that answers the command `verb`: with what it asked for, if anything, or why it failed.
-pub fn reply(verb: &str, outcome: &Result<String, String>) -> String {
+pub fn reply(verb: &str, outcome: Result<String, String>) -> String {
     let (word, detail) = match outcome {
-        Ok(detail) => ("ok", detail.clone()),
+        Ok(detail) => ("ok", detail),
         Err(why) => ("err", why.replace('\n', " ")),
     };
     format!("LOADFARM {word} {verb} {detail}").trim_end().to_owned()
