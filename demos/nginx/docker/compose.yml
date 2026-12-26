@@ -59,7 +59,7 @@ services:
   # the command isn't nginx itself. The certificate is the repository's test certificate, which names *.test.google.fr,
   # so the agents dial nginx by a name it covers, its alias below.
   nginx:
-    image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     command:
       - sh
       - -c
@@ -134,7 +134,7 @@ services:
 
   # The applications behind the firewall, simulated (app/nginx_app.py).
   nginx-app:
-    image: python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+    image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
     command: ["python", "-u", "/app/nginx_app.py"]
     volumes:
       - ../app:/app:ro

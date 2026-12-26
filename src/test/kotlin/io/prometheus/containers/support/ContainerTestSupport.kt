@@ -59,7 +59,7 @@ object ContainerTestSupport {
    * Testcontainers pulls the digest, and the tag is there for the reader.
    */
   const val NGINX_IMAGE =
-    "nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae"
+    "nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 
   /**
    * The Prometheus image the end-to-end specs scrape through. Pinned for the same reason as [NGINX_IMAGE]: the floating
