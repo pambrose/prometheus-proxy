@@ -123,7 +123,8 @@ All notable changes to this project are documented in this file.
   where it waited for the proxy's answer to each before the next. With a 40 ms round trip, 1,000 paths take 3 seconds in
   place of 45. When an agent has more paths than one of the proxy's limits allows, which of them are refused can now
   change from one connect to the next. **Behind an nginx whose `keepalive_requests` is below 16**, not the default
-  1,000, an agent with many paths can no longer connect: raise it. Only the agent needs the upgrade
+  1,000, an agent with many paths can no longer connect: raise it. The JVM agent also takes paths back from an agent
+  that left, and unregisters those gone from its discovery file, 16 at a time. Only the agent needs the upgrade
 
 ### Build & Tooling
 
