@@ -462,8 +462,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the producer stops, raced against scrapes offering theirs and the producer reading one, every result offered is read
   or handed to `onUndeliveredResult`, once
 - **AgentPathManagerTest** — Path registration/unregistration, path lookup, concurrent access; static and discovered
-  paths asked for 16 at once, in virtual time, and a connect's first failure thrown alone, at once, with no more paths
-  asked for; a reconcile's edits finished before it asks for new paths, which could take their place under a path limit;
+  paths asked for, stale ones unregistered, and taken-over ones reclaimed 16 at once, in virtual time, and a connect's
+  first failure thrown alone, at once, with no more paths asked for; a reconcile's edits finished before it asks for new
+  paths, which could take their place under a path limit; a reclaim's failure leaving the others in its pass to finish;
   every refusal of a path counted by its cause; a discovered path's repeating registration failure logs one WARN,
   compared by gRPC status code, so timeouts whose descriptions differ only in the elapsed time log one, while a
   rejection for another reason is warned about again; so do a static path's repeating failed retry, until the proxy

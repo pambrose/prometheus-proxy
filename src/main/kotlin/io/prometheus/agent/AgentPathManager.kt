@@ -104,8 +104,9 @@ internal class AgentPathManager(
   private val paths = ConcurrentHashMap<String, PathEntry>()
   private val reclaimWake = Channel<Unit>(CONFLATED)
 
-  // Held across a whole pass of registrations, of which askAtOnce runs several at once, each of another path. So it
-  // keeps one pass from another, but not a pass's registrations from each other: what they touch must be safe to share.
+  // Held across a whole pass of registrations, reclaims, or unregisters, of which askAtOnce runs several at once, each
+  // of another path. So it keeps one pass from another, but not a pass's calls from each other: what they touch must be
+  // safe to share.
   private val pathMutex = Mutex()
 
   // The proxy's latest rejection of each discovered path, by normalized path; see registerDiscoveredPath. Guarded
@@ -114,8 +115,9 @@ internal class AgentPathManager(
   private val discoveredRejections = ConcurrentHashMap<String, DiscoveredRejection>()
 
   // The failure that last kept each stale discovered path registered, by normalized path, as Utils.failureKey gives
-  // it; see unregisterStaleDiscoveredPaths. Guarded by pathMutex.
-  private val staleUnregisterFailures = HashMap<String, String>()
+  // it; see unregisterStaleDiscoveredPaths. Guarded by pathMutex, but for a pass's unregisters, each of which writes
+  // its path's.
+  private val staleUnregisterFailures = ConcurrentHashMap<String, String>()
 
   // The discovered paths last reported for each kind of conflict; see reportConflict. Guarded by pathMutex.
   private val reportedConflicts = EnumMap<DiscoveryConflict, Set<String>>(DiscoveryConflict::class.java)
@@ -512,17 +514,16 @@ internal class AgentPathManager(
   // path is isolated, as in retryRejectedStaticPaths. Nothing is tried until a path is due: the window gathers the
   // paths due soon after it. The proxy's notice after each refused reclaim wakes the reclaim task, and a pass that
   // tried any path due within the window tried one just refused again at once when its backoff was no longer than the
-  // window, as with rejectedPathRetryMaxSecs = 1, as fast as the proxy could refuse it (November 26 #12).
+  // window, as with rejectedPathRetryMaxSecs = 1, as fast as the proxy could refuse it (November 26 #12). Several are
+  // tried at once, since an agent that took many paths frees them all as it leaves, and each goes unserved until then.
   suspend fun reclaimTakenOverPaths() {
     if (paths.values.none { it.takenOver?.backoff?.isDue == true })
       return
-    for ((path, entry) in paths) {
-      val due = entry.takenOver?.backoff?.remaining?.let { it <= RECLAIM_WINDOW } ?: false
-      if (!due)
-        continue
-      pathMutex.withLock {
+    pathMutex.withLock {
+      val due = paths.filterValues { (it.takenOver?.backoff?.remaining ?: Duration.INFINITE) <= RECLAIM_WINDOW }.keys
+      due.askAtOnce { path ->
         noticeGate.holding(path) {
-          // Taken back, unregistered, or told again meanwhile: the latest entry decides.
+          // Told again since the pass began: the latest entry decides.
           val current = paths[path] ?: return@holding
           val tried = current.takenOver ?: return@holding
           runCatchingNonFatal { doRegisterPath(current.context) }
@@ -714,7 +715,7 @@ internal class AgentPathManager(
       }
     // Forget the failures of paths no longer stale: unregistered, desired again, or no longer discovered.
     staleUnregisterFailures.keys.retainAll(stale)
-    for (path in stale) {
+    stale.askAtOnce { path ->
       runCatchingNonFatal { doUnregisterPath(path) }
         .onSuccess { staleUnregisterFailures -= path }
         .onFailure { e ->

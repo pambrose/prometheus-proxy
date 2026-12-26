@@ -917,6 +917,38 @@ class AgentPathManagerTest : StringSpec() {
       paths.count { manager[it] != null } shouldBe 1
     }
 
+    // A deploy that renames many targets waited a round trip for each old one before it registered a new one. In
+    // virtual time.
+    "reconcile should unregister several stale paths at once, but not too many, and all before it registers new ones" {
+      runTest {
+        val agent = createMockAgent()
+        val grpc = agent.grpcService
+        var asked = 0
+        var mostAtOnce = 0
+        var unregistered = 0
+        coEvery { grpc.unregisterPathOnProxy(any()) } coAnswers {
+          mostAtOnce = maxOf(mostAtOnce, ++asked)
+          delay(40.milliseconds)
+          asked--
+          unregistered++
+          unregisterPathResponse { valid = true }
+        }
+        val manager = AgentPathManager(agent)
+        manager.reconcileDiscoveredPaths(List(50) { DiscoveredPath("old$it", "old$it", "http://a/$it", "{}") })
+        coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          unregistered shouldBe 50
+          registerPathResponse { valid = true }
+        }
+
+        // 16, 16, 16, and 2
+        manager.reconcileDiscoveredPaths([DiscoveredPath("new", "new", "http://a/new", "{}")])
+
+        currentTime shouldBe 4 * 40
+        mostAtOnce shouldBe MAX_ASKED_AT_ONCE
+        manager.registeredPaths.map { it.path } shouldBe ["new"]
+      }
+    }
+
     "reconcile skips a discovered path colliding with a static path" {
       val agent = createMockAgent()
       val grpc = agent.grpcService
@@ -2907,6 +2939,64 @@ class AgentPathManagerTest : StringSpec() {
 
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy("first", any(), any(), any()) }
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy("second", any(), any(), any()) }
+    }
+
+    // An agent that took many paths frees them all as it leaves, and each went unserved until those before it were
+    // taken back, a round trip each. In virtual time.
+    "a reclaim pass should ask for several paths at once, but not too many" {
+      runTest {
+        val agent = createMockAgent()
+        val grpc = agent.grpcService
+        val manager = AgentPathManager(agent, TestTimeSource())
+        val paths = List(50) { "metrics$it" }
+        for (path in paths) {
+          manager.registerPath(path, METRICS_URL)
+          manager.notePathNotice(freeNotice(path))
+        }
+        var asked = 0
+        var mostAtOnce = 0
+        coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          mostAtOnce = maxOf(mostAtOnce, ++asked)
+          delay(40.milliseconds)
+          asked--
+          registerPathResponse { valid = true }
+        }
+
+        // 16, 16, 16, and 2
+        manager.reclaimTakenOverPaths()
+
+        currentTime shouldBe 4 * 40
+        mostAtOnce shouldBe MAX_ASKED_AT_ONCE
+        manager.registeredPaths.map { it.path } shouldContainExactlyInAnyOrder paths
+        manager.takenOverContexts.shouldBeEmpty()
+      }
+    }
+
+    // As at connect, where a call that fails ends the rest, but here each path is tried again on its own.
+    "a reclaim that fails should leave the others in its pass to finish" {
+      runTest {
+        val agent = createMockAgent()
+        val grpc = agent.grpcService
+        val manager = AgentPathManager(agent, TestTimeSource())
+        val paths = List(20) { "metrics$it" }
+        for (path in paths) {
+          manager.registerPath(path, METRICS_URL)
+          manager.notePathNotice(freeNotice(path))
+        }
+        coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          delay(80.milliseconds)
+          registerPathResponse { valid = true }
+        }
+        coEvery { grpc.reclaimPathOnProxy("metrics3", any(), any(), any()) } coAnswers {
+          delay(40.milliseconds)
+          throw StatusException(Status.UNAVAILABLE)
+        }
+
+        manager.reclaimTakenOverPaths()
+
+        manager.registeredPaths.map { it.path } shouldContainExactlyInAnyOrder paths - "metrics3"
+        manager.takenOverContexts.map { it.path } shouldBe ["metrics3"]
+      }
     }
 
     // The loop slept until a second before the next try was due, which with rejectedPathRetryMaxSecs = 1 was never, so
