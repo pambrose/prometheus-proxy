@@ -19,8 +19,8 @@ concurrency:
 
 # `make ci` runs these jobs locally (CI_JOBS and the ci-build target in the Makefile); keep it in step with them.
 #
-# The slow jobs, build, tla, go, rust, and consumer-check here and both of container-tests.yml's, skip the repository owner's
-# own pull requests into develop, with the `if` each has: their checks run locally before each commit instead
+# The slow jobs, build, tla, go, rust, and consumer-check here and both of container-tests.yml's, skip the repository
+# owner's own pull requests into develop, with the `if` each has: their checks run locally before each commit instead
 # (AGENTS.md's Before Each Commit), and here once the pull request is merged, by the push to develop, which make
 # release-check requires to have passed. Anyone else's pull request, Dependabot's included, and any into master runs
 # them all, as does `gh workflow run ci.yml --ref <branch>`. The branch protection takes a skipped job for a passed one,

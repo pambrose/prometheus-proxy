@@ -16,7 +16,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     Builder, Error,
-    config::{Proxy, Settings},
+    config::{Proxy, Settings, env_var},
     connection::{Connection, Reason},
     dial::Dial,
     log::{shown, warn_if},
@@ -56,7 +56,7 @@ impl Agent {
     ///
     /// The error is for a certificate that isn't one.
     pub fn from_env() -> Result<Builder, Error> {
-        Builder::from_env()
+        Builder::from_vars(env_var)
     }
 
     pub(crate) fn new(settings: Settings, proxies: Vec<Proxy>, paths: Vec<ServedPath>, dial: Arc<dyn Dial>) -> Self {
@@ -191,7 +191,7 @@ pub(crate) struct Loss {
 }
 
 impl Known {
-    fn of(proxies: usize, paths: usize) -> Self {
+    pub(crate) fn of(proxies: usize, paths: usize) -> Self {
         Self { filter_off: vec![false; proxies], losses: vec![Loss::default(); paths], warnings: Warnings::default() }
     }
 }

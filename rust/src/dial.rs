@@ -1,24 +1,19 @@
 //! How the agent reaches a proxy: at its address, or through the network's HTTP proxy.
 
 use std::{
-    fmt,
-    future::ready,
-    io,
+    fmt, io,
     net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs},
-    pin::Pin,
     str::FromStr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::SeqCst},
     },
-    task::{Context, Poll},
     thread,
     time::Duration,
-    vec,
 };
 
 use base64::prelude::*;
-use http::Uri;
+use futures_util::future::BoxFuture;
 use hyper_util::{
     client::legacy::connect::{HttpConnector, dns::Name},
     rt::TokioIo,
@@ -29,15 +24,22 @@ use tokio::{
     net::TcpStream,
     sync::{Notify, oneshot},
 };
-use tower_service::Service;
+use tonic::transport::Uri;
+pub(crate) use tower::BoxError;
+use tower::{Service, service_fn};
 use tracing::warn;
 
-use crate::config::env_var;
+/// Why a channel isn't given another connection.
+#[derive(Debug)]
+pub(crate) struct TakesNoCalls;
 
-/// An error whose type matters to nobody.
-pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
+impl fmt::Display for TakesNoCalls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the connection takes no more calls")
+    }
+}
 
-pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+impl std::error::Error for TakesNoCalls {}
 
 /// Where something listens: a proxy, or the network's HTTP proxy.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,21 +107,11 @@ pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
-pub(crate) type Dialing = BoxFuture<Result<Box<dyn Io>, BoxError>>;
+pub(crate) type Dialing = BoxFuture<'static, Result<Box<dyn Io>, BoxError>>;
 
 /// What the agent connects with.
 pub(crate) trait Dial: Send + Sync {
     fn dial(&self, to: &Address) -> Dialing;
-}
-
-/// Makes a gRPC channel's connections. A channel dials again by itself, at its next call, once its connection drops or
-/// takes no more calls. A proxy, or nginx before it, can say it takes no more, with the open streams going on, when a
-/// connection is old.
-pub(crate) struct Dialer {
-    dial: Arc<dyn Dial>,
-    to: Address,
-    redials: Arc<Redials>,
-    has_dialed: bool,
 }
 
 /// Whether a channel may dial again, which it may not until it's told to.
@@ -140,30 +132,25 @@ impl Redials {
     }
 }
 
-impl Dialer {
-    pub(crate) fn new(dial: Arc<dyn Dial>, to: Address, redials: Arc<Redials>) -> Self {
-        Self { dial, to, redials, has_dialed: false }
-    }
-}
-
-impl Service<Uri> for Dialer {
-    type Response = TokioIo<Box<dyn Io>>;
-    type Error = BoxError;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, _: Uri) -> Self::Future {
-        if self.has_dialed && !self.redials.are_allowed.load(SeqCst) {
-            self.redials.refused.notify_one();
-            return Box::pin(ready(Err("the connection to the proxy takes no more calls".into())));
-        }
-        self.has_dialed = true;
-        let dialing = self.dial.dial(&self.to);
-        Box::pin(async move { Ok(TokioIo::new(dialing.await?)) })
-    }
+/// Makes a gRPC channel's connections. A channel dials again by itself, at its next call, once its connection drops or
+/// takes no more calls. A proxy, or nginx before it, can say it takes no more, with the open streams going on, when a
+/// connection is old.
+pub(crate) fn dialer(
+    dial: Arc<dyn Dial>,
+    to: Address,
+    redials: Arc<Redials>,
+) -> impl Service<Uri, Response = TokioIo<Box<dyn Io>>, Error = BoxError, Future: Send> + Send {
+    let mut has_dialed = false;
+    service_fn(move |_| {
+        let dialing = if has_dialed && !redials.are_allowed.load(SeqCst) {
+            redials.refused.notify_one();
+            Err(TakesNoCalls)
+        } else {
+            has_dialed = true;
+            Ok(dial.dial(&to))
+        };
+        async move { Ok(TokioIo::new(dialing?.await?)) }
+    })
 }
 
 /// How names are looked up and connections made.
@@ -192,14 +179,10 @@ pub(crate) struct Network {
 }
 
 impl Network {
-    /// The network as the environment describes it, for an agent that dials `endpoints`.
-    pub(crate) fn from_env(endpoints: &[Address]) -> Self {
-        Self::from_vars(env_var, endpoints)
-    }
-
-    /// The network as the variables that other programs read too describe it: `HTTPS_PROXY` names the HTTP proxy to go
-    /// through, and `NO_PROXY` the hosts to reach without it. They're set for a whole machine, perhaps for those other
-    /// programs, so an HTTP proxy the agent can't use is ignored, with a warning if it would have been used.
+    /// The network, for an agent that dials `endpoints`, as the variables that other programs read too describe it:
+    /// `HTTPS_PROXY` names the HTTP proxy to go through, and `NO_PROXY` the hosts to reach without it. They're set for a
+    /// whole machine, perhaps for those other programs, so an HTTP proxy the agent can't use is ignored, with a warning if
+    /// it would have been used.
     pub(crate) fn from_vars(vars: impl Fn(&str) -> Option<String>, endpoints: &[Address]) -> Self {
         // The capitals are read first, as Go's programs do
         let var = |names: [&'static str; 2]| {
@@ -252,7 +235,14 @@ impl Dial for Network {
 
 impl Tcp {
     async fn connect(&self, to: &Address) -> Result<TcpStream, BoxError> {
-        let mut connector = HttpConnector::new_with_resolver(Resolver(self.lookup.clone()));
+        let lookup = self.lookup.clone();
+        // Each name on a thread of its own, since a DNS server may not answer
+        let resolver = service_fn(move |name: Name| {
+            let lookup = lookup.clone();
+            let resolved = on_own_thread("proxy-lookup", move || lookup(name.as_str()));
+            async move { Ok::<_, io::Error>(resolved?.await.map_err(io::Error::other)??.into_iter()) }
+        });
+        let mut connector = HttpConnector::new_with_resolver(resolver);
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(self.limit));
         Ok(connector.call(to.uri("http")).await?.into_inner())
@@ -303,26 +293,6 @@ impl fmt::Display for ThroughHttpProxy {
 impl std::error::Error for ThroughHttpProxy {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&*self.cause)
-    }
-}
-
-/// Looks names up, each on a thread of its own, since a DNS server may not answer.
-#[derive(Clone)]
-struct Resolver(Arc<Lookup>);
-
-impl Service<Name> for Resolver {
-    type Response = vec::IntoIter<SocketAddr>;
-    type Error = io::Error;
-    type Future = BoxFuture<io::Result<Self::Response>>;
-
-    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, name: Name) -> Self::Future {
-        let lookup = self.0.clone();
-        let resolved = on_own_thread("proxy-lookup", move || lookup(name.as_str()));
-        Box::pin(async move { Ok(resolved?.await.map_err(io::Error::other)??.into_iter()) })
     }
 }
 
@@ -389,7 +359,11 @@ impl NoProxy {
         // An entry that can't be read covers nothing
         let entry = |entry: &str| {
             let (host, port) = split_address(entry).filter(|(host, _)| !host.is_empty())?;
-            Some((host.to_owned(), port.map(port_number).map_or(Some(None), |port| port.map(Some))?))
+            let port = match port {
+                Some(port) => Some(port_number(port)?),
+                None => None,
+            };
+            Some((host.to_owned(), port))
         };
         Self(list.to_lowercase().split([',', ' ', '\t']).filter_map(entry).collect())
     }

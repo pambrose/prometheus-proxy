@@ -86,10 +86,6 @@ impl Builder {
         }
     }
 
-    pub(crate) fn from_env() -> Result<Self, Error> {
-        Self::from_vars(env_var)
-    }
-
     pub(crate) fn from_vars(vars: impl Fn(&str) -> Option<String>) -> Result<Self, Error> {
         let var = |name| vars(name).filter(|value| !value.trim().is_empty());
         let mut builder = Self::new();
@@ -196,7 +192,7 @@ impl Builder {
             max_concurrent_scrapes: self.max_concurrent_scrapes,
         };
         let addresses: Vec<_> = proxies.iter().map(|proxy| proxy.address.clone()).collect();
-        Ok(Agent::new(settings, proxies, paths, Arc::new(Network::from_env(&addresses))))
+        Ok(Agent::new(settings, proxies, paths, Arc::new(Network::from_vars(env_var, &addresses))))
     }
 
     fn checked_proxies(&self, problems: &mut Vec<String>) -> Vec<Proxy> {
@@ -247,9 +243,9 @@ impl Path {
     /// process for each scrape.
     ///
     /// Each call is on a thread of its own, so it may block, on the program's async code too: the thread has the context of
-    /// the runtime the agent runs on, for `Handle::current().block_on(…)`. One that fails or panics fails its scrape, not the program,
-    /// unless the program is built with `panic = "abort"`. One still running when its scrape times out is left behind, and
-    /// the path isn't called again until it returns: [`Scrape::is_over`] tells it to stop.
+    /// the runtime the agent runs on, for `Handle::current().block_on(…)`. One that fails or panics fails its scrape, not
+    /// the program, unless the program is built with `panic = "abort"`. One still running when its scrape times out is left
+    /// behind, and the path isn't called again until it returns: [`Scrape::is_over`] tells it to stop.
     pub fn new(
         path: impl Into<String>,
         source: impl Fn(&Scrape) -> Result<Metrics, SourceError> + Send + Sync + 'static,

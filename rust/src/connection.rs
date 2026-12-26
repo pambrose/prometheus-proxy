@@ -30,12 +30,12 @@ use crate::{
     Agent,
     agent::Known,
     config::is_formatting,
-    dial::{Dialer, Redials},
+    dial::{Redials, TakesNoCalls, dialer},
     log::{describe, with_causes},
     paths::{Paths, Standing},
     pb::{
         AgentInfo, ChunkedScrapeResponse, HeartBeatRequest, RegisterAgentRequest, ScrapeRequest, ScrapeResponse,
-        proxy_service_client::ProxyServiceClient,
+        duration_of, proxy_service_client::ProxyServiceClient,
     },
 };
 
@@ -92,13 +92,30 @@ pub(crate) enum Reason {
 impl Reason {
     /// What tells one failure from another: its message can differ each time, as by the port it was dialed from.
     pub(crate) fn kind(&self) -> String {
-        match self {
-            Self::Connecting(error) => io_error_in(error).map(|kind| format!("{kind:?}")).unwrap_or_default(),
-            Self::Failed(status) => format!("{:?}", status.code()),
-            Self::Unanswered(_) => "unanswered".to_owned(),
-            Self::NothingToServe => "nothing to serve".to_owned(),
-            _ => String::new(),
-        }
+        let kind = match self {
+            Self::Connecting(error) => return format!("connecting {:?}", io_error_in(error)),
+            Self::Failed(status) => return format!("failed {:?}", status.code()),
+            Self::HeartbeatsFailed(last) => return last.kind(),
+            Self::Unanswered(_) => "unanswered",
+            Self::StreamEnded => "stream ended",
+            Self::AgentRefused(_) => "agent refused",
+            Self::BadId(_) => "bad ID",
+            Self::AgentUnknown(_) => "agent unknown",
+            Self::TakesNoCalls => "takes no calls",
+            Self::NothingToServe => "nothing to serve",
+        };
+        kind.to_owned()
+    }
+}
+
+impl From<Status> for Reason {
+    /// Why a call failed. One that needs another connection is refused it, and one the channel had already given to a
+    /// connection that was closing is canceled, unsent. A status with a source is the channel's, not the proxy's.
+    fn from(status: Status) -> Self {
+        let source = error::Error::source(&status);
+        let is_unsent = source.is_some() && status.code() == Code::Cancelled;
+        let is_refused = successors(source, |error| error.source()).any(|error| error.is::<TakesNoCalls>());
+        if is_unsent || is_refused { Self::TakesNoCalls } else { Self::Failed(status) }
     }
 }
 
@@ -122,7 +139,7 @@ impl fmt::Display for Reason {
             Self::BadId(problem) => write!(f, "the ID the proxy gave the agent {problem}"),
             Self::AgentUnknown(reason) => write!(f, "the proxy no longer knows the agent: {reason}"),
             Self::HeartbeatsFailed(last) => write!(f, "{MAX_HEARTBEAT_FAILURES} heartbeats in a row failed: {last}"),
-            Self::TakesNoCalls => f.write_str("the connection takes no more calls"),
+            Self::TakesNoCalls => TakesNoCalls.fmt(f),
             Self::NothingToServe => f.write_str("the proxy refused every path"),
         }
     }
@@ -133,14 +150,16 @@ pub(crate) async fn answer_to<T>(
     step: &'static str,
     call: impl Future<Output = Result<Response<T>, Status>>,
 ) -> Result<Response<T>, Ended> {
-    answer_within(DEADLINE, call).await.map_err(|reason| Ended { step, reason })
+    within(DEADLINE, call, Reason::from).await.map_err(|reason| Ended { step, reason })
 }
 
-async fn answer_within<T>(
+/// What `asked` gives, or why it gives nothing: it `failed`, or there was no answer by the deadline.
+async fn within<T, E>(
     deadline: Duration,
-    call: impl Future<Output = Result<Response<T>, Status>>,
-) -> Result<Response<T>, Reason> {
-    timeout(deadline, call).await.map_err(|_| Reason::Unanswered(deadline))?.map_err(Reason::Failed)
+    asked: impl Future<Output = Result<T, E>>,
+    failed: impl FnOnce(E) -> Reason,
+) -> Result<T, Reason> {
+    timeout(deadline, asked).await.map_err(|_| Reason::Unanswered(deadline))?.map_err(failed)
 }
 
 /// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come only
@@ -158,7 +177,7 @@ pub(crate) async fn next_of<T>(
 ) -> Result<T, Ended> {
     let reason = match messages.next().await {
         Some(Ok(message)) => return Ok(message),
-        Some(Err(status)) => Reason::Failed(status),
+        Some(Err(status)) => status.into(),
         None => Reason::StreamEnded,
     };
     Err(Ended { step, reason })
@@ -262,8 +281,7 @@ impl<'a> Connection<'a> {
         if !answer.valid {
             return Err(Ended { step, reason: Reason::AgentRefused(answer.reason) });
         }
-        let millis = u64::try_from(answer.stream_keepalive_millis).ok().filter(|millis| *millis > 0);
-        self.keepalive = millis.map(Duration::from_millis);
+        self.keepalive = duration_of(answer.stream_keepalive_millis);
         Ok(())
     }
 
@@ -328,7 +346,7 @@ impl<'a> Connection<'a> {
         // The proxy answers only as it ends the stream, which may be while a message waits
         tokio::select! {
             how = call => {
-                Err(Ended { step: T::STEP, reason: how.map_or_else(Reason::Failed, |_| Reason::StreamEnded) })
+                Err(Ended { step: T::STEP, reason: how.map_or_else(Reason::from, |_| Reason::StreamEnded) })
             }
             never = self.feed(results, messages) => match never {},
         }
@@ -378,7 +396,7 @@ impl<'a> Connection<'a> {
     async fn send_heartbeat(&self) -> Result<(), Reason> {
         let mut client = self.client.clone();
         let call = client.send_heart_beat(HeartBeatRequest { agent_id: self.agent_id.clone() });
-        let answer = answer_within(HEARTBEAT_INTERVAL, call).await?.into_inner();
+        let answer = within(HEARTBEAT_INTERVAL, call, Reason::from).await?.into_inner();
         if answer.valid { Ok(()) } else { Err(Reason::AgentUnknown(answer.reason)) }
     }
 
@@ -404,14 +422,11 @@ impl<'a> Connection<'a> {
 }
 
 async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<Client, Ended> {
-    let step = "connecting";
     let proxy = &agent.proxies[proxy];
-    let dialer = Dialer::new(agent.dial.clone(), proxy.address.clone(), redials);
-    let channel = match timeout(DEADLINE, proxy.endpoint.connect_with_connector(dialer)).await {
-        Ok(Ok(channel)) => channel,
-        Ok(Err(error)) => return Err(Ended { step, reason: Reason::Connecting(error) }),
-        Err(_) => return Err(Ended { step, reason: Reason::Unanswered(DEADLINE) }),
-    };
+    let dialer = dialer(agent.dial.clone(), proxy.address.clone(), redials);
+    let channel = within(DEADLINE, proxy.endpoint.connect_with_connector(dialer), Reason::Connecting)
+        .await
+        .map_err(|reason| Ended { step: "connecting", reason })?;
     Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
 }
 

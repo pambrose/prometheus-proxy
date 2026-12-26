@@ -75,8 +75,8 @@ pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `dem
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
 and test, both subprojects', the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`), and the Rust agent's
-`rust/src/paths.rs` included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
-specs. A run with `-PconformanceAgent` always
+`rust/src/paths.rs` included, and of the docs site's snippet files beside the test sources. An edit to any of them
+reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
@@ -3095,10 +3095,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 those of what only one of the two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test
 asks. The examples in the crate's documentation and its `README.md` are compiled, and those that can be are run.
 
-The connection's tests run on tokio's paused clock, over an in-memory network. Its clock moves to the next thing due once
-every task waits, so they run the agent at its real timings and assert the moment of each call. It knows nothing of a
-source's thread, and would move past one, so a test that has sources called waits for them with `until`, during which no
-time passes.
+The connection's tests run the agent at its real timings, on tokio's paused clock, over an in-memory network, and assert
+the moment of each call. `tests/proxy.rs` says how, and how a test waits for a source's thread, which that clock knows
+nothing of.
 
 - **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection, and what the agent does once one takes no more calls; failover, and the pause

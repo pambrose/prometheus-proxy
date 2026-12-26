@@ -2,6 +2,7 @@
 
 package io.prometheus.misc
 
+import com.google.common.base.CaseFormat
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -38,7 +39,7 @@ class AgentProtocolDocTest : StringSpec() {
         File("rust/src/paths.rs").readText().substringAfter("fn is_retryable(").substringBefore("\n}")
       val causes = Regex("""PathRejectionCause::([A-Z]\w+)""").findAll(isRetryable).map { it.groupValues[1] }
       // prost names a cause HeldByAnotherAgent for HELD_BY_ANOTHER_AGENT
-      val names = causes.map { it.replace(Regex("(?<=[a-z])(?=[A-Z])"), "_").uppercase() }.toList()
+      val names = causes.map { CaseFormat.UPPER_CAMEL.to(CaseFormat.UPPER_UNDERSCORE, it) }.toList()
       names shouldBe RETRYABLE_CAUSES.map { it.name }
     }
 

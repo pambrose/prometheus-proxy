@@ -1,4 +1,6 @@
 use std::{
+    future::ready,
+    pin::pin,
     sync::{
         Arc, Barrier, Mutex,
         atomic::{AtomicUsize, Ordering::SeqCst},
@@ -8,7 +10,12 @@ use std::{
     time::{self, Duration},
 };
 
-use tokio::{runtime, time::Instant};
+use futures_util::FutureExt;
+use tokio::{
+    io::{DuplexStream, copy_bidirectional, duplex},
+    runtime,
+    time::Instant,
+};
 use tonic::Status;
 use tracing::Level;
 
@@ -22,7 +29,9 @@ use super::{
     result::{body_of, random_bytes, unzipped},
 };
 use crate::{
-    dial::{Address, Dial, Dialing},
+    agent::Known,
+    connection::{Connection, answer_to},
+    dial::{Address, Dial, Dialing, Io},
     pb::{PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
 };
@@ -307,23 +316,23 @@ async fn the_end_of_any_stream_ends_the_connection() {
     }
 }
 
-/// A proxy that tells each connection of this `age`, in seconds, that it takes no more calls on it, as nginx does to one
-/// that is an hour old. The streams that are open go on.
-fn retiring_connections(network: &Network, age: u64) -> FakeProxy {
-    FakeProxy::start_as(network, FIRST, |server| server.max_connection_age(secs(age)))
+/// A proxy that tells each connection, after 20 seconds, that it takes no more calls on it, as nginx does to one that is
+/// an hour old. The streams that are open go on.
+fn retiring_connections(network: &Network) -> FakeProxy {
+    FakeProxy::start_as(network, FIRST, |server| server.max_connection_age(secs(20)))
 }
 
 // Behind a reverse proxy, a call names its agent, so it can go on any connection
 #[tokio::test(start_paused = true)]
 async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
     let network = Network::new();
-    let proxy = retiring_connections(&network, 100);
+    let proxy = retiring_connections(&network);
     proxy.state().filter_off = true;
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
-    elapse(secs(1000)).await;
+    elapse(secs(200)).await;
     assert_eq!((proxy.times_of("registerAgent"), agent.log.count("WARN")), (at(&[0]), 0), "{}", agent.log.text());
-    // The first call after each of the 9 is lost, which is how the channel learns of it
-    assert_eq!((proxy.times_of("sendHeartBeat").len(), network.dials()), (200 - 9, 1 + 9));
+    // The first call after each of the 8 is lost, which is how the channel learns of it
+    assert_eq!((proxy.times_of("sendHeartBeat").len(), network.dials()), (40 - 8, 1 + 8));
     proxy.scrape(scrape(1, "metrics"));
     until(|| proxy.state().responses.len() == 1).await;
 }
@@ -332,10 +341,10 @@ async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
 #[tokio::test(start_paused = true)]
 async fn an_agent_whose_only_connection_is_retired_connects_again() {
     let network = Network::new();
-    let proxy = retiring_connections(&network, 100);
+    let proxy = retiring_connections(&network);
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
-    elapse(secs(99)).await;
-    // At 99, 103, 107, and so on, so that no heartbeat is due, and only the path's calls can tell
+    elapse(secs(19)).await;
+    // At 19, 23, 27, and so on, so that no heartbeat is due, and only the path's calls can tell
     for id in 0..6 {
         proxy.scrape(scrape(id, "metrics"));
         until(|| proxy.state().responses.len() == id as usize + 1).await;
@@ -345,10 +354,10 @@ async fn an_agent_whose_only_connection_is_retired_connects_again() {
         }
         elapse(secs(4)).await;
     }
-    assert_eq!((proxy.times_of("registerAgent"), network.dials()), (at(&[0, 117]), 2), "{}", agent.log.text());
+    assert_eq!((proxy.times_of("registerAgent"), network.dials()), (at(&[0, 37]), 2), "{}", agent.log.text());
     agent.assert_connected_to(FIRST);
     // An idle one's heartbeats tell
-    elapse(secs(110)).await;
+    elapse(secs(30)).await;
     assert_eq!((proxy.times_of("registerAgent").len(), network.dials()), (3, 3), "{}", agent.log.text());
 }
 
@@ -356,17 +365,49 @@ async fn an_agent_whose_only_connection_is_retired_connects_again() {
 #[tokio::test(start_paused = true)]
 async fn a_connection_retired_as_the_agent_registers_says_so() {
     let network = Network::new();
-    let proxy = retiring_connections(&network, 20);
+    let proxy = retiring_connections(&network);
     proxy.hold_answers_to_paths(true);
     let agent = network.run(serving_metrics().path(Path::new("more_metrics", up)).proxy(FIRST)).await;
     elapse(secs(25)).await;
     proxy.hold_answers_to_paths(false);
     elapse(Duration::ZERO).await;
-    let said = "the connection to the proxy takes no more calls";
+    let said = r#"error="the connection takes no more calls""#;
     assert_eq!((agent.log.count("WARN"), agent.log.count(said)), (1, 1), "{}", agent.log.text());
     assert_eq!(proxy.times_of("registerAgent"), at(&[0, 25]));
     assert_eq!((proxy.times_of("registerPath"), network.dials()), (at(&[0, 25, 25]), 2));
     agent.assert_connected_to(FIRST);
+}
+
+/// Gives an agent one connection.
+struct One(Mutex<Option<DuplexStream>>);
+
+impl Dial for One {
+    fn dial(&self, _: &Address) -> Dialing {
+        let connection = self.0.lock().unwrap().take().expect("the agent dialed again");
+        Box::pin(ready(Ok(Box::new(connection) as Box<dyn Io>)))
+    }
+}
+
+// The channel finds out that its connection is gone only once the call is on its way
+#[tokio::test(start_paused = true)]
+async fn a_call_that_meets_the_end_of_its_connection_says_so() {
+    let network = Network::new();
+    let _proxy = FakeProxy::start(&network, FIRST);
+    let (agents, mut between) = duplex(64 * 1024);
+    let agent = serving_metrics().proxy(FIRST).build().unwrap().dialing(One(Mutex::new(Some(agents))));
+    let mut proxys = network.dial(&Address::parse(FIRST, 1).unwrap()).await.unwrap();
+    let mut known = Known::of(1, 1);
+    let opened = tokio::select! {
+        opened = Connection::open(&agent, 0, &mut known) => opened,
+        ended = copy_bidirectional(&mut between, &mut proxys) => panic!("the connection ended: {ended:?}"),
+    };
+    let Ok((connection, _)) = opened else { panic!("the agent didn't connect") };
+    let mut client = connection.client.clone();
+    let mut call = pin!(answer_to("registerPath", client.register_path(RegisterPathRequest::default())));
+    assert!(call.as_mut().now_or_never().is_none());
+    drop(between);
+    let ended = call.await.map_or_else(|ended| ended.reason.to_string(), |_| "answered".to_owned());
+    assert_eq!(ended, "the connection takes no more calls");
 }
 
 /// An agent whose results wait for a proxy that doesn't read them.
@@ -589,6 +630,19 @@ async fn another_failure_is_a_warning_at_once() {
     elapse(secs(3)).await;
     let log = agent.stop().await;
     for said in ["not welcome", "the proxy refused every path", "NOT_AUTHORIZED", "INVALID_PATH"] {
+        assert_eq!(log.count(said), 1, "{said}: {}", log.text());
+    }
+}
+
+// The proxy stops answering the agent's heartbeats, and then no longer knows it
+#[tokio::test(start_paused = true)]
+async fn a_call_that_fails_in_another_way_is_a_warning_at_once() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().beat = Box::new(|count| if count <= 3 { Beat::Fails } else { Beat::Unknown });
+    let agent = network.run(settings).await;
+    elapse(secs(60)).await;
+    let log = agent.stop().await;
+    for said in ["3 heartbeats in a row failed", "the proxy no longer knows the agent"] {
         assert_eq!(log.count(said), 1, "{said}: {}", log.text());
     }
 }

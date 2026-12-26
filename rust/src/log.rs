@@ -1,18 +1,26 @@
 //! What goes in the agent's log.
 
-use std::{error::Error, iter::successors};
+use std::{error::Error, fmt, iter::successors};
 
 /// The most of a text from the proxy that goes in a log line.
 const MAX_SHOWN: usize = 256;
 
-/// `text`, which came from the proxy, cut to what a log line needs. It's logged as a `Debug` value, which escapes it, so
-/// it can't forge a line.
-pub(crate) fn shown(text: &str) -> String {
+/// `text`, which came from the proxy, cut to what a log line needs.
+pub(crate) fn shown(text: &str) -> Shown {
     if text.len() <= MAX_SHOWN {
-        return text.to_owned();
+        return Shown(text.to_owned());
     }
     let end = (0..=MAX_SHOWN).rev().find(|end| text.is_char_boundary(*end)).unwrap_or_default();
-    format!("{}...", &text[..end])
+    Shown(format!("{}...", &text[..end]))
+}
+
+/// Text that can be logged only as a `Debug` value, which escapes it, so it can't forge a line.
+pub(crate) struct Shown(String);
+
+impl fmt::Debug for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 /// What went wrong, with its causes, which an error's own text leaves out.

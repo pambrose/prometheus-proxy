@@ -762,7 +762,6 @@ dependencies = [
  "futures-util",
  "gethostname",
  "getrandom 0.3.4",
- "http",
  "hyper-util",
  "percent-encoding",
  "prometheus-client",
@@ -772,7 +771,7 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "tonic-prost",
- "tower-service",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]

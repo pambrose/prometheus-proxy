@@ -21,7 +21,7 @@ use crate::{
     Agent,
     dial::on_own_thread,
     log::{describe, shown},
-    pb::ScrapeRequest,
+    pb::{ScrapeRequest, duration_of},
     result::ScrapeResult,
 };
 
@@ -182,8 +182,7 @@ impl ServedPath {
         arrived: Instant,
         longest: Duration,
     ) -> Result<ScrapeResult, Failure> {
-        let asked = u64::try_from(request.scrape_timeout_millis).ok().filter(|millis| *millis > 0);
-        let limit = asked.map_or(longest, |millis| longest.min(Duration::from_millis(millis)));
+        let limit = duration_of(request.scrape_timeout_millis).map_or(longest, |asked| asked.min(longest));
         let too_long = || Failure::new(408, format!("the scrape took longer than {limit:?}"));
         let deadline = arrived + limit;
         if Instant::now() >= deadline {

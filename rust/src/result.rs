@@ -90,16 +90,15 @@ impl ScrapeResult {
         let mut parts = vec![ChunkOneOf::Header(header)];
         let mut checksum = Crc::new();
         let mut count = 0;
-        for start in (0..zipped.len()).step_by(CHUNK_SIZE) {
-            let chunk = zipped.slice(start..zipped.len().min(start + CHUNK_SIZE));
-            checksum.update(&chunk);
+        for chunk in zipped.chunks(CHUNK_SIZE) {
+            checksum.update(chunk);
             count += 1;
             parts.push(ChunkOneOf::Chunk(ChunkData {
                 chunk_scrape_id: scrape_id,
                 chunk_count: count,
-                chunk_byte_count: size(&chunk),
+                chunk_byte_count: size(chunk),
                 chunk_checksum: checksum.sum().into(),
-                chunk_bytes: chunk,
+                chunk_bytes: zipped.slice_ref(chunk),
             }));
         }
         parts.push(ChunkOneOf::Summary(SummaryData {
@@ -113,7 +112,7 @@ impl ScrapeResult {
 }
 
 /// The size of a body, or of a part of one, as a message counts it.
-fn size(bytes: &Bytes) -> i32 {
+fn size(bytes: &[u8]) -> i32 {
     bytes.len().try_into().expect("a body is at most 10 MiB")
 }
 

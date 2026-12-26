@@ -2,22 +2,18 @@ use std::time::Duration;
 
 use base64::prelude::*;
 
-use super::{log::Log, tls::CA, *};
+use super::{log::Log, proxy::up, tls::CA, *};
 use crate::{
     Tls,
     config::{Builder, labels_json, path_problem},
 };
 
-fn no_metrics(_: &Scrape) -> Result<Metrics, SourceError> {
-    Ok(Metrics::text(""))
-}
-
 fn valid() -> Builder {
-    Agent::builder().name("orders").proxy("proxy.example.com").path(Path::new("orders_metrics", no_metrics))
+    Agent::builder().name("orders").proxy("proxy.example.com").path(Path::new("orders_metrics", up))
 }
 
 fn with_proxy(proxy: &str) -> Builder {
-    Agent::builder().path(Path::new("orders_metrics", no_metrics)).proxy(proxy)
+    Agent::builder().path(Path::new("orders_metrics", up)).proxy(proxy)
 }
 
 fn problem_of(builder: Builder) -> String {
@@ -46,9 +42,9 @@ fn endpoints_are_taken_as_the_jvm_agent_does() {
 
 #[test]
 fn a_setting_that_cannot_work_is_refused() {
-    let path = |name: &str| Agent::builder().proxy("host").path(Path::new(name, no_metrics));
+    let path = |name: &str| Agent::builder().proxy("host").path(Path::new(name, up));
     for (name, builder, want) in [
-        ("no proxy", Agent::builder().path(Path::new("m", no_metrics)), "no proxy"),
+        ("no proxy", Agent::builder().path(Path::new("m", up)), "no proxy"),
         ("blank proxy", with_proxy(" "), "no host"),
         ("port not a number", with_proxy("host:http"), "port that isn't"),
         ("port out of range", with_proxy("host:65536"), "port that isn't"),
@@ -62,13 +58,9 @@ fn a_setting_that_cannot_work_is_refused() {
         ("not an address", with_proxy("a:b:c"), r#""a:b:c""#),
         ("second proxy", with_proxy("host").proxy("host:"), r#""host:""#),
         ("no path", Agent::builder().proxy("host"), "no path"),
-        (
-            "path given twice",
-            valid().path(Path::new("/orders_metrics", no_metrics)),
-            r#""orders_metrics" is given twice"#,
-        ),
+        ("path given twice", valid().path(Path::new("/orders_metrics", up)), r#""orders_metrics" is given twice"#),
         ("path of two segments", path("a/b"), "one segment"),
-        ("label name", valid().path(Path::new("m", no_metrics).label("a-b", "c")), r#"label name "a-b""#),
+        ("label name", valid().path(Path::new("m", up).label("a-b", "c")), r#"label name "a-b""#),
         ("token with a line", valid().token("secret\n1"), "token"),
         ("no timeout", valid().scrape_timeout(Duration::ZERO), "scrape_timeout"),
         ("no scrapes", valid().max_concurrent_scrapes(0), "max_concurrent_scrapes"),
@@ -84,8 +76,7 @@ fn a_setting_that_cannot_work_is_refused() {
 
 #[test]
 fn every_problem_is_reported_at_once() {
-    let problem =
-        problem_of(Agent::builder().path(Path::new("a/b", no_metrics).label("1", "")).max_concurrent_scrapes(0));
+    let problem = problem_of(Agent::builder().path(Path::new("a/b", up).label("1", "")).max_concurrent_scrapes(0));
     for want in ["no proxy", "one segment", "label name", "max_concurrent_scrapes"] {
         assert!(problem.contains(want), "got {problem:?}, want it to name {want:?}");
     }
@@ -190,7 +181,7 @@ fn settings_from_the_environment() {
         let tls = builder.tls.as_ref().unwrap();
         assert_eq!(tls.name(), Some("prometheus-proxy"), "{form}");
         assert_eq!(tls.trusted(), [CA.as_bytes()], "{form}: it doesn't trust the certificate, and that one alone");
-        builder.path(Path::new("m", no_metrics)).build().unwrap_or_else(|error| panic!("{form}: {error}"));
+        builder.path(Path::new("m", up)).build().unwrap_or_else(|error| panic!("{form}: {error}"));
 
         let named = from_vars(&[vars[2], ("PROMETHEUS_PROXY_AUTHORITY", " proxy.example.com ")]).unwrap();
         assert_eq!(named.tls.unwrap().name(), Some("proxy.example.com"), "{form}");

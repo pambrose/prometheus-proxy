@@ -6,7 +6,6 @@ default-members = ["."]
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-repository = "https://github.com/pambrose/prometheus-proxy"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -17,13 +16,13 @@ version = "0.1.0"
 description = "Serves a Rust program's metrics through a Prometheus Proxy, so Prometheus can scrape a program it can't reach"
 documentation = "https://docs.rs/prometheus-proxy-agent"
 homepage = "https://prometheus-proxy.com"
+repository = "https://github.com/pambrose/prometheus-proxy"
 readme = "README.md"
 keywords = ["prometheus", "metrics", "monitoring", "proxy", "firewall"]
 categories = ["development-tools::profiling", "network-programming"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
 # What the published crate holds, which leaves out the internal members, and the tests, which read the repository's files
 include = ["/src/**/*.rs", "!/src/tests/**", "/Cargo.toml", "/LICENSE", "/README.md"]
 
@@ -46,7 +45,6 @@ form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 gethostname = "1"
 getrandom = "0.3"
-http = "1"
 hyper-util = { version = "0.1.20", features = ["client-legacy", "tokio"] }
 percent-encoding = "2"
 prometheus-client = { version = "0.26", features = ["prometheus_protobuf", "protobuf-protox"], optional = true }
@@ -56,7 +54,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "
 tokio-stream = { version = "0.1", default-features = false }
 tonic = { version = "0.14.11", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-ring"] }
 tonic-prost = "0.14.11"
-tower-service = "0.3"
+tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 
 [dev-dependencies]

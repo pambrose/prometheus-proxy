@@ -221,9 +221,10 @@ impl<'a> Paths<'a> {
             self.standings[index] = Standing::Waiting(Wait::default());
         }
         let Some(wait) = self.wait_of(index) else { return }; // The proxy has refused it for good
-        let holder = [notice.held_by_agent_name, notice.held_by_agent_id].into_iter().find(|name| !name.is_empty());
+        let PathNotice { held_by_agent_name: name, held_by_agent_id: id, .. } = notice;
+        let holder = if name.is_empty() { id } else { name };
         wait.is_noticed = true;
-        wait.is_free = holder.is_none();
+        wait.is_free = holder.is_empty();
         // One being asked for, which has no time due, is scheduled once it's answered
         let is_due = was_served || (wait.is_free && wait.due.is_some());
         self.lose(index, holder);
@@ -232,11 +233,11 @@ impl<'a> Paths<'a> {
         }
     }
 
-    /// Notes that a path is lost to `holder`, or is lost and free.
-    fn lose(&mut self, index: usize, holder: Option<String>) {
+    /// Notes that a path is lost to `holder`, or is lost and free if that's `""`.
+    fn lose(&mut self, index: usize, holder: String) {
         let agent = self.connection.agent;
         let path = &agent.paths[index].name;
-        let loss = Loss { is_lost: true, holder: holder.unwrap_or_default() };
+        let loss = Loss { is_lost: true, holder };
         if loss.holder.is_empty() {
             info!(path, "No agent serves a path the agent was waiting for; asking for it");
         } else if loss.holder != self.known.losses[index].holder {

@@ -247,7 +247,7 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   no `protoc`. A change to `proxy_service.proto` needs `make rust-proto`, or `make rust-check` fails; one to its comments
   alone doesn't, as the generator leaves them out.
 - Each attempt is a new tonic `Channel`, which dials again by itself once its connection drops, or takes no more calls, as
-  nginx has one an hour old do. Its connector (`Dialer`) lets it only for a proxy whose transport filter is off: with it
+  nginx has one an hour old do. Its connector (`dialer`) lets it only for a proxy whose transport filter is off: with it
   on, the agent's ID belongs to one connection, so being refused another ends the agent's (`Redials::refused`).
 - A connection is one future, `Connection::serve`, a `select!` over its streams, scrapes, paths, and heartbeats, so
   dropping it leaves nothing of the agent running but a source that hasn't returned. Don't `tokio::spawn` any of them.
@@ -255,9 +255,8 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   tokio waits for those tasks as its runtime shuts down, so one that hangs would keep the program from exiting.
 - The HTTP proxy's `CONNECT` is the agent's own (`dial.rs`), since hyper-util's tunnel drops what comes right behind the
   answer, as a plaintext proxy's first frame does.
-- What the proxy or another agent said goes in a log line as a `?` value, through `shown`, which cuts it. `tracing`
-  escapes only a value logged so, and one logged with `%`, or in the message, could forge a line.
-- `rust-toolchain.toml` names the oldest Rust the crate supports, which is `rust-version` in `Cargo.toml` too.
+- What the proxy or another agent said goes in a log line through `shown`, which cuts it, and can be logged only with
+  `?`, which escapes it. As it came, in the message or with `%`, it could forge a line.
 
 `make rust-check` runs its checks and tests, with the feature and without, on tokio's paused clock where no source's
 thread runs, and `make rust-conformance` runs `AgentConformanceTest` with it; CI's `rust` job runs both, and a release
@@ -287,13 +286,13 @@ rebase `develop` into it, which would leave the two histories apart. The `Base B
 into `master` from any branch but a `hotfix/` one, and `master`'s branch protection requires it. Both branches'
 protection requires the CI checks, strictly, so a pull request goes behind when its base moves.
 
-The repository owner's own pull requests into `develop` skip `ci.yml`'s `build`, `tla`, `go`, `rust`, and `consumer-check` and
-`container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the quick checks. Their
-two `image-scan` checks pass within seconds **without scanning anything**: those of a skipped matrix job would never
-report, so its steps are skipped instead. Everyone else's, Dependabot's included, and any into `master` run them all, as
-does each push to `develop`. So watch `develop`'s run after a merge: a failure there, such as one only Linux shows, or
-an image with a fixable HIGH or CRITICAL vulnerability, stops the next release until it's fixed. `make pre-merge` runs
-the skipped jobs locally, all but the scan, when the maintainer wants them before a merge, and
+The repository owner's own pull requests into `develop` skip `ci.yml`'s `build`, `tla`, `go`, `rust`, and
+`consumer-check` and `container-tests.yml`'s two jobs, which the protection takes for passed, so they wait only for the
+quick checks. Their two `image-scan` checks pass within seconds **without scanning anything**: those of a skipped matrix
+job would never report, so its steps are skipped instead. Everyone else's, Dependabot's included, and any into `master`
+run them all, as does each push to `develop`. So watch `develop`'s run after a merge: a failure there, such as one only
+Linux shows, or an image with a fixable HIGH or CRITICAL vulnerability, stops the next release until it's fixed.
+`make pre-merge` runs the skipped jobs locally, all but the scan, when the maintainer wants them before a merge, and
 `gh workflow run ci.yml --ref <branch>` runs `ci.yml`'s on GitHub, as `security.yml` in its place does the scan.
 `CiHygieneTest` pins which jobs skip, and that `make pre-merge` runs each.
 
