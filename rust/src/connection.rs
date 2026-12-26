@@ -65,7 +65,7 @@ const ID_HEADER: &str = "agent-id";
 const DETAILS_HEADER: &str = "grpc-status-details-bin";
 
 type Answer = http::Response<Body>;
-pub(crate) type Client = ProxyServiceClient<InterceptedService<MapResponse<Channel, fn(Answer) -> Answer>, WithToken>>;
+type Client = ProxyServiceClient<InterceptedService<MapResponse<Channel, fn(Answer) -> Answer>, WithToken>>;
 
 /// `answer` without its error's details. The agent has no use for them, and tonic panics on any that aren't base64.
 fn without_details(mut answer: Answer) -> Answer {
@@ -116,23 +116,22 @@ pub(crate) enum Reason {
 impl Reason {
     /// What tells one failure from another: of what the proxy says, only its code, since its words can differ each time.
     pub(crate) fn kind(&self) -> String {
-        let kind = match self {
-            Self::Connecting(error) => return format!("connecting {}", last_cause(error)),
+        match self {
+            Self::Connecting(error) => last_cause(error),
             Self::Failed(status) => {
                 let cause = error::Error::source(status).map(last_cause).unwrap_or_default();
-                return format!("failed {:?} {cause}", status.code());
+                format!("{:?} {cause}", status.code())
             }
-            Self::HeartbeatsFailed(last) => return last.kind(),
-            Self::ClosedAtOnce => "closed at once",
-            Self::Unanswered(_) => "unanswered",
-            Self::StreamEnded => "stream ended",
-            Self::AgentRefused(_) => "agent refused",
-            Self::BadId(_) => "bad ID",
-            Self::AgentUnknown(_) => "agent unknown",
-            Self::TakesNoCalls => "takes no calls",
-            Self::NothingToServe => "nothing to serve",
-        };
-        kind.to_owned()
+            Self::HeartbeatsFailed(last) => last.kind(),
+            Self::AgentRefused(_) => "refused".to_owned(),
+            Self::AgentUnknown(_) => "unknown".to_owned(),
+            Self::ClosedAtOnce
+            | Self::Unanswered(_)
+            | Self::StreamEnded
+            | Self::BadId(_)
+            | Self::TakesNoCalls
+            | Self::NothingToServe => self.to_string(),
+        }
     }
 }
 
@@ -262,7 +261,8 @@ pub(crate) struct Connection<'a> {
     pub(crate) agent: &'a Agent,
     /// The index of the proxy it's to.
     pub(crate) proxy: usize,
-    pub(crate) client: Client,
+    /// What [`call`](Self::call) makes each call with.
+    client: Client,
     redials: Arc<Redials>,
     /// The ID the proxy gave the agent, for this connection.
     pub(crate) agent_id: String,
@@ -308,10 +308,7 @@ impl<'a> Connection<'a> {
             stream_keepalives: true,
             dashboard_relay: false,
         };
-        let call = self.call(|mut client| {
-            let request = request.clone();
-            async move { client.register_agent(request).await }
-        });
+        let call = self.call(request, |mut client, request| async move { client.register_agent(request).await });
         let answer = answer_to(step, call).await?.into_inner();
         if !answer.valid {
             return Err(Ended { step, reason: Reason::AgentRefused(answer.reason) });
@@ -322,13 +319,14 @@ impl<'a> Connection<'a> {
 
     /// Makes a call, and makes it again if its connection had stopped taking calls: nginx, for one, has a connection take
     /// 1,000, and then no more. It goes out over another connection, or if the agent may not have one, that ends this.
-    pub(crate) async fn call<T, F: Future<Output = Result<Response<T>, Status>>>(
+    pub(crate) async fn call<R: Clone, T, F: Future<Output = Result<Response<T>, Status>>>(
         &self,
-        call: impl Fn(Client) -> F,
+        request: R,
+        call: impl Fn(Client, R) -> F,
     ) -> Result<Response<T>, Status> {
         let mut resends = 0;
         loop {
-            match call(self.client.clone()).await {
+            match call(self.client.clone(), request.clone()).await {
                 Err(status) if resends < MAX_RESENDS && was_not_taken(&status) => resends += 1,
                 answer => return answer,
             }
@@ -358,9 +356,9 @@ impl<'a> Connection<'a> {
 
     /// Runs the scrapes the proxy asks for, a few at once.
     async fn answer_scrapes(&self, results: Results) -> Result<Infallible, Ended> {
-        let requests =
-            messages_of(self.call(|mut client| async move { client.read_requests_from_proxy(self.info()).await }));
-        let mut requests = pin!(requests.try_filter(|request| ready(!request.keepalive)));
+        let call =
+            self.call(self.info(), |mut client, agent| async move { client.read_requests_from_proxy(agent).await });
+        let mut requests = pin!(messages_of(call).try_filter(|request| ready(!request.keepalive)));
         let mut waiting = VecDeque::new();
         let mut running = FuturesUnordered::new();
         loop {
@@ -391,8 +389,8 @@ impl<'a> Connection<'a> {
     /// Streams the messages of each of `results`, one result's after another's, never mixed.
     async fn write<T: ResultMessage>(&self, results: mpsc::Receiver<Vec<T>>) -> Result<Infallible, Ended> {
         // Only one call at a time has it
-        let results = &tokio::sync::Mutex::new(results);
-        let call = self.call(|client| async move {
+        let results = tokio::sync::Mutex::new(results);
+        let call = self.call(&results, |client, results| async move {
             // One at a time, so a message waits here, and not in memory, for a proxy that is slow to read
             let (messages, outgoing) = mpsc::channel(1);
             let mut results = results.lock().await;
@@ -448,10 +446,7 @@ impl<'a> Connection<'a> {
 
     async fn send_heartbeat(&self) -> Result<(), Reason> {
         let request = HeartBeatRequest { agent_id: self.agent_id.clone() };
-        let call = self.call(|mut client| {
-            let request = request.clone();
-            async move { client.send_heart_beat(request).await }
-        });
+        let call = self.call(request, |mut client, request| async move { client.send_heart_beat(request).await });
         let answer = within(HEARTBEAT_INTERVAL, call, Reason::from).await?.into_inner();
         if answer.valid { Ok(()) } else { Err(Reason::AgentUnknown(answer.reason)) }
     }
@@ -492,17 +487,15 @@ async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<C
 /// refuses the other, which is how the agent finds out.
 async fn agent_id(mut client: Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
     let is_filter_off = &mut known.filter_off[proxy];
-    let mut answer = ask_for_id(&mut client, *is_filter_off).await;
-    if let Err(ended @ Ended { reason: Reason::TakesNoCalls, .. }) = &mut answer {
-        // Its first
-        ended.reason = Reason::ClosedAtOnce;
-    }
-    if matches!(&answer, Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition)
-    {
-        *is_filter_off = !*is_filter_off;
-        answer = ask_for_id(&mut client, *is_filter_off).await;
-    }
-    let id = answer?;
+    let id = match ask_for_id(&mut client, *is_filter_off).await {
+        // The connection's first call
+        Err(Ended { step, reason: Reason::TakesNoCalls }) => Err(Ended { step, reason: Reason::ClosedAtOnce }),
+        Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition => {
+            *is_filter_off = !*is_filter_off;
+            ask_for_id(&mut client, *is_filter_off).await
+        }
+        answer => answer,
+    }?;
     match agent_id_problem(&id) {
         Some(problem) => Err(Ended { step: "connectAgent", reason: Reason::BadId(problem) }),
         None => Ok(id),

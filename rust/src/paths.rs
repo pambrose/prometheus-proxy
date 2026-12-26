@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, convert::Infallible, future::pending, pin::pin, time::Duration};
 
-use futures_util::{StreamExt, stream::FuturesUnordered};
+use futures_util::{StreamExt, TryStreamExt, stream::FuturesUnordered};
 use tokio::time::{Instant, sleep_until};
 use tonic::Code;
 use tracing::{debug, info, warn};
@@ -100,10 +100,17 @@ impl<'a> Paths<'a> {
     /// connection ends.
     pub(crate) async fn serve(mut self) -> Result<Infallible, Ended> {
         let connection = self.connection;
-        let call =
-            connection.call(|mut client| async move { client.read_path_notices_from_proxy(connection.info()).await });
-        let mut notices = pin!(messages_of(call));
-        let mut has_notices = true;
+        let call = connection.call(connection.info(), |mut client, agent| async move {
+            client.read_path_notices_from_proxy(agent).await
+        });
+        let mut notices = pin!(messages_of(call).or_else(|status| async move {
+            match status.code() {
+                // The proxy is older than the notices, or something before it doesn't know the call, and the agent works
+                // without them
+                Code::Unimplemented => pending().await,
+                _ => Err(status),
+            }
+        }));
         let mut asking = FuturesUnordered::new();
         loop {
             while asking.len() < MAX_ASKED_AT_ONCE
@@ -113,14 +120,7 @@ impl<'a> Paths<'a> {
                 asking.push(async move { (index, ask_for(connection, index, is_lost).await) });
             }
             tokio::select! {
-                notice = next_of("readPathNoticesFromProxy", &mut notices), if has_notices => match notice {
-                    // The proxy is older than the notices, or something before it doesn't know the call, and the agent works
-                    // without them
-                    Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::Unimplemented => {
-                        has_notices = false;
-                    }
-                    notice => self.take_notice(notice?),
-                },
+                notice = next_of("readPathNoticesFromProxy", &mut notices) => self.take_notice(notice?),
                 Some((index, answer)) = asking.next() => self.take_answer(index, answer)?,
                 () = self.until_due(), if asking.len() < MAX_ASKED_AT_ONCE => {}
             }
@@ -281,10 +281,7 @@ async fn ask_for(connection: &Connection<'_>, index: usize, is_lost: bool) -> Re
         path_source: "STATIC".to_owned(),
         reclaim: is_lost,
     };
-    let call = connection.call(|mut client| {
-        let request = request.clone();
-        async move { client.register_path(request).await }
-    });
+    let call = connection.call(request, |mut client, request| async move { client.register_path(request).await });
     let answer = answer_to(step, call).await?.into_inner();
     if answer.rejection_cause == i32::from(PathRejectionCause::InvalidAgent) {
         // The proxy has dropped the agent, and answers its every registration so, which says nothing of the path

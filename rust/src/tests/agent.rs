@@ -12,7 +12,7 @@ use std::{
 
 use futures_util::FutureExt;
 use tokio::{
-    io::{AsyncReadExt, DuplexStream, copy_bidirectional, duplex},
+    io::{AsyncReadExt, copy_bidirectional, duplex},
     runtime,
     time::Instant,
 };
@@ -28,16 +28,16 @@ use super::{
     Agent, Metrics, Path, Tls,
     log::Log,
     proxy::{
-        Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, elapse,
-        one_proxy, secs, serving_metrics, until, up,
+        Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, connected,
+        elapse, nginx, one_proxy, run_agent, run_dialing, secs, serving_metrics, until, up,
     },
     result::{body_of, random_bytes, unzipped},
-    tls::CA,
+    tls::{CA, SERVER},
 };
 use crate::{
     agent::Known,
     connection::{Connection, answer_to},
-    dial::{Address, Dial, Dialing, Io},
+    dial::{Address, Dial, Dialing},
     pb::{PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
 };
@@ -384,23 +384,15 @@ async fn a_connection_retired_as_the_agent_registers_says_so() {
     agent.assert_connected_to(FIRST);
 }
 
-/// Gives an agent one connection.
-struct One(Mutex<Option<DuplexStream>>);
-
-impl Dial for One {
-    fn dial(&self, _: &Address) -> Dialing {
-        let connection = self.0.lock().unwrap().take().expect("the agent dialed again");
-        Box::pin(ready(Ok(Box::new(connection) as Box<dyn Io>)))
-    }
-}
-
 // The channel finds out that its connection is gone only once the call is on its way
 #[tokio::test(start_paused = true)]
 async fn a_call_that_meets_the_end_of_its_connection_says_so() {
     let network = Network::new();
     let _proxy = FakeProxy::start(&network, FIRST);
     let (agents, mut between) = duplex(64 * 1024);
-    let agent = serving_metrics().proxy(FIRST).build().unwrap().dialing(One(Mutex::new(Some(agents))));
+    let agents = Mutex::new(Some(agents));
+    let dial = move |_: &Address| connected(agents.lock().unwrap().take().expect("the agent dialed again"));
+    let agent = serving_metrics().proxy(FIRST).build().unwrap().dialing(dial);
     let mut proxys = network.dial(&Address::parse(FIRST, 1).unwrap()).await.unwrap();
     let mut known = Known::of(1, 1);
     let opened = tokio::select! {
@@ -408,8 +400,9 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
         ended = copy_bidirectional(&mut between, &mut proxys) => panic!("the connection ended: {ended:?}"),
     };
     let Ok((connection, _)) = opened else { panic!("the agent didn't connect") };
-    let mut client = connection.client.clone();
-    let mut call = pin!(answer_to("registerPath", client.register_path(RegisterPathRequest::default())));
+    let request = RegisterPathRequest::default();
+    let call = connection.call(request, |mut client, request| async move { client.register_path(request).await });
+    let mut call = pin!(answer_to("registerPath", call));
     assert!(call.as_mut().now_or_never().is_none());
     drop(between);
     let ended = call.await.map_or_else(|ended| ended.reason.to_string(), |_| "answered".to_owned());
@@ -425,8 +418,12 @@ async fn an_agent_connects_wherever_nginx_retires_its_connection() {
         let network = Network::new();
         let proxy = FakeProxy::start(&network, FIRST);
         proxy.state().filter_off = true;
-        network.limit_requests(requests);
-        let agent = network.run(serving_metrics().proxy(FIRST)).await;
+        let dial = move |to: &Address| {
+            let (dialing, (agents, nginxs)) = (network.dial(to), duplex(64 * 1024));
+            tokio::spawn(async move { nginx(nginxs, dialing.await.unwrap(), requests).await });
+            connected(agents)
+        };
+        let agent = run_dialing(dial).await;
         elapse(secs(60)).await;
         assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "{requests}: {}", agent.log.text());
         assert_eq!((proxy.times_of("sendHeartBeat").len(), agent.log.count("WARN")), (12, 0), "{requests}");
@@ -460,55 +457,38 @@ async fn an_agent_outlives_an_error_it_cannot_read() {
     assert_eq!(agent.stop().await.count("going away"), 2);
 }
 
-/// Connects once, and after that to something that takes a connection and never says a word on it.
-struct OnceThenSilence {
-    network: Network,
-    silent: Arc<Mutex<Option<DuplexStream>>>,
-}
-
-impl Dial for OnceThenSilence {
-    fn dial(&self, to: &Address) -> Dialing {
-        if self.network.dials() == 0 {
-            return self.network.dial(to);
-        }
-        let (ours, theirs) = duplex(64 * 1024);
-        *self.silent.lock().unwrap() = Some(theirs);
-        Box::pin(ready(Ok(Box::new(ours) as Box<dyn Io>)))
-    }
-}
-
 // The channel dials by itself, so it would hold on to the connection, even once the agent has stopped
 #[tokio::test(start_paused = true)]
 async fn a_connection_that_nothing_answers_on_is_given_up() {
     let network = Network::new();
-    let certificate = Identity::from_pem(
-        include_str!("../../../testing/certs/server1.pem"),
-        include_str!("../../../testing/certs/server1.key"),
-    );
-    let tls = ServerTlsConfig::new().identity(certificate);
+    let tls = ServerTlsConfig::new().identity(Identity::from_pem(SERVER.0, SERVER.1));
     let proxy =
         FakeProxy::start_as(&network, FIRST, |server| server.max_connection_age(secs(20)).tls_config(tls).unwrap());
     proxy.state().filter_off = true;
     let trusted = Tls::new().ca_certificate(CA).server_name("foo.test.google.fr");
-    let silent = Arc::default();
-    let dial = OnceThenSilence { network, silent: Arc::clone(&silent) };
+    let (silent, dialed) = mpsc::channel();
+    // Connects once, and after that to something that takes a connection and never says a word on it
+    let dial = move |to: &Address| {
+        if network.dials() == 0 {
+            return network.dial(to);
+        }
+        let (ours, theirs) = duplex(64 * 1024);
+        silent.send(theirs).unwrap();
+        connected(ours)
+    };
     let agent = serving_metrics().proxy(FIRST).tls(trusted).build().unwrap().dialing(dial);
     // The heartbeats at 25 and 30 seconds are the first the old connection doesn't take
     agent.run(tokio::time::sleep(secs(32))).await;
-    let mut other_end = silent.lock().unwrap().take().expect("the agent didn't dial again");
+    let mut other_end = dialed.try_recv().expect("the agent didn't dial again");
     let mut sent = Vec::new();
     assert!(other_end.read_to_end(&mut sent).now_or_never().is_none(), "the dial has ended already");
     elapse(secs(31)).await;
     assert!(other_end.read_to_end(&mut sent).now_or_never().is_some(), "the connection is still open");
 }
 
-/// Fails every dial with an error whose text `say` gives.
-struct Failing<F>(F);
-
-impl<F: Fn() -> String + Send + Sync> Dial for Failing<F> {
-    fn dial(&self, _: &Address) -> Dialing {
-        Box::pin(ready(Err(self.0().into())))
-    }
+/// A dial that fails with an error whose text is `said`.
+fn failed(said: String) -> Dialing {
+    Box::pin(ready(Err(said.into())))
 }
 
 // Such as an HTTP proxy that asks for a login, and then doesn't tunnel to the port
@@ -516,41 +496,31 @@ impl<F: Fn() -> String + Send + Sync> Dial for Failing<F> {
 async fn another_reason_it_cannot_connect_is_a_warning_at_once() {
     let said = Arc::new(Mutex::new("it answered 407"));
     let saying = said.clone();
-    let dial = Failing(move || saying.lock().unwrap().to_string());
-    let log = Log::capture();
-    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(dial).run(pending::<()>()));
+    let agent = run_dialing(move |_| failed(saying.lock().unwrap().to_string())).await;
     elapse(secs(60)).await;
     *said.lock().unwrap() = "it answered 403";
     elapse(secs(60)).await;
-    assert_eq!([407, 403].map(|code| log.count(&format!("it answered {code}"))), [1, 1], "{}", log.text());
+    let counts = [407, 403].map(|code| agent.log.count(&format!("it answered {code}")));
+    assert_eq!(counts, [1, 1], "{}", agent.log.text());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_reason_that_is_never_the_same_does_not_flood_the_log() {
     let count = AtomicUsize::new(0);
-    let dial = Failing(move || format!("it answered {}", count.fetch_add(1, SeqCst)));
-    let log = Log::capture();
-    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(dial).run(pending::<()>()));
+    let agent = run_dialing(move |_| failed(format!("it answered {}", count.fetch_add(1, SeqCst)))).await;
     elapse(secs(9 * 60)).await;
-    assert_eq!(log.count("WARN"), 5);
+    assert_eq!(agent.log.count("WARN"), 5);
 }
 
-/// Takes a connection, and closes it at once, as a port forwarder with nothing behind it does.
-struct HangsUp;
-
-impl Dial for HangsUp {
-    fn dial(&self, _: &Address) -> Dialing {
-        let (ours, mut theirs) = duplex(64 * 1024);
-        tokio::spawn(async move { theirs.read(&mut [0; 24]).await });
-        Box::pin(ready(Ok(Box::new(ours) as Box<dyn Io>)))
-    }
-}
-
+// As a port forwarder with nothing behind it closes one
 #[tokio::test(start_paused = true)]
 async fn a_connection_closed_at_once_says_so() {
-    let log = Log::capture();
-    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(HangsUp).run(pending::<()>()));
-    elapse(secs(1)).await;
+    let agent = run_dialing(|_| {
+        let (ours, mut theirs) = duplex(64 * 1024);
+        tokio::spawn(async move { theirs.read(&mut [0; 24]).await });
+        connected(ours)
+    });
+    let log = agent.await.log;
     assert_eq!(log.count("the connection was closed as soon as it was made"), 1, "{}", log.text());
 }
 
@@ -567,7 +537,7 @@ async fn waiting_to_send() -> (Network, FakeProxy, Running) {
         .unwrap()
         .dialing(network.clone());
     let source = agent.paths[0].source.clone();
-    let agent = network.run_agent(agent, Log::capture()).await;
+    let agent = run_agent(agent, Log::capture()).await;
     // The first's result waits for the proxy to read, and the second's for the first's
     let idle = Arc::strong_count(&source);
     [1, 2].map(|id| proxy.scrape(scrape(id, "metrics")));
@@ -675,13 +645,9 @@ async fn a_registration_that_fails_ends_the_attempt() {
     }
 }
 
-/// A network nothing answers on.
-struct Silence;
-
-impl Dial for Silence {
-    fn dial(&self, _: &Address) -> Dialing {
-        Box::pin(std::future::pending())
-    }
+/// A dial that nothing answers.
+fn unanswered(_: &Address) -> Dialing {
+    Box::pin(pending())
 }
 
 #[tokio::test(start_paused = true)]
@@ -693,14 +659,14 @@ async fn stopping_is_prompt() {
 
     // As it dials
     let started = Instant::now();
-    serving_metrics().proxy(FIRST).build().unwrap().dialing(Silence).run(tokio::time::sleep(secs(1))).await;
+    serving_metrics().proxy(FIRST).build().unwrap().dialing(unanswered).run(tokio::time::sleep(secs(1))).await;
     assert_eq!(started.elapsed(), secs(1));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_dial_nothing_answers_ends_the_attempt() {
     let log = Log::capture();
-    let agent = serving_metrics().proxy(FIRST).proxy(SECOND).build().unwrap().dialing(Silence);
+    let agent = serving_metrics().proxy(FIRST).proxy(SECOND).build().unwrap().dialing(unanswered);
     let status = agent.status();
     tokio::spawn(agent.run(std::future::pending::<()>()));
     elapse(secs(29)).await;

@@ -8,7 +8,7 @@
 
 use std::{
     collections::HashMap,
-    future::pending,
+    future::{pending, ready},
     io,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -19,7 +19,7 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, duplex, split},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, duplex, split},
     sync::{mpsc, oneshot, watch},
     task::{JoinHandle, yield_now},
     time::{Instant, sleep},
@@ -68,8 +68,6 @@ struct NetworkState {
     started: Instant,
     listeners: Mutex<HashMap<String, mpsc::UnboundedSender<io::Result<DuplexStream>>>>,
     dials: AtomicUsize,
-    /// How many requests a connection made from now on takes, or 0 for any number.
-    requests: AtomicUsize,
 }
 
 impl Network {
@@ -78,13 +76,7 @@ impl Network {
             started: Instant::now(),
             listeners: Mutex::default(),
             dials: AtomicUsize::new(0),
-            requests: AtomicUsize::new(0),
         }))
-    }
-
-    /// Has each connection made from now on go through an nginx that takes this many requests on one.
-    pub(super) fn limit_requests(&self, requests: usize) {
-        self.0.requests.store(requests, SeqCst);
     }
 
     /// How many times an agent has dialed.
@@ -103,32 +95,43 @@ impl Network {
     }
 
     pub(super) async fn run_logging(&self, settings: Builder, log: Log) -> Running {
-        self.run_agent(settings.build().unwrap().dialing(self.clone()), log).await
+        run_agent(settings.build().unwrap().dialing(self.clone()), log).await
     }
+}
 
-    pub(super) async fn run_agent(&self, agent: Agent, log: Log) -> Running {
-        let status = agent.status();
-        let (stop, stopped) = oneshot::channel::<()>();
-        let task = tokio::spawn(agent.run(stopped));
-        elapse(Duration::ZERO).await;
-        Running { status, log, stop, task }
+pub(super) async fn run_agent(agent: Agent, log: Log) -> Running {
+    let status = agent.status();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let task = tokio::spawn(agent.run(stopped));
+    elapse(Duration::ZERO).await;
+    Running { status, log, stop, task }
+}
+
+/// A test's stand-in for the network, which gives the agent whatever connection it likes.
+impl<F: Fn(&Address) -> Dialing + Send + Sync> Dial for F {
+    fn dial(&self, to: &Address) -> Dialing {
+        self(to)
     }
+}
+
+/// A dial that has its connection at once.
+pub(super) fn connected(connection: DuplexStream) -> Dialing {
+    Box::pin(ready(Ok(Box::new(connection) as Box<dyn Io>)))
+}
+
+/// Runs an agent of the proxy at [`FIRST`] that dials it with `dial`.
+pub(super) async fn run_dialing(dial: impl Fn(&Address) -> Dialing + Send + Sync + 'static) -> Running {
+    run_agent(serving_metrics().proxy(FIRST).build().unwrap().dialing(dial), Log::capture()).await
 }
 
 impl Dial for Network {
     fn dial(&self, to: &Address) -> Dialing {
         self.0.dials.fetch_add(1, SeqCst);
         let listener = self.0.listeners.lock().unwrap().get(&to.to_string()).cloned();
-        let requests = self.0.requests.load(SeqCst);
         Box::pin(async move {
             let listener = listener.ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionRefused))?;
-            let (mut ours, theirs) = duplex(64 * 1024);
+            let (ours, theirs) = duplex(64 * 1024);
             listener.send(Ok(theirs))?;
-            if requests > 0 {
-                let (agents, nginxs) = duplex(64 * 1024);
-                tokio::spawn(nginx(nginxs, ours, requests));
-                ours = agents;
-            }
             Ok(Box::new(ours) as Box<dyn Io>)
         })
     }
@@ -136,7 +139,7 @@ impl Dial for Network {
 
 /// Carries a connection as nginx does one that has a limit on its requests: as it takes the last of them, it tells the
 /// agent so, with a GOAWAY, and ignores any the agent has sent by the time it hears. Those it took go on.
-async fn nginx(agent: DuplexStream, proxy: DuplexStream, requests: usize) -> io::Result<()> {
+pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usize) -> io::Result<()> {
     const HEADERS: u8 = 1;
     let ((mut from_agent, to_agent), (mut from_proxy, mut to_proxy)) = (split(agent), split(proxy));
     // A frame at a time, as both directions write to it
@@ -175,7 +178,7 @@ async fn nginx(agent: DuplexStream, proxy: DuplexStream, requests: usize) -> io:
 }
 
 /// The next HTTP/2 frame: its type, its stream, and all of it.
-async fn read_frame(from: &mut ReadHalf<DuplexStream>) -> io::Result<(u8, u32, Vec<u8>)> {
+async fn read_frame(from: &mut ReadHalf<impl AsyncRead>) -> io::Result<(u8, u32, Vec<u8>)> {
     let mut frame = vec![0; 9];
     from.read_exact(&mut frame).await?;
     let length = u32::from_be_bytes([0, frame[0], frame[1], frame[2]]);

@@ -30,7 +30,7 @@ pub(crate) fn describe(error: &(dyn Error + 'static)) -> String {
 
 /// `text` with `cause` and its own causes. One the text before it gives isn't given again.
 pub(crate) fn with_causes(mut text: String, cause: Option<&(dyn Error + 'static)>) -> String {
-    for error in successors(cause, |&error| error.source()) {
+    for error in cause.into_iter().flat_map(causes_of) {
         let said = error.to_string();
         if !text.contains(&said) {
             text = format!("{text}: {said}");
@@ -46,7 +46,7 @@ pub(crate) fn causes_of<'a>(error: &'a (dyn Error + 'static)) -> impl Iterator<I
 
 /// The last cause of an error, as text that is the same each time that is what went wrong.
 pub(crate) fn last_cause(error: &(dyn Error + 'static)) -> String {
-    let Some(last) = causes_of(error).last() else { return String::new() };
+    let last = causes_of(error).last().unwrap_or(error);
     // An io::Error doesn't give the error it's made of as its cause
     let tls =
         last.downcast_ref().and_then(io::Error::get_ref).and_then(|made_of| made_of.downcast_ref::<rustls::Error>());

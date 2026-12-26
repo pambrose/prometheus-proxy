@@ -172,7 +172,7 @@ impl fmt::Debug for Tls {
     }
 }
 
-/// Whether `pem` holds certificates, all of which can be trusted: tonic passes over one that can't.
+/// Whether `pem` holds certificates, all of which can be trusted: [`Verifier`] passes over one that can't.
 pub(crate) fn holds_certificates(pem: &[u8]) -> bool {
     let mut roots = RootCertStore::empty();
     let all = CertificateDer::pem_slice_iter(pem).all(|found| found.is_ok_and(|found| roots.add(found).is_ok()));

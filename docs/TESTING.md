@@ -3110,7 +3110,7 @@ nothing of.
 
 - **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection, and what the agent does once one takes no more calls, whichever call finds out, as
-  behind an nginx that takes a few on each (`Network::limit_requests`), or is closed at once, or never answered; an
+  behind an nginx that takes a few on each (`nginx`, in `tests/proxy.rs`), or is closed at once, or never answered; an
   error tonic can't decode; failover, and the pause between attempts; a prompt stop, whatever it's doing, and a source
   that hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken

@@ -1,6 +1,11 @@
 //! The agent's settings, and the checks that find a mistake as the program starts.
 
-use std::{collections::BTreeMap, env, fmt, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    env, fmt,
+    sync::Arc,
+    time::Duration,
+};
 
 use base64::prelude::*;
 use tonic::{
@@ -340,13 +345,14 @@ fn served_paths(paths: Vec<Path>, problems: &mut Vec<String>) -> Vec<ServedPath>
     if paths.is_empty() {
         problems.push("no path to serve".to_owned());
     }
-    let mut served: Vec<ServedPath> = Vec::new();
+    let mut names = HashSet::new();
+    let mut served = Vec::new();
     for Path { name: given, source, labels } in paths {
         let name = given.strip_prefix('/').unwrap_or(&given).to_owned();
         if let Some(problem) = path_problem(&name) {
             problems.push(format!("the path {given:?} {problem}"));
         }
-        if served.iter().any(|other| other.name == name) {
+        if !names.insert(name.clone()) {
             problems.push(format!("the path {name:?} is given twice"));
         }
         for label in labels.keys().filter(|label| !is_label_name(label)) {
