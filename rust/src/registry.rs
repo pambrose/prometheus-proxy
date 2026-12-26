@@ -21,7 +21,9 @@ impl Path {
     /// Each scrape gets the format Prometheus prefers of protobuf, OpenMetrics, and Prometheus's text. A histogram's native
     /// buckets go only in protobuf, which Prometheus asks for in a job with `scrape_native_histograms`: a scrape in text
     /// gets the count and sum of one that has no others. A scrape gets every metric, even one whose query names some with
-    /// `name[]`.
+    /// `name[]`. [Consolidated](crate::Builder::consolidated) agents answer in Prometheus's text alone.
+    ///
+    /// The registry is one of `prometheus-client` 0.26.
     pub fn registry(path: impl Into<String>, registry: impl Into<Arc<Registry>>) -> Self {
         let registry = registry.into();
         Self::new(path, move |scrape| encoded(&registry, scrape))
@@ -31,7 +33,9 @@ impl Path {
 fn encoded(registry: &Registry, scrape: &Scrape) -> Result<Metrics, SourceError> {
     match preferred_format(scrape.accept()) {
         Format::Protobuf => Ok(Metrics::new(PROTOBUF, prometheus_protobuf::encode_to_vec(registry)?)),
-        Format::OpenMetrics => {
+        // The proxy joins the answers of agents that share a path if they're in one format, so this one's can't depend on
+        // whether it has recorded a native histogram yet
+        Format::OpenMetrics if !scrape.is_shared => {
             let mut body = String::new();
             match text::encode(&mut body, registry) {
                 Ok(()) => Ok(Metrics::new(OPEN_METRICS, body)),
@@ -39,7 +43,7 @@ fn encoded(registry: &Registry, scrape: &Scrape) -> Result<Metrics, SourceError>
                 Err(_) => plain_text(registry),
             }
         }
-        Format::Text => plain_text(registry),
+        Format::OpenMetrics | Format::Text => plain_text(registry),
     }
 }
 

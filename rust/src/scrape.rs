@@ -19,6 +19,7 @@ use tracing::warn;
 
 use crate::{
     Agent,
+    config::Settings,
     dial::on_own_thread,
     log::{describe, shown},
     pb::{ScrapeRequest, duration_of},
@@ -46,7 +47,9 @@ pub struct Scrape {
     accept: String,
     query: String,
     authorization: String,
-    timeout: Duration,
+    deadline: Instant,
+    /// Whether other agents may serve the path too.
+    pub(crate) is_shared: bool,
     /// The only strong one, whose end is how the agent knows that the source returned: so a scrape can't be cloned
     over: Arc<AtomicBool>,
 }
@@ -81,9 +84,10 @@ impl Scrape {
         Some(self.authorization.as_str()).filter(|authorization| !authorization.is_empty())
     }
 
-    /// How long the scrape may take.
+    /// How much longer the scrape may take, less each time it's asked. A scrape's time runs while it waits for others too,
+    /// so a source can have less than the whole.
     pub fn timeout(&self) -> Duration {
-        self.timeout
+        self.deadline.saturating_duration_since(Instant::now())
     }
 
     /// Whether the scrape has timed out, or the agent has stopped, so nobody waits for the metrics any more. A source that
@@ -99,7 +103,8 @@ impl fmt::Debug for Scrape {
         f.debug_struct("Scrape")
             .field("accept", &self.accept)
             .field("query", &self.query)
-            .field("timeout", &self.timeout)
+            .field("timeout", &self.timeout())
+            .field("is_shared", &self.is_shared)
             .field("is_over", &self.is_over())
             .finish_non_exhaustive()
     }
@@ -149,7 +154,7 @@ impl Agent {
     /// behind.
     pub(crate) async fn scrape(&self, request: &ScrapeRequest, arrived: Instant) -> ScrapeResult {
         let scraped = match self.paths.iter().find(|path| path.name == request.path) {
-            Some(path) => path.scrape(request, arrived, self.settings.scrape_timeout).await,
+            Some(path) => path.scrape(request, arrived, &self.settings).await,
             None => Err(Failure::new(404, "the agent has no such path")),
         };
         let result = scraped.unwrap_or_else(|Failure { status, reason, cause }| {
@@ -165,7 +170,7 @@ pub(crate) struct ServedPath {
     pub(crate) name: String,
     /// The labels, as JSON.
     pub(crate) labels: String,
-    source: Source,
+    pub(crate) source: Source,
     /// The calls to the source that outlasted their scrapes, each gone once it has returned. While one hasn't, the source
     /// isn't called, or each scrape would leave another behind.
     left_behind: Mutex<Vec<Weak<AtomicBool>>>,
@@ -180,8 +185,9 @@ impl ServedPath {
         &self,
         request: &ScrapeRequest,
         arrived: Instant,
-        longest: Duration,
+        settings: &Settings,
     ) -> Result<ScrapeResult, Failure> {
+        let longest = settings.scrape_timeout;
         let limit = duration_of(request.scrape_timeout_millis).map_or(longest, |asked| asked.min(longest));
         let too_long = || Failure::new(408, format!("the scrape took longer than {limit:?}"));
         let deadline = arrived + limit;
@@ -196,7 +202,8 @@ impl ServedPath {
             accept: if request.protobuf { request.accept.clone() } else { text_only_accept(&request.accept) },
             query: request.encoded_query_params.clone(),
             authorization: request.auth_header.clone(),
-            timeout: limit,
+            deadline,
+            is_shared: settings.consolidated,
             over: Arc::default(),
         };
         let call = Call { path: self, over: Arc::downgrade(&scrape.over) };

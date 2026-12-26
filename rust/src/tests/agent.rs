@@ -1,5 +1,5 @@
 use std::{
-    future::ready,
+    future::{pending, ready},
     pin::pin,
     sync::{
         Arc, Barrier, Mutex,
@@ -12,21 +12,27 @@ use std::{
 
 use futures_util::FutureExt;
 use tokio::{
-    io::{DuplexStream, copy_bidirectional, duplex},
+    io::{AsyncReadExt, DuplexStream, copy_bidirectional, duplex},
     runtime,
     time::Instant,
 };
-use tonic::Status;
+use tonic::{
+    Code, Status,
+    codegen::http::HeaderMap,
+    metadata::MetadataMap,
+    transport::{Identity, ServerTlsConfig},
+};
 use tracing::Level;
 
 use super::{
-    Agent, Metrics, Path,
+    Agent, Metrics, Path, Tls,
     log::Log,
     proxy::{
         Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, elapse,
         one_proxy, secs, serving_metrics, until, up,
     },
     result::{body_of, random_bytes, unzipped},
+    tls::CA,
 };
 use crate::{
     agent::Known,
@@ -110,7 +116,7 @@ async fn a_connect_refused_for_another_reason_is_not_made_the_other_way() {
     let agent = network.run(settings).await;
     elapse(secs(3)).await;
     assert_eq!(proxy.times_of("connectAgent"), at(&[0, 3]));
-    assert_eq!(proxy.times_of("connectAgentWithTransportFilterDisabled"), []);
+    assert!(proxy.times_of("connectAgentWithTransportFilterDisabled").is_empty());
     let log = agent.stop().await;
     assert!(log.text().contains("connectAgent") && log.text().contains("a bad token"), "{}", log.text());
 }
@@ -136,7 +142,7 @@ async fn an_agent_id_the_agent_cannot_take_fails_the_attempt() {
         proxy.state().filter_off = true;
         proxy.state().agent_id = id.to_owned();
         let agent = network.run(settings).await;
-        assert_eq!(proxy.times_of("registerAgent"), [], "{id:?}");
+        assert!(proxy.times_of("registerAgent").is_empty(), "{id:?}");
         proxy.state().agent_id = "é".repeat(64);
         elapse(secs(3)).await;
         assert_eq!(proxy.times_of("registerAgent"), at(&[3]), "{id:?}: {}", agent.log.text());
@@ -331,8 +337,8 @@ async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
     elapse(secs(200)).await;
     assert_eq!((proxy.times_of("registerAgent"), agent.log.count("WARN")), (at(&[0]), 0), "{}", agent.log.text());
-    // The first call after each of the 8 is lost, which is how the channel learns of it
-    assert_eq!((proxy.times_of("sendHeartBeat").len(), network.dials()), (40 - 8, 1 + 8));
+    // The first call after each of the 10, which is how the channel learns of it, goes out again
+    assert_eq!((proxy.times_of("sendHeartBeat").len(), network.dials()), (40, 1 + 10));
     proxy.scrape(scrape(1, "metrics"));
     until(|| proxy.state().responses.len() == 1).await;
 }
@@ -344,7 +350,7 @@ async fn an_agent_whose_only_connection_is_retired_connects_again() {
     let proxy = retiring_connections(&network);
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
     elapse(secs(19)).await;
-    // At 19, 23, 27, and so on, so that no heartbeat is due, and only the path's calls can tell
+    // At 19, 23, 27, and so on, so that no heartbeat is due, and only the path's call can tell
     for id in 0..6 {
         proxy.scrape(scrape(id, "metrics"));
         until(|| proxy.state().responses.len() == id as usize + 1).await;
@@ -354,10 +360,10 @@ async fn an_agent_whose_only_connection_is_retired_connects_again() {
         }
         elapse(secs(4)).await;
     }
-    assert_eq!((proxy.times_of("registerAgent"), network.dials()), (at(&[0, 37]), 2), "{}", agent.log.text());
+    assert_eq!((proxy.times_of("registerAgent"), network.dials()), (at(&[0, 27]), 2), "{}", agent.log.text());
     agent.assert_connected_to(FIRST);
     // An idle one's heartbeats tell
-    elapse(secs(30)).await;
+    elapse(secs(20)).await;
     assert_eq!((proxy.times_of("registerAgent").len(), network.dials()), (3, 3), "{}", agent.log.text());
 }
 
@@ -410,22 +416,167 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
     assert_eq!(ended, "the connection takes no more calls");
 }
 
+// nginx takes 1,000 requests on a connection, and an agent makes one for each path. Whichever call is one too many goes
+// out again, over another connection.
+#[tokio::test(start_paused = true)]
+async fn an_agent_connects_wherever_nginx_retires_its_connection() {
+    // Its calls for its ID, two at first, to register itself and its path, and for its four streams
+    for requests in 2..=9 {
+        let network = Network::new();
+        let proxy = FakeProxy::start(&network, FIRST);
+        proxy.state().filter_off = true;
+        network.limit_requests(requests);
+        let agent = network.run(serving_metrics().proxy(FIRST)).await;
+        elapse(secs(60)).await;
+        assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "{requests}: {}", agent.log.text());
+        assert_eq!((proxy.times_of("sendHeartBeat").len(), agent.log.count("WARN")), (12, 0), "{requests}");
+        for id in [1, 2] {
+            proxy.scrape(scrape(id, "metrics"));
+            until(|| proxy.state().responses.len() == id as usize).await;
+        }
+    }
+}
+
+/// An error whose details, which are base64, aren't.
+fn malformed() -> Status {
+    let mut headers = HeaderMap::new();
+    headers.insert("grpc-status-details-bin", "!!!".parse().unwrap());
+    Status::with_metadata(Code::Unavailable, "going away", MetadataMap::from_headers(headers))
+}
+
+// tonic panics on one it's given
+#[tokio::test(start_paused = true)]
+async fn an_agent_outlives_an_error_it_cannot_read() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().connect_error = Some(malformed());
+    let agent = network.run(settings).await;
+    proxy.state().connect_error = None;
+    elapse(secs(3)).await;
+    agent.assert_connected_to(FIRST);
+    // And in a stream's trailers
+    proxy.end(REQUESTS, Err(malformed()));
+    elapse(secs(3)).await;
+    agent.assert_connected_to(FIRST);
+    assert_eq!(agent.stop().await.count("going away"), 2);
+}
+
+/// Connects once, and after that to something that takes a connection and never says a word on it.
+struct OnceThenSilence {
+    network: Network,
+    silent: Arc<Mutex<Option<DuplexStream>>>,
+}
+
+impl Dial for OnceThenSilence {
+    fn dial(&self, to: &Address) -> Dialing {
+        if self.network.dials() == 0 {
+            return self.network.dial(to);
+        }
+        let (ours, theirs) = duplex(64 * 1024);
+        *self.silent.lock().unwrap() = Some(theirs);
+        Box::pin(ready(Ok(Box::new(ours) as Box<dyn Io>)))
+    }
+}
+
+// The channel dials by itself, so it would hold on to the connection, even once the agent has stopped
+#[tokio::test(start_paused = true)]
+async fn a_connection_that_nothing_answers_on_is_given_up() {
+    let network = Network::new();
+    let certificate = Identity::from_pem(
+        include_str!("../../../testing/certs/server1.pem"),
+        include_str!("../../../testing/certs/server1.key"),
+    );
+    let tls = ServerTlsConfig::new().identity(certificate);
+    let proxy =
+        FakeProxy::start_as(&network, FIRST, |server| server.max_connection_age(secs(20)).tls_config(tls).unwrap());
+    proxy.state().filter_off = true;
+    let trusted = Tls::new().ca_certificate(CA).server_name("foo.test.google.fr");
+    let silent = Arc::default();
+    let dial = OnceThenSilence { network, silent: Arc::clone(&silent) };
+    let agent = serving_metrics().proxy(FIRST).tls(trusted).build().unwrap().dialing(dial);
+    // The heartbeats at 25 and 30 seconds are the first the old connection doesn't take
+    agent.run(tokio::time::sleep(secs(32))).await;
+    let mut other_end = silent.lock().unwrap().take().expect("the agent didn't dial again");
+    let mut sent = Vec::new();
+    assert!(other_end.read_to_end(&mut sent).now_or_never().is_none(), "the dial has ended already");
+    elapse(secs(31)).await;
+    assert!(other_end.read_to_end(&mut sent).now_or_never().is_some(), "the connection is still open");
+}
+
+/// Fails every dial with an error whose text `say` gives.
+struct Failing<F>(F);
+
+impl<F: Fn() -> String + Send + Sync> Dial for Failing<F> {
+    fn dial(&self, _: &Address) -> Dialing {
+        Box::pin(ready(Err(self.0().into())))
+    }
+}
+
+// Such as an HTTP proxy that asks for a login, and then doesn't tunnel to the port
+#[tokio::test(start_paused = true)]
+async fn another_reason_it_cannot_connect_is_a_warning_at_once() {
+    let said = Arc::new(Mutex::new("it answered 407"));
+    let saying = said.clone();
+    let dial = Failing(move || saying.lock().unwrap().to_string());
+    let log = Log::capture();
+    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(dial).run(pending::<()>()));
+    elapse(secs(60)).await;
+    *said.lock().unwrap() = "it answered 403";
+    elapse(secs(60)).await;
+    assert_eq!([407, 403].map(|code| log.count(&format!("it answered {code}"))), [1, 1], "{}", log.text());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reason_that_is_never_the_same_does_not_flood_the_log() {
+    let count = AtomicUsize::new(0);
+    let dial = Failing(move || format!("it answered {}", count.fetch_add(1, SeqCst)));
+    let log = Log::capture();
+    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(dial).run(pending::<()>()));
+    elapse(secs(9 * 60)).await;
+    assert_eq!(log.count("WARN"), 5);
+}
+
+/// Takes a connection, and closes it at once, as a port forwarder with nothing behind it does.
+struct HangsUp;
+
+impl Dial for HangsUp {
+    fn dial(&self, _: &Address) -> Dialing {
+        let (ours, mut theirs) = duplex(64 * 1024);
+        tokio::spawn(async move { theirs.read(&mut [0; 24]).await });
+        Box::pin(ready(Ok(Box::new(ours) as Box<dyn Io>)))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_closed_at_once_says_so() {
+    let log = Log::capture();
+    tokio::spawn(serving_metrics().proxy(FIRST).build().unwrap().dialing(HangsUp).run(pending::<()>()));
+    elapse(secs(1)).await;
+    assert_eq!(log.count("the connection was closed as soon as it was made"), 1, "{}", log.text());
+}
+
 /// An agent whose results wait for a proxy that doesn't read them.
 async fn waiting_to_send() -> (Network, FakeProxy, Running) {
     let (network, proxy, _) = one_proxy();
     proxy.state().stalled = true;
-    let large = random_bytes(1_000_000);
-    let called = Arc::new(AtomicUsize::new(0));
-    let calls = called.clone();
-    let source = move |_: &crate::Scrape| {
-        calls.fetch_add(1, SeqCst);
-        Ok(Metrics::new("a/b", large.clone()))
-    };
-    let agent = network.run(Agent::builder().proxy(FIRST).path(Path::new("metrics", source))).await;
+    // More than the proxy's side of a stream holds unread
+    let large = random_bytes(3_000_000);
+    let agent = Agent::builder()
+        .proxy(FIRST)
+        .path(Path::new("metrics", move |_| Ok(Metrics::new("a/b", large.clone()))))
+        .build()
+        .unwrap()
+        .dialing(network.clone());
+    let source = agent.paths[0].source.clone();
+    let agent = network.run_agent(agent, Log::capture()).await;
     // The first's result waits for the proxy to read, and the second's for the first's
+    let idle = Arc::strong_count(&source);
     [1, 2].map(|id| proxy.scrape(scrape(id, "metrics")));
-    until(|| called.load(SeqCst) == 2).await;
-    elapse(secs(4)).await;
+    until(|| Arc::strong_count(&source) == idle + 2).await;
+    // Each thread has the source until its result is made
+    until(|| Arc::strong_count(&source) == idle).await;
+    elapse(secs(20)).await;
+    // Results that weren't made in time would have failed by now
+    assert!(proxy.state().responses.is_empty(), "nothing waits to be sent: {:?}", proxy.state().responses);
     (network, proxy, agent)
 }
 
@@ -434,7 +585,7 @@ async fn a_send_that_waits_ends_with_its_stream() {
     let (_, proxy, agent) = waiting_to_send().await;
     proxy.end(CHUNKS, Err(unavailable()));
     elapse(Duration::ZERO).await;
-    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 4]));
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 20]));
     assert!(agent.log.text().contains("going away"), "{}", agent.log.text());
 }
 

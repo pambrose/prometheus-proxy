@@ -2,6 +2,7 @@
 
 use std::{env, process::Command};
 
+use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, date_time_ymd};
 use tonic::transport::{Certificate, Identity, ServerTlsConfig};
 
 use super::{
@@ -84,6 +85,44 @@ async fn a_client_certificate_is_added_to_the_environments_tls() {
     let settings = Builder::from_vars(vars).unwrap().path(Path::new("metrics", up));
     let (_proxy, agent) = connect_as(settings.client_certificate(CLIENT.0, CLIENT.1), ADDRESS, true).await;
     agent.assert_connected_to(ADDRESS);
+}
+
+/// A certificate signed with its own key, for "prometheus-proxy", and the key. `openssl req -x509` marks one as a CA.
+fn self_signed(is_ca: bool, change: impl FnOnce(&mut CertificateParams)) -> (String, String) {
+    let mut params = CertificateParams::new(["prometheus-proxy".to_owned()]).unwrap();
+    if is_ca {
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    }
+    change(&mut params);
+    let key = KeyPair::generate().unwrap();
+    (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
+}
+
+// As the docs have it for a proxy on a cloud platform, and as Go's TLS and the JVM's take one
+#[tokio::test(start_paused = true)]
+async fn a_proxys_certificate_can_be_trusted_itself() {
+    const ADDRESS: &str = "10.0.0.1:50051";
+    let same = |given: (String, String)| (given.0.clone(), given);
+    let expired = |params: &mut CertificateParams| params.not_after = date_time_ymd(2020, 1, 1);
+    let server1 =
+        [include_str!("../../../testing/certs/server1.pem"), include_str!("../../../testing/certs/server1.key")];
+    let [signed, signed_key] = server1.map(str::to_owned);
+    for (case, (trusted, (certificate, key)), name, is_connected) in [
+        ("as openssl makes it", same(self_signed(true, |_| ())), "prometheus-proxy", true),
+        ("not marked as a CA", same(self_signed(false, |_| ())), "prometheus-proxy", true),
+        ("signed by a CA that isn't trusted", same((signed, signed_key)), "foo.test.google.fr", true),
+        ("another name", same(self_signed(true, |_| ())), "other.example.com", false),
+        ("expired", same(self_signed(true, expired)), "prometheus-proxy", false),
+        ("expired, and no CA", same(self_signed(false, expired)), "prometheus-proxy", false),
+        ("another's", (self_signed(true, |_| ()).0, self_signed(true, |_| ())), "prometheus-proxy", false),
+    ] {
+        let network = Network::new();
+        let config = ServerTlsConfig::new().identity(Identity::from_pem(certificate, key));
+        let _proxy = FakeProxy::start_as(&network, ADDRESS, |server| server.tls_config(config).unwrap());
+        let tls = Tls::new().ca_certificate(trusted).server_name(name);
+        let agent = network.run(serving_metrics().proxy(ADDRESS).tls(tls)).await;
+        assert_eq!(agent.status.is_connected(), is_connected, "{case}: {}", agent.log.text());
+    }
 }
 
 /// Set for a run of this program in which the machine trusts the test CA.

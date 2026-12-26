@@ -97,7 +97,8 @@ async fn a_source_sees_the_scrape() {
         let (strings, names, timeout, wants_protobuf, is_over) = seen(request, see).await;
         assert_eq!(strings, [&want_accept, "name%5B%5D=up&name%5B%5D=a%26b&other=1", "Basic secret"]);
         assert_eq!(names, ["up", "a&b"]);
-        assert_eq!((timeout, wants_protobuf, is_over), (Duration::from_millis(2500), protobuf, false));
+        assert_eq!((wants_protobuf, is_over), (protobuf, false));
+        assert!(timeout <= Duration::from_millis(2500) && timeout > Duration::from_millis(1500), "{timeout:?}");
     }
     let nothing = seen(scrape_of("metrics"), |scrape| {
         (scrape.accept().to_owned(), scrape.names(), scrape.authorization().map(str::to_owned))
@@ -337,4 +338,20 @@ async fn a_source_can_use_the_programs_runtime() {
     });
     let answer = answer_metrics(&agent).await;
     assert_eq!((answer.status_code, body_of(&answer).as_slice()), (200, &b"up 1\n"[..]), "{}", answer.failure_reason);
+}
+
+// The time a scrape waits behind others counts too, so a source told of the whole would run past the end
+#[tokio::test]
+async fn a_source_is_told_how_much_time_is_left() {
+    let (tell, told) = mpsc::channel();
+    let agent = serving(AMPLE, move |scrape| {
+        let first = scrape.timeout();
+        thread::sleep(Duration::from_millis(5));
+        let _ = tell.send((first, scrape.timeout()));
+        Ok(Metrics::text(""))
+    });
+    let waited = AMPLE / 2;
+    agent.scrape(&scrape_of("metrics"), Instant::now() - waited).await;
+    let (first, second) = told.recv().unwrap();
+    assert!(first <= AMPLE - waited && second < first, "{first:?}, then {second:?}");
 }

@@ -1,12 +1,19 @@
 //! How the agent connects with TLS.
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use rustls::{
-    RootCertStore,
-    pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject},
+    CertificateError, DigitallySignedStruct, RootCertStore, SignatureScheme,
+    client::{
+        WebPkiServerVerifier,
+        danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+        verify_server_name,
+    },
+    crypto::CryptoProvider,
+    pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
+    server::ParsedCertificate,
 };
-use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Identity};
+use tonic::transport::{ClientTlsConfig, Endpoint, Identity};
 
 use crate::{dial::Address, log::describe};
 
@@ -35,7 +42,8 @@ impl Tls {
         Self::default()
     }
 
-    /// Trusts the certificates in `pem`, and those of any other call of this, in place of the machine's.
+    /// Trusts the certificates in `pem`, and those of any other call of this, in place of the machine's. Each can be a CA's,
+    /// or the proxy's.
     pub fn ca_certificate(mut self, pem: impl Into<Vec<u8>>) -> Self {
         self.trusted.push(pem.into());
         self
@@ -76,14 +84,81 @@ impl Tls {
 
     fn client_config(&self, address: &Address) -> ClientTlsConfig {
         // Not left to tonic, which would look for an IPv6 address's brackets in the certificate
-        let mut config = ClientTlsConfig::new().domain_name(self.server_name.as_ref().unwrap_or(&address.host));
-        if self.trusted.is_empty() {
-            config = config.with_native_roots();
+        let config = ClientTlsConfig::new().domain_name(self.server_name.as_ref().unwrap_or(&address.host));
+        match &self.identity {
+            Some((certificate, key)) => config.identity(Identity::from_pem(certificate, key)),
+            None => config,
         }
-        if let Some((certificate, key)) = &self.identity {
-            config = config.identity(Identity::from_pem(certificate, key));
+    }
+}
+
+/// Checks the proxy's certificate as rustls does, but also takes one that is itself among those to trust, as Go's TLS and
+/// the JVM's do. rustls takes a trusted certificate only as the issuer of others, and refuses a proxy one that is marked
+/// as a CA's, as `openssl req -x509` marks what it makes.
+#[derive(Debug)]
+struct Verifier {
+    trusted: Vec<CertificateDer<'static>>,
+    issued: Arc<WebPkiServerVerifier>,
+}
+
+impl Verifier {
+    fn trusting(pems: &[Vec<u8>]) -> Result<Self, String> {
+        let trusted: Vec<_> = pems.iter().flat_map(|pem| CertificateDer::pem_slice_iter(pem).flatten()).collect();
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(trusted.iter().cloned());
+        // The one tonic uses for the rest. It's deprecated for having no post-quantum key exchange.
+        #[allow(deprecated)]
+        let provider = CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
+        let issued = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self { trusted, issued })
+    }
+}
+
+impl ServerCertVerifier for Verifier {
+    fn verify_server_cert(
+        &self,
+        certificate: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        match self.issued.verify_server_cert(certificate, intermediates, name, ocsp_response, now) {
+            // It has no trusted issuer, or is a CA's. rustls checks its dates before either, and its name after.
+            Err(rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer | CertificateError::Other(_)))
+                if self.trusted.contains(certificate) =>
+            {
+                verify_server_name(&ParsedCertificate::try_from(certificate)?, name)?;
+                Ok(ServerCertVerified::assertion())
+            }
+            verified => verified,
         }
-        config.ca_certificates(self.trusted.iter().map(Certificate::from_pem))
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.issued.verify_tls12_signature(message, certificate, signature)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.issued.verify_tls13_signature(message, certificate, signature)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.issued.supported_verify_schemes()
     }
 }
 
@@ -112,9 +187,13 @@ pub(crate) fn endpoint(address: &Address, tls: Option<&Tls>) -> Result<Endpoint,
     if let Some(origin) = tls.server_name.as_ref().and_then(|name| format!("https://{name}").parse().ok()) {
         endpoint = endpoint.origin(origin);
     }
-    endpoint
-        .tls_config(tls.client_config(address))
-        .map_err(|error| format!("TLS can't be set up: {}", describe(&error)))
+    let config = tls.client_config(address);
+    let endpoint = if tls.trusted.is_empty() {
+        endpoint.tls_config(config.with_native_roots())
+    } else {
+        endpoint.tls_config_with_verifier(config, Arc::new(Verifier::trusting(&tls.trusted)?))
+    };
+    endpoint.map_err(|error| format!("TLS can't be set up: {}", describe(&error)))
 }
 
 #[cfg(test)]

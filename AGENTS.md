@@ -40,9 +40,10 @@ intended shape rather than a problem (Primitive Obsession, String Heavy Function
 Arguments, Global Conditionals), and the first two for the Spring Boot starter's `PrometheusProxyAgentProperties`, a
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
-(`website/prometheus-proxy/docs/vendor`) and the Go agent's generated messages, which `.codacy.yml` excludes too, and
-for Go tests, which sit beside the code; the other Go sources, the agent's and the Go demo's, have Primitive Obsession
-and String Heavy Function Arguments off.
+(`website/prometheus-proxy/docs/vendor`) and the Go and Rust agents' generated messages, which `.codacy.yml` excludes
+too, and for Go tests, which sit beside the code, and the Rust agent's; the other Go sources, the agent's and the Go
+demo's, have Primitive Obsession and String Heavy Function Arguments off, and the Rust agent's `tls.rs` Excess Number of
+Function Arguments, as it implements a trait of rustls's whose method takes six.
 
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
@@ -249,7 +250,14 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   alone doesn't, as the generator leaves them out.
 - Each attempt is a new tonic `Channel`, which dials again by itself once its connection drops, or takes no more calls, as
   nginx has one an hour old do. Its connector (`dialer`) lets it only for a proxy whose transport filter is off: with it
-  on, the agent's ID belongs to one connection, so being refused another ends the agent's (`Redials::refused`).
+  on, the agent's ID belongs to one connection, so being refused another ends the agent's (`Redials::refused`). tonic
+  doesn't send a call again that the old connection never took, as grpc-go and grpc-java do, so make each call on a
+  connection through `Connection::call`, which does. Without it, an agent with so many paths that nginx's limit of 1,000
+  calls on a connection falls among those that open its streams starts over for ever.
+- tonic panics on an error whose `grpc-status-details-bin` isn't base64, which would end `run` and the program's metrics
+  with it, so `without_details` drops that header before tonic sees it.
+- `Verifier` (`tls.rs`) has the agent take a proxy's certificate that is itself the one to trust, as the docs' `openssl
+  req -x509` one is and as the other two agents do. rustls alone takes a trusted certificate only as an issuer.
 - A connection is one future, `Connection::serve`, a `select!` over its streams, scrapes, paths, and heartbeats, so
   dropping it leaves nothing of the agent running but a source that hasn't returned. Don't `tokio::spawn` any of them.
 - What may hang, a source or a name's lookup, runs on a thread of its own (`on_own_thread`), never with `spawn_blocking`:

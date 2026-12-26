@@ -27,6 +27,8 @@ use crate::{
 const RECONNECT_PAUSE: Duration = Duration::from_secs(3);
 /// How long a failure that repeats is logged only at DEBUG after a warning of it.
 const WARNING_INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// How many reasons for the same thing failing are worth a warning in that time, since each one's text could be new.
+const MAX_REASONS: usize = 5;
 
 /// Connects to a proxy, and answers the scrapes the proxy sends it with its paths' sources.
 pub struct Agent {
@@ -197,18 +199,19 @@ impl Known {
     }
 }
 
-/// When the agent last warned of each failure: by its proxy's index, the call or the path that failed, and why.
+/// When the agent last warned of each failure: by its proxy's index and the call or the path that failed, then by why.
 #[derive(Default)]
-pub(crate) struct Warnings(HashMap<(usize, String, String), Instant>);
+pub(crate) struct Warnings(HashMap<(usize, String), HashMap<String, Instant>>);
 
 impl Warnings {
     /// Whether a failure is worth a warning. An agent that can't connect tries every 3 seconds and can fail the same way
     /// each time, so what it warned of less than 10 minutes ago isn't.
     pub(crate) fn is_news(&mut self, proxy: usize, of: &str, kind: &str) -> bool {
-        let failure = (proxy, of.to_owned(), kind.to_owned());
-        let is_news = self.0.get(&failure).is_none_or(|warned| warned.elapsed() >= WARNING_INTERVAL);
+        let warned = self.0.entry((proxy, of.to_owned())).or_default();
+        warned.retain(|_, at| at.elapsed() < WARNING_INTERVAL);
+        let is_news = warned.len() < MAX_REASONS && !warned.contains_key(kind);
         if is_news {
-            self.0.insert(failure, Instant::now());
+            warned.insert(kind.to_owned(), Instant::now());
         }
         is_news
     }

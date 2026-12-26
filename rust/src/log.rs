@@ -1,6 +1,6 @@
 //! What goes in the agent's log.
 
-use std::{error::Error, fmt, iter::successors};
+use std::{error::Error, fmt, io, iter::successors};
 
 /// The most of a text from the proxy that goes in a log line.
 const MAX_SHOWN: usize = 256;
@@ -37,6 +37,24 @@ pub(crate) fn with_causes(mut text: String, cause: Option<&(dyn Error + 'static)
         }
     }
     text
+}
+
+/// An error, its cause, that one's, and so on.
+pub(crate) fn causes_of<'a>(error: &'a (dyn Error + 'static)) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
+    successors(Some(error), |&error| error.source())
+}
+
+/// The last cause of an error, as text that is the same each time that is what went wrong.
+pub(crate) fn last_cause(error: &(dyn Error + 'static)) -> String {
+    let Some(last) = causes_of(error).last() else { return String::new() };
+    // An io::Error doesn't give the error it's made of as its cause
+    let tls =
+        last.downcast_ref().and_then(io::Error::get_ref).and_then(|made_of| made_of.downcast_ref::<rustls::Error>());
+    match tls {
+        // Its kind alone, as what is in the braces after it can be the time
+        Some(tls) => format!("{tls:?}").split('{').next().unwrap_or_default().to_owned(),
+        None => last.to_string(),
+    }
 }
 
 /// Logs an event at WARN if `$is_news`, and at DEBUG if it isn't.

@@ -6,7 +6,9 @@ out to the proxy, and answers the scrapes the proxy sends back with a closure ca
 
 ```toml
 [dependencies]
+prometheus-client = "0.26"
 prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
 ```rust,no_run

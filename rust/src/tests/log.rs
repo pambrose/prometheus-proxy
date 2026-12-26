@@ -3,13 +3,17 @@
 use std::{
     io::{self, Write},
     sync::{Arc, LazyLock, Mutex},
+    time::Duration,
 };
 
+use rustls::{CertificateError, pki_types::UnixTime};
 use tracing::{
     Dispatch, Level,
     subscriber::{DefaultGuard, NoSubscriber},
 };
 use tracing_subscriber::fmt;
+
+use crate::log::last_cause;
 
 /// The log of the thread that captures it, for as long as it's kept.
 pub(crate) struct Log {
@@ -57,4 +61,14 @@ impl Write for Buffer {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+// An expired certificate's text has the time it was checked at, which would make each attempt's failure a new one
+#[test]
+fn a_certificates_problem_is_the_same_whenever_it_is_found() {
+    let at = |secs| UnixTime::since_unix_epoch(Duration::from_secs(secs));
+    let cause = |error: CertificateError| last_cause(&io::Error::other(rustls::Error::from(error)));
+    let expired = |time| cause(CertificateError::ExpiredContext { time: at(time), not_after: at(1) });
+    assert_eq!(expired(2), expired(3));
+    assert_ne!(expired(2), cause(CertificateError::UnknownIssuer));
 }

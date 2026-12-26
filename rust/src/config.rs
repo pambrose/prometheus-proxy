@@ -119,7 +119,7 @@ impl Builder {
 
     /// Whether the settings name a proxy, for a program that is meant to run without one too.
     pub fn names_proxy(&self) -> bool {
-        !self.proxies.is_empty()
+        self.proxies.iter().any(|proxy| !proxy.trim().is_empty())
     }
 
     /// Adds a path the agent serves through the proxy.
@@ -315,12 +315,15 @@ fn launch_id() -> Result<String, getrandom::Error> {
 }
 
 /// The PEM in `certificate`, which is PEM or its base64, whose lines may be wrapped; `None` when it holds no certificate.
+/// PEM on one line has `\n` for its line breaks. As the JVM agent reads it (docs/security/tls.md on the docs site).
 fn pem_of(certificate: String) -> Option<Vec<u8>> {
-    if tls::holds_certificates(certificate.as_bytes()) {
-        return Some(certificate.into_bytes());
-    }
     let unwrapped: String = certificate.split_whitespace().collect();
-    BASE64_STANDARD.decode(unwrapped).ok().filter(|pem| tls::holds_certificates(pem))
+    let decoded = BASE64_STANDARD.decode(unwrapped).ok().and_then(|text| String::from_utf8(text).ok());
+    [Some(certificate), decoded].into_iter().flatten().find_map(|text| {
+        let pem = text[text.find("-----BEGIN")?..].trim();
+        let pem = if pem.contains('\n') { pem.to_owned() } else { pem.replace(r"\n", "\n") };
+        tls::holds_certificates(pem.as_bytes()).then(|| pem.into_bytes())
+    })
 }
 
 /// The address of the proxy `spec` gives, with or without a port, and with or without a scheme, which is dropped.

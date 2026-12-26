@@ -97,9 +97,11 @@ proxy, since a proxy logs and counts every call it refuses.
 - **Take a new ID on every connection.** With the filter on, the ID belongs to the connection, and a call that names
   another is refused. The proxy forgets it when the connection closes.
 - **Make every call of an attempt on one connection.** Don't let a client library balance or pool them. A connection can
-  stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, and a
-  proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can go on another connection.
-  With it on, connect again.
+  stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, or has
+  taken 1,000 calls, and a proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can
+  go on another connection. So can a call the old one never took, which most gRPC libraries send again by themselves. An
+  agent whose library doesn't has to: one that starts over instead does so for ever if it has so many paths that nginx's
+  limit falls among the calls that open its streams. With the filter on, connect again.
 - An agent should refuse an ID that is blank, longer than 64 characters, or has a control or invisible formatting
   character in it, and count the attempt as failed. It ends up in the agent's logs.
 
@@ -270,7 +272,8 @@ without the path. The proxy tells an agent that registered with `path_notices` o
   a path the agent already has is accepted, so when in doubt, send one.
 - Skip a notice with no path, which is a keepalive. The proxy sends them whatever the agent said at registration.
 - A proxy older than the notices answers the call as `UNIMPLEMENTED`. Carry on without the stream then, or the agent
-  would reconnect to that proxy without end.
+  would reconnect to that proxy without end. The answer can come once the stream has opened, as from a gateway that
+  doesn't know the call.
 
 ## Reconnecting
 

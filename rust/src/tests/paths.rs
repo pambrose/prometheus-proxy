@@ -4,7 +4,9 @@ use tonic::Status;
 
 use super::{
     Path,
-    proxy::{FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, up},
+    proxy::{
+        FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, serving_metrics, up,
+    },
 };
 use crate::{
     Builder,
@@ -216,6 +218,33 @@ async fn a_proxy_with_no_path_notices_keeps_its_agent() {
     let _agent = network.run(settings).await;
     elapse(secs(800)).await;
     assert_eq!((proxy.times_of("registerAgent").len(), proxy.times_of(NOTICES).len()), (1, 1));
+}
+
+// A gateway that doesn't know the call can say so once it has opened the stream
+#[tokio::test(start_paused = true)]
+async fn an_agent_told_late_that_there_are_no_path_notices_goes_on() {
+    let (_network, proxy, agent) = one_agent().await;
+    proxy.end(NOTICES, Err(Status::unimplemented("no such call")));
+    elapse(secs(800)).await;
+    assert_eq!((proxy.times_of("registerAgent").len(), proxy.times_of(NOTICES).len()), (1, 1), "{}", agent.log.text());
+}
+
+// The call for it is the one that finds out that the connection takes no more
+#[tokio::test(start_paused = true)]
+async fn a_path_that_is_free_as_the_connection_is_retired_is_taken_back_at_once() {
+    for filter_off in [false, true] {
+        let network = Network::new();
+        let proxy = FakeProxy::start_as(&network, FIRST, |server| server.max_connection_age(secs(22)));
+        proxy.state().filter_off = filter_off;
+        let _agent = network.run(serving_metrics().proxy(FIRST)).await;
+        elapse(secs(16)).await;
+        proxy.take_over("orders-2");
+        // After the heartbeat at 20 seconds
+        elapse(secs(7)).await;
+        proxy.leave();
+        elapse(secs(10)).await;
+        proxy.assert_registered(&[0], &[23]);
+    }
 }
 
 // A notice with no path is the stream's keepalive

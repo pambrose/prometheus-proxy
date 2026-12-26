@@ -168,7 +168,20 @@ fn from_vars(vars: &[(&str, &str)]) -> Result<Builder, Error> {
 fn settings_from_the_environment() {
     let encoded = BASE64_STANDARD.encode(CA);
     let wrapped = format!("{}\n {}\n", &encoded[..76], &encoded[76..]);
-    for (form, cert) in [("PEM", CA), ("base64", &encoded), ("wrapped base64", &wrapped)] {
+    // As the TLS guide has it, for a field that takes one line
+    let one_line = CA.trim().replace('\n', r"\n");
+    // Text before the certificate, such as openssl pkcs12 writes, and a space a template left
+    let (explained, spaced) = (format!("Bag Attributes\n    localKeyID: 01\n{CA}"), format!(" {CA}"));
+    let encoded_spaced = BASE64_STANDARD.encode(&spaced);
+    for (form, cert) in [
+        ("PEM", CA),
+        ("base64", &encoded),
+        ("wrapped base64", &wrapped),
+        ("PEM on one line", &one_line),
+        ("PEM after other text", &explained),
+        ("PEM after a space", &spaced),
+        ("base64 of PEM after a space", &encoded_spaced),
+    ] {
         let vars = [
             ("PROMETHEUS_PROXY", " one.example.com:50051, two.example.com ,"),
             ("PROMETHEUS_AGENT_TOKEN", " secret\n"),
@@ -181,7 +194,8 @@ fn settings_from_the_environment() {
         // As the JVM agent's fromEnvironment() has it, the name the docs' certificate is issued to
         let tls = builder.tls.as_ref().unwrap();
         assert_eq!(tls.name(), Some("prometheus-proxy"), "{form}");
-        assert_eq!(tls.trusted(), [CA.as_bytes()], "{form}: it doesn't trust the certificate, and that one alone");
+        let trusted: Vec<_> = tls.trusted().iter().map(|pem| pem.trim_ascii()).collect();
+        assert_eq!(trusted, [CA.trim().as_bytes()], "{form}: it doesn't trust the certificate, and that one alone");
         builder.path(Path::new("m", up)).build().unwrap_or_else(|error| panic!("{form}: {error}"));
 
         let named = from_vars(&[vars[2], ("PROMETHEUS_PROXY_AUTHORITY", " proxy.example.com ")]).unwrap();
@@ -208,5 +222,13 @@ fn a_certificate_in_the_environment_that_cannot_be_read() {
             !problem.contains("not a certificate") && !problem.contains(cert),
             "the error shows the value: {problem}"
         );
+    }
+}
+
+#[test]
+fn a_blank_proxy_names_none() {
+    for (proxies, names_one) in [(&[""][..], false), (&[" ", ""], false), (&["", "proxy.example.com"], true)] {
+        let settings = proxies.iter().fold(Agent::builder(), |settings, proxy| settings.proxy(*proxy));
+        assert_eq!(settings.names_proxy(), names_one, "{proxies:?}");
     }
 }

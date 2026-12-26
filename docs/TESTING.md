@@ -3109,9 +3109,10 @@ the moment of each call. `tests/proxy.rs` says how, and how a test waits for a s
 nothing of.
 
 - **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
-  keepalives; what ends a connection, and what the agent does once one takes no more calls; failover, and the pause
-  between attempts; a prompt stop, whatever it's doing, and a source that hangs not keeping the program from ending; an
-  agent ID it can't take; and what's logged, and how often
+  keepalives; what ends a connection, and what the agent does once one takes no more calls, whichever call finds out, as
+  behind an nginx that takes a few on each (`Network::limit_requests`), or is closed at once, or never answered; an
+  error tonic can't decode; failover, and the pause between attempts; a prompt stop, whatever it's doing, and a source
+  that hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
   from an agent that serves it, the notices that come before an answer, and the causes that are retried
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
@@ -3119,12 +3120,14 @@ nothing of.
   with an address that doesn't answer; and a lookup that hangs not keeping the program from ending
 - **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
   have, a client certificate, also with the rest from the environment, and that a CA given in code replaces the
-  machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set
-- **tests/scrape.rs** — what a source is given, and how one that fails, panics, hangs, or gives too much fails only its
-  scrape
+  machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set; and a proxy's certificate that is
+  itself the one to trust, as `openssl req -x509` makes it, with ones made as the test runs
+- **tests/scrape.rs** — what a source is given, the time its scrape has left included, and how one that fails, panics,
+  hangs, or gives too much fails only its scrape
 - **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums
 - **tests/registry.rs** — a `prometheus-client` registry in each format, and a native histogram in every one
-- **tests/log.rs** — not tests, but the capture of the agent's log lines the others read
+- **tests/log.rs** — the capture of the agent's log lines the others read, and that a certificate's problem counts as
+  the same one each time
 
 ### LLM Eval Check (`evals/`)
 
