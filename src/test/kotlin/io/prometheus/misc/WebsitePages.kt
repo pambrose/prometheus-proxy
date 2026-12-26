@@ -4,8 +4,8 @@ import java.io.File
 
 // The docs site's pages, and the plugin's skill, llms.txt, and the Using a Coding Agent page's block for an app's
 // AGENTS.md, which a user's coding agent reads as a reader reads the pages, for the specs that check the metric names,
-// config keys, and defaults their prose gives; the links to the pages; and a Markdown file's code blocks, and the
-// snippets they show.
+// config keys, and defaults their prose gives; the links to the pages; and a Markdown file's code blocks, the snippets
+// they show, and its tables.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
   const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
@@ -40,6 +40,7 @@ internal object WebsitePages {
   // The comment that names a code block's snippet: <!-- snippet: GettingStarted.txt:quick-start-agent -->
   private val SNIPPET_COMMENT = Regex("""<!-- snippet: (\S+:[a-z0-9-]+) -->""")
   private val SECTION_MARKER = Regex("""--8<-- \[(start|end):""")
+  private val SECTION_START = Regex("""--8<-- \[start:([a-z0-9-]+)]""")
 
   // A fenced code block of a Markdown file, with the snippet the comment on the line above it names, if any.
   class CodeBlock(
@@ -105,6 +106,32 @@ internal object WebsitePages {
     if (start < 0 || end < start) return null
     return lines.subList(start + 1, end).filterNot { SECTION_MARKER.containsMatchIn(it) }.joinToString("\n")
   }
+
+  // Each section marked in the files of [dir] with this [extension], as the docs show it
+  fun sections(
+    dir: String,
+    extension: String,
+  ): List<String> =
+    File(dir).listFiles { file -> file.extension == extension }!!.sorted().flatMap { file ->
+      SECTION_START.findAll(file.readText()).map { snippet("${file.path}:${it.groupValues[1]}")!!.trimIndent() }
+    }
+
+  // The cells of each row of the table in [text] whose header starts with the [header] cell
+  fun rows(
+    text: String,
+    header: String,
+  ): List<List<String>> =
+    text.lines()
+      .dropWhile { !it.startsWith("| $header ") }
+      .drop(2)
+      .takeWhile { it.startsWith("|") }
+      .map { row -> row.trim().removeSurrounding("|").split("|").map { it.trim() } }
+
+  // What the first cell of each of those rows names
+  fun names(
+    text: String,
+    header: String,
+  ): List<String> = rows(text, header).map { it.first().removeSurrounding("`") }
 
   // The skill's Markdown files: its SKILL.md and the references it reads as it needs them.
   val skillFiles: List<File> by lazy {

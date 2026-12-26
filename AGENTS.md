@@ -231,7 +231,8 @@ and `make go-conformance` runs `AgentConformanceTest` with it; CI's `go` job run
 `make go-release GO_VERSION=v0.1.0` publishes the module, by pushing its tag, once that job has passed for `develop`'s
 commit (`docs/RELEASE.md`'s The Go Agent); never push a `go/v*` tag by hand, since a Go version can't be taken back
 (`GoReleaseTest`). It shares `release-check`'s checks of the checkout, the tag, and the CI jobs
-(`_check-release-checkout`, `_check-release-tag`, `_check-ci-jobs`), so a change to one of those changes both releases.
+(`_check-release-checkout`, `_check-release-tag`, `_check-ci-jobs`), so a change to one of those changes both releases,
+and the Rust agent's, which goes through them as this one does (`_check-agent-release`).
 
 The Rust agent, `rust/`, embeds in a Rust program as the Go agent does in a Go one, with the same features, and is
 versioned apart from the proxy too. It's the crate `prometheus-proxy-agent`, at the root of a Cargo workspace outside the
@@ -267,6 +268,12 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   answer, as a plaintext proxy's first frame does.
 - What the proxy or another agent said goes in a log line through `shown`, which cuts it, and can be logged only with
   `?`, which escapes it. As it came, in the message or with `%`, it could forge a line.
+- `examples/orders.rs` is the program for users to run, and `examples/docs` holds the code the docs show, one example
+  whose modules each have a section the docs site's Rust Agent page includes, and its tests. The root `README.md` copies
+  the crate's README, whose blocks cargo compiles too, and `RustAgentDocsTest` fails a copy that isn't either's as it is,
+  a crate's version or the Rust version the docs give that isn't `Cargo.toml`'s, and a setting, limit, or log line the
+  page, or the skill's `references/rust.md`, gives that isn't the agent's. The metrics libraries the examples use are dev
+  dependencies, which the published crate's users don't get.
 - `internal/loadfarm` is the load harness's Rust farm (`make load-tests LOAD_AGENT=rust`), what `go/internal/loadfarm`
   is for Go. Its `held` reply counts tokio's live tasks and the sources the agents still have, and the bytes its
   allocator (`heap.rs`) has given out, the workspace's only unsafe code. `make load-tests` builds it optimized, since a
@@ -274,13 +281,15 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
 
 `make rust-check` runs its checks and tests, with the feature and without, on tokio's paused clock where no source's
 thread runs, and `make rust-conformance` runs `AgentConformanceTest` with it; CI's `rust` job runs both, and a release
-waits for it.
+waits for it. `make rust-release RUST_VERSION=v0.1.0`, whose version has to be `rust/Cargo.toml`'s, publishes the crate
+to crates.io once that job has passed for `develop`'s commit, and then tags it (`docs/RELEASE.md`'s The Rust Agent). Never
+run `cargo publish` or push a `rust/v*` tag by hand, since a crates.io version can't be replaced (`RustReleaseTest`).
 
 The plugin users' coding assistants install, `plugins/prometheus-proxy`, isn't this repository's tooling, which is
 `.claude/`: it's a Claude Code plugin the repository's `.claude-plugin/marketplace.json` lists, so
 `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. It holds one Agent Skill,
 `skills/prometheus-proxy`, a `SKILL.md` and the `references/` it reads as it needs them, which helps an app's
-assistant embed the agent, in a JVM app or a Go program, configure the proxy and standalone agents, and write
+assistant embed the agent, in a JVM app or a Go or Rust program, configure the proxy and standalone agents, and write
 Prometheus's scrape config. Each of its
 code blocks is a copy of a snippet section, named in the `<!-- snippet: file:section -->` comment above it, and
 `AgentSkillTest` fails a copy that isn't the section as it is, so a change to a snippet it copies needs its copy

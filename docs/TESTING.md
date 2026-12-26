@@ -75,8 +75,8 @@ pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `dem
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
 and test, both subprojects', the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`), and the Rust agent's
-`rust/src/paths.rs` included, and of the docs site's snippet files beside the test sources. An edit to any of them
-reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
+(`rust`'s `src` and `examples`, with its `README.md` and `Cargo.toml`) included, and of the docs site's snippet files
+beside the test sources. An edit to any of them reruns `unitTest`, but not the harness specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
 
@@ -131,8 +131,9 @@ make go-demo-check    # The Go demo's truck (demos/go/app), against this checkou
                       #   tests with the race detector (CI's go job); needs Go
 make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
 make rust-check       # The Rust agent (rust/), with its prometheus-client feature and without: rustfmt, clippy, its
-                      #   tests and docs, and that its protobuf messages are those of the proxy's proto, which
-                      #   `make rust-proto` regenerates; needs Rust, through rustup
+                      #   tests and docs, the examples the docs show, its package, and that its protobuf messages
+                      #   are those of the proxy's proto, which `make rust-proto` regenerates; needs Rust, through
+                      #   rustup
 make rust-conformance # AgentConformanceTest with the Rust agent in place of the JVM's; needs Rust
 make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
                       #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), the Rust agent
@@ -2168,6 +2169,16 @@ These support helpers also live here (not test classes themselves):
   the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the GitHub release
   `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`, and checks a published one's signature. Every file these
   checks read is an input of `unitTest` (`checkedFiles()` in `build.gradle.kts`), so an edit to one reruns them
+- **RustAgentDocsTest** — the Rust agent's docs against its code (`rust/`): each Rust block of the README, the release
+  notes, and `llms.txt` is a section of `rust/examples/docs` or a block of the crate's README, all of which
+  `make rust-check` compiles; the crates the docs have a user add are at the versions its `Cargo.toml` gives, and the
+  Rust version is the crate's; and the settings, defaults, variables, limits, and log lines of the Rust Agent page, and
+  of the skill's `references/rust.md`, are the agent's
+- **RustReleaseTest** — `make rust-release`, run as `GoReleaseTest` runs its target, with a stub `cargo`: it builds the
+  package, asks, publishes it, and only then tags HEAD and pushes the tag; it publishes nothing without a yes, nor a
+  malformed version, one that isn't `Cargo.toml`'s, a commit the `rust` job hasn't passed for, a version whose tag
+  `origin` has on another commit, or a package that doesn't build; it tags nothing crates.io refuses; and when the tag
+  can't be pushed, the command it prints pushes it
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
   directory, fails rather than being passed over, and `check_tools` fails a caller with no `set -e`; every `curl` has a
@@ -2199,14 +2210,17 @@ These support helpers also live here (not test classes themselves):
   the startup log and the dashboard are gRPC's. A list's or an object's default isn't checked, nor the `logLevel` the
   CLI Reference gives
 
-Two support helpers also live here (not test classes themselves):
+Three support helpers also live here (not test classes themselves):
 
 - **MakeRecipes** — a `Makefile` target's recipe, for `CiHygieneTest` and `ReleaseCheckTest`
+- **ReleaseCheckout** — a clone of a repository made for the test, with the `Makefile`, a stub `gh` that gives CI's jobs,
+  and the stubs a spec adds, for `GoReleaseTest` and `RustReleaseTest`
 - **WebsitePages** — the docs site's pages, the plugin's skill files, `llms.txt`, and the Using a Coding Agent page's
   block for an app's `AGENTS.md` with their fenced code blocks removed, and the inline code in them, for
   `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; the skill's files, for `AgentSkillTest` and
   `ConfigFileKeysTest`; the block, for `LlmsTxtTest`; and the page a link to the site reaches and the sections the page
-  has, for `AgentSkillTest`, `DemoTourTablesTest`, and `LlmsTxtTest`
+  has, for `AgentSkillTest`, `DemoTourTablesTest`, and `LlmsTxtTest`; and a doc's tables and a directory's snippet
+  sections, for `GoAgentDocsTest` and `RustAgentDocsTest`
 
 ### Integration Tests (`harness/`)
 
@@ -3154,7 +3168,8 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 `make rust-check` runs them, with the crate's `prometheus-client` feature and without, and CI's `rust` job runs it, then
 `make rust-conformance`, at the oldest Rust the crate supports. They need no JVM, and are the Go agent's cases, but for
 those of what only one of the two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test
-asks. The examples in the crate's documentation and its `README.md` are compiled, and those that can be are run.
+asks. The examples in the crate's documentation and its `README.md` are compiled, and those that can be are run. It
+builds the crate from its package too, as `cargo publish` does.
 
 The connection's tests run the agent at its real timings, on tokio's paused clock, over an in-memory network, and assert
 the moment of each call. `tests/proxy.rs` says how, and how a test waits for a source's thread, which that clock knows
@@ -3185,6 +3200,10 @@ nothing of.
   its scrapes' bodies, against the files in the Go farm's `testdata`; its agents started, stopped, and restarted; a
   source that stops waiting once its scrape is over; the heap it counts; and nothing left, tasks or sources, once its
   agents have stopped or its input has ended
+- **examples/docs** — the code the docs show, a module for each example with its test below it: that each example's paths
+  and settings are ones the agent takes, and that those which run an agent start it, or stop it, as they say. The
+  worker's program, which reads its proxy from the environment, runs in a process of its own. `RustAgentDocsTest` checks
+  the docs' copies
 
 ### LLM Eval Check (`evals/`)
 

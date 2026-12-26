@@ -19,7 +19,7 @@ not an exceptional one. Design decisions favor inventory clarity and completenes
 triage. The on-call-mid-incident case is real but secondary.
 
 Secondary audiences that exist but do not drive decisions: solo/homelab operators running proxy plus a
-handful of agents, and developers embedding the agent inside a JVM application or a Go program.
+handful of agents, and developers embedding the agent inside a JVM application, or a Go or Rust program.
 
 ## Product Purpose
 

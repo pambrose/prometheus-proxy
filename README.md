@@ -122,7 +122,7 @@ Prometheus Proxy has two parts:
 * `proxy`: runs outside the firewall, next to Prometheus. Prometheus scrapes it on its HTTP port (8080), and agents
   connect to it on its gRPC port (50051).
 * `agent`: runs inside the firewall, next to the services it monitors, as a standalone server or embedded in a JVM
-  app or a Go program. It initiates a gRPC connection to the proxy, registers the paths it serves, and, when Prometheus
+  app, or a Go or Rust program. It initiates a gRPC connection to the proxy, registers the paths it serves, and, when Prometheus
   scrapes a path on the proxy, fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry
   in-process, so the app needs no `/metrics` endpoint.
 
@@ -151,7 +151,7 @@ The docs site's [Architecture](https://prometheus-proxy.com/architecture/) page 
 - ✅ **Built for the WAN link** - Agents drop unwanted metric families before they cross it. They also fail over across
   an ordered list of proxies, and go back to a recovered primary when they next reconnect
 - ✅ **Inside your app, if you want** - The agent can run inside a JVM app, by hand or through the Ktor plugin or the
-  Spring Boot starter, or inside a Go program. It reads the app's metrics registry in-process, so the app needs no
+  Spring Boot starter, or inside a Go or Rust program. It reads the app's metrics registry in-process, so the app needs no
   `/metrics` endpoint, and takes its settings in code, so an app on a cloud platform needs no secret files
 
 
@@ -345,6 +345,45 @@ go a.Run(ctx)
 Prometheus then scrapes `/orders_metrics` on the proxy. The module is v0, so its API may still change. The docs site's
 [Go Agent](https://prometheus-proxy.com/go-agent/) page has its settings, and what the JVM agent has that it leaves out.
 
+### In a Rust Program
+
+A Rust program embeds an agent like the Go one, a separate [crate](rust) that serves the program's `prometheus-client`
+registry, or a closure that gives its metrics:
+
+```toml
+[dependencies]
+prometheus-client = "0.26"
+prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+```rust
+use prometheus_client::{metrics::counter::Counter, registry::Registry};
+use prometheus_proxy_agent::{Agent, Path};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut registry = Registry::default();
+    let orders: Counter = Counter::default();
+    registry.register("orders", "The orders taken", orders.clone());
+
+    let agent = Agent::builder()
+        .name("orders")
+        .proxy("proxy.example.com:50051")
+        .path(Path::registry("orders_metrics", registry))
+        .build()?;
+    tokio::spawn(agent.run(std::future::pending::<()>()));
+
+    // The program's work
+    orders.inc();
+    Ok(())
+}
+```
+
+Prometheus then scrapes `/orders_metrics` on the proxy. The crate is 0.x, so its API may still change. The docs site's
+[Rust Agent](https://prometheus-proxy.com/rust-agent/) page has its settings, and shows it with other metrics libraries
+and without tokio.
+
 ## 📖 Documentation
 
 The [docs site](https://prometheus-proxy.com/) has the full documentation, and serves each page as Markdown too, which
@@ -400,7 +439,8 @@ its [llms.txt](https://prometheus-proxy.com/llms.txt) links. Where to find each 
 
 - [Embedded Agent](https://prometheus-proxy.com/embedded-agent/), [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/),
   and [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/): running the agent in a JVM app
-- [Go Agent](https://prometheus-proxy.com/go-agent/): running a smaller agent in a Go program
+- [Go Agent](https://prometheus-proxy.com/go-agent/) and [Rust Agent](https://prometheus-proxy.com/rust-agent/):
+  running a smaller agent in a Go or Rust program
 - [Embedded Agent API](https://prometheus-proxy.com/embedded-api/),
   [Debugging an Embedded Agent](https://prometheus-proxy.com/embedded-debugging/), and
   [Upgrading an Embedded Agent](https://prometheus-proxy.com/embedded-upgrading/)

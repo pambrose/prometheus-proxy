@@ -287,8 +287,8 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 The scrape body exceeded a configured size limit.
 
 - **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`). Outcome label
-  `content_too_large`. A [Go agent](go-agent.md)'s limit is 10 MiB too, but no setting changes it, so split the
-  program's metrics across several paths.
+  `content_too_large`. A [Go](go-agent.md) or [Rust](rust-agent.md) agent's limit is 10 MiB too, but no setting
+  changes it, so split the program's metrics across several paths.
 - **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes`, the limit on a result's size once it's
   unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. It holds the bodies of a
   [consolidated](advanced.md#consolidated-mode) path's agents together, so only the agent whose body passes what the
@@ -320,8 +320,9 @@ normally ends at the agent's, as a 408.
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
   [Performance Tuning](advanced.md#performance-tuning).
 - For a [Go agent](go-agent.md#settings), the settings are the `ScrapeTimeout` (15 seconds by default) and
-  `MaxConcurrentScrapes` (4) of its `Config`. A scrape's wait for its turn counts toward its timeout, so a saturated
-  Go agent answers 408 too, and logs each as `A scrape failed`.
+  `MaxConcurrentScrapes` (4) of its `Config`, and for a [Rust agent](rust-agent.md#settings), its builder's
+  `scrape_timeout` and `max_concurrent_scrapes`, with the same defaults. A scrape's wait for its turn counts toward its
+  timeout, so either answers 408 when it's saturated too, and logs each as `A scrape failed`.
 
 ## Registration Is Rejected
 
@@ -386,15 +387,15 @@ retry, and no discovery then reconnects rather than stay connected to a proxy th
 connect, a proxy that refuses every one of its static paths sends such an agent on to the next in
 `agent.proxy.endpoints`. With `agent.discovery.enabled`, the agent stays connected, to register its discovered paths.
 
-If both agents should serve the paths, set `agent.consolidated = true` on each (`Consolidated` in a Go agent). If only
-one should, remove the paths from the other's config, or stop it.
+If both agents should serve the paths, set `agent.consolidated = true` on each (`Consolidated` in a Go agent, and
+`consolidated` in a Rust one). If only one should, remove the paths from the other's config, or stop it.
 
-A displaced [Go agent](go-agent.md#when-another-agent-takes-a-path) takes its path back the same way. It has no
-dashboard or metrics to show the path waiting, so read its log.
+A displaced [Go](go-agent.md#when-another-agent-takes-a-path) or [Rust](rust-agent.md#when-another-agent-takes-a-path)
+agent takes its path back the same way. It has no dashboard or metrics to show the path waiting, so read its log.
 
 ??? note "With an agent or proxy from 4.6.0 or earlier"
 
-    The proxy tells the displaced agent only when both are from 4.7.0 or later. (A Go agent, whose versions are
+    The proxy tells the displaced agent only when both are from 4.7.0 or later. (A Go or Rust agent, whose versions are
     separate, needs only the proxy to be.) Otherwise the displaced agent shows the path as registered, and takes it back
     only when it reconnects. Through 4.4.2, the proxy disconnected the displaced agent instead, so the two took the
     paths from each other in turn, each reconnecting every few seconds.

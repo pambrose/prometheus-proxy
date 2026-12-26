@@ -32,30 +32,13 @@ class GoAgentDocsTest : StringSpec() {
   }
 
   // The sections of the code the examples' module compiles
-  private val sections by lazy {
-    File(EXAMPLES_DIR).listFiles { file -> file.extension == "go" }!!.sorted().flatMap { file ->
-      SECTION_START.findAll(file.readText()).map { marker ->
-        WebsitePages.snippet("$EXAMPLES_DIR/${file.name}:${marker.groupValues[1]}")!!.trimIndent()
-      }
-    }
-  }
+  private val sections by lazy { WebsitePages.sections(EXAMPLES_DIR, "go") }
 
   // What tells a user how to add the agent: the docs site's pages, the skill, and the files GitHub shows
   private val docs by lazy {
     val pages = File("website/prometheus-proxy/docs").walkTopDown().filter { it.extension == "md" }
     pages.toList() + WebsitePages.skillFiles + GITHUB_FILES.map(::File)
   }
-
-  // The cells of each row of the table in this text whose header starts with the [header] cell
-  private fun String.rows(header: String): List<List<String>> =
-    lines()
-      .dropWhile { !it.startsWith("| $header ") }
-      .drop(2)
-      .takeWhile { it.startsWith("|") }
-      .map { row -> row.trim().removeSurrounding("|").split("|").map { it.trim() } }
-
-  // What the first cell of each of those rows names
-  private fun String.names(header: String) = rows(header).map { it.first().removeSurrounding("`") }
 
   // How many of [unit] the agent's constant [name] is, or null when it isn't given in that unit
   private fun amount(
@@ -101,8 +84,8 @@ class GoAgentDocsTest : StringSpec() {
       val scrapes = Regex("""\bdefaultMaxConcurrentScrapes\s*= (\d+)""").find(agent)?.groupValues?.get(1)
 
       [page, reference].forEach { doc ->
-        doc.names("Field") shouldContainExactlyInAnyOrder fields
-        val settings = doc.rows("Field").associateBy { it.first().removeSurrounding("`") }
+        WebsitePages.names(doc, "Field") shouldContainExactlyInAnyOrder fields
+        val settings = WebsitePages.rows(doc, "Field").associateBy { it.first().removeSurrounding("`") }
         settings.getValue("Proxies").last() shouldContain "`host` for port $port,"
         settings.getValue("ScrapeTimeout")[1] shouldBe "${amount("defaultScrapeTimeout", "time.Second")} seconds"
         settings.getValue("MaxConcurrentScrapes")[1] shouldBe scrapes
@@ -111,7 +94,7 @@ class GoAgentDocsTest : StringSpec() {
 
     "the variables the docs give should be the ones ConfigFromEnv reads" {
       val read = Regex(""""(PROMETHEUS_\w+)"""").findAll(agent).map { it.groupValues[1] }.distinct().toList()
-      page.names("Variable") shouldContainExactlyInAnyOrder read
+      WebsitePages.names(page, "Variable") shouldContainExactlyInAnyOrder read
       val listed = Regex("^- `(PROMETHEUS_\\w+)`", RegexOption.MULTILINE).findAll(reference).map { it.groupValues[1] }
       listed.toList() shouldContainExactlyInAnyOrder read
     }
@@ -134,7 +117,7 @@ class GoAgentDocsTest : StringSpec() {
 
     "each log line the docs give should be one the agent writes" {
       [page, reference].forEach { doc ->
-        val lines = doc.names("The log line") + CONNECTED_LINE.find(doc)!!.groupValues[1]
+        val lines = WebsitePages.names(doc, "The log line") + CONNECTED_LINE.find(doc)!!.groupValues[1]
         lines.size shouldBeGreaterThan 1
         lines.filterNot { "\"$it\"" in agent }.shouldBeEmpty()
       }
@@ -150,7 +133,6 @@ class GoAgentDocsTest : StringSpec() {
     private const val TRUCK_DOCKERFILE = "demos/go/app/Dockerfile"
     private const val COMMENT_INDENT = "//\t"
     private val GITHUB_FILES: List<String> = ["README.md", "RELEASE_NOTES.md", "go/README.md", "llms.txt"]
-    private val SECTION_START = Regex("""--8<-- \[start:([a-z0-9-]+)]""")
     private val GO_GET = Regex("""go get github\.com/pambrose/prometheus-proxy/go[\w/-]*""")
     private val GO_VERSION = Regex("""\bGo\s+(\d+\.\d+)""")
     private val MODULE_GO_VERSION = Regex("""^go (\d+\.\d+)""", RegexOption.MULTILINE)

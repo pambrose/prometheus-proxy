@@ -21,7 +21,7 @@ endpoints, for health checks and its operational metrics.
 ### Agent
 
 The agent runs inside the firewall, beside the services it monitors, or inside a [JVM app](embedded-agent.md) or a
-[Go program](go-agent.md). It opens an *outbound* gRPC connection to the proxy and keeps it open, registers its
+[Go](go-agent.md) or [Rust](rust-agent.md) program. It opens an *outbound* gRPC connection to the proxy and keeps it open, registers its
 configured paths with the proxy, and gets each path's metrics when the proxy asks, on Prometheus's behalf: it scrapes
 the path's metrics endpoint, or, embedded, reads the app's metrics registry
 [in-process](embedded-agent.md#metrics-served-in-process), so the app needs no `/metrics` endpoint. While the connection

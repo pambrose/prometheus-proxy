@@ -84,8 +84,8 @@ Past 100,000 paths, or 20,000 on one agent, raise the proxy's
 
 ## Agents
 
-A JVM agent runs one scrape at a time by default, and a [Go agent](go-agent.md) four. How many an agent can serve a
-second depends on how quickly its targets answer:
+A JVM agent runs one scrape at a time by default, and a [Go](go-agent.md) or [Rust](rust-agent.md) one four. How many an
+agent can serve a second depends on how quickly its targets answer:
 
 **scrapes a second = `maxConcurrentClients` ÷ the target's response time in seconds**
 
@@ -98,11 +98,12 @@ With targets that took 100 ms, one agent measured:
 | 16                                | about 150        |
 
 Raise it when an agent's paths ÷ interval comes near its row here, or when `agent_scrape_backlog_size` keeps growing.
-For a Go agent, the setting is `MaxConcurrentScrapes`, and it measured much the same at each row. It has no backlog
-metric, so go by its paths ÷ interval.
+For a Go agent, the setting is `MaxConcurrentScrapes`, and for a Rust one `max_concurrent_scrapes`, and each measured
+much the same at each row. They have no backlog metric, so go by their paths ÷ interval.
 
 An agent embedded in an app takes little of its CPU. In a separate run, on macOS, 500 agents that read their metrics
-in-process served 667 scrapes a second between them. The JVM agents used 0.85 cores in all, and the Go agents 0.18.
+in-process served 667 scrapes a second between them. The JVM agents used 0.85 cores in all, the Go agents 0.18,
+and the Rust agents 0.17.
 
 !!! note "Many embedded agents in one JVM"
 

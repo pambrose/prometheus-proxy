@@ -1,7 +1,7 @@
 {
   "name": "prometheus-proxy",
   "version": "4.11.0",
-  "description": "Builds apps and deployments with Prometheus Proxy: embedding its agent in a JVM, Ktor, or Spring Boot app or a Go program, configuring the proxy and standalone agents, and Prometheus's scrape config",
+  "description": "Builds apps and deployments with Prometheus Proxy: embedding its agent in a JVM, Ktor, or Spring Boot app, or a Go or Rust program, configuring the proxy and standalone agents, and Prometheus's scrape config",
   "author": {
     "name": "Paul Ambrose",
     "url": "https://github.com/pambrose"

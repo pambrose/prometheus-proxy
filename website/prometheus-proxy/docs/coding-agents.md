@@ -16,7 +16,8 @@ repository. Then check what it wrote as you would check your own.
 The skill helps a coding agent:
 
 - choose between a standalone agent and one embedded in the app;
-- embed the agent in a JVM app, directly or with the Ktor plugin or the Spring Boot starter, or in a Go program;
+- embed the agent in a JVM app, directly or with the Ktor plugin or the Spring Boot starter, or in a Go or Rust
+  program;
 - configure the proxy and standalone agents, with tokens and TLS;
 - write Prometheus's scrape config for the proxy's paths;
 - find why a scrape through the proxy fails.
@@ -102,8 +103,8 @@ Three checks show that the code and config work:
     Registered in-process as /my_app_metrics with labels {} (static)
     ```
 
-    A Go program's says `The agent is connected`, with how many paths it registered
-    ([See the First Scrape](go-agent.md#see-the-first-scrape)).
+    A Go or Rust program's says `The agent is connected`, with how many paths it registered (See the First Scrape, for
+    [Go](go-agent.md#see-the-first-scrape) and [Rust](rust-agent.md#see-the-first-scrape)).
 
 3. **The path scrapes through the proxy,** as Prometheus will scrape it:
 

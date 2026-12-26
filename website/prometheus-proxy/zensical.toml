@@ -31,7 +31,7 @@ Copyright &copy; 2026 Paul Ambrose
 # alike behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
 # section's label reads alike; a subsection's page has one, so its label lines up with the pages beside it. A subsection
 # keeps a level to about five entries: Security holds TLS Setup, and Dashboards the four dashboard pages. Embed holds the
-# JVM's pages and the Go Agent, after the ways a JVM app embeds the agent.
+# JVM's pages and the Go and Rust agents', after the ways a JVM app embeds the agent.
 # Its debugging and upgrading entries name the embedded agent, since the footer's previous and next links show a label
 # on its own, and Operate has an Upgrading of its own. The home page stands above the sections, a page with an icon like
 # the rest: as Get Started's first entry, it was that section's own page, and its label, shown as the current page, had
@@ -100,6 +100,7 @@ nav = [
     { "Ktor Plugin" = "ktor-plugin.md" },
     { "Spring Boot Starter" = "spring-boot-starter.md" },
     { "Go Agent" = "go-agent.md" },
+    { "Rust Agent" = "rust-agent.md" },
     { "Embedded Agent API" = "embedded-api.md" },
     { "Debugging an Embedded Agent" = "embedded-debugging.md" },
     { "Upgrading an Embedded Agent" = "embedded-upgrading.md" },
@@ -251,6 +252,8 @@ extend_pygments_lang = [{ name = "hocon", lang = "scala" }]
 [project.markdown_extensions.pymdownx.snippets]
 base_path = ["../../src/test/kotlin/website", "../../src/test/java/website", "../.."]
 check_paths = true
+# A section inside a function shows without the function's indent
+dedent_subsections = true
 
 # Fenced code, and the Mermaid diagrams (Mermaid is built in)
 [project.markdown_extensions.pymdownx.superfences]

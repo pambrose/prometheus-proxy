@@ -15,7 +15,8 @@ All notable changes to this project are documented in this file.
   tags, and the coding-agent skill covers it
 - An embedded agent for Rust programs, the crate `prometheus-proxy-agent` (`rust/`), with the Go agent's features. A path
   takes a closure that gives a program's metrics, or, with the `prometheus-client` feature, that library's `Registry`,
-  whose native histograms go in protobuf. The crate is 0.x, and versioned apart from the proxy
+  whose native histograms go in protobuf. The crate is 0.x, versioned apart from the proxy by `rust/v<version>` tags, and
+  the coding-agent skill covers it
 - A Go demo, in `demos/go`: three food trucks, Go programs with no HTTP server, each with the Go agent embedded, on a
   network whose only way out is an HTTP proxy, Squid. Its tour, about 12 minutes, shows a truck that listens on no port
   and is scraped all the same, order times stored as native histograms (`histogram`), the agents reconnecting once Squid
@@ -138,9 +139,9 @@ All notable changes to this project are documented in this file.
   `make container-tests`, and the new `make helm-smoke`, which installs the charts into a kind cluster of its own and
   scrapes through them
 - `docs/AGENT_PROTOCOL.md` says what an agent has to do to work with the proxy, for one in any language, and
-  `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go agent with
-  `make go-conformance`, in CI's new `go` job
-- `make go-release` publishes the Go agent, once that job has passed for the commit
+  `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go and Rust agents with
+  `make go-conformance` and `make rust-conformance`, in CI's new `go` and `rust` jobs
+- `make go-release` and `make rust-release` publish the Go and Rust agents, once their job has passed for the commit
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is

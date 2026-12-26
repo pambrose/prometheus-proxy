@@ -239,6 +239,37 @@ up to 30 minutes.
 - Don't create a GitHub release for the tag: it could take **Latest** from the proxy's.
 - The docs site's Go Agent page, like every page, goes live only with the proxy's next release.
 
+## The Rust Agent
+
+The Rust agent (`rust/`) is versioned apart from the proxy too, by the `version` in `rust/Cargo.toml`. `make
+rust-release` publishes its crate, `prometheus-proxy-agent`, to crates.io, from a clean, up-to-date `develop` checkout
+of a commit that has the version, and then tags the commit `rust/v<version>`:
+
+```bash
+make rust-release RUST_VERSION=v0.1.0
+```
+
+It needs a crates.io token, which `cargo login` saves. It first runs `make rust-release-check`, which publishes nothing,
+and fails unless:
+
+- `RUST_VERSION` is a release version, as `v0.1.0`, and the one `rust/Cargo.toml` gives;
+- the checkout and the tag are as `make go-release-check` requires;
+- CI's `rust` job, which runs `make rust-check` and `make rust-conformance`, passed for the commit itself;
+- cargo builds the crate from what its package would hold (`cargo publish --dry-run`).
+
+It then asks before it publishes. If the version is published but its tag can't be pushed, run the `make _tag-head`
+command it prints, from the same commit; `make rust-release` can't be run again, as crates.io refuses a version it has.
+
+- A version is permanent. `cargo yank` keeps new projects off a bad one, and only a new version fixes it.
+- While the crate is 0.x, a change to its API raises the minor version, and any other the patch. A breaking release of
+  `prometheus-client`, whose `Registry` the API takes, is such a change.
+- For the next version, change `version` in `rust/Cargo.toml`, and run `cargo update -w` in `rust`, which gives
+  `Cargo.lock` the version too. A new minor version changes the docs' `version = "0.1"` as well, which
+  `RustAgentDocsTest` checks. Merge the change to `develop` before the release.
+- As with the Go agent, don't create a GitHub release for the tag, and expect the docs site's Rust Agent page only with
+  the proxy's next release. crates.io shows `rust/README.md`, which links to that page, so publish the first version
+  along with that release.
+
 ## Hotfixes
 
 A fix the last release can't wait for goes to `master`, since `develop` holds work the release doesn't have:

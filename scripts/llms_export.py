@@ -156,6 +156,7 @@ def snippet_resolver(config: dict):
     settings = {
         "base_path": [str((SITE_SRC / path).resolve()) for path in options.get("base_path", ["."])],
         "check_paths": options.get("check_paths", False),
+        "dedent_subsections": options.get("dedent_subsections", False),
     }
 
     def resolve(text: str) -> str:
