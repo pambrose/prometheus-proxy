@@ -1,0 +1,615 @@
+use std::{
+    sync::{
+        Arc, Barrier, Mutex,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+        mpsc,
+    },
+    thread,
+    time::{self, Duration},
+};
+
+use tokio::{runtime, time::Instant};
+use tonic::Status;
+use tracing::Level;
+
+use super::{
+    Agent, Metrics, Path,
+    log::Log,
+    proxy::{
+        Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, elapse, secs,
+        serving_metrics, until, up,
+    },
+    result::{body_of, random_bytes, unzipped},
+};
+use crate::{
+    Builder,
+    dial::{Address, Dial, Dialing},
+    pb::{PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
+    result::CHUNK_SIZE,
+};
+
+/// A network with a proxy at [`FIRST`], and the settings of an agent that connects to it.
+fn one_proxy() -> (Network, FakeProxy, Builder) {
+    let network = Network::new();
+    let proxy = FakeProxy::start(&network, FIRST);
+    (network, proxy, serving_metrics().proxy(FIRST))
+}
+
+fn at(times: &[u64]) -> Vec<Duration> {
+    times.iter().copied().map(secs).collect()
+}
+
+fn scrape(scrape_id: i64, path: &str) -> ScrapeRequest {
+    ScrapeRequest { scrape_id, path: path.to_owned(), ..Default::default() }
+}
+
+fn unavailable() -> Status {
+    Status::unavailable("going away")
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agent_says_who_it_is() {
+    let (network, proxy, settings) = one_proxy();
+    let settings = settings.proxy(SECOND).token("secret").consolidated(true);
+    let agent = network.run(settings.path(Path::new("/other", up).label("team", "a"))).await;
+
+    let registered = proxy.state().agents.remove(0);
+    assert_eq!((registered.agent_id.as_str(), registered.agent_name.as_str()), ("7", "orders"));
+    assert!(!registered.host_name.is_empty() && !registered.launch_id.is_empty() && registered.consolidated);
+    assert_eq!(
+        (registered.proxy_endpoints.as_slice(), registered.current_endpoint_index),
+        (&[FIRST, SECOND].map(str::to_owned)[..], 0)
+    );
+    // It takes keepalives and path notices, and has no dashboard, so the proxy mustn't take it to
+    assert!(registered.stream_keepalives && registered.path_notices && !registered.dashboard_relay);
+
+    let paths = proxy.paths();
+    let other = RegisterPathRequest {
+        agent_id: "7".to_owned(),
+        path: "other".to_owned(),
+        labels: r#"{"team":"a"}"#.to_owned(),
+        target_url: "in-process".to_owned(),
+        path_source: "STATIC".to_owned(),
+        reclaim: false,
+    };
+    assert_eq!((paths.len(), &paths[1].1), (2, &other));
+
+    elapse(secs(6)).await;
+    for call in ["connectAgent", "registerAgent", REQUESTS, NOTICES, RESPONSES, CHUNKS, "sendHeartBeat"] {
+        assert_eq!(proxy.times_of(call).len(), 1, "{call}");
+    }
+    assert_eq!(proxy.calls_without_token("secret"), Vec::<&str>::new());
+    agent.assert_connected_to(FIRST);
+    assert!(!agent.stop().await.text().contains("secret"));
+}
+
+// A proxy whose transport filter is off, as behind nginx, takes another call to connect, and refuses the one for a proxy
+// whose filter is on
+#[tokio::test(start_paused = true)]
+async fn the_agent_finds_out_whether_a_proxys_transport_filter_is_off() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().filter_off = true;
+    let agent = network.run(settings).await;
+    assert_eq!(proxy.state().agents[0].agent_id, "7");
+    // It remembers, since a proxy logs and counts each call it refuses
+    elapse(secs(4)).await;
+    proxy.end(REQUESTS, Ok(()));
+    elapse(Duration::ZERO).await;
+    assert_eq!((proxy.times_of("registerAgent"), proxy.times_of("connectAgent")), (at(&[0, 4]), at(&[0])));
+    // Until the proxy restarts with its filter on
+    proxy.state().filter_off = false;
+    elapse(secs(4)).await;
+    proxy.end(REQUESTS, Ok(()));
+    elapse(Duration::ZERO).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 4, 8]));
+    assert_eq!(network.dials(), 3, "both calls go on one connection");
+    assert!(!agent.stop().await.text().contains("the filter is"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connect_refused_for_another_reason_is_not_made_the_other_way() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().connect_error = Some(Status::unauthenticated("a bad token"));
+    let agent = network.run(settings).await;
+    elapse(secs(3)).await;
+    assert_eq!(proxy.times_of("connectAgent"), at(&[0, 3]));
+    assert_eq!(proxy.times_of("connectAgentWithTransportFilterDisabled"), []);
+    let log = agent.stop().await;
+    assert!(log.text().contains("connectAgent") && log.text().contains("a bad token"), "{}", log.text());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agent_fails_over_between_proxies_with_the_filter_on_and_off() {
+    let (network, first, settings) = one_proxy();
+    let second = FakeProxy::start(&network, SECOND);
+    second.state().filter_off = true;
+    first.state().refusal = "not welcome".to_owned();
+    let agent = network.run(settings.proxy(SECOND)).await;
+    elapse(secs(3)).await;
+    agent.assert_connected_to(SECOND);
+    let other_calls = [&first, &second].map(|proxy| proxy.times_of("connectAgentWithTransportFilterDisabled").len());
+    assert_eq!(other_calls, [0, 1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_id_the_agent_cannot_take_fails_the_attempt() {
+    for id in [" ", "", &"7".repeat(65), "7\n8", "7\u{202e}8", "7\u{2028}8"] {
+        let (network, proxy, settings) = one_proxy();
+        // Where the ID comes in a message, which can hold any of these; a header can't
+        proxy.state().filter_off = true;
+        proxy.state().agent_id = id.to_owned();
+        let agent = network.run(settings).await;
+        assert_eq!(proxy.times_of("registerAgent"), [], "{id:?}");
+        proxy.state().agent_id = "é".repeat(64);
+        elapse(secs(3)).await;
+        assert_eq!(proxy.times_of("registerAgent"), at(&[3]), "{id:?}: {}", agent.log.text());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn scrapes_are_answered() {
+    let (network, proxy, settings) = one_proxy();
+    let large = random_bytes(CHUNK_SIZE * 2);
+    let given = large.clone();
+    let agent = network.run(settings.path(Path::new("large", move |_| Ok(Metrics::new("a/b", given.clone()))))).await;
+    // A keepalive is no scrape
+    proxy.scrape(ScrapeRequest { keepalive: true, ..Default::default() });
+    proxy.scrape(scrape(41, "metrics"));
+    proxy.scrape(scrape(42, "large"));
+    until(|| proxy.state().responses.len() == 1 && proxy.state().chunks.len() == 5).await;
+
+    let answer = proxy.state().responses.remove(0).1;
+    assert_eq!((answer.scrape_id, answer.agent_id.as_str(), body_of(&answer).as_slice()), (41, "7", &b"up 1\n"[..]));
+    let mut zipped = Vec::new();
+    for (_, message) in proxy.state().chunks.drain(..) {
+        match message.chunk_one_of.unwrap() {
+            ChunkOneOf::Header(header) => {
+                assert_eq!((header.header_scrape_id, header.header_agent_id.as_str()), (42, "7"))
+            }
+            ChunkOneOf::Chunk(chunk) => zipped.extend_from_slice(&chunk.chunk_bytes),
+            ChunkOneOf::Summary(_) => {}
+        }
+    }
+    assert_eq!(unzipped(&zipped), large);
+    agent.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_so_many_scrapes_run_at_once() {
+    let (network, proxy, _) = one_proxy();
+    let (together, now, most) = (Barrier::new(3), AtomicUsize::new(0), Arc::new(AtomicUsize::new(0)));
+    let at_most = most.clone();
+    // None returns before three have come
+    let source = move |_: &crate::Scrape| {
+        at_most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+        together.wait();
+        thread::sleep(Duration::from_millis(5));
+        now.fetch_sub(1, SeqCst);
+        Ok(Metrics::text(""))
+    };
+    let settings = Agent::builder().proxy(FIRST).max_concurrent_scrapes(3).path(Path::new("metrics", source));
+    let _agent = network.run(settings).await;
+    (0..9).for_each(|id| proxy.scrape(scrape(id, "metrics")));
+    until(|| proxy.state().responses.len() == 9).await;
+    assert_eq!(most.load(SeqCst), 3);
+}
+
+// The rest stay with the proxy, and out of the program's memory. A scrape's time runs from when the agent took it, so
+// those it had taken time out with the one that hangs, and the others find its path stuck.
+#[tokio::test(start_paused = true)]
+async fn only_so_many_scrapes_wait_for_another() {
+    let (network, proxy, _) = one_proxy();
+    let (release, hung) = mpsc::channel::<()>();
+    let hung = Mutex::new(hung);
+    let source = move |_: &crate::Scrape| {
+        let _ = hung.lock().unwrap().recv();
+        Ok(Metrics::text(""))
+    };
+    let settings = Agent::builder().proxy(FIRST).max_concurrent_scrapes(1).path(Path::new("metrics", source));
+    let _agent = network.run(settings).await;
+    (0..200).for_each(|id| proxy.scrape(scrape(id, "metrics")));
+    elapse(secs(60)).await;
+    let answers = |status| proxy.state().responses.iter().filter(|(_, answer)| answer.status_code == status).count();
+    assert_eq!((answers(408), answers(503)), (1 + 64, 200 - 1 - 64));
+    drop(release);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_response_stream_sends_keepalives_when_quiet() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().keepalive_millis = 10_000;
+    let _agent = network.run(settings).await;
+    elapse(secs(14)).await;
+    proxy.scrape(scrape(1, "metrics"));
+    until(|| proxy.state().responses.len() == 2).await;
+    elapse(secs(17)).await;
+
+    let state = proxy.state();
+    let responses: Vec<_> = state.responses.iter().map(|(at, response)| (*at, response.keepalive)).collect();
+    assert_eq!(responses, [(secs(10), true), (secs(14), false), (secs(24), true)]);
+    // The other stream's result doesn't keep this one open
+    let chunks: Vec<_> =
+        state.chunks.iter().map(|(at, chunk)| (*at, chunk.keepalive, chunk.chunk_one_of.is_none())).collect();
+    assert_eq!(chunks, [10, 20, 30].map(|at| (secs(at), true, true)));
+}
+
+// A proxy that asks for none would take one for a result
+#[tokio::test(start_paused = true)]
+async fn no_keepalives_unless_the_proxy_asks() {
+    let (network, proxy, settings) = one_proxy();
+    let _agent = network.run(settings).await;
+    elapse(secs(3600)).await;
+    assert_eq!(proxy.times_of("sendHeartBeat").len(), 720);
+    let state = proxy.state();
+    assert_eq!((state.responses.len(), state.chunks.len()), (0, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_keepalive_interval_no_clock_can_hold_is_a_long_one() {
+    for millis in [i64::MAX, i64::MIN, -1] {
+        let (network, proxy, settings) = one_proxy();
+        proxy.state().keepalive_millis = millis;
+        let agent = network.run(settings).await;
+        elapse(secs(60)).await;
+        agent.assert_connected_to(FIRST);
+        assert_eq!((proxy.state().responses.len(), network.dials()), (0, 1), "{millis}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_heartbeat_goes_after_five_seconds_of_quiet() {
+    let (network, proxy, settings) = one_proxy();
+    // A stream's keepalives aren't word from the agent: the proxy evicts one that sends only those
+    proxy.state().keepalive_millis = 2000;
+    let _agent = network.run(settings).await;
+    elapse(secs(12)).await;
+    proxy.scrape(scrape(1, "metrics"));
+    until(|| proxy.state().responses.iter().any(|(_, response)| !response.keepalive)).await;
+    elapse(secs(6)).await;
+    assert_eq!(proxy.times_of("sendHeartBeat"), at(&[5, 10, 17]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_the_proxy_no_longer_knows_connects_again() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().beat = Box::new(|_| Beat::Unknown);
+    let _agent = network.run(settings).await;
+    elapse(secs(6)).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 5]));
+    let state = proxy.state();
+    assert_eq!(state.agents[0].launch_id, state.agents[1].launch_id);
+    drop(state);
+    assert_eq!(proxy.paths().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_heartbeats_that_fail_in_a_row_end_the_connection() {
+    for (failure, failures, registrations) in [
+        (Beat::Fails, 2, at(&[0])),
+        (Beat::Fails, 3, at(&[0, 15])),
+        (Beat::Unanswered, 2, at(&[0])),
+        (Beat::Unanswered, 3, at(&[0, 20])),
+    ] {
+        let (network, proxy, settings) = one_proxy();
+        // Two that fail, one that doesn't, and two more aren't three in a row
+        proxy.state().beat = Box::new(move |count| {
+            let fails = count <= failures || (failures == 2 && [4, 5].contains(&count));
+            if fails { failure } else { Beat::Valid }
+        });
+        let _agent = network.run(settings).await;
+        elapse(secs(45)).await;
+        assert_eq!(proxy.times_of("registerAgent"), registrations, "{failures}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_end_of_any_stream_ends_the_connection() {
+    for stream in [REQUESTS, NOTICES, RESPONSES, CHUNKS] {
+        for how in [Ok(()), Err(unavailable())] {
+            let (network, proxy, settings) = one_proxy();
+            let agent = network.run(settings).await;
+            elapse(secs(4)).await;
+            proxy.end(stream, how.clone());
+            elapse(Duration::ZERO).await;
+            assert_eq!(proxy.times_of("registerAgent"), at(&[0, 4]), "{stream} {how:?}");
+            assert_eq!(network.dials(), 2, "each attempt has a connection of its own");
+            let said = if how.is_ok() { "the proxy ended the stream" } else { "going away" };
+            assert!(agent.log.text().contains(said) && agent.log.text().contains(stream), "{}", agent.log.text());
+        }
+    }
+}
+
+/// A proxy that tells each connection, after 100 seconds, that it takes no more calls on it, as nginx does to one that is
+/// an hour old. The streams that are open go on.
+fn retiring_connections(network: &Network) -> FakeProxy {
+    FakeProxy::start_as(network, FIRST, |server| server.max_connection_age(secs(100)))
+}
+
+// Behind a reverse proxy, a call names its agent, so it can go on any connection
+#[tokio::test(start_paused = true)]
+async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
+    let network = Network::new();
+    let proxy = retiring_connections(&network);
+    proxy.state().filter_off = true;
+    let agent = network.run(serving_metrics().proxy(FIRST)).await;
+    elapse(secs(1000)).await;
+    assert_eq!((proxy.times_of("registerAgent"), agent.log.count("WARN")), (at(&[0]), 0), "{}", agent.log.text());
+    // The first call after each of the 9 is lost, which is how the channel learns of it
+    assert_eq!((proxy.times_of("sendHeartBeat").len(), network.dials()), (200 - 9, 1 + 9));
+    proxy.scrape(scrape(1, "metrics"));
+    until(|| proxy.state().responses.len() == 1).await;
+}
+
+// With its transport filter on, a proxy knows an agent by its connection, so the agent has to register on another
+#[tokio::test(start_paused = true)]
+async fn an_agent_whose_only_connection_is_retired_connects_again() {
+    let network = Network::new();
+    let proxy = retiring_connections(&network);
+    let agent = network.run(serving_metrics().proxy(FIRST)).await;
+    elapse(secs(99)).await;
+    // At 99, 103, 107, and so on, so that no heartbeat is due, and only the path's calls can tell
+    for id in 0..6 {
+        proxy.scrape(scrape(id, "metrics"));
+        until(|| proxy.state().responses.len() == id as usize + 1).await;
+        if id == 2 {
+            assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "the open streams go on");
+            proxy.notify(crate::pb::PathNotice { path: "metrics".to_owned(), ..Default::default() });
+        }
+        elapse(secs(4)).await;
+    }
+    assert_eq!((proxy.times_of("registerAgent"), network.dials()), (at(&[0, 117]), 2), "{}", agent.log.text());
+    agent.assert_connected_to(FIRST);
+    // An idle one's heartbeats tell
+    elapse(secs(110)).await;
+    assert_eq!((proxy.times_of("registerAgent").len(), network.dials()), (3, 3), "{}", agent.log.text());
+}
+
+/// An agent whose results wait for a proxy that doesn't read them.
+async fn waiting_to_send() -> (Network, FakeProxy, Running) {
+    let (network, proxy, _) = one_proxy();
+    proxy.state().stalled = true;
+    let large = random_bytes(1_000_000);
+    let called = Arc::new(AtomicUsize::new(0));
+    let calls = called.clone();
+    let source = move |_: &crate::Scrape| {
+        calls.fetch_add(1, SeqCst);
+        Ok(Metrics::new("a/b", large.clone()))
+    };
+    let agent = network.run(Agent::builder().proxy(FIRST).path(Path::new("metrics", source))).await;
+    // The first's result waits for the proxy to read, and the second's for the first's
+    [1, 2].map(|id| proxy.scrape(scrape(id, "metrics")));
+    until(|| called.load(SeqCst) == 2).await;
+    elapse(secs(4)).await;
+    (network, proxy, agent)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_send_that_waits_ends_with_its_stream() {
+    let (_, proxy, agent) = waiting_to_send().await;
+    proxy.end(CHUNKS, Err(unavailable()));
+    elapse(Duration::ZERO).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 4]));
+    assert!(agent.log.text().contains("going away"), "{}", agent.log.text());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_send_that_waits_ends_with_the_agent() {
+    let (_, _, agent) = waiting_to_send().await;
+    agent.stop().await;
+}
+
+// Every attempt is a new connection: a gRPC channel that is kept dials again as it likes
+#[tokio::test(start_paused = true)]
+async fn the_agent_tries_every_three_seconds_for_as_long_as_it_takes() {
+    let network = Network::new();
+    let agent = network.run(serving_metrics().proxy(FIRST)).await;
+    elapse(secs(3600)).await;
+    assert_eq!(network.dials(), 1201);
+    let _proxy = FakeProxy::start(&network, FIRST);
+    elapse(secs(3)).await;
+    agent.assert_connected_to(FIRST);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_that_drops_at_once_is_still_paced() {
+    let (network, proxy, settings) = one_proxy();
+    let _agent = network.run(settings).await;
+    for _ in 0..3 {
+        proxy.end(REQUESTS, Ok(()));
+        elapse(secs(3)).await;
+    }
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 3, 6, 9]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agent_fails_over_through_its_proxies_in_order() {
+    let network = Network::new();
+    // The first is down, and the second refuses the agent
+    let (backup, third) = (FakeProxy::start(&network, SECOND), FakeProxy::start(&network, THIRD));
+    backup.state().refusal = "not welcome".to_owned();
+    let agent = network.run(serving_metrics().proxy(FIRST).proxy(SECOND).proxy(THIRD)).await;
+    assert_eq!((agent.status.is_connected(), agent.status.proxy_endpoint()), (false, SECOND));
+    elapse(secs(6)).await;
+    agent.assert_connected_to(THIRD);
+    assert_eq!(third.state().agents[0].current_endpoint_index, 2);
+}
+
+// The proxies are an order of preference, so an agent that loses one starts again from the first, not from the next
+#[tokio::test(start_paused = true)]
+async fn a_dropped_connection_goes_back_to_the_first_proxy() {
+    let network = Network::new();
+    let (backup, third) = (FakeProxy::start(&network, SECOND), FakeProxy::start(&network, THIRD));
+    let agent = network.run(serving_metrics().proxy(FIRST).proxy(SECOND).proxy(THIRD)).await;
+    elapse(secs(3)).await;
+    let first = FakeProxy::start(&network, FIRST);
+    elapse(secs(60)).await;
+    agent.assert_connected_to(SECOND);
+    backup.end(REQUESTS, Ok(()));
+    elapse(Duration::ZERO).await;
+    agent.assert_connected_to(FIRST);
+    assert_eq!([&first, &third].map(|proxy| proxy.times_of("connectAgent").len()), [1, 0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_the_proxy_never_answers_ends_the_attempt() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.hold_answers_to_paths(true);
+    let _agent = network.run(settings).await;
+    elapse(secs(35)).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 30]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_registration_that_fails_ends_the_attempt() {
+    for unknown in [false, true] {
+        let (network, proxy, settings) = one_proxy();
+        if unknown {
+            proxy.answer_paths(PathRejectionCause::InvalidAgent);
+        } else {
+            proxy.fail_paths(Some(Status::internal("no")));
+        }
+        let agent = network.run(settings).await;
+        assert!(!agent.status.is_connected());
+        assert_eq!(agent.log.count("refused a path"), 0, "{}", agent.log.text());
+        proxy.fail_paths(None);
+        proxy.accept_paths();
+        elapse(secs(3)).await;
+        agent.assert_connected_to(FIRST);
+    }
+}
+
+/// A network nothing answers on.
+struct Silence;
+
+impl Dial for Silence {
+    fn dial(&self, _: &Address) -> Dialing {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stopping_is_prompt() {
+    // Between attempts
+    let agent = Network::new().run(serving_metrics().proxy(FIRST)).await;
+    elapse(secs(1)).await;
+    assert_eq!(agent.stop().await.count("The agent stopped"), 1);
+
+    // As it dials
+    let started = Instant::now();
+    serving_metrics().proxy(FIRST).build().unwrap().dialing(Silence).run(tokio::time::sleep(secs(1))).await;
+    assert_eq!(started.elapsed(), secs(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dial_nothing_answers_ends_the_attempt() {
+    let log = Log::capture();
+    let agent = serving_metrics().proxy(FIRST).proxy(SECOND).build().unwrap().dialing(Silence);
+    let status = agent.status();
+    tokio::spawn(agent.run(std::future::pending::<()>()));
+    elapse(secs(29)).await;
+    assert_eq!(status.proxy_endpoint(), FIRST);
+    elapse(secs(1)).await;
+    assert_eq!(status.proxy_endpoint(), SECOND);
+    assert!(log.text().contains("30s"), "{}", log.text());
+}
+
+// tokio waits for its blocking tasks as a runtime ends, so a source that hangs mustn't be one
+#[test]
+fn a_source_that_hangs_does_not_keep_the_program_from_ending() {
+    let started = time::Instant::now();
+    let runtime = runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let (tell, called) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    let source = move |_: &crate::Scrape| {
+        let _ = tell.send(());
+        let _ = released.lock().unwrap().recv();
+        Ok(Metrics::text(""))
+    };
+    let dropped = runtime.block_on(async {
+        let (network, proxy, _) = one_proxy();
+        let agent = Agent::builder().proxy(FIRST).path(Path::new("metrics", source)).build().unwrap().dialing(network);
+        let status = agent.status();
+        let running = tokio::spawn(agent.run(std::future::pending::<()>()));
+        while proxy.times_of(REQUESTS).is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        proxy.scrape(scrape(1, "metrics"));
+        while called.try_recv().is_err() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert!(status.is_connected());
+        // As good as stopping it
+        running.abort();
+        let _ = running.await;
+        status
+    });
+    assert!(!dropped.is_connected());
+    drop(runtime);
+    assert!(started.elapsed() < secs(10), "took {:?}", started.elapsed());
+    drop(release);
+}
+
+// An agent tries every 3 seconds, so a proxy that's down for a day would fill the log with one line
+#[tokio::test(start_paused = true)]
+async fn a_failure_that_repeats_is_a_warning_once_in_ten_minutes() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().refusal = "not welcome".to_owned();
+    let agent = network.run(settings.proxy(SECOND).proxy(THIRD)).await;
+    elapse(secs(25 * 60)).await;
+    let log = agent.stop().await;
+    // The other two are down
+    assert_eq!((log.count("not welcome"), log.count("connection refused")), (3, 6), "{}", log.text());
+}
+
+// An agent whose token doesn't allow its only path connects every 3 seconds, and is refused each time
+#[tokio::test(start_paused = true)]
+async fn a_path_refused_on_every_connection_is_a_warning_once_in_ten_minutes() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().path_cause = Box::new(|path| match path {
+        "metrics" => PathRejectionCause::NotAuthorized,
+        _ => PathRejectionCause::InvalidPath,
+    });
+    let agent = network.run(settings.path(Path::new("other", up))).await;
+    elapse(secs(25 * 60)).await;
+    let log = agent.stop().await;
+    assert_eq!((log.count("NOT_AUTHORIZED"), log.count("INVALID_PATH")), (3, 3), "{}", log.text());
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_failure_is_a_warning_at_once() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().refusal = "not welcome".to_owned();
+    proxy.answer_paths(PathRejectionCause::NotAuthorized);
+    let agent = network.run(settings).await;
+    proxy.state().refusal.clear();
+    elapse(secs(3)).await;
+    proxy.answer_paths(PathRejectionCause::InvalidPath);
+    elapse(secs(3)).await;
+    let log = agent.stop().await;
+    for said in ["not welcome", "the proxy refused every path", "NOT_AUTHORIZED", "INVALID_PATH"] {
+        assert_eq!(log.count(said), 1, "{said}: {}", log.text());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_proxys_words_cannot_flood_the_log_or_forge_a_line() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().refusal = format!("first\n INFO prometheus_proxy_agent: forged\u{1b}[31m{}", "é".repeat(500_000));
+    let log = network.run(settings).await.stop().await.text();
+    assert!(log.contains("forged") && log.len() < 2000, "got {} bytes: {log:.300}", log.len());
+    assert!(
+        !log.contains('\u{1b}') && !log.lines().any(|line| line.starts_with(" INFO prometheus_proxy_agent: forged"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_proxys_words_cannot_flood_the_log_on_a_retry_either() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.answer_paths(PathRejectionCause::PathFull);
+    let agent = network.run_logging(settings, Log::capture_from(Level::DEBUG)).await;
+    proxy.fail_paths(Some(Status::internal("x".repeat(5000))));
+    elapse(secs(15)).await;
+    let log = agent.stop().await.text();
+    assert!(log.contains("xxx") && log.len() < 5000, "got {} bytes: {log:.300}", log.len());
+}

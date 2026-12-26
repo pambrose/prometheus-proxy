@@ -23,6 +23,11 @@ specs/tla/states/
 # Lake's build files for the Lean proofs (`make lean-checks`)
 specs/lean/.lake/
 
+# Cargo's build files for the Rust agent, but not its lock file, which make rust-check needs, and a user's own ignore file
+# may leave out
+rust/target/
+!rust/Cargo.lock
+
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/

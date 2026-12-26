@@ -1,0 +1,92 @@
+//! The agent over TLS, by real handshakes with a proxy that has the repository's test certificates.
+
+use std::{env, process::Command};
+
+use tonic::transport::{Certificate, Identity, ServerTlsConfig};
+
+use super::{
+    Tls,
+    proxy::{FakeProxy, Network, Running, serving_metrics},
+};
+
+/// A host the proxy's certificate names, and the CA that signed it.
+const NAMED: &str = "foo.test.google.fr:50051";
+const CA: &str = include_str!("../../../testing/certs/ca.pem");
+const CLIENT: (&str, &str) =
+    (include_str!("../../../testing/certs/client.pem"), include_str!("../../../testing/certs/client.key"));
+/// A client certificate of another CA's.
+const STRANGER: (&str, &str) = (
+    include_str!("../../../testing/certs/other-ca-client.pem"),
+    include_str!("../../../testing/certs/other-ca-client.key"),
+);
+
+/// An agent that connects to the proxy at `address` with `tls`, which asks for a client certificate if `mutual`.
+async fn connect(address: &str, tls: Tls, mutual: bool) -> (FakeProxy, Running) {
+    let certificate = Identity::from_pem(
+        include_str!("../../../testing/certs/server1.pem"),
+        include_str!("../../../testing/certs/server1.key"),
+    );
+    let mut config = ServerTlsConfig::new().identity(certificate);
+    if mutual {
+        config = config.client_ca_root(Certificate::from_pem(CA));
+    }
+    let network = Network::new();
+    let proxy = FakeProxy::start_as(&network, address, |server| server.tls_config(config).unwrap());
+    let agent = network.run(serving_metrics().proxy(address).tls(tls)).await;
+    (proxy, agent)
+}
+
+fn trusting_ca() -> Tls {
+    Tls::new().ca_certificate(CA)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_proxys_certificate_has_to_name_its_host() {
+    const OTHER: &str = "10.0.0.1:50051";
+    for (address, tls, authority) in [
+        (NAMED, trusting_ca(), Some(NAMED)),
+        // A reverse proxy can choose by the name where a call goes
+        (OTHER, trusting_ca().server_name("foo.test.google.fr"), Some("foo.test.google.fr")),
+        ("192.168.1.3:50051", trusting_ca(), Some("192.168.1.3:50051")),
+        (OTHER, trusting_ca(), None),
+        (NAMED, trusting_ca().server_name("other.example.com"), None),
+    ] {
+        let (proxy, agent) = connect(address, tls, false).await;
+        assert_eq!(proxy.state().authority.as_deref(), authority, "{address}: {}", agent.log.text());
+        assert_eq!(agent.status.is_connected(), authority.is_some(), "{address}");
+        assert_eq!(agent.log.count("certificate not valid for name"), usize::from(authority.is_none()), "{address}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_proxy_that_asks_for_a_certificate_gets_the_agents() {
+    let with = |(certificate, key): (&str, &str)| trusting_ca().client_certificate(certificate, key);
+    for (tls, is_connected) in [(with(CLIENT), true), (with(STRANGER), false), (trusting_ca(), false)] {
+        let (_proxy, agent) = connect(NAMED, tls, true).await;
+        assert_eq!(agent.status.is_connected(), is_connected, "{}", agent.log.text());
+    }
+}
+
+/// Set for a run of this program in which the machine trusts the test CA.
+const MACHINE_TRUSTS_CA: &str = "SSL_CERT_FILE";
+
+// A CA given in code is meant to be the only one: any that the machine trusts could vouch for another proxy
+#[test]
+fn a_ca_given_replaces_the_machines() {
+    let ca = concat!(env!("CARGO_MANIFEST_DIR"), "/../testing/certs/ca.pem");
+    let this = env::current_exe().unwrap();
+    let test = ["--exact", "--ignored", "tests::tls::with_a_machine_that_trusts_the_ca"];
+    let output = Command::new(this).args(test).env(MACHINE_TRUSTS_CA, ca).output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success() && said.contains("1 passed"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "a_ca_given_replaces_the_machines runs it, with an environment of its own"]
+async fn with_a_machine_that_trusts_the_ca() {
+    assert!(env::var_os(MACHINE_TRUSTS_CA).is_some());
+    for (tls, is_connected) in [(Tls::new(), true), (Tls::new().ca_certificate(STRANGER.0), false)] {
+        let (_proxy, agent) = connect(NAMED, tls, false).await;
+        assert_eq!(agent.status.is_connected(), is_connected, "{}", agent.log.text());
+    }
+}

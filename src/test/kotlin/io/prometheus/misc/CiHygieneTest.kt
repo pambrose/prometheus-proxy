@@ -349,6 +349,7 @@ class CiHygieneTest : StringSpec() {
           "ci.yml/build",
           "ci.yml/tla",
           "ci.yml/go",
+          "ci.yml/rust",
           "ci.yml/consumer-check",
           "container-tests.yml/container-tests",
           "container-tests.yml/helm-smoke",

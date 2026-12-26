@@ -1,7 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
-        zizmor codescene go-proto go-check go-conformance _go _protoc \
+        zizmor codescene go-proto go-check go-conformance _go rust-proto rust-check rust-conformance _rust _protoc \
         container-tests helm-smoke scaling-tests load-tests all-tests ci ci-build pre-merge js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check go-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
@@ -100,7 +100,7 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 # a workflow runs). security.yml/codeql is out while security.yml skips it, until a CodeQL release reads Kotlin 2.5; it
 # comes back with that codeql-action bump.
 RELEASE_REQUIRED_JOBS := ci.yml/build;ci.yml/tla;ci.yml/rules;ci.yml/helm;ci.yml/docs-site;ci.yml/consumer-check;ci.yml/go;\
-	docs.yml/build;container-tests.yml/container-tests;container-tests.yml/helm-smoke;\
+	ci.yml/rust;docs.yml/build;container-tests.yml/container-tests;container-tests.yml/helm-smoke;\
 	security.yml/image-scan (proxy);security.yml/image-scan (agent);zizmor.yml/code-scanning
 WEBSITE_DIR := website
 SITE_DIR := $(WEBSITE_DIR)/prometheus-proxy
@@ -157,6 +157,7 @@ GO_DIR := go
 # go-demo-check, and go-conformance.
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
 GO_RELEASE_REQUIRED_JOBS := ci.yml/go
+RUST_DIR := rust
 PROTOC_VERSION := 36.2
 PROTOC_SHA256_osx-universal_binary := 83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b
 PROTOC_SHA256_linux-x86_64 := 121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
@@ -190,8 +191,8 @@ CHARTS := prometheus-proxy prometheus-agent
 
 # The jobs of the CI workflow (.github/workflows/ci.yml) that `make ci` runs, quickest first; build-site is its docs-site
 # job, and ci-build its build job. Keep the list, and ci-build's steps, in step with that workflow.
-CI_JOBS := go-check go-demo-check tla-checks check-rules helm-lint build-site go-conformance consumer-check \
-	spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check ci-build
+CI_JOBS := go-check go-demo-check rust-check tla-checks check-rules helm-lint build-site go-conformance rust-conformance \
+	consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check ci-build
 
 # What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
 # pull requests into develop (ci.yml says which, and why) can run here before the merge (CiHygieneTest checks), but not
@@ -457,6 +458,41 @@ go-demo-check: _go  ## Check the Go demo's truck against this checkout's agent: 
 go-conformance: _go  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Go agent, against this checkout's proxy (needs Go)
 	cd $(GO_DIR) && go build -o ../build/go/conformance ./internal/conformance
 	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/go/conformance
+
+# The Rust agent's targets use the Rust that rust/rust-toolchain.toml names, the oldest the crate supports, which rustup
+# fetches the first time.
+_rust:
+	@command -v cargo >/dev/null 2>&1 || { echo "Error: Rust is not installed; see https://rustup.rs" >&2; exit 1; }
+
+# Writes the Rust agent's messages to a directory: $(call generate_rust_messages,<absolute path>)
+define generate_rust_messages
+cd $(RUST_DIR) && PROTOC=$(CURDIR)/$(PROTOC) cargo run -q --locked -p protogen -- $(1)
+endef
+
+rust-proto: _rust _protoc  ## Regenerate the Rust agent's protobuf messages from the proxy's proto (needs Rust)
+	$(call generate_rust_messages,$(CURDIR)/$(RUST_DIR)/src/pb)
+
+# Lints, tests, and documents the Rust crate, with these features: $(call check_rust_crate,<cargo's options for them>)
+define check_rust_crate
+cd $(RUST_DIR) && cargo clippy -q --locked --all-targets $(1) -- -D warnings
+cd $(RUST_DIR) && cargo test -q --locked $(1)
+cd $(RUST_DIR) && RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps $(1)
+endef
+
+rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, and its generated messages (needs Rust)
+	cd $(RUST_DIR) && cargo fmt --all --check
+	cd $(RUST_DIR) && cargo clippy -q --locked --workspace --all-targets --all-features -- -D warnings
+	$(call check_rust_crate,)
+	$(call check_rust_crate,--all-features)
+	$(call generate_rust_messages,$(CURDIR)/build/rust/pb)
+	@diff $(RUST_DIR)/src/pb/proxy_service.rs build/rust/pb/proxy_service.rs >/dev/null \
+		|| { echo "Error: the Rust agent's messages aren't those of the proxy's proto; run make rust-proto" >&2; exit 1; }
+
+rust-conformance: _rust  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Rust agent, against this checkout's proxy (needs Rust)
+	cd $(RUST_DIR) && cargo build -q --locked -p conformance --target-dir target
+	@mkdir -p build/rust
+	cp $(RUST_DIR)/target/debug/conformance build/rust/conformance
+	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/rust/conformance
 
 # Lean 4 proofs (specs/lean), which all-tests, and so make release, checks. Lake, which elan installs, is taken from the
 # PATH or, for an elan installed without changing the PATH, from ~/.elan/bin, and looked up only when a recipe asks; it

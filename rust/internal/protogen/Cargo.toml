@@ -1,0 +1,13 @@
+[package]
+name = "protogen"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tonic-prost-build = "0.14.11"

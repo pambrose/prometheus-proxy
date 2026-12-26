@@ -74,8 +74,8 @@ properties; `config/config.conf`; the publishing-release skill
 pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
 and `src/shadow/resources`; the Lean models in `specs/lean` (not Lake's build files); and the text of the sources, main
-and test, both subprojects' and the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`) included, and of
-the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
+and test, both subprojects', the Go agent's (`go`, with its `README.md`, `go.mod`, and `testdata`), and the Rust agent's
+(`rust`, but not Cargo's build files) included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but not the harness
 specs. A run with `-PconformanceAgent` always
 runs the harness specs it names, since Gradle can't see what that program is built from. A spec that reads a file
 outside those needs it added there; `ReleaseCheckTest` fails on a file `make release-check` reads that isn't.
@@ -130,12 +130,17 @@ make go-check         # The Go agent (go/): gofmt, vet, its tests with the race 
 make go-demo-check    # The Go demo's truck (demos/go/app), against this checkout's agent: gofmt, vet, and its
                       #   tests with the race detector (CI's go job); needs Go
 make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
+make rust-check       # The Rust agent (rust/), with its prometheus-client feature and without: rustfmt, clippy, its
+                      #   tests and docs, and that its protobuf messages are those of the proxy's proto, which
+                      #   `make rust-proto` regenerates; needs Rust, through rustup
+make rust-conformance # AgentConformanceTest with the Rust agent in place of the JVM's; needs Rust
 make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
-                      #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), TLA+, alerting
+                      #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), the Rust agent
+                      #   (`make rust-check` and `make rust-conformance`), TLA+, alerting
                       #   rules (`make check-rules`), Helm charts (`make helm-lint`), the docs site
                       #   (`make build-site`), the consumer check and the demos built against it, and the build job
                       #   (`make ci-build`: the scripts' syntax check and tests, MINI tests + coverage floors);
-                      #   needs Docker and Go
+                      #   needs Docker, Go, and Rust
 make helm-smoke       # Install the Helm charts into a kind cluster of its own with this checkout's images, and
                       #   scrape through them, as CI's helm-smoke job does; needs Docker, kind, kubectl, and Helm
 make pre-merge        # `make ci` + `make container-tests` + `make helm-smoke`, every job the repository owner's own
@@ -3082,6 +3087,36 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   left running, agents or goroutines, once they've stopped or the farm's input has ended
 - **examples/docs/docs_test.go** — the code the docs show, in the examples' module, since it uses the Prometheus client:
   that each example's settings are ones the agent takes. `GoAgentDocsTest` checks the docs' copies of it
+
+### Rust Agent Tests (`rust/`)
+
+`make rust-check` runs them, with the crate's `prometheus-client` feature and without, and CI's `rust` job runs it, then
+`make rust-conformance`, at the oldest Rust the crate supports. They need no JVM, and are the Go agent's cases, but for
+those of what only one of the two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test
+asks. The examples in the crate's documentation and its `README.md` are compiled, and those that can be are run.
+
+The connection's tests run on tokio's paused clock, over an in-memory network. Its clock moves to the next thing due once
+every task waits, so they run the agent at its real timings and assert the moment of each call. It knows nothing of a
+source's thread, and would move past one, so a test that has sources called waits for them with `until`, during which no
+time passes.
+
+- **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
+  keepalives; what ends a connection, and what the agent does once one takes no more calls; failover, and the pause
+  between attempts; a prompt stop, whatever it's doing, and a source that hangs not keeping the program from ending; an
+  agent ID it can't take; and what's logged, and how often
+- **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
+  from an agent that serves it, the notices that come before an answer, and the causes that are retried
+- **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
+- **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a name
+  with an address that doesn't answer; and a lookup that hangs not keeping the program from ending
+- **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
+  have, a client certificate, and that a CA given in code replaces the machine's, which one test checks in a process of
+  its own, with `SSL_CERT_FILE` set
+- **tests/scrape.rs** — what a source is given, and how one that fails, panics, hangs, or gives too much fails only its
+  scrape
+- **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums
+- **tests/registry.rs** — a `prometheus-client` registry in each format, and a native histogram in every one
+- **tests/log.rs** — not tests, but the capture of the agent's log lines the others read
 
 ### LLM Eval Check (`evals/`)
 

@@ -1,0 +1,477 @@
+//! An agent's connection to a proxy, from its first call to the end of any of its streams.
+
+use std::{
+    collections::VecDeque,
+    convert::Infallible,
+    error, fmt,
+    future::ready,
+    io,
+    pin::{Pin, pin},
+    sync::{Arc, Mutex, PoisonError},
+    task::{Context, Poll},
+    time::Duration,
+};
+
+use futures_util::{Stream, StreamExt, TryFutureExt, TryStreamExt, stream::FuturesUnordered};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, sleep_until, timeout},
+};
+use tonic::{
+    Code, Request, Response, Status, Streaming,
+    metadata::{Ascii, MetadataValue},
+    service::{Interceptor, interceptor::InterceptedService},
+    transport::Channel,
+};
+use tracing::info;
+
+use crate::{
+    Agent,
+    agent::Known,
+    config::is_formatting,
+    dial::{BoxError, BoxFuture, Dialer, Redials},
+    log::{describe, with_causes},
+    paths::{Paths, Standing},
+    pb::{
+        AgentInfo, ChunkedScrapeResponse, HeartBeatRequest, RegisterAgentRequest, ScrapeRequest, ScrapeResponse,
+        proxy_service_client::ProxyServiceClient,
+    },
+};
+
+/// The most connecting may take, and then each call to the proxy, but for the streams.
+const DEADLINE: Duration = Duration::from_secs(30);
+/// How long the agent sends nothing before a heartbeat, and the most one may take. The JVM agent's default
+/// (docs/AGENT_PROTOCOL.md).
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+/// How many heartbeats in a row fail before the connection is taken for gone.
+const MAX_HEARTBEAT_FAILURES: u32 = 3;
+/// How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
+const MAX_WAITING_SCRAPES: usize = 64;
+/// The most characters of an agent's ID the agent takes.
+const MAX_AGENT_ID_LENGTH: usize = 64;
+
+/// The header the agent's token goes in, and the one its ID comes in.
+const TOKEN_HEADER: &str = "agent-token";
+const ID_HEADER: &str = "agent-id";
+
+pub(crate) type Client = ProxyServiceClient<InterceptedService<Channel, WithToken>>;
+
+/// Adds the agent's token to each call.
+#[derive(Clone)]
+pub(crate) struct WithToken(Option<MetadataValue<Ascii>>);
+
+impl Interceptor for WithToken {
+    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
+        if let Some(token) = &self.0 {
+            request.metadata_mut().insert(TOKEN_HEADER, token.clone());
+        }
+        Ok(request)
+    }
+}
+
+/// What ended a connection, or an attempt at one, and which of its calls it came from.
+pub(crate) struct Ended {
+    pub(crate) step: &'static str,
+    pub(crate) reason: Reason,
+}
+
+pub(crate) enum Reason {
+    Connecting(BoxError),
+    Unanswered(Duration),
+    Failed(Status),
+    StreamEnded,
+    AgentRefused(String),
+    BadId(&'static str),
+    AgentUnknown(String),
+    HeartbeatsFailed(Box<Reason>),
+    TakesNoCalls,
+    NothingToServe,
+}
+
+impl Ended {
+    pub(crate) fn is_nothing_to_serve(&self) -> bool {
+        matches!(self.reason, Reason::NothingToServe)
+    }
+}
+
+impl Reason {
+    /// What tells one failure from another: its message can differ each time, as by the port it was dialed from.
+    pub(crate) fn kind(&self) -> String {
+        match self {
+            Self::Connecting(error) => io_error_in(&**error).map(|kind| format!("{kind:?}")).unwrap_or_default(),
+            Self::Failed(status) => format!("{:?}", status.code()),
+            Self::Unanswered(_) => "unanswered".to_owned(),
+            Self::NothingToServe => "nothing to serve".to_owned(),
+            _ => String::new(),
+        }
+    }
+}
+
+fn io_error_in(error: &(dyn error::Error + 'static)) -> Option<io::ErrorKind> {
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        if let Some(error) = error.downcast_ref::<io::Error>() {
+            return Some(error.kind());
+        }
+        cause = error.source();
+    }
+    None
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connecting(error) => f.write_str(&describe(&**error)),
+            Self::Unanswered(deadline) => write!(f, "no answer in {deadline:?}"),
+            Self::Failed(status) => {
+                let text = format!("{:?}: {}", status.code(), status.message());
+                f.write_str(&with_causes(text, error::Error::source(status)))
+            }
+            Self::StreamEnded => f.write_str("the proxy ended the stream"),
+            Self::AgentRefused(reason) => write!(f, "the proxy refused the agent: {reason}"),
+            Self::BadId(problem) => write!(f, "the ID the proxy gave the agent {problem}"),
+            Self::AgentUnknown(reason) => write!(f, "the proxy no longer knows the agent: {reason}"),
+            Self::HeartbeatsFailed(last) => write!(f, "{MAX_HEARTBEAT_FAILURES} heartbeats in a row failed: {last}"),
+            Self::TakesNoCalls => f.write_str("the connection takes no more calls"),
+            Self::NothingToServe => f.write_str("the proxy refused every path"),
+        }
+    }
+}
+
+/// The answer to a call, or why there is none.
+pub(crate) async fn answer_to<T>(
+    step: &'static str,
+    call: impl Future<Output = Result<Response<T>, Status>>,
+) -> Result<Response<T>, Ended> {
+    answer_within(DEADLINE, call).await.map_err(|reason| Ended { step, reason })
+}
+
+async fn answer_within<T>(
+    deadline: Duration,
+    call: impl Future<Output = Result<Response<T>, Status>>,
+) -> Result<Response<T>, Reason> {
+    timeout(deadline, call).await.map_err(|_| Reason::Unanswered(deadline))?.map_err(Reason::Failed)
+}
+
+/// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come only
+/// with the first message, which may be long in coming.
+pub(crate) fn messages_of<T>(
+    call: impl Future<Output = Result<Response<Streaming<T>>, Status>>,
+) -> impl Stream<Item = Result<T, Status>> {
+    call.map_ok(Response::into_inner).try_flatten_stream()
+}
+
+/// The next message of a stream that `step` opened, or how the stream ended.
+pub(crate) async fn next_of<T>(
+    step: &'static str,
+    messages: &mut (impl Stream<Item = Result<T, Status>> + Unpin),
+) -> Result<T, Ended> {
+    let reason = match messages.next().await {
+        Some(Ok(message)) => return Ok(message),
+        Some(Err(status)) => Reason::Failed(status),
+        None => Reason::StreamEnded,
+    };
+    Err(Ended { step, reason })
+}
+
+/// A message that carries a scrape's result, or a part of one, to the proxy, on a stream of its own kind.
+trait ResultMessage: Clone + Send + Sized + 'static {
+    const STEP: &'static str;
+
+    /// What keeps a quiet stream open.
+    fn keepalive() -> Self;
+
+    /// The call that streams the messages, which the proxy answers as it ends the stream.
+    fn write(client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>>;
+}
+
+impl ResultMessage for ScrapeResponse {
+    const STEP: &'static str = "writeResponsesToProxy";
+
+    fn keepalive() -> Self {
+        Self { keepalive: true, ..Default::default() }
+    }
+
+    fn write(mut client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>> {
+        Box::pin(async move { client.write_responses_to_proxy(messages).await })
+    }
+}
+
+impl ResultMessage for ChunkedScrapeResponse {
+    const STEP: &'static str = "writeChunkedResponsesToProxy";
+
+    fn keepalive() -> Self {
+        Self { keepalive: true, ..Default::default() }
+    }
+
+    fn write(mut client: Client, messages: Outgoing<Self>) -> BoxFuture<Result<Response<()>, Status>> {
+        Box::pin(async move { client.write_chunked_responses_to_proxy(messages).await })
+    }
+}
+
+/// Messages to stream to the proxy. A type of its own, since the compiler can't tell that tonic's call can go from thread to
+/// thread when it holds a boxed stream.
+struct Outgoing<T>(mpsc::Receiver<T>);
+
+impl<T> Stream for Outgoing<T> {
+    type Item = T;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<T>> {
+        self.0.poll_recv(context)
+    }
+}
+
+/// Where scrapes' results go, each as the messages that carry it.
+struct Results {
+    whole: mpsc::Sender<Vec<ScrapeResponse>>,
+    chunked: mpsc::Sender<Vec<ChunkedScrapeResponse>>,
+}
+
+pub(crate) struct Connection<'a> {
+    pub(crate) agent: &'a Agent,
+    /// The index of the proxy it's to.
+    pub(crate) proxy: usize,
+    pub(crate) client: Client,
+    redials: Arc<Redials>,
+    /// The ID the proxy gave the agent, for this connection.
+    pub(crate) agent_id: String,
+    /// How long a response stream may be quiet, if the proxy said.
+    keepalive: Option<Duration>,
+    /// When the agent last sent something the proxy counts as word from it.
+    last_sent: Mutex<Instant>,
+}
+
+impl<'a> Connection<'a> {
+    /// Connects to a proxy, and registers the agent and its paths, in one attempt.
+    pub(crate) async fn open(
+        agent: &'a Agent,
+        proxy: usize,
+        known: &mut Known,
+    ) -> Result<(Self, Vec<Standing>), Ended> {
+        let redials = Arc::<Redials>::default();
+        let client = connect(agent, proxy, redials.clone()).await?;
+        let agent_id = agent_id(client.clone(), proxy, known).await?;
+        // Its ID goes in each call, and otherwise belongs to the connection it came on
+        if known.filter_off.contains(&proxy) {
+            redials.allow();
+        }
+        let last_sent = Mutex::new(Instant::now());
+        let mut connection = Self { agent, proxy, client, redials, agent_id, keepalive: None, last_sent };
+        connection.register().await?;
+        let standings = Paths::register(&connection, known).await?;
+        Ok((connection, standings))
+    }
+
+    async fn register(&mut self) -> Result<(), Ended> {
+        let step = "registerAgent";
+        let settings = &self.agent.settings;
+        let request = RegisterAgentRequest {
+            agent_id: self.agent_id.clone(),
+            launch_id: settings.launch_id.clone(),
+            agent_name: settings.name.clone(),
+            host_name: settings.host_name.clone(),
+            consolidated: settings.consolidated,
+            proxy_endpoints: self.agent.proxies.iter().map(|proxy| proxy.address.to_string()).collect(),
+            current_endpoint_index: self.proxy.try_into().unwrap_or(i32::MAX),
+            path_notices: true,
+            stream_keepalives: true,
+            dashboard_relay: false,
+        };
+        let answer = answer_to(step, self.client.register_agent(request)).await?.into_inner();
+        if !answer.valid {
+            return Err(Ended { step, reason: Reason::AgentRefused(answer.reason) });
+        }
+        let millis = u64::try_from(answer.stream_keepalive_millis).ok().filter(|millis| *millis > 0);
+        self.keepalive = millis.map(Duration::from_millis);
+        Ok(())
+    }
+
+    /// Answers the proxy's scrapes, and keeps the agent's paths, until a stream ends.
+    pub(crate) async fn serve(&self, standings: Vec<Standing>, known: &mut Known) -> Ended {
+        let _connected = self.agent.status.connected();
+        let served = standings.iter().filter(|standing| matches!(standing, Standing::Served)).count();
+        let (proxy, agent_id) = (self.agent.status.proxy_endpoint(), &self.agent_id);
+        info!(proxy, agent_id, paths = served, "The agent is connected");
+
+        let (whole, responses) = mpsc::channel(1);
+        let (chunked, chunks) = mpsc::channel(1);
+        // Each goes on until the connection ends, so none is a task that would outlast it
+        let Err(ended) = tokio::select! {
+            ended = self.answer_scrapes(Results { whole, chunked }) => ended,
+            ended = self.write(responses) => ended,
+            ended = self.write(chunks) => ended,
+            ended = Paths::new(self, standings, known).serve() => ended,
+            ended = self.send_heartbeats() => ended,
+            () = self.redials.refused() => Err(Ended { step: "connecting", reason: Reason::TakesNoCalls }),
+        };
+        ended
+    }
+
+    /// Runs the scrapes the proxy asks for, a few at once.
+    async fn answer_scrapes(&self, results: Results) -> Result<Infallible, Ended> {
+        let mut client = self.client.clone();
+        let requests = messages_of(client.read_requests_from_proxy(self.info()));
+        let mut requests = pin!(requests.try_filter(|request| ready(!request.keepalive)));
+        let mut waiting = VecDeque::new();
+        let mut running = FuturesUnordered::new();
+        loop {
+            while running.len() < self.agent.settings.max_concurrent_scrapes
+                && let Some((request, arrived)) = waiting.pop_front()
+            {
+                running.push(self.answer_scrape(request, arrived, &results));
+            }
+            tokio::select! {
+                request = next_of("readRequestsFromProxy", &mut requests), if waiting.len() < MAX_WAITING_SCRAPES => {
+                    waiting.push_back((request?, Instant::now()));
+                }
+                Some(()) = running.next() => {}
+            }
+        }
+    }
+
+    async fn answer_scrape(&self, request: ScrapeRequest, arrived: Instant, results: &Results) {
+        let result = self.agent.scrape(&request, arrived).await;
+        // Neither fails while the connection lasts
+        if result.is_chunked() {
+            let _ = results.chunked.send(result.into_chunks(&self.agent_id, request.scrape_id)).await;
+        } else {
+            let _ = results.whole.send(vec![result.into_response(&self.agent_id, request.scrape_id)]).await;
+        }
+    }
+
+    /// Streams the messages of each of `results`, one result's after another's, never mixed.
+    async fn write<T: ResultMessage>(&self, results: mpsc::Receiver<Vec<T>>) -> Result<Infallible, Ended> {
+        // One at a time, so a message waits here, and not in memory, for a proxy that is slow to read
+        let (messages, outgoing) = mpsc::channel(1);
+        let call = T::write(self.client.clone(), Outgoing(outgoing));
+        // The proxy answers only as it ends the stream, which may be while a message waits
+        tokio::select! {
+            how = call => {
+                Err(Ended { step: T::STEP, reason: how.map_or_else(Reason::Failed, |_| Reason::StreamEnded) })
+            }
+            never = self.feed(results, messages) => match never {},
+        }
+    }
+
+    /// Sends each result's messages, and a keepalive whenever the stream has been quiet for as long as the proxy said.
+    async fn feed<T: ResultMessage>(
+        &self,
+        mut results: mpsc::Receiver<Vec<T>>,
+        messages: mpsc::Sender<T>,
+    ) -> Infallible {
+        loop {
+            // A proxy that asks for no keepalives would take one for a result
+            let quiet = self.keepalive.unwrap_or(Duration::MAX);
+            let Ok(result) = timeout(quiet, results.recv()).await else {
+                let _ = messages.send(T::keepalive()).await;
+                continue;
+            };
+            for message in result.into_iter().flatten() {
+                let _ = messages.send(message).await;
+                self.note_sent();
+            }
+        }
+    }
+
+    /// Tells the proxy the agent is there whenever nothing else has for a while, until the proxy doesn't know the agent, or
+    /// doesn't answer.
+    async fn send_heartbeats(&self) -> Result<Infallible, Ended> {
+        let step = "sendHeartBeat";
+        let mut failures = 0;
+        loop {
+            self.until_quiet().await;
+            self.note_sent();
+            match self.send_heartbeat().await {
+                Ok(()) => failures = 0,
+                Err(reason @ Reason::AgentUnknown(_)) => return Err(Ended { step, reason }),
+                Err(reason) => {
+                    failures += 1;
+                    if failures == MAX_HEARTBEAT_FAILURES {
+                        return Err(Ended { step, reason: Reason::HeartbeatsFailed(Box::new(reason)) });
+                    }
+                }
+            }
+        }
+    }
+
+    async fn send_heartbeat(&self) -> Result<(), Reason> {
+        let mut client = self.client.clone();
+        let call = client.send_heart_beat(HeartBeatRequest { agent_id: self.agent_id.clone() });
+        let answer = answer_within(HEARTBEAT_INTERVAL, call).await?.into_inner();
+        if answer.valid { Ok(()) } else { Err(Reason::AgentUnknown(answer.reason)) }
+    }
+
+    /// Waits until the agent has sent nothing for a while.
+    async fn until_quiet(&self) {
+        loop {
+            let due = *self.last_sent.lock().unwrap_or_else(PoisonError::into_inner) + HEARTBEAT_INTERVAL;
+            if Instant::now() >= due {
+                return;
+            }
+            sleep_until(due).await;
+        }
+    }
+
+    /// Puts off the next heartbeat, for a message the proxy counts as word from the agent. A stream's keepalive isn't one.
+    pub(crate) fn note_sent(&self) {
+        *self.last_sent.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    pub(crate) fn info(&self) -> AgentInfo {
+        AgentInfo { agent_id: self.agent_id.clone() }
+    }
+}
+
+async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<Client, Ended> {
+    let step = "connecting";
+    let proxy = &agent.proxies[proxy];
+    let dialer = Dialer::new(agent.dial.clone(), proxy.address.clone(), redials);
+    let channel = match timeout(DEADLINE, proxy.endpoint.connect_with_connector(dialer)).await {
+        Ok(Ok(channel)) => channel,
+        Ok(Err(error)) => return Err(Ended { step, reason: Reason::Connecting(error.into()) }),
+        Err(_) => return Err(Ended { step, reason: Reason::Unanswered(DEADLINE) }),
+    };
+    Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
+}
+
+/// The agent's ID, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the proxy
+/// refuses the other, which is how the agent finds out.
+async fn agent_id(mut client: Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
+    let mut answer = ask_for_id(&mut client, known.filter_off.contains(&proxy)).await;
+    if matches!(&answer, Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition)
+    {
+        if !known.filter_off.remove(&proxy) {
+            known.filter_off.insert(proxy);
+        }
+        answer = ask_for_id(&mut client, known.filter_off.contains(&proxy)).await;
+    }
+    let id = answer?;
+    match agent_id_problem(&id) {
+        Some(problem) => Err(Ended { step: "connectAgent", reason: Reason::BadId(problem) }),
+        None => Ok(id),
+    }
+}
+
+async fn ask_for_id(client: &mut Client, is_filter_off: bool) -> Result<String, Ended> {
+    if is_filter_off {
+        let call = client.connect_agent_with_transport_filter_disabled(());
+        return Ok(answer_to("connectAgentWithTransportFilterDisabled", call).await?.into_inner().agent_id);
+    }
+    let answer = answer_to("connectAgent", client.connect_agent(())).await?;
+    let id = answer.metadata().get(ID_HEADER).and_then(|id| id.to_str().ok());
+    Ok(id.unwrap_or_default().to_owned())
+}
+
+/// Why the agent can't take `id` as its ID, which goes in the agent's log, and in every message.
+fn agent_id_problem(id: &str) -> Option<&'static str> {
+    let is_unprintable = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || is_formatting(c);
+    if id.trim().is_empty() {
+        Some("is missing or blank")
+    } else if id.chars().count() > MAX_AGENT_ID_LENGTH {
+        Some("is too long")
+    } else if id.contains(is_unprintable) {
+        Some("holds a control or formatting character")
+    } else {
+        None
+    }
+}

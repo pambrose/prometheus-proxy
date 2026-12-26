@@ -794,6 +794,8 @@ fun Project.checkedFiles(): FileCollection =
     // The Go agent's, whose retryable causes AgentProtocolDocTest checks, and whose docs GoAgentDocsTest does, with the
     // files the load harness's Go farm shares with FarmCommandTest and AgentFarmTest
     fileTree("go") { include("**/*.go", "README.md", "go.mod", "**/testdata/**") },
+    // The Rust agent's, whose retryable causes AgentProtocolDocTest checks, but not Cargo's build files
+    fileTree("rust") { exclude("target/**") },
   )
 
 // The harness specs bind fixed ports (TestPorts' HARNESS_* ports, and each spec's own), so they run one at a time; the

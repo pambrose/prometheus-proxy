@@ -1,0 +1,15 @@
+[package]
+name = "conformance"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+prometheus-proxy-agent = { path = "../.." }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

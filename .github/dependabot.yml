@@ -106,6 +106,23 @@ updates:
       go-agent:
         patterns: ["*"]
 
+  # The Rust agent's crate and its workspace's internal members (rust/Cargo.lock). An update of tonic or prost brings
+  # its code generator with it, so when make rust-check fails on one, run make rust-proto. The crate supports the Rust
+  # that rust/rust-toolchain.toml names, so an update that needs a newer one fails there, and waits for a decision to
+  # move. The indirect crates update too, as for the Go modules above.
+  - package-ecosystem: cargo
+    target-branch: develop
+    directory: /rust
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: all
+    groups:
+      rust-agent:
+        patterns: ["*"]
+
   # The proxy and agent images' digest-pinned bases: distroless, the OS the images run on, which has only a latest
   # tag, so Dependabot bumps its digest, and eclipse-temurin, which supplies the JRE, whose digest and tag (within the
   # Java 25 line) it bumps. Either way, OS and Java security patches arrive as a PR.

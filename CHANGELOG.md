@@ -13,6 +13,9 @@ All notable changes to this project are documented in this file.
   native histograms, and takes back a path another agent took once no agent serves it, but not the JVM agent's other
   features. It works with released proxies too. The module is v0, versioned apart from the proxy by `go/v<version>`
   tags, and the coding-agent skill covers it
+- An embedded agent for Rust programs, the crate `prometheus-proxy-agent` (`rust/`), with the Go agent's features. A path
+  takes a closure that gives a program's metrics, or, with the `prometheus-client` feature, that library's `Registry`,
+  whose native histograms go in protobuf. The crate is 0.x, and versioned apart from the proxy
 - A Go demo, in `demos/go`: three food trucks, Go programs with no HTTP server, each with the Go agent embedded, on a
   network whose only way out is an HTTP proxy, Squid. Its tour, about 12 minutes, shows a truck that listens on no port
   and is scraped all the same, order times stored as native histograms (`histogram`), the agents reconnecting once Squid

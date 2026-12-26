@@ -21,3 +21,4 @@
 src/main/java/io/prometheus/common/ConfigVals.java linguist-generated=true
 website/uv.lock                                    linguist-generated=true
 go/internal/pb/proxy_service.pb.go                 linguist-generated=true
+rust/src/pb/proxy_service.rs                       linguist-generated=true
