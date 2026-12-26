@@ -1,0 +1,17 @@
+[package]
+name = "loadfarm"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Not the workspace's lints, which forbid unsafe code even where a module allows it, as src/heap.rs does
+[lints.rust]
+unsafe_code = "deny"
+
+[dependencies]
+prometheus-proxy-agent = { path = "../.." }
+rustix = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

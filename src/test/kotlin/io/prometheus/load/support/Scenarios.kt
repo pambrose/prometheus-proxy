@@ -562,7 +562,7 @@ private suspend fun LoadRun.agentConcurrency(): ScenarioResult {
 /**
  * 9. The whole fleet starts, is scraped at the Prometheus rate, and stops, [LEAK_ROUNDS] times over: the proxy's maps
  * empty each time, its heap after a GC stops growing from round to round, and its threads end near their baseline. So
- * do the goroutines and heap of the farms running Go agents, which leave nothing behind in the program they ran in.
+ * do the tasks and heap of the farms running Go or Rust agents, which leave nothing behind in the program they ran in.
  */
 private suspend fun LoadRun.noLeaks(): ScenarioResult {
   if (liveAgents.isNotEmpty()) stopAllAgents()
@@ -599,7 +599,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
   }
   val threads = proxy.threads()
   violations += Slo.heapLeak(heaps) + Slo.threadLeaks(grown, cores)
-  baselineGoroutines?.let { violations += Slo.farmLeak(it, farmsByRound) }
+  baselineTasks?.let { violations += Slo.farmLeak(it, farmsByRound) }
   return ScenarioResult(
     name = LEAKS,
     steps = steps,
@@ -613,7 +613,7 @@ private suspend fun LoadRun.noLeaks(): ScenarioResult {
         "Threads added" to (grown.joinToString(", ") { (name, n) -> "$name +$n" }.ifEmpty { "none" }),
         farmsByRound.takeIf { it.isNotEmpty() }?.let { held ->
           "Farms after each round" to
-            "goroutines ${held.joinToString(", ") { "${it.goroutines}" }}, from $baselineGoroutines at launch; heap " +
+            "tasks ${held.joinToString(", ") { "${it.tasks}" }}, from $baselineTasks at launch; heap " +
             held.joinToString(", ") { bytes(it.heapBytes.toDouble()) }
         },
       ),
@@ -627,8 +627,9 @@ private fun fitNote(fit: ScalingFit) = if (fit.points >= 3) " (r² ${"%.2f".form
 
 /**
  * How long after its restart [agent] served every one of its paths again, or null if it didn't within twice the
- * bound. An agent registers its paths one at a time, in the order it was given them (`AgentPathManager.registerPaths`),
- * so its last path serving means every one has registered: that one is probed first, then the first and the middle.
+ * bound. An agent registers its paths in the order it was given them, up to 16 at once
+ * (`AgentPathManager.registerPaths`), so its last path serving means every one has registered, or was asked for at the
+ * same time as that one, which is probed first, then the first and the middle.
  * Never all of them: at the large profile each round's restarted agents have thousands of paths, and probing those back
  * to back is a burst past the system's ceiling, which holds the driver back and breaks the soak's own gates.
  */

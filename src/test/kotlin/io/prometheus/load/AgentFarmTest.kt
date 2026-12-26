@@ -32,7 +32,7 @@ class AgentFarmTest : StringSpec() {
       FarmTargets.body(FarmTargets.filler(0), 0, 0) shouldStartWith "# TYPE load_sentinel gauge"
     }
 
-    "a target's body should be the one the Go farm's tests hold it to" {
+    "a target's body should be the one the Go and Rust farms' tests hold them to" {
       FarmTargets.body(FarmTargets.filler(3), agent = 7, path = 2) shouldBe
         File("go/internal/loadfarm/testdata/body.txt").readText()
     }
@@ -60,7 +60,7 @@ class AgentFarmTest : StringSpec() {
           )
         replies[5] shouldBe FarmCommand.err("launch", "IllegalArgumentException: unknown command: launch")
         replies[6] shouldStartWith "${FarmCommand.REPLY_PREFIX}err held "
-        replies[6] shouldContain "only a Go farm"
+        replies[6] shouldContain "a JVM farm doesn't say"
         replies[7] shouldBe FarmCommand.ok("stopall")
       }
     }

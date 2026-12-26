@@ -134,16 +134,18 @@ class LoadReportTest : StringSpec() {
         )
     }
 
-    "a Go agent's run should say so in its title, its directory, and what it ran on" {
-      val go = profile.copy(agent = AgentKind.GO, recordJfr = true)
-      LoadReport(profile = go, dir = tempdir(), environment = []).markdown() shouldContain
-        "# Load Report: smoke Profile, Go Agent\n"
-      LoadReport.newDir(File("root"), go).name shouldStartWith "smoke-go-"
+    "a Go or Rust agent's run should say so in its title, its directory, and what it ran on" {
+      [AgentKind.GO to "Go", AgentKind.RUST to "Rust"].forEach { (agent, name) ->
+        val run = profile.copy(agent = agent, recordJfr = true)
+        LoadReport(profile = run, dir = tempdir(), environment = []).markdown() shouldContain
+          "# Load Report: smoke Profile, $name Agent\n"
+        LoadReport.newDir(File("root"), run).name shouldStartWith "smoke-${name.lowercase()}-"
 
-      val environment = LoadReport.environment(go, { "abc1234" }, { "go1.27.5" }).toMap()
-      environment.getValue("Agents") shouldBe "the Go agent, built with go1.27.5"
-      environment.getValue("Heaps") shouldContain "farms at Go's defaults (250 agents each)"
-      environment.getValue("Recordings") shouldNotContain "farm-N.jfr"
+        val environment = LoadReport.environment(run, { "abc1234" }, { "a compiler" }).toMap()
+        environment.getValue("Agents") shouldBe "the $name agent, built with a compiler"
+        environment.getValue("Heaps") shouldContain "farms with no limit (250 agents each)"
+        environment.getValue("Recordings") shouldNotContain "farm-N.jfr"
+      }
     }
 
     "a JVM agent's run should say so in what it ran on, with its farms' heap and recordings" {

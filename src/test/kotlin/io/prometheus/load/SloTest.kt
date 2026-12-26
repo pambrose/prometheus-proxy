@@ -156,26 +156,26 @@ class SloTest : StringSpec() {
       Slo.heapLeak([20 * MIB]).single() shouldContain "fewer than two rounds"
     }
 
-    "Go farms may end with a few more goroutines than they started with, and as much heap as the first round left" {
-      val first = FarmFootprint(goroutines = 5, heapBytes = 8 * MIB)
-      val allowed = FarmFootprint(4 + LoadProfile.LEAK_GOROUTINE_GROWTH, 8 * MIB + LoadProfile.LEAK_HEAP_GROWTH_BYTES)
+    "farms may end with a few more tasks than they started with, and as much heap as the first round left" {
+      val first = FarmFootprint(tasks = 5, heapBytes = 8 * MIB)
+      val allowed = FarmFootprint(4 + LoadProfile.LEAK_TASK_GROWTH, 8 * MIB + LoadProfile.LEAK_HEAP_GROWTH_BYTES)
       Slo.farmLeak(4, [first, allowed]).shouldBeEmpty()
       Slo.farmLeak(4, [allowed, first]).shouldBeEmpty()
-      Slo.farmLeak(4, [first, first, allowed.copy(goroutines = 15)]).single() shouldContain "goroutines grew by 11"
+      Slo.farmLeak(4, [first, first, allowed.copy(tasks = 15)]).single() shouldContain "tasks grew by 11"
       Slo.farmLeak(4, [first, allowed.copy(heapBytes = allowed.heapBytes + 1)]).single() shouldContain "heap"
       Slo.farmLeak(4, [first, FarmFootprint(35, 30 * MIB)]).size shouldBe 2
     }
 
     // The scenarios before the rounds are the ones with timeouts, restarts under load, and chunks, and what those left
     // is already there after the first round.
-    "goroutines a Go farm's agents left before the first round should fail too, though no round adds any" {
-      val left = FarmFootprint(goroutines = 131, heapBytes = MIB)
-      Slo.farmLeak(1, [left, left, left, left]).single() shouldContain "goroutines grew by 130"
+    "tasks a farm's agents left before the first round should fail too, though no round adds any" {
+      val left = FarmFootprint(tasks = 131, heapBytes = MIB)
+      Slo.farmLeak(1, [left, left, left, left]).single() shouldContain "tasks grew by 130"
     }
 
-    "a Go farm read in fewer than two rounds should fail, since it shows no growth either way" {
+    "a farm read in fewer than two rounds should fail, since it shows no growth either way" {
       Slo.farmLeak(1, []).single() shouldContain "fewer than two rounds"
-      Slo.farmLeak(1, [FarmFootprint(goroutines = 5, heapBytes = MIB)]).single() shouldContain "fewer than two rounds"
+      Slo.farmLeak(1, [FarmFootprint(tasks = 5, heapBytes = MIB)]).single() shouldContain "fewer than two rounds"
     }
 
     "threads outside the pools should be held together to the slack" {

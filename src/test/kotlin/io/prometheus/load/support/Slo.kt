@@ -200,14 +200,14 @@ object Slo {
    */
   fun heapLeak(
     heapByRound: List<Long>,
-    heap: String = "heap",
+    heap: String = "heap after a GC",
   ): List<String> {
-    if (heapByRound.size < 2) return ["$heap after each round: fewer than two rounds measured, so no growth to judge"]
+    if (heapByRound.size < 2) return ["$heap: fewer than two rounds measured, so no growth to judge"]
     val growth = heapByRound.last() - heapByRound.first()
     val allowed = LoadProfile.LEAK_HEAP_GROWTH_BYTES
     return if (growth > allowed)
       [
-        "$heap after a GC grew ${bytes(growth.toDouble())} over ${heapByRound.size} rounds of the same load, past " +
+        "$heap grew ${bytes(growth.toDouble())} over ${heapByRound.size} rounds of the same load, past " +
           "${bytes(allowed.toDouble())}: ${heapByRound.joinToString(", ") { bytes(it.toDouble()) }}",
       ]
     else
@@ -215,23 +215,23 @@ object Slo {
   }
 
   /**
-   * What a run of Go agents left behind in the farms, read as each round ended and its agents had stopped. The last
-   * round may leave at most [LoadProfile.LEAK_GOROUTINE_GROWTH] more goroutines than the [goroutinesAtStart] the farms
-   * had as they launched, so one that any scenario's agents left counts, not only the rounds'. The farms' heap has the
-   * proxy's gate ([heapLeak]), whose first round has the farms' own bodies in it.
+   * What a run of Go or Rust agents left behind in the farms, read as each round ended and its agents had stopped. The
+   * last round may leave at most [LoadProfile.LEAK_TASK_GROWTH] more tasks than the [tasksAtStart] the farms had as
+   * they launched, so one that any scenario's agents left counts, not only the rounds'. The farms' heap has the proxy's
+   * gate ([heapLeak]), whose first round has the farms' own bodies in it.
    */
   fun farmLeak(
-    goroutinesAtStart: Int,
+    tasksAtStart: Int,
     byRound: List<FarmFootprint>,
   ): List<String> {
     val heap = heapLeak(byRound.map { it.heapBytes }, "the farms' heap")
     val last = byRound.lastOrNull() ?: return heap
-    val goroutines = last.goroutines - goroutinesAtStart
-    return if (goroutines > LoadProfile.LEAK_GOROUTINE_GROWTH)
+    val tasks = last.tasks - tasksAtStart
+    return if (tasks > LoadProfile.LEAK_TASK_GROWTH)
       heap + (
-        "the farms' goroutines grew by $goroutines from the $goroutinesAtStart they started with, past " +
-          "${LoadProfile.LEAK_GOROUTINE_GROWTH}, with every agent stopped: after each round, " +
-          byRound.joinToString(", ") { "${it.goroutines}" }
+        "the farms' tasks grew by $tasks from the $tasksAtStart they started with, past " +
+          "${LoadProfile.LEAK_TASK_GROWTH}, with every agent stopped: after each round, " +
+          byRound.joinToString(", ") { "${it.tasks}" }
       )
     else
       heap

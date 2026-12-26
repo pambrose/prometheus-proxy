@@ -13,12 +13,12 @@ import io.prometheus.load.support.ScenarioResult
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * The load harness: a proxy (the shipped fat JAR) and agent farms (embedded agents, many to a JVM), each in a process
- * of its own, under sustained load from an open-loop driver in this JVM, through nine scenarios ([SCENARIOS]) that each
- * gate on SLOs. Together they show the proxy and agents scale: latency and memory stay bounded as the fleet grows, the
- * ceiling sits well above the Prometheus rate, overload is shed and recovered from, churn touches only the agents
- * that restart, and nothing is left behind. `LOAD_PROFILE` (smoke, small, medium, large) sets the size; the report is
- * in build/reports/load. Tagged [Load], so only `make load-tests` runs it.
+ * The load harness: a proxy (the shipped fat JAR) and farms of many embedded agents, the JVM's or those `LOAD_AGENT`
+ * names, each in a process of its own, under sustained load from an open-loop driver in this JVM, through nine
+ * scenarios ([SCENARIOS]) that each gate on SLOs. Together they show the proxy and agents scale: latency and memory
+ * stay bounded as the fleet grows, the ceiling sits well above the Prometheus rate, overload is shed and recovered
+ * from, churn touches only the agents that restart, and nothing is left behind. `LOAD_PROFILE` (smoke, small, medium,
+ * large) sets the size; the report is in build/reports/load. Tagged [Load], so only `make load-tests` runs it.
  */
 class LoadHarnessTest : StringSpec() {
   // Built when the first scenario runs, so a run that leaves the Load tag out, which still makes the spec, starts

@@ -4,6 +4,7 @@ package io.prometheus.load.support
 
 import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.testConfigVals
+import java.io.File
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -45,20 +46,25 @@ enum class TargetMode(
 }
 
 /**
- * The agent the farms run, as `LOAD_AGENT` names it: the JVM's, in [AgentFarm]s, or the Go one, in the farms
- * `go/internal/loadfarm` makes, which serve every path from an in-process source ([LoadProfile.servedAs]), since that
- * agent scrapes no URL.
+ * The agent the farms run: the JVM's, in [AgentFarm]s, or the Go or Rust one, in the farms `go/internal/loadfarm` or
+ * `rust/internal/loadfarm` makes, each a [program] that `make load-tests` builds first. Those two agents scrape no URL,
+ * so their farms serve every path from an in-process source ([LoadProfile.servedAs]).
  */
 enum class AgentKind(
-  val description: String,
+  val label: String,
+  val program: File? = null,
 ) {
-  JVM("the JVM agent"),
-  GO("the Go agent"),
+  JVM("JVM"),
+  GO("Go", File("build/go/loadfarm")),
+  RUST("Rust", File("rust/target/release/loadfarm")),
   ;
 
+  /** This agent as `LOAD_AGENT` names it. */
+  val word: String get() = name.lowercase()
+
   companion object {
-    /** The agent [word] names, spelled exactly so: the Makefile builds the Go farm for `go` and nothing else. */
-    fun of(word: String): AgentKind? = entries.firstOrNull { it.name.lowercase() == word }
+    /** The agent [word] names, spelled exactly so: the Makefile builds a farm for `go` or `rust` and nothing else. */
+    fun of(word: String): AgentKind? = entries.firstOrNull { it.word == word }
   }
 }
 
@@ -111,8 +117,8 @@ data class LoadProfile(
 ) {
   val maxFleetPaths: Int get() = fleetAgents.max() * fleetPathsPerAgent
 
-  /** How this run's agents serve paths a scenario wants served as [targets]: a Go agent has only in-process sources. */
-  fun servedAs(targets: TargetMode): TargetMode = if (agent == AgentKind.GO) TargetMode.SOURCE else targets
+  /** How this run's agents serve paths a scenario wants served as [targets]: only a JVM agent scrapes HTTP targets. */
+  fun servedAs(targets: TargetMode): TargetMode = if (agent == AgentKind.JVM) targets else TargetMode.SOURCE
 
   /** Every path scraped once per [interval]. */
   fun prometheusRate(paths: Int): Double = paths / interval.toDouble(DurationUnit.SECONDS)
@@ -176,10 +182,10 @@ data class LoadProfile(
     val LEAK_SCRAPE = 5.seconds
     const val LEAK_HEAP_GROWTH_BYTES = 4 * BYTES_PER_MIB
 
-    // The Go agents' farms may gain as much heap between those rounds, and may end them with this many more goroutines
-    // than they launched with: fewer than the agents the rounds start and stop, so one left behind by each agent shows
-    // at every profile.
-    const val LEAK_GOROUTINE_GROWTH = 10
+    // The Go or Rust agents' farms may gain as much heap between those rounds, and may end them with this many more
+    // tasks (FarmFootprint) than they launched with: fewer than the agents the rounds start and stop, so one left
+    // behind by each agent shows at every profile.
+    const val LEAK_TASK_GROWTH = 10
     const val THREAD_SLACK = 20
     val THREAD_SETTLE = 90.seconds
 
@@ -305,8 +311,9 @@ data class LoadProfile(
      * The profile `LOAD_PROFILE` names (small by default), with the overrides the other `LOAD_*` variables set:
      * `LOAD_PROXY_HEAP` and `LOAD_FARM_HEAP` (a JVM `-Xmx` value), `LOAD_AGENTS_PER_FARM`, `LOAD_DURATION_SCALE`, which
      * stretches or shrinks every step, `LOAD_P99_MS`, the p99 bound of the steady steps, `LOAD_TARGETS` (`source` or
-     * `http`), how the fleet's and dense agents' paths are served, and `LOAD_AGENT` (`jvm` or `go`), the agent the
-     * farms run. A Go farm has no `-Xmx` and scrapes no URL, so a Go run refuses the settings that say otherwise.
+     * `http`), how the fleet's and dense agents' paths are served, and `LOAD_AGENT` (`jvm`, `go`, or `rust`), the
+     * agent the farms run. A Go or Rust farm has no `-Xmx` and scrapes no URL, so its run refuses the settings that say
+     * otherwise.
      */
     fun fromEnvironment(env: (String) -> String? = System::getenv): LoadProfile {
       val name = env("LOAD_PROFILE")?.trim()?.lowercase()?.ifEmpty { null } ?: DEFAULT_PROFILE
@@ -324,12 +331,15 @@ data class LoadProfile(
       env("LOAD_TARGETS")?.let { profile = profile.copy(fleetTargets = targetMode(it)) }
       env("LOAD_JFR")?.let { profile = profile.copy(recordJfr = flag("LOAD_JFR", it)) }
       env("LOAD_AGENT")?.let { profile = profile.copy(agent = agentKind(it)) }
-      if (profile.agent == AgentKind.GO) {
+      val agent = profile.agent
+      if (agent != AgentKind.JVM) {
         require(profile.fleetTargets == TargetMode.SOURCE) {
-          "LOAD_TARGETS=http doesn't go with LOAD_AGENT=go: a Go agent serves only in-process sources"
+          "LOAD_TARGETS=http doesn't go with LOAD_AGENT=${agent.word}: a ${agent.label} agent serves only in-process " +
+            "sources"
         }
         require(env("LOAD_FARM_HEAP") == null) {
-          "LOAD_FARM_HEAP doesn't go with LOAD_AGENT=go: it's a JVM's -Xmx, which a Go farm doesn't have"
+          "LOAD_FARM_HEAP doesn't go with LOAD_AGENT=${agent.word}: it's a JVM's -Xmx, which a ${agent.label} farm " +
+            "doesn't have"
         }
       }
       require(profile.farmsNeeded <= MAX_FARMS) {
@@ -343,7 +353,7 @@ data class LoadProfile(
       requireNotNull(TargetMode.of(value)) { "LOAD_TARGETS must be source or http: $value" }
 
     private fun agentKind(value: String): AgentKind =
-      requireNotNull(AgentKind.of(value)) { "LOAD_AGENT must be jvm or go: $value" }
+      requireNotNull(AgentKind.of(value)) { "LOAD_AGENT must be jvm, go, or rust: $value" }
 
     private fun flag(
       name: String,

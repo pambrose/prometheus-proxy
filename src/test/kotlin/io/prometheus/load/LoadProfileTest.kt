@@ -84,38 +84,44 @@ class LoadProfileTest : StringSpec() {
         TargetMode.SOURCE
     }
 
-    "the farms should run the JVM agent unless LOAD_AGENT says go" {
+    "the farms should run the JVM agent unless LOAD_AGENT names another" {
       fun agent(value: String?) = LoadProfile.fromEnvironment { key -> value.takeIf { key == "LOAD_AGENT" } }.agent
 
       agent(null) shouldBe AgentKind.JVM
       agent("jvm") shouldBe AgentKind.JVM
       agent("go") shouldBe AgentKind.GO
+      agent("rust") shouldBe AgentKind.RUST
     }
 
-    // The Makefile builds the Go farm only for exactly go, so another spelling would run whatever was built before.
+    // The Makefile builds a farm only for exactly go or rust, so another spelling would run whatever was built before.
     "LOAD_AGENT should take no other spelling" {
-      ["Go", " go", "rust", ""].forEach { failing("LOAD_AGENT", it) shouldContain "LOAD_AGENT must be jvm or go" }
+      ["Go", " go", "Rust", "python", ""].forEach {
+        failing("LOAD_AGENT", it) shouldContain "LOAD_AGENT must be jvm, go, or rust"
+      }
     }
 
-    "a Go run should refuse the settings that only a JVM farm has, and serve every path from an in-process source" {
-      fun goRun(vararg settings: Pair<String, String>) =
-        LoadProfile.fromEnvironment((mapOf("LOAD_AGENT" to "go") + settings)::get)
+    "a Go or Rust run should refuse the settings only a JVM farm has, and serve every path from an in-process source" {
+      ["go", "rust"].forEach { agent ->
+        fun run(vararg settings: Pair<String, String>) =
+          LoadProfile.fromEnvironment((mapOf("LOAD_AGENT" to agent) + settings)::get)
 
-      ["LOAD_TARGETS" to "http", "LOAD_FARM_HEAP" to "1g"].forEach { setting ->
-        val message = shouldThrow<IllegalArgumentException> { goRun(setting) }.message
-        message shouldContain setting.first
-        message shouldContain "LOAD_AGENT=go"
+        ["LOAD_TARGETS" to "http", "LOAD_FARM_HEAP" to "1g"].forEach { setting ->
+          val message = shouldThrow<IllegalArgumentException> { run(setting) }.message
+          message shouldContain setting.first
+          message shouldContain "LOAD_AGENT=$agent"
+        }
+        val profile = run("LOAD_TARGETS" to "source")
+        TargetMode.entries.forEach { profile.servedAs(it) shouldBe TargetMode.SOURCE }
       }
-      val go = goRun("LOAD_TARGETS" to "source")
-      TargetMode.entries.forEach { go.servedAs(it) shouldBe TargetMode.SOURCE }
       val jvm = LoadProfile.fromEnvironment { null }
       TargetMode.entries.forEach { jvm.servedAs(it) shouldBe it }
     }
 
-    "make load-tests should build the Go farm for LOAD_AGENT=go, and only then" {
-      make(["-p", "-n", CHECK_TARGET, "LOAD_AGENT=go"]).output.lines() shouldContain
-        "load-tests: $CHECK_TARGET _load-farm"
-      make(["-p", "-n", CHECK_TARGET, "LOAD_AGENT=jvm"]).output.lines() shouldContain "load-tests: $CHECK_TARGET"
+    "make load-tests should build the farm of the agent LOAD_AGENT names, and none for the JVM's" {
+      ["go" to " _go-load-farm", "rust" to " _rust-load-farm", "jvm" to ""].forEach { (agent, farm) ->
+        make(["-p", "-n", CHECK_TARGET, "LOAD_AGENT=$agent"]).output.lines() shouldContain
+          "load-tests: $CHECK_TARGET$farm"
+      }
     }
 
     "a malformed LOAD variable should fail, naming it" {

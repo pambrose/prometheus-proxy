@@ -41,7 +41,7 @@ Arguments, Global Conditionals), and the first two for the Spring Boot starter's
 JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
 rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
 (`website/prometheus-proxy/docs/vendor`) and the Go and Rust agents' generated messages, which `.codacy.yml` excludes
-too, and for Go tests, which sit beside the code, and the Rust agent's; the other Go sources, the agent's and the Go
+too, and for Go tests, which sit beside the code, and Rust ones; the other Go sources, the agent's and the Go
 demo's, have Primitive Obsession and String Heavy Function Arguments off, and the Rust agent's `tls.rs` Excess Number of
 Function Arguments, as it implements a trait of rustls's whose method takes six.
 
@@ -218,11 +218,11 @@ document lets an agent leave out. Its rules:
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
   one whose scrape has just timed out gets to return before its path counts as stuck.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
-  `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes both, and the files in its
-  `testdata`, which both sides' tests read. It binds no port and serves only in-process handlers, which must stop with
-  their scrape's context, since a path whose handler outlasted a scrape is refused until it returns. Its `held` reply is
-  what the No Leaks scenario gates the Go agent's goroutines and heap on (`Slo.farmLeak`), which nothing does for a JVM
-  farm.
+  `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes all three farms and the files in
+  its `testdata`, which each one's tests read. It binds no port and serves only in-process handlers, which must stop
+  with their scrape's context, since a path whose handler outlasted a scrape is refused until it returns. Its `held`
+  reply is what the No Leaks scenario gates the Go agent's goroutines and heap on (`Slo.farmLeak`), which nothing does
+  for a JVM farm.
 - A failure that every connection can repeat is logged with `Agent.warn`, at DEBUG for 10 minutes after a warning of it,
   since an agent that can't connect, or is refused its paths, tries every 3 seconds.
 
@@ -235,7 +235,8 @@ commit (`docs/RELEASE.md`'s The Go Agent); never push a `go/v*` tag by hand, sin
 
 The Rust agent, `rust/`, embeds in a Rust program as the Go agent does in a Go one, with the same features, and is
 versioned apart from the proxy too. It's the crate `prometheus-proxy-agent`, at the root of a Cargo workspace outside the
-Gradle build, whose internal members, `internal/conformance` and `internal/protogen`, aren't published.
+Gradle build, whose internal members, `internal/conformance`, `internal/loadfarm`, and `internal/protogen`, aren't
+published.
 `Agent::builder()` checks the settings, and `run(shutdown)` connects, reconnects, and fails over until `shutdown`
 completes; a path is a closure, or, with the `prometheus-client` feature, that library's `Registry` (`registry.rs`). It
 follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too. Its own:
@@ -266,6 +267,10 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   answer, as a plaintext proxy's first frame does.
 - What the proxy or another agent said goes in a log line through `shown`, which cuts it, and can be logged only with
   `?`, which escapes it. As it came, in the message or with `%`, it could forge a line.
+- `internal/loadfarm` is the load harness's Rust farm (`make load-tests LOAD_AGENT=rust`), what `go/internal/loadfarm`
+  is for Go. Its `held` reply counts tokio's live tasks and the sources the agents still have, and the bytes its
+  allocator (`heap.rs`) has given out, the workspace's only unsafe code. `make load-tests` builds it optimized, since a
+  run measures its CPU.
 
 `make rust-check` runs its checks and tests, with the feature and without, on tokio's paused clock where no source's
 thread runs, and `make rust-conformance` runs `AgentConformanceTest` with it; CI's `rust` job runs both, and a release
@@ -814,18 +819,18 @@ The load harness, `LoadHarnessTest` in `src/test/kotlin/io/prometheus/load/`, ca
 `make load-tests` (`-PkotestTags=Load`, which builds `proxyJar` first) or the manual **Load Tests** workflow
 (`.github/workflows/load-tests.yml`), never in CI or `make all-tests`. It runs the shipped proxy JAR in a process of its
 own, every limit at its default, and agent farms (`support/AgentFarm.kt`), JVMs of up to 250 embedded agents each
-started with `embeddedAgent { }`, or with `LOAD_AGENT=go` Go programs of as many Go agents (`go/internal/loadfarm`),
-driven over their stdin (`FarmCommand`), and drives scrapes at the proxy open-loop,
-latency measured from each scrape's due time, through nine scenarios that each fail on the gates they break (`Slo`):
-the fleet ladder, the ceiling ramp, overload and recovery, a churn soak, the fleet's teardown, dense agents, payload
-sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their size. The
-`Makefile`'s `LOAD_VARS` lists the variables `LoadProfile.fromEnvironment` reads, and `make load-tests` refuses any other
-`LOAD_` variable on its command line (`_check-load-vars`), so a new one goes in both (`LoadProfileTest`). Each
-run writes `report.md` and `results.json` under `build/reports/load/`. The fleet's and dense agents' paths are
-in-process sources unless `LOAD_TARGETS=http`: an agent opens a connection for each scrape of an HTTP target and
-closes it first, so on one machine, macOS above all, their TIME_WAITs take every local port at a few hundred scrapes a
-second. Its fast specs, untagged, run in `unitTest`, and its ports are `TestPorts`' `LOAD_*`. `docs/TESTING.md`'s Load
-Tests section has the scenarios, gates, profiles, and measured numbers.
+started with `embeddedAgent { }`, or with `LOAD_AGENT=go` or `rust` programs of as many Go or Rust agents
+(`go/internal/loadfarm`, `rust/internal/loadfarm`), driven over their stdin (`FarmCommand`), and drives scrapes at the
+proxy open-loop, latency measured from each scrape's due time, through nine scenarios that each fail on the gates they
+break (`Slo`): the fleet ladder, the ceiling ramp, overload and recovery, a churn soak, the fleet's teardown, dense
+agents, payload sizes, an agent's concurrency, and no leaks. `LOAD_PROFILE` (smoke, small, medium, large) sets their
+size. The `Makefile`'s `LOAD_VARS` lists the variables `LoadProfile.fromEnvironment` reads, and `make load-tests`
+refuses any other `LOAD_` variable on its command line (`_check-load-vars`), so a new one goes in both
+(`LoadProfileTest`). Each run writes `report.md` and `results.json` under `build/reports/load/`. The fleet's and dense
+agents' paths are in-process sources unless `LOAD_TARGETS=http`: an agent opens a connection for each scrape of an HTTP
+target and closes it first, so on one machine, macOS above all, their TIME_WAITs take every local port at a few hundred
+scrapes a second. Its fast specs, untagged, run in `unitTest`, and its ports are `TestPorts`' `LOAD_*`.
+`docs/TESTING.md`'s Load Tests section has the scenarios, gates, profiles, and measured numbers.
 
 TLA+ specs in `specs/tla/` model the design rather than test the code: `ProxyRegistry.tla` covers `AgentContextManager`, `AgentContext`'s invalidate and drain, `ProxyPathManager`'s register and remove, `ScrapeRequestManager`, and `Proxy.removeAgentContext`; `AgentFailover.tla` covers `EndpointFailover`. When you change the locking, ordering, or lifecycle of one of those, update the matching action and run `make tla-checks` (about a minute; it fetches the pinned TLA+ tools into `specs/tla/`, git-ignored, and checks their SHA-256), which CI's `tla` job runs on each push to `develop`; it runs `make tla-checks-full`, which adds the slower `ProxyRegistryReconnect.cfg`, instead when a file under `specs/tla/` or the pinned TLA+ tools (`TLA_VERSION`, `TLA_SHA256`) change, as TLC reads nothing else. Run `make tla-checks-full` locally when you change how a reconnect treats a taken-over path. `specs/tla/README.md` lists the properties.
 

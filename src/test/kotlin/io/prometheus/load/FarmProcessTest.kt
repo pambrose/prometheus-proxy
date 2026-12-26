@@ -90,9 +90,9 @@ class FarmProcessTest : StringSpec() {
       }
     }
 
-    "held should read a Go farm's goroutines and heap" {
+    "held should read a farm's tasks and heap" {
       FakeFarm { line -> if (line == "held") [FarmCommand.ok("held", "12 3456")] else okTo(line) }.use { farm ->
-        farmProcess(farm).use { it.held() shouldBe FarmFootprint(goroutines = 12, heapBytes = 3_456) }
+        farmProcess(farm).use { it.held() shouldBe FarmFootprint(tasks = 12, heapBytes = 3_456) }
       }
     }
 
@@ -141,15 +141,19 @@ class FarmProcessTest : StringSpec() {
       command(smoke.copy(recordJfr = true)).single { "StartFlightRecording" in it } shouldContain "farm-2.jfr"
     }
 
-    "a Go farm should be given the proxy's endpoint alone, since it has no target server, heap, or recording" {
+    "a Go or Rust farm should be given the proxy's endpoint alone, since it has no target server, heap, or recording" {
       val farm = tempfile()
-      command(smoke.copy(agent = AgentKind.GO, recordJfr = true), farm) shouldBe [farm.path, "127.0.0.1:1"]
+      [AgentKind.GO, AgentKind.RUST].forEach { agent ->
+        command(smoke.copy(agent = agent, recordJfr = true), farm) shouldBe [farm.path, "127.0.0.1:1"]
+      }
     }
 
-    "a Go farm that hasn't been built should fail, saying what builds it" {
+    "a Go or Rust farm that hasn't been built should fail, saying what builds it" {
       val missing = File(tempdir(), "loadfarm")
-      shouldThrow<IllegalArgumentException> { command(smoke.copy(agent = AgentKind.GO), missing) }.message shouldContain
-        "make load-tests LOAD_AGENT=go"
+      [AgentKind.GO to "go", AgentKind.RUST to "rust"].forEach { (agent, word) ->
+        shouldThrow<IllegalArgumentException> { command(smoke.copy(agent = agent), missing) }.message shouldContain
+          "make load-tests LOAD_AGENT=$word"
+      }
     }
 
     "a farm that won't exit should be killed" {
@@ -166,14 +170,14 @@ class FarmProcessTest : StringSpec() {
 
   private fun command(
     profile: LoadProfile,
-    goFarm: File = tempfile(),
+    program: File? = profile.agent.program,
   ) = FarmProcess.command(
     index = 2,
     profile = profile,
     proxyEndpoint = "127.0.0.1:1",
     reportDir = tempdir(),
     logback = File("logback-load.xml"),
-    goFarm = goFarm,
+    program = program,
   )
 
   private fun farmProcess(
