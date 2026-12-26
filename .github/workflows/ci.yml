@@ -19,8 +19,8 @@ concurrency:
 
 # `make ci` runs these jobs locally (CI_JOBS and the ci-build target in the Makefile); keep it in step with them.
 #
-# The slow jobs, build, tla, go, and consumer-check here and both of container-tests.yml's, skip the repository owner's
-# own pull requests into develop, with the `if` each has: their checks run locally before each commit instead
+# The slow jobs, build, tla, go, rust, and consumer-check here and both of container-tests.yml's, skip the repository
+# owner's own pull requests into develop, with the `if` each has: their checks run locally before each commit instead
 # (AGENTS.md's Before Each Commit), and here once the pull request is merged, by the push to develop, which make
 # release-check requires to have passed. Anyone else's pull request, Dependabot's included, and any into master runs
 # them all, as does `gh workflow run ci.yml --ref <branch>`. The branch protection takes a skipped job for a passed one,
@@ -264,6 +264,37 @@ jobs:
         run: make go-demo-check
       - name: Run the agent conformance suite with the Go agent
         run: make go-conformance
+
+  # Checks the Rust agent (rust/), a Cargo workspace of its own (make rust-check), then runs the agent conformance suite
+  # with it against this commit's proxy (make rust-conformance). The runner's rustup installs the Rust that
+  # rust/rust-toolchain.toml names, the oldest the crate supports, so code that needs a newer one fails here.
+  rust:
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref != 'develop' ||
+      github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      # Saves the cache on develop and master only; the build job says why.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+      - name: Install the pinned Rust
+        working-directory: rust
+        run: rustup toolchain install
+      - name: Check the Rust agent
+        run: make rust-check
+      - name: Run the agent conformance suite with the Rust agent
+        run: make rust-conformance
 
   # Builds etc/consumer-check, a Maven project that depends only on the artifact this commit would publish, as an
   # application that embeds the agent does (`make consumer-check`). The other jobs compile and test against Gradle's

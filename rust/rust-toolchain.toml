@@ -1,0 +1,5 @@
+# The oldest Rust the crate supports (rust-version in Cargo.toml), so code that needs a newer one fails here.
+[toolchain]
+channel = "1.88.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

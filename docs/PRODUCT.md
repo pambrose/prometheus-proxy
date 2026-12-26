@@ -104,6 +104,8 @@ Explicitly **out of scope** for now: the Zensical documentation site at
   scrape an endpoint; the Ktor plugin (`install(PrometheusProxyAgent)`) and the Spring Boot starter start and stop
   one with a Ktor or Spring Boot app.
 - Go agent — a smaller one, a Go module (`go/`), that serves a Go program's metrics handler in-process.
+- Rust agent — the same for a Rust program, a crate (`rust/`), which serves a closure's metrics or a `prometheus-client`
+  registry in-process.
 - Proxy failover across an ordered `agent.proxy.endpoints` list.
 - Dynamic target discovery: the agent watches a file and reconciles paths without restarting;
   `STATIC` entries are never touched by discovery.

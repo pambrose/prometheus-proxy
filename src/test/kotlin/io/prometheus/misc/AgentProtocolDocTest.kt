@@ -2,6 +2,7 @@
 
 package io.prometheus.misc
 
+import com.google.common.base.CaseFormat
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -15,8 +16,8 @@ import java.io.File
 
 // docs/AGENT_PROTOCOL.md is what an agent in another language is written from, so a rule it gives that the code no
 // longer follows fails there, not here: a retryable cause it left out would never be retried by such an agent, so the
-// Go agent's are checked too. The settings' defaults it gives are checked by WebsiteConfigKeysTest, and the rest by
-// AgentConformanceTest.
+// Go and Rust agents' are checked too. The settings' defaults it gives are checked by WebsiteConfigKeysTest, and the
+// rest by AgentConformanceTest.
 class AgentProtocolDocTest : StringSpec() {
   private val doc by lazy { File("docs/AGENT_PROTOCOL.md").readText() }
 
@@ -31,6 +32,15 @@ class AgentProtocolDocTest : StringSpec() {
         File("go/agent/paths.go").readText().substringAfter("func isRetryable(").substringBefore("return true")
       val causes = Regex("""pb\.PathRejectionCause_(\w+)""").findAll(isRetryable).map { it.groupValues[1] }.toList()
       causes shouldBe RETRYABLE_CAUSES.map { it.name }
+    }
+
+    "the causes the protocol says to retry should be the ones the Rust agent does" {
+      val isRetryable =
+        File("rust/src/paths.rs").readText().substringAfter("fn is_retryable(").substringBefore("\n}")
+      val causes = Regex("""PathRejectionCause::([A-Z]\w+)""").findAll(isRetryable).map { it.groupValues[1] }
+      // prost names a cause HeldByAnotherAgent for HELD_BY_ANOTHER_AGENT
+      val names = causes.map { CaseFormat.UPPER_CAMEL.to(CaseFormat.UPPER_UNDERSCORE, it) }.toList()
+      names shouldBe RETRYABLE_CAUSES.map { it.name }
     }
 
     "the protocol should give the limits every proxy has" {

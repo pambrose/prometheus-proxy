@@ -7,7 +7,7 @@ something fails.
 
 [The conformance suite](#the-conformance-suite) runs these rules against a real proxy. The JVM agent is the reference
 implementation, and its settings are in [`config/config.conf`](../config/config.conf). [The Go agent](../go/README.md)
-is a smaller one, which leaves out most of what an agent may.
+and [the Rust agent](../rust/README.md) are smaller ones, which leave out most of what an agent may.
 
 The proxy depends on the rules in **bold**. The rest make an agent a good guest in its host, and
 [What an Agent May Leave Out](#what-an-agent-may-leave-out) lists what's optional.
@@ -90,16 +90,18 @@ proxy's operator turned the transport filter off, as they must with nginx in bet
 | Disabled | `connectAgentWithTransportFilterDisabled` | `AgentInfo.agent_id` in the answer |
 
 The proxy refuses the other call with `FAILED_PRECONDITION`, a status it answers neither call with for any other reason.
-So an agent can be told which to make, as the JVM's is by `agent.transportFilterDisabled`, or find out, as the Go agent
-does: when the first is refused so, make the other on the same connection. Remember the answer for each proxy, since a
-proxy logs and counts every call it refuses.
+So an agent can be told which to make, as the JVM's is by `agent.transportFilterDisabled`, or find out, as the Go
+and Rust agents do: when the first is refused so, make the other on the same connection. Remember the answer for each
+proxy, since a proxy logs and counts every call it refuses.
 
 - **Take a new ID on every connection.** With the filter on, the ID belongs to the connection, and a call that names
   another is refused. The proxy forgets it when the connection closes.
 - **Make every call of an attempt on one connection.** Don't let a client library balance or pool them. A connection can
-  stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, and a
-  proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can go on another connection.
-  With it on, connect again.
+  stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, or has
+  taken 1,000 calls, and a proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can
+  go on another connection. So can a call the old one never took, which most gRPC libraries send again by themselves. An
+  agent whose library doesn't has to: one that starts over instead does so for ever if it has so many paths that nginx's
+  limit falls among the calls that open its streams. With the filter on, connect again.
 - An agent should refuse an ID that is blank, longer than 64 characters, or has a control or invisible formatting
   character in it, and count the attempt as failed. It ends up in the agent's logs.
 
@@ -270,7 +272,8 @@ without the path. The proxy tells an agent that registered with `path_notices` o
   a path the agent already has is accepted, so when in doubt, send one.
 - Skip a notice with no path, which is a keepalive. The proxy sends them whatever the agent said at registration.
 - A proxy older than the notices answers the call as `UNIMPLEMENTED`. Carry on without the stream then, or the agent
-  would reconnect to that proxy without end.
+  would reconnect to that proxy without end. The answer can come once the stream has opened, as from a gateway that
+  doesn't know the call.
 
 ## Reconnecting
 
@@ -316,7 +319,9 @@ for one that leaves out path takeover notices, `-PconformanceLeavesOut=notices`;
 ### The Program
 
 The suite starts the program for each agent a case needs. The Go agent's is
-[`go/internal/conformance`](../go/internal/conformance/main.go), which `make go-conformance` runs. The suite gives the connection in the environment:
+[`go/internal/conformance`](../go/internal/conformance/main.go), which `make go-conformance` runs, and the Rust agent's is
+[`rust/internal/conformance`](../rust/internal/conformance/src/main.rs), which `make rust-conformance` does. The suite
+gives the connection in the environment:
 
 | Variable | Value |
 |:---------|:------|
