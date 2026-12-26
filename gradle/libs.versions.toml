@@ -35,7 +35,7 @@ gengrpc = "1.5.0"
 # Keep it at or below the protobuf-java Spring Boot manages (`protobuf-java.version`, 4.36.2 through 4.1.4 and 4.2.1),
 # which an app's dependency management enforces over that pin: code from a newer protoc refuses the older runtime, so
 # the starter would fail in a Spring Boot 4.1 or 4.2 app, as its tests do. Dependabot skips 4.37.0 for it.
-protoc = "4.36.2"
+protoc = "4.37.1"
 # Ahead of the netty-tcnative grpc-java is built and tested with (2.0.81.Final for grpc 1.84.x through 1.86.x, per its
 # SECURITY.md) for the native fixes in 2.0.82-2.0.87, among them a use-after-free on session-key rotation, NUL bytes
 # accepted in SNI names, an out-of-bounds read in ALPN protocol selection, session ticket keys left in freed memory, and
@@ -91,7 +91,7 @@ spring-boot = "4.2.1"
 # (oldestSpringBootTest), which sets the agent's libraries furthest behind, the Prometheus client at 1.4.3 among them.
 # The last release of Spring Boot 4.0, taken through spring-boot-starter-parent, whose dependency management is
 # spring-boot-dependencies', so Dependabot, which ignores this artifact's minor updates, keeps it on 4.0.
-spring-boot-oldest = "4.0.10"
+spring-boot-oldest = "4.0.11"
 
 # Tracing
 zipkin = "6.3.1"
