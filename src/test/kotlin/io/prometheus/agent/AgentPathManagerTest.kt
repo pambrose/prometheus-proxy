@@ -47,6 +47,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
@@ -2184,6 +2186,62 @@ class AgentPathManagerTest : StringSpec() {
       val manager = AgentPathManager(mockAgent)
 
       shouldThrow<StatusException> { manager.registerPaths() }
+    }
+
+    // An agent with thousands of paths took minutes to connect over a slow link, as each waited for the proxy's answer
+    // to the one before. In virtual time.
+    "an agent should ask for several of its paths at once, static or discovered, but not too many" {
+      val paths = List(50) { "metrics$it" }
+      val registering: List<Pair<String, suspend (AgentPathManager) -> Unit>> =
+        [
+          "static" to { it.registerPaths() },
+          "discovered" to { manager ->
+            manager.reconcileDiscoveredPaths(paths.map { DiscoveredPath(it, "found_$it", "http://a/$it", "{}") })
+          },
+        ]
+      for ((kind, register) in registering) {
+        runTest {
+          val (mockAgent, mockGrpcService) =
+            agentWithStaticPaths(*paths.toTypedArray().takeIf { kind == "static" }.orEmpty())
+          val asked = AtomicInt(0)
+          val mostAtOnce = AtomicInt(0)
+          coEvery { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+            val now = asked.incrementAndFetch()
+            mostAtOnce.update { most -> maxOf(most, now) }
+            delay(40.milliseconds)
+            asked.decrementAndFetch()
+            registerPathResponse { valid = true }
+          }
+
+          val manager = AgentPathManager(mockAgent)
+          register(manager)
+
+          withClue(kind) {
+            manager.registeredPaths shouldHaveSize paths.size
+            mostAtOnce.load() shouldBe 16
+            // 16, 16, 16, and 2
+            currentTime shouldBe 4 * 40
+          }
+        }
+      }
+    }
+
+    // As when the connection is gone, which fails every call in flight. Each would be logged with the first, as an
+    // exception it suppressed.
+    "registerPaths should throw its first failure alone, and ask for no more paths" {
+      runTest {
+        val (mockAgent, mockGrpcService) = agentWithStaticPaths(*Array(50) { "metrics$it" })
+        coEvery { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          delay(40.milliseconds)
+          throw StatusException(Status.UNAVAILABLE.withDescription("no ${firstArg<String>()}"))
+        }
+
+        val e = shouldThrow<StatusException> { AgentPathManager(mockAgent).registerPaths() }
+
+        e.status.description shouldBe "no metrics0"
+        e.suppressed.toList().shouldBeEmpty()
+        coVerify(exactly = 16) { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) }
+      }
     }
 
     // A proxy that accepts the agent but rejects every one of its static paths isn't usable. Failing the

@@ -2,7 +2,10 @@
 
 use std::{collections::BTreeSet, convert::Infallible, future::pending, pin::pin, time::Duration};
 
-use futures_util::{StreamExt, TryStreamExt, stream::FuturesUnordered};
+use futures_util::{
+    StreamExt, TryStreamExt,
+    stream::{self, FuturesUnordered},
+};
 use tokio::time::{Instant, sleep_until};
 use tonic::Code;
 use tracing::{debug, info, warn};
@@ -19,8 +22,8 @@ use crate::{
 /// last. The JVM agent's defaults (docs/AGENT_PROTOCOL.md).
 const RETRY_WAIT: Duration = Duration::from_secs(10);
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(5 * 60);
-/// How many paths the agent asks for again at once. It can lose thousands together, and the proxy allows a connection 64
-/// open calls, its streams and heartbeats among them.
+/// How many paths the agent asks for at once. It can have thousands, or lose them together, and the proxy allows a
+/// connection 64 open calls, its streams and heartbeats among them.
 pub(crate) const MAX_ASKED_AT_ONCE: usize = 16;
 
 /// How a path stands on a connection.
@@ -70,11 +73,16 @@ pub(crate) struct Paths<'a> {
 }
 
 impl<'a> Paths<'a> {
-    /// Registers every path as the agent connects, and returns how each stands.
+    /// Asks for every path as the agent connects, and returns how each stands. It asks for several at once: over a slow
+    /// link, an agent with thousands would take minutes to ask for one after another.
     pub(crate) async fn register(connection: &Connection<'_>, known: &mut Known) -> Result<Vec<Standing>, Ended> {
+        let are_lost: Vec<_> = known.losses.iter().map(|loss| loss.is_lost).collect();
+        let asked = are_lost.into_iter().enumerate().map(|(index, is_lost)| ask_for(connection, index, is_lost));
+        let mut answers = pin!(stream::iter(asked).buffered(MAX_ASKED_AT_ONCE));
         let mut standings = Vec::new();
-        for (index, path) in connection.agent.paths.iter().enumerate() {
-            let answer = ask_for(connection, index, known.losses[index].is_lost).await?;
+        while let Some(answer) = answers.try_next().await? {
+            let index = standings.len();
+            let path = &connection.agent.paths[index];
             if answer.valid {
                 known.losses[index] = Loss::default();
                 standings.push(Standing::Served);

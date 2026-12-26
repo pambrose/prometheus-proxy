@@ -29,7 +29,7 @@ use super::{
     log::Log,
     proxy::{
         Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, connected,
-        elapse, nginx, one_proxy, run_agent, run_dialing, secs, serving_metrics, until, up,
+        elapse, nginx, one_proxy, run_agent, run_dialing, secs, serving_metrics, until, up, with_paths,
     },
     result::{body_of, random_bytes, unzipped},
     tls::{CA, SERVER},
@@ -38,6 +38,7 @@ use crate::{
     agent::Known,
     connection::{Connection, answer_to},
     dial::{Address, Dial, Dialing},
+    paths::MAX_ASKED_AT_ONCE,
     pb::{PathNotice, PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
 };
@@ -396,14 +397,16 @@ async fn a_connection_retired_as_the_agent_registers_says_so() {
     let network = Network::new();
     let proxy = retiring_connections(&network);
     proxy.hold_answers_to_paths(true);
-    let agent = network.run(serving_metrics().path(Path::new("more_metrics", up)).proxy(FIRST)).await;
+    // One more than it asks for at once
+    let agent = network.run(with_paths(serving_metrics().proxy(FIRST), MAX_ASKED_AT_ONCE + 1)).await;
     elapse(secs(25)).await;
     proxy.hold_answers_to_paths(false);
     elapse(Duration::ZERO).await;
     let said = r#"error="the connection takes no more calls""#;
     assert_eq!((agent.log.count("WARN"), agent.log.count(said)), (1, 1), "{}", agent.log.text());
     assert_eq!(proxy.times_of("registerAgent"), at(&[0, 25]));
-    assert_eq!((proxy.times_of("registerPath"), network.dials()), (at(&[0, 25, 25]), 2));
+    let asked = [[0; MAX_ASKED_AT_ONCE].as_slice(), &[25; MAX_ASKED_AT_ONCE + 1]].concat();
+    assert_eq!((proxy.times_of("registerPath"), network.dials()), (at(&asked), 2));
     agent.assert_connected_to(FIRST);
 }
 
@@ -436,8 +439,9 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
 // out again, over another connection.
 #[tokio::test(start_paused = true)]
 async fn an_agent_connects_wherever_nginx_retires_its_connection() {
-    // Its calls for its ID, two at first, to register itself and its path, and for its four streams
-    for requests in 2..=9 {
+    // Its calls for its ID, two at first, to register itself and its path, and for its four streams; and, with more paths,
+    // several calls at once, on one connection after another
+    for (requests, paths) in (2..=9).map(|requests| (requests, 1)).chain([(25, 100)]) {
         let network = Network::new();
         let proxy = FakeProxy::start(&network, FIRST);
         proxy.state().filter_off = true;
@@ -446,9 +450,11 @@ async fn an_agent_connects_wherever_nginx_retires_its_connection() {
             tokio::spawn(async move { nginx(nginxs, dialing.await.unwrap(), requests).await });
             connected(agents)
         };
-        let agent = run_dialing(dial).await;
+        let settings = with_paths(serving_metrics().proxy(FIRST), paths);
+        let agent = run_agent(settings.build().unwrap().dialing(dial), Log::capture()).await;
         elapse(secs(60)).await;
         assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "{requests}: {}", agent.log.text());
+        assert_eq!(proxy.paths().len(), paths, "each path is asked for once, wherever the call goes");
         assert_eq!((proxy.times_of("sendHeartBeat").len(), agent.log.count("WARN")), (12, 0), "{requests}");
         for id in [1, 2] {
             proxy.scrape(scrape(id, "metrics"));

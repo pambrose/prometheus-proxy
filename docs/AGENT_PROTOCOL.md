@@ -132,6 +132,12 @@ An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` f
 - `reclaim` is `false`, but for a path another agent took, or one the proxy refused and has since said is free (see
   [Path Takeovers](#path-takeovers)).
 
+**Ask for several paths at once.** An agent that waits for each answer before it asks for the next path takes a round
+trip for each: 1,000 paths over a link with a 40 ms round trip take 40 seconds, on every connect. The JVM, Go, and Rust
+agents ask for up to 16 at once, which leaves room under the proxy's [64 open calls](#the-proxys-limits). The answers
+can come in any order, so with more paths than one of the proxy's limits allows, which of them it refuses can change
+from one connect to the next.
+
 The answer's `rejection_cause` says whether a refused path is worth another try on this connection:
 
 | Cause | Retry |

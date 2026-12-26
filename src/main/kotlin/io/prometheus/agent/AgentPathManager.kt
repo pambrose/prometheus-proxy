@@ -254,8 +254,8 @@ internal class AgentPathManager(
   // (December 16 #23), while the same refusals on a later retry kept the connection. Transport failures still
   // propagate: the connection is gone. A path another agent took over counts as served.
   suspend fun registerPaths() {
-    for (config in pathConfigs) {
-      registerStaticPath(config, repeat = false)
+    pathMutex.withLock {
+      pathConfigs.askAtOnce { registerStaticPath(it, repeat = false) }
     }
     if (servesNothing)
       throw RequestFailureException("Proxy rejected all ${pathConfigs.size} static paths")
@@ -284,10 +284,11 @@ internal class AgentPathManager(
   // stays for retrying; any other can't clear before a reconnect. repeat says whether this is a retry of a retryable
   // rejection, already logged. A transport failure propagates. A path the reclaim task has, or has taken back, is left
   // alone: one taken over that a reconnect kept (see clear), or one freed since the retry pass began (see keepFreed).
+  // Callers MUST hold pathMutex.
   private suspend fun registerStaticPath(
     config: PathConfig,
     repeat: Boolean,
-  ) = pathMutex.withLock {
+  ) {
     val context = contextOf(config)
     val path = context.path
     noticeGate.holding(path) {
@@ -321,7 +322,7 @@ internal class AgentPathManager(
     for ((config, retry) in rejectedStaticPaths.toList()) {
       // Each path waits out its own backoff; see RetryPacing.next.
       if (retry.backoff.isDue)
-        runCatchingNonFatal { registerStaticPath(config, repeat = true) }
+        runCatchingNonFatal { pathMutex.withLock { registerStaticPath(config, repeat = true) } }
           .onFailure { e -> staticRetryFailed(config, retry, e) }
     }
   }
@@ -640,7 +641,7 @@ internal class AgentPathManager(
       registrationFailures.keys.retainAll { it in configuredStaticPaths || it in desiredByPath }
 
       // Register new discovered paths and re-register changed ones (see registerDiscoveredPath).
-      for ((path, entry) in desiredByPath) {
+      desiredByPath.entries.askAtOnce { (path, entry) ->
         noticeGate.holding(path) { reconcileDiscoveredEntry(path, entry) }
       }
     }

@@ -325,17 +325,13 @@ func TestPathsDueTogetherAreAskedForAFewAtATime(t *testing.T) {
 	const paths = 50
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.answerPaths(pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT)
-		a := start(t, network, func(c *Config) {
-			for n := range paths - 1 {
-				c.Paths = append(c.Paths, Path{Path: "p" + strconv.Itoa(n), Handler: http.HandlerFunc(noMetrics)})
-			}
-		})
+		a := start(t, network, withPaths(paths))
 		defer a.stop()
 		answer := make(chan struct{})
 		proxy.change(func() { proxy.pathError = func(string) error { <-answer; return nil } })
 		elapse(10 * second)
-		if asked := len(proxy.seen(registerPath)) - paths; asked != maxRetriesAtOnce {
-			t.Errorf("asked for %d at once, want %d", asked, maxRetriesAtOnce)
+		if asked := len(proxy.seen(registerPath)) - paths; asked != maxAskedAtOnce {
+			t.Errorf("asked for %d at once, want %d", asked, maxAskedAtOnce)
 		}
 		close(answer)
 		if asked := len(proxy.seen(registerPath)) - paths; asked != paths {
@@ -354,4 +350,44 @@ func TestAnotherAgentsNameCannotFloodTheLog(t *testing.T) {
 			t.Errorf("got %d bytes of log: %.300s", a.logged.Len(), a.logged)
 		}
 	})
+}
+
+// Over a slow link, an agent with thousands of paths took minutes to connect when it asked for one after another.
+func TestAnAgentAsksForSeveralPathsAtOnceAsItConnects(t *testing.T) {
+	const paths = 50
+	for name, failure := range map[string]error{"accepted": nil, "failing": status.Error(codes.Internal, "no")} {
+		t.Run(name, func(t *testing.T) {
+			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+				answer := make(chan struct{})
+				proxy.pathError = func(string) error { <-answer; return failure }
+				a := start(t, network, withPaths(paths))
+				defer a.stop()
+				if asked := len(proxy.seen(registerPath)); asked != maxAskedAtOnce || a.Connected() {
+					t.Errorf("asked for %d at once, want %d; connected %t", asked, maxAskedAtOnce, a.Connected())
+				}
+				close(answer)
+				asked, want := len(proxy.seen(registerPath)), paths
+				if failure != nil {
+					// The first failure ends the attempt, and is what the log gives as the reason
+					want = maxAskedAtOnce
+				}
+				if asked != want || a.Connected() != (failure == nil) {
+					t.Errorf("asked for %d in all, want %d; connected %t", asked, want, a.Connected())
+				}
+				said := strings.Count(a.logged.String(), "registerPath: rpc error: code = Internal desc = no")
+				if warned := strings.Count(a.logged.String(), "WARN"); said != warned || (warned == 1) != (failure != nil) {
+					t.Errorf("the log has %d warnings, %d of them the reason: %s", warned, said, a.logged)
+				}
+			})
+		})
+	}
+}
+
+// withPaths gives an agent this many paths in all.
+func withPaths(paths int) func(*Config) {
+	return func(c *Config) {
+		for n := range paths - len(c.Paths) {
+			c.Paths = append(c.Paths, Path{Path: "p" + strconv.Itoa(n), Handler: http.HandlerFunc(noMetrics)})
+		}
+	}
 }

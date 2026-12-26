@@ -222,6 +222,11 @@ pub(super) fn serving_metrics() -> Builder {
     Agent::builder().name("orders").path(Path::new("metrics", up))
 }
 
+/// The settings of an agent that has this many paths in all, with the one `settings` give it.
+pub(super) fn with_paths(settings: Builder, paths: usize) -> Builder {
+    (1..paths).fold(settings, |settings, n| settings.path(Path::new(format!("p{n}"), up)))
+}
+
 /// A network with a proxy at [`FIRST`], and the settings of an agent that connects to it.
 pub(super) fn one_proxy() -> (Network, FakeProxy, Builder) {
     let network = Network::new();

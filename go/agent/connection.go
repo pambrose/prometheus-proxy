@@ -59,9 +59,9 @@ type connection struct {
 	agentID   string        // The ID the proxy gave the agent, for this connection
 	keepalive time.Duration // How long either side leaves a stream quiet, or 0 for as long as it likes
 
-	paths   map[string]*registration // By their names, those the agent serves or waits for
-	mu      sync.Mutex               // Guards them once the agent has registered
-	retries chan struct{}            // Holds one for each path being retried
+	paths  map[string]*registration // By their names, those the agent serves or waits for
+	mu     sync.Mutex               // Guards them
+	asking chan struct{}            // Holds one for each path being asked for
 
 	end       context.CancelCauseFunc // Ends the connection, and says why; the first call counts
 	tasks     sync.WaitGroup
@@ -82,7 +82,7 @@ func newConnection(a *Agent, conn grpc.ClientConnInterface, binding *binding) *c
 		client:    pb.NewClient(conn),
 		binding:   binding,
 		paths:     map[string]*registration{},
-		retries:   make(chan struct{}, maxRetriesAtOnce),
+		asking:    make(chan struct{}, maxAskedAtOnce),
 		scrapes:   make(chan scrape, maxWaitingScrapes),
 		responses: make(chan []proto.Message),
 		chunked:   make(chan []proto.Message),
@@ -127,10 +127,8 @@ func (c *connection) register(ctx context.Context) error {
 	if err := c.registerAgent(ctx); err != nil {
 		return &stepError{"registerAgent", err}
 	}
-	for _, path := range c.agent.paths {
-		if err := c.registerNewPath(ctx, path); err != nil {
-			return &stepError{"registerPath", err}
-		}
+	if err := c.registerPaths(ctx); err != nil {
+		return &stepError{"registerPath", err}
 	}
 	if len(c.paths) == 0 {
 		return &stepError{"registerPath", errNothingToServe}

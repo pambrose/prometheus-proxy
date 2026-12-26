@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -20,9 +21,9 @@ const (
 	maxPathRetryWait = 5 * time.Minute
 )
 
-// How many paths the agent asks for again at once. It can lose thousands together, and the proxy allows a connection 64
-// open calls, its streams and heartbeats among them.
-const maxRetriesAtOnce = 16
+// How many paths the agent asks for at once. It can have thousands, or lose them together, and the proxy allows a
+// connection 64 open calls, its streams and heartbeats among them.
+const maxAskedAtOnce = 16
 
 var errNothingToServe = errors.New("the proxy refused every path")
 
@@ -35,11 +36,35 @@ type registration struct {
 	noticed bool // Whether the proxy has sent a notice of it since the agent last asked for it
 }
 
+// registerPaths asks for every path as the agent connects, several at once: over a slow link, an agent with thousands
+// would take minutes to ask for one after another. The first call to fail ends the rest.
+func (c *connection) registerPaths(ctx context.Context) error {
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	var asked sync.WaitGroup
+	for _, path := range c.agent.paths {
+		c.asking <- struct{}{} // Each call frees its place, once ctx is done at the latest
+		asked.Go(func() {
+			defer func() { <-c.asking }()
+			if err := c.registerNewPath(ctx, path); err != nil {
+				end(err)
+			}
+		})
+	}
+	asked.Wait()
+	return context.Cause(ctx)
+}
+
 func (c *connection) registerNewPath(ctx context.Context, path *servedPath) error {
+	if ctx.Err() != nil {
+		return ctx.Err() // Another path's call failed
+	}
 	answer, err := c.registerPath(ctx, path)
 	if err != nil {
 		return err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if answer.GetValid() {
 		path.lost, path.holder = false, ""
 		c.paths[path.name] = &registration{path: path}
@@ -135,11 +160,11 @@ func (c *connection) retryPath(ctx context.Context, r *registration) {
 	}
 }
 
-// retryInTurn retries a path once fewer than maxRetriesAtOnce others are being retried, or gives up when ctx is done.
+// retryInTurn retries a path once fewer than maxAskedAtOnce others are being asked for, or gives up when ctx is done.
 func (c *connection) retryInTurn(ctx context.Context, r *registration) (settled bool) {
 	select {
-	case c.retries <- struct{}{}:
-		defer func() { <-c.retries }()
+	case c.asking <- struct{}{}:
+		defer func() { <-c.asking }()
 		return c.retry(ctx, r)
 	case <-ctx.Done():
 		return true
