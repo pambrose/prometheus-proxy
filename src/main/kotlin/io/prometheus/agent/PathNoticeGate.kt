@@ -34,13 +34,14 @@ internal class PathNoticeGate(
 
   /**
    * Runs [register], which registers [path] and records what came of it, then applies the latest notice about the path
-   * that came meanwhile, whether or not [register] threw. Never run two at once for one path.
+   * that came meanwhile, whether or not [register] threw. Fails if the path is being registered already: the two would
+   * share one held notice, and the first to end would apply it before what came of the other was recorded.
    */
   suspend fun holding(
     path: String,
     register: suspend () -> Unit,
   ) {
-    held[path] = NO_NOTICE
+    check(held.putIfAbsent(path, NO_NOTICE) == null) { "Path /$path is already being registered" }
     try {
       register()
     } finally {

@@ -811,6 +811,24 @@ class AgentPathManagerTest : StringSpec() {
       log.snapshot().entries.none { it.kind == AgentActivityKind.PATH_UNREGISTERED }.shouldBeTrue()
     }
 
+    // The agent kept it, to take back, after the pass had listed the paths to unregister, and served a path no longer
+    // in the file until the next reconcile.
+    "a path that has left the discovery file, freed while the reconcile unregisters others, should be ignored" {
+      val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      manager.reconcileDiscoveredPaths(dMetrics + DiscoveredPath("a", "a_metrics", "http://a/m", "{}"))
+      coEvery { grpc.unregisterPathOnProxy("a_metrics") } answers {
+        manager.notePathNotice(freeNotice("d_metrics"))
+        unregisterPathResponse { valid = true }
+      }
+
+      manager.reconcileDiscoveredPaths([])
+      manager.reclaimTakenOverPaths()
+
+      manager["d_metrics"].shouldBeNull()
+      manager.takenOverContexts.shouldBeEmpty()
+      coVerify(exactly = 0) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+    }
+
     // The proxy sends one only to an agent waiting for the path, but the path may have left the discovery file since.
     "a notice that a path the agent isn't waiting for is free should be ignored" {
       val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.NOT_AUTHORIZED)
