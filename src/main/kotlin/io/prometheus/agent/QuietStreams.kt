@@ -23,8 +23,8 @@ private val KEEPALIVE_GRACE = 1.minutes
  * filter off, they go over a newer connection once a reverse proxy has retired the stream's, and the agent took itself
  * for connected while no scrape reached it.
  *
- * The time the collector takes over a message doesn't count. Not `Flow.timeout`, whose exception is a cancellation,
- * which the agent takes for its connection's end rather than a failure of it.
+ * The time the collector takes over a message doesn't count. Not `Flow.timeout`, which would do the same: it's a
+ * preview API, which a release may change, and an embedded agent runs with its app's version of the coroutines library.
  */
 internal fun <T> Flow<T>.failingOnceQuiet(keepalive: Duration): Flow<T> =
   flow {

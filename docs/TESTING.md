@@ -440,7 +440,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
   ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
   names after the proxy; a static path's retry that finds its refusal can't clear, with no discovery, ending a
-  connection that serves nothing; and a connection the agent has given up live no more before any task has ended
+  connection that serves nothing; and a connection the agent has given up live no more before anything closes it
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as

@@ -337,7 +337,7 @@ fn warn_of_plaintext(has_token: bool, specs: &[String], proxies: &[Proxy]) {
         warn!("The agent has a token but not TLS, so anyone who can see its traffic can read the token");
     }
     for (spec, proxy) in specs.iter().zip(proxies) {
-        if split_scheme(spec).0.eq_ignore_ascii_case("https") {
+        if spec.trim().to_ascii_lowercase().starts_with("https://") {
             let proxy = proxy.address.to_string();
             warn!(
                 proxy,
@@ -349,18 +349,12 @@ fn warn_of_plaintext(has_token: bool, specs: &[String], proxies: &[Proxy]) {
 
 /// The address of the proxy `spec` gives, with or without a port, and with or without a scheme, which is dropped.
 fn parse_endpoint(spec: &str) -> Result<Address, String> {
-    Address::parse(split_scheme(spec).1, DEFAULT_PORT).map_err(|problem| format!("proxy {spec:?} {problem}"))
-}
-
-/// The scheme `spec` gives a proxy, `""` for none, and the rest of it.
-fn split_scheme(spec: &str) -> (&str, &str) {
     let address = spec.trim();
-    match address.split_once("://") {
-        Some((scheme, rest)) if ["http", "https"].iter().any(|known| scheme.eq_ignore_ascii_case(known)) => {
-            (scheme, rest)
-        }
-        _ => ("", address),
-    }
+    let address = match address.split_once("://") {
+        Some((scheme, rest)) if ["http", "https"].iter().any(|known| scheme.eq_ignore_ascii_case(known)) => rest,
+        _ => address,
+    };
+    Address::parse(address, DEFAULT_PORT).map_err(|problem| format!("proxy {spec:?} {problem}"))
 }
 
 fn served_paths(paths: Vec<Path>, problems: &mut Vec<String>) -> Vec<ServedPath> {

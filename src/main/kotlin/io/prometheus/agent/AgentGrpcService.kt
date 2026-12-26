@@ -34,6 +34,7 @@ import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.agent.relay.RelayTransport
+import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
@@ -162,7 +163,8 @@ internal class AgentGrpcService(
   // registered with says in its answer to registerAgent. INFINITE when it gives 0: keepalives off, or a proxy predating
   // them, which would take one for a result.
   @Volatile
-  private var streamKeepalive = Duration.INFINITE
+  internal var streamKeepalive = Duration.INFINITE
+    private set
 
   /**
    * Whether the proxy this connection registered with wants the agent's dashboard
@@ -172,19 +174,10 @@ internal class AgentGrpcService(
   @Volatile
   internal var proxyWantsRelay = false
 
-  /** How long the relay's update stream goes with no update before it sends a keepalive, as the response streams do. */
-  internal val writeKeepalive: Duration get() = streamKeepalive
-
   /** The relay's streams on the connection's current stub, for the agent the proxy registered. */
   internal val relayTransport: RelayTransport =
     object : RelayTransport {
-      override fun requests(): Flow<DashboardRequest> =
-        grpcStub.readDashboardRequestsFromProxy(
-          agentInfo {
-            require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
-            agentId = agent.agentId
-          },
-        ).failingOnceQuiet(streamKeepalive)
+      override fun requests(): Flow<DashboardRequest> = streamFromProxy { grpcStub.readDashboardRequestsFromProxy(it) }
 
       override suspend fun write(updates: Flow<DashboardUpdate>) {
         val _ = grpcStub.writeDashboardUpdatesToProxy(updates)
@@ -846,18 +839,23 @@ internal class AgentGrpcService(
     }
   }
 
+  // A stream the proxy sends on, which [open] opens for the agent it registered. It fails once it goes quiet, so open
+  // each one here.
+  private fun <T> streamFromProxy(open: (AgentInfo) -> Flow<T>): Flow<T> =
+    open(
+      agentInfo {
+        require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
+        agentId = agent.agentId
+      },
+    ).failingOnceQuiet(streamKeepalive)
+
   // Hands the path manager each notice the proxy sends about a path other agents hold (see PathNotice), for the
   // connection's lifetime. A proxy predating notices answers UNIMPLEMENTED: this then waits out the connection, since a
   // task that ends ends the connection, and the agent would reconnect to that proxy without end. A path taken over
   // there stays shown as registered, as before. Any other end ends the connection, as the scrape request stream's does.
   suspend fun readPathNoticesFromProxy() {
-    val agentInfo =
-      agentInfo {
-        require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
-        agentId = agent.agentId
-      }
     try {
-      grpcStub.readPathNoticesFromProxy(agentInfo).failingOnceQuiet(streamKeepalive)
+      streamFromProxy { grpcStub.readPathNoticesFromProxy(it) }
         .collect { notice -> agent.pathManager.notePathNotice(notice) }
     } catch (e: StatusException) {
       if (e.status.code != Status.Code.UNIMPLEMENTED)
@@ -873,12 +871,7 @@ internal class AgentGrpcService(
     agentHttpService: AgentHttpService,
     connectionContext: AgentConnectionContext,
   ) {
-    val agentInfo =
-      agentInfo {
-        require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
-        agentId = agent.agentId
-      }
-    grpcStub.readRequestsFromProxy(agentInfo).failingOnceQuiet(streamKeepalive)
+    streamFromProxy { grpcStub.readRequestsFromProxy(it) }
       .collect { grpcRequest: ScrapeRequest ->
         // The proxy keeping the stream open: nothing to scrape.
         if (grpcRequest.keepalive)

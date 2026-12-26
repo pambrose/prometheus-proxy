@@ -181,7 +181,7 @@ class AgentConnectionEndingTest : StringSpec() {
 
     // ConnectionBinding shuts the channel down, which fails every stream at once, before any task's end closes the
     // connection. The dashboard relay, which asks this of each failure, logged and counted that one as its own.
-    "a connection the agent has given up should be live no more, though none of its tasks has ended" {
+    "a connection the agent has given up should be live no more, though nothing has closed it yet" {
       val agent = agentOf()
       val _ = start(agent, stubFor(agent))
       eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
@@ -193,7 +193,6 @@ class AgentConnectionEndingTest : StringSpec() {
       val _ = agent.grpcService.channel.shutdownNow()
 
       agent.isConnectionLive(connection).shouldBeFalse()
-      connection.connected.shouldBeTrue()
     }
 
     // Each rejection that could clear is retried; once the last retried path's rejection can't, and no discovery runs

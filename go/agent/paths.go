@@ -183,22 +183,16 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 
 // readPathNotices reads what the proxy says of the agent's paths that other agents take.
 func (c *connection) readPathNotices(ctx context.Context) error {
-	stream, err := c.client.ReadPathNotices(ctx, &pb.AgentInfo{AgentId: c.agentID})
-	if err != nil {
-		return err
-	}
-	for {
-		notice, err := next(c, "readPathNoticesFromProxy", stream)
-		if status.Code(err) == codes.Unimplemented {
-			// The proxy is older than the notices, and works without them
-			<-ctx.Done()
-			return ctx.Err()
-		}
-		if err != nil {
-			return streamError(err)
-		}
+	err := read(ctx, c, c.client.ReadPathNotices, func(notice *pb.PathNotice) error {
 		c.notePathNotice(ctx, notice)
+		return nil
+	})
+	if status.Code(err) == codes.Unimplemented {
+		// The proxy is older than the notices, and works without them
+		<-ctx.Done()
+		return ctx.Err()
 	}
+	return err
 }
 
 // notePathNotice takes the proxy's word that another agent took a path from this one, or that none serves it any more.

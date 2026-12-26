@@ -386,7 +386,9 @@ class AgentOptions internal constructor(
   override fun assignConfigVals() {
     val agentConfigVals = configVals.agent
 
-    val httpsEndpoints = assignProxyHostname(agentConfigVals.proxy)
+    val givenProxies =
+      proxyHostnameSpec(proxyHostname, PROXY_HOSTNAME.valueIn(System::getenv), agentConfigVals.proxy)
+    assignProxyHostname(givenProxies, agentConfigVals.proxy)
 
     agentName = resolveStringOption(agentName, AGENT_NAME, agentConfigVals.name)
     logger.info { "agentName: $agentName" }
@@ -435,7 +437,7 @@ class AgentOptions internal constructor(
 
     // Checked here, after assignCommonOptions resolves the TLS material.
     if (!usesTls)
-      warnOfPlaintext(httpsEndpoints)
+      warnOfPlaintext(givenProxies)
 
     assignDashboardConfigVals(agentConfigVals.dashboard)
 
@@ -445,20 +447,22 @@ class AgentOptions internal constructor(
     assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
   }
 
-  // Warns of an agent without TLS that sends a token, or whose settings read as if it had TLS: [httpsEndpoints] are the
-  // endpoints given with https://, a scheme that is dropped.
-  private fun warnOfPlaintext(httpsEndpoints: List<String>) {
+  // Warns of an agent without TLS that sends a token, or whose settings read as if it had TLS: any of [givenProxies]
+  // given with https://, a scheme that is dropped.
+  private fun warnOfPlaintext(givenProxies: String) {
+    val howToUseTls =
+      "Set trustCertCollectionFilePath or trustCertCollectionPem to use TLS, or tls.enabled for a proxy certificate " +
+        "the JVM trusts."
     if (agentToken.isNotEmpty())
       logger.warn {
         "agentToken is configured but TLS is not -- the token is sent to the proxy in cleartext and can be " +
-          "captured by anyone who can observe the traffic. Set trustCertCollectionFilePath or " +
-          "trustCertCollectionPem to use TLS, or tls.enabled for a proxy certificate the JVM trusts."
+          "captured by anyone who can observe the traffic. $howToUseTls"
       }
-    if (httpsEndpoints.isNotEmpty())
+    val proxies = givenProxies.split(',').map { it.trim() }
+    val httpsProxies = proxies.filter { it.startsWith(HTTPS_PREFIX, ignoreCase = true) }
+    if (httpsProxies.isNotEmpty())
       logger.warn {
-        "The agent connects in plaintext to ${httpsEndpoints.joinToString()}, given with https://, which doesn't " +
-          "turn TLS on. Set trustCertCollectionFilePath or trustCertCollectionPem to use TLS, or tls.enabled for a " +
-          "proxy certificate the JVM trusts."
+        "The agent connects in plaintext to ${httpsProxies.joinToString()}: https:// doesn't turn TLS on. $howToUseTls"
       }
   }
 
@@ -493,15 +497,11 @@ class AgentOptions internal constructor(
     }
   }
 
-  // Returns the endpoints that were given with https://.
-  private fun assignProxyHostname(proxy: ConfigVals.Agent.Proxy): List<String> {
-    // agent.proxy.endpoints wins over the legacy hostname/port pair when set. They are deliberately NOT
-    // merged: silently prepending hostname would strand anyone who set it and expected endpoints alone
-    // to apply. The single hostname is promoted to a one-element list so both shapes normalize through
-    // one expression -- agent.proxy.port becomes the per-entry default, and once this string reaches
-    // AgentGrpcService the only default left is 50051. Built only when needed, so a malformed config entry
-    // doesn't fail an agent given --proxy or PROXY_HOSTNAME.
-    val given = proxyHostnameSpec(proxyHostname, PROXY_HOSTNAME.valueIn(System::getenv), proxy)
+  // Takes the endpoints [given], as proxyHostnameSpec has them.
+  private fun assignProxyHostname(
+    given: String,
+    proxy: ConfigVals.Agent.Proxy,
+  ) {
     // Parse the value used eagerly, so a malformed endpoint fails at startup with a clear message rather than surfacing
     // later as a connect failure that rotation would paper over by moving to the next endpoint. Written back with
     // agent.proxy.port as the default, so a host-only entry from --proxy or PROXY_HOSTNAME gets the configured port
@@ -513,11 +513,6 @@ class AgentOptions internal constructor(
     logger.info { "proxyHostname: $proxyHostname$failoverSuffix" }
     httpProxies = HttpConnectProxy.byEndpoint(endpoints, proxy.httpProxy, System::getenv)
     logger.info { "httpProxy: ${httpProxyDesc ?: "(none)"}" }
-    return given.split(',')
-      .map { it.trim() }
-      .filter { it.startsWith(HTTPS_PREFIX, ignoreCase = true) }
-      .flatMap { parseEndpointList(it, proxy.port) }
-      .map { it.spec }
   }
 
   // The proxy path the agent serves its own metrics at, in-process, without a leading slash, as the proxy serves it,
@@ -733,7 +728,8 @@ class AgentOptions internal constructor(
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
      * (`PROXY_HOSTNAME`, as `EnvVars.valueIn` reads it) when it's set, else the config's `agent.proxy.endpoints`, or,
      * when that's empty, its `agent.proxy.hostname`, each entry with the scheme it has, if any, and `agent.proxy.port`
-     * as its default port.
+     * as its default port. The two aren't merged: with the hostname put in front of the endpoints, an agent whose
+     * config sets both would dial a proxy its operator meant the endpoints to replace.
      *
      * The config's entries are parsed only when they're the value used, so a malformed or blank one doesn't fail an
      * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). A blank `PROXY_HOSTNAME`, as Compose's

@@ -105,7 +105,7 @@ func (a *Agent) warnOfPlaintext() {
 		log.Warn("The agent has a token but not TLS, so anyone who can see its traffic can read the token")
 	}
 	for i, proxy := range a.config.Proxies {
-		if httpsScheme.MatchString(proxy) {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(proxy)), "https://") {
 			log.Warn("The proxy is given with https://, but the agent has no TLS settings, so it connects in plaintext",
 				"proxy", a.endpoints[i])
 		}

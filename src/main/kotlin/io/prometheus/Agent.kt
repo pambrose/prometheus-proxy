@@ -288,7 +288,7 @@ class Agent(
         tick = agentConfigVals.dashboard.refreshIntervalSecs.seconds,
         scrapeNow = scrapeNow,
         transport = grpcService.relayTransport,
-        keepalive = { grpcService.writeKeepalive },
+        keepalive = { grpcService.streamKeepalive },
         onFailure = { metrics { dashboardRelayFailureCount.labelValues(launchId).inc() } },
       )
     } else {

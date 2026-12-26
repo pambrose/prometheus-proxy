@@ -147,10 +147,7 @@ func parseEndpoint(spec string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
-var (
-	urlScheme   = regexp.MustCompile(`^(?i:https?)://`)
-	httpsScheme = regexp.MustCompile(`^\s*(?i:https)://`)
-)
+var urlScheme = regexp.MustCompile(`^(?i:https?)://`)
 
 // splitEndpoint returns the host and port of an address, which may leave out the port, and an IPv6 host's brackets then.
 func splitEndpoint(address string) (host, port string, err error) {
