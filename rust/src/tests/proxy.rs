@@ -265,6 +265,8 @@ pub(super) struct State {
     pub(super) keepalive_millis: i64,
     /// How each path's registration fails, when it does
     pub(super) path_error: Option<Status>,
+    /// A path whose registration fails at once, though it holds its answers to the others
+    pub(super) failing_path: Option<&'static str>,
     /// Why it refuses a path, `RejectionCauseUnspecified` when it doesn't
     pub(super) path_cause: Causes,
     /// The answer to each heartbeat, which it gives the number of
@@ -318,6 +320,7 @@ impl FakeProxy {
             refusal: String::new(),
             keepalive_millis: 0,
             path_error: None,
+            failing_path: None,
             path_cause: Box::new(|_| PathRejectionCause::RejectionCauseUnspecified),
             beat: Box::new(|_| Beat::Valid),
             stalled: false,
@@ -494,6 +497,9 @@ impl ProxyService for FakeProxy {
     ) -> Result<Response<RegisterPathResponse>, Status> {
         let at = self.0.network.now();
         self.note("registerPath", &request).paths.push((at, request.get_ref().clone()));
+        if self.state().failing_path == Some(&request.get_ref().path) {
+            return Err(Status::unavailable("gone"));
+        }
         let mut holding = self.0.holding.subscribe();
         let _ = holding.wait_for(|holding| !holding).await;
         let mut state = self.state();

@@ -71,6 +71,14 @@ agent auth is off; see [Transport Filter](configuration/proxy.md#transport-filte
     `HTTP status code 504` on `readRequestsFromProxy()` or `readPathNoticesFromProxy()`, then
     `Disconnected from proxy`, a minute after it connected.
 
+!!! warning "nginx's limit on a connection's requests"
+
+    Leave nginx's `keepalive_requests` at its default, 1,000, and never set it below 16. Once a connection has taken
+    that many requests, nginx takes no more on it, and the agent goes on over a new one. An agent asks the proxy for up
+    to 16 paths at once as it connects, so below that, one with many paths can have a request turned away by one
+    connection after another, and never connect. Its log then says `Cannot connect to proxy`, with
+    `UNAVAILABLE: Abrupt GOAWAY closed sent stream`.
+
 !!! warning "Reloads and connected agents"
 
     `nginx -s reload` starts new workers under the new config and leaves each open connection with the old worker it's

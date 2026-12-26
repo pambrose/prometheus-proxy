@@ -366,6 +366,17 @@ async fn an_agent_asks_for_several_paths_at_once_as_it_connects() {
     }
 }
 
+// One the proxy never answers ends only at its deadline, and the agent would connect again only then
+#[tokio::test(start_paused = true)]
+async fn a_path_that_fails_as_the_agent_connects_ends_the_others() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.hold_answers_to_paths(true);
+    proxy.state().failing_path = Some("p1");
+    let _agent = network.run(with_paths(settings, 3)).await;
+    elapse(secs(3)).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 3]));
+}
+
 #[tokio::test(start_paused = true)]
 async fn another_agents_name_cannot_flood_the_log() {
     let (_network, proxy, agent) = one_agent().await;

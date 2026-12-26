@@ -459,8 +459,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   over a slow link, took minutes. The JVM's static paths and a discovery reconcile's go through `askAtOnce`, whose pass
   holds `pathMutex` throughout, so what it runs must not take it, and must touch only what's safe to share; the Go and
   Rust agents' go through their `registerPaths` and `Paths::register`. A call that fails as the agent connects ends the
-  attempt, and is the one failure reported, while a reconcile's failures stay with their paths. The JVM's later retries
-  and reclaims still go one at a time.
+  attempt, and the calls in flight with it, and is the one failure reported, while a reconcile's failures stay with
+  their paths. A reconcile finishes its edits before it asks for new paths, since a consolidated path's edit takes it
+  off the proxy for a moment, when a new one could take its place under a path limit. The JVM's later retries and
+  reclaims still go one at a time.
 - **Path takeover**: a non-consolidated registration takes the path (`ProxyPathManager.takeOverPath`), and a displaced
   agent of another launch stays connected. A displaced context of the registering agent's own launch left with no paths,
   an orphan, is invalidated under the lock, and `addPath` removes it once it lets go of the lock

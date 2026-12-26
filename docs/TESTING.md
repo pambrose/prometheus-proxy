@@ -462,7 +462,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the producer stops, raced against scrapes offering theirs and the producer reading one, every result offered is read
   or handed to `onUndeliveredResult`, once
 - **AgentPathManagerTest** — Path registration/unregistration, path lookup, concurrent access; static and discovered
-  paths asked for 16 at once, in virtual time, and a connect's first failure thrown alone, with no more paths asked for;
+  paths asked for 16 at once, in virtual time, and a connect's first failure thrown alone, at once, with no more paths
+  asked for; a reconcile's edits finished before it asks for new paths, which could take their place under a path limit;
   every refusal of a path counted by its cause; a discovered path's repeating registration failure logs one WARN,
   compared by gRPC status code, so timeouts whose descriptions differ only in the elapsed time log one, while a
   rejection for another reason is warned about again; so do a static path's repeating failed retry, until the proxy
@@ -3088,7 +3089,8 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
   registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
   knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths,
-  as the agent connects and when they fall due together, asked for several at once, but not too many
+  as the agent connects and when they fall due together, asked for several at once, but not too many, and no longer once
+  one fails as it connects
 - **binding_test.go** — a connection past the proxy's age limit, which takes no more calls: an idle agent, and a busy one
   at its next call, connecting again, with no call on a connection that didn't give the agent its ID; one retired as the
   agent registers, whose log line says so; one that goes on over another connection with the transport filter off; and a
@@ -3123,7 +3125,7 @@ nothing of.
   that hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
   from an agent that serves it, the notices that come before an answer, and the causes that are retried; and many paths
-  asked for several at once, but not too many
+  asked for several at once, but not too many, and no longer once one fails as the agent connects
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
 - **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a name
   with an address that doesn't answer; and a lookup that hangs not keeping the program from ending

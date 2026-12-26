@@ -386,6 +386,25 @@ func TestAnAgentAsksForSeveralPathsAtOnceAsItConnects(t *testing.T) {
 	}
 }
 
+// One the proxy never answers ends only at its deadline, and the agent would connect again only then.
+func TestAPathThatFailsAsTheAgentConnectsEndsTheOthers(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		held := make(chan struct{})
+		defer close(held)
+		proxy.pathError = func(path string) error {
+			if path == "p0" {
+				return status.Error(codes.Unavailable, "gone")
+			}
+			<-held
+			return nil
+		}
+		a := start(t, network, withPaths(3))
+		defer a.stop()
+		elapse(3 * second)
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 3*second)
+	})
+}
+
 // withPaths gives an agent this many paths in all.
 func withPaths(paths int) func(*Config) {
 	return func(c *Config) {

@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, convert::Infallible, future::pending, pin::pin, time::Duration};
 
 use futures_util::{
-    StreamExt, TryStreamExt,
+    StreamExt, TryFutureExt, TryStreamExt,
     stream::{self, FuturesUnordered},
 };
 use tokio::time::{Instant, sleep_until};
@@ -74,23 +74,26 @@ pub(crate) struct Paths<'a> {
 
 impl<'a> Paths<'a> {
     /// Asks for every path as the agent connects, and returns how each stands. It asks for several at once: over a slow
-    /// link, an agent with thousands would take minutes to ask for one after another.
+    /// link, an agent with thousands would take minutes to ask for one after another. The first call to fail ends the
+    /// rest.
     pub(crate) async fn register(connection: &Connection<'_>, known: &mut Known) -> Result<Vec<Standing>, Ended> {
         let are_lost: Vec<_> = known.losses.iter().map(|loss| loss.is_lost).collect();
-        let asked = are_lost.into_iter().enumerate().map(|(index, is_lost)| ask_for(connection, index, is_lost));
-        let mut answers = pin!(stream::iter(asked).buffered(MAX_ASKED_AT_ONCE));
-        let mut standings = Vec::new();
-        while let Some(answer) = answers.try_next().await? {
-            let index = standings.len();
-            let path = &connection.agent.paths[index];
+        let mut standings: Vec<_> = are_lost.iter().map(|_| Standing::Refused).collect();
+        let asked = are_lost
+            .into_iter()
+            .enumerate()
+            .map(|(index, is_lost)| ask_for(connection, index, is_lost).map_ok(move |answer| (index, answer)));
+        let mut answers = pin!(stream::iter(asked).buffer_unordered(MAX_ASKED_AT_ONCE));
+        while let Some((index, answer)) = answers.try_next().await? {
             if answer.valid {
                 known.losses[index] = Loss::default();
-                standings.push(Standing::Served);
+                standings[index] = Standing::Served;
                 continue;
             }
-            note_refusal(connection, known, &path.name, &answer);
-            let is_retried = is_retryable(answer.rejection_cause);
-            standings.push(if is_retried { Standing::Waiting(Wait::default()) } else { Standing::Refused });
+            note_refusal(connection, known, &connection.agent.paths[index].name, &answer);
+            if is_retryable(answer.rejection_cause) {
+                standings[index] = Standing::Waiting(Wait::default());
+            }
         }
         any_left(&standings)?;
         Ok(standings)

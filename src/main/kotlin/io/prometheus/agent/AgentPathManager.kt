@@ -644,9 +644,14 @@ internal class AgentPathManager(
       // And their registration failures: every recorded failure is a configured path's or a desired discovered one's.
       registrationFailures.keys.retainAll { it in configuredStaticPaths || it in desiredByPath }
 
-      // Register new discovered paths and re-register changed ones (see registerDiscoveredPath).
-      desiredByPath.entries.askAtOnce { (path, entry) ->
-        noticeGate.holding(path) { reconcileDiscoveredEntry(path, entry) }
+      // Re-register changed discovered paths, and only then register new ones (see registerDiscoveredPath). A
+      // consolidated agent's changed path is off the proxy for a moment, and a new one asked for meanwhile could take
+      // its place under the proxy's limit on an agent's paths, a refusal that isn't retried.
+      val (known, new) = desiredByPath.entries.partition { (path, _) -> paths.containsKey(path) }
+      for (entries in [known, new]) {
+        entries.askAtOnce { (path, entry) ->
+          noticeGate.holding(path) { reconcileDiscoveredEntry(path, entry) }
+        }
       }
     }
 

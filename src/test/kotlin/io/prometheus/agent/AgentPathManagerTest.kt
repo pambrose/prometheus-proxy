@@ -34,6 +34,7 @@ import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause
+import io.prometheus.grpc.RegisterPathResponse
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.unregisterPathResponse
@@ -497,6 +498,44 @@ class AgentPathManagerTest : StringSpec() {
       manager["a_metrics"].shouldNotBeNull().url shouldBe "http://a/v2"
       coVerify(exactly = 1) { grpc.unregisterPathOnProxy("a_metrics") }
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy("a_metrics", any(), "http://a/v2", any()) }
+    }
+
+    // An edited consolidated path is off the proxy for a moment, and a path registered meanwhile could take its place
+    // under the proxy's limit on an agent's paths. That refusal isn't retried, so the edited path stayed off.
+    "reconcile should finish its edits before it asks for new paths" {
+      runTest {
+        val agent = createMockAgent()
+        every { agent.options.consolidated } returns true
+        val grpc = agent.grpcService
+        val held = mutableSetOf<String>()
+        val edited = List(20) { "edited$it" }
+
+        suspend fun register(path: String): RegisterPathResponse {
+          delay(40.milliseconds)
+          if (held.size == edited.size) {
+            val cause = PathRejectionCause.PATH_LIMIT_REACHED
+            throw RequestFailureException.fromProxy("registerPathOnProxy", "limit", cause)
+          }
+          held += path
+          return registerPathResponse { valid = true }
+        }
+        coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } coAnswers { register(firstArg()) }
+        coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } coAnswers { register(firstArg()) }
+        coEvery { grpc.unregisterPathOnProxy(any()) } coAnswers {
+          delay(40.milliseconds)
+          held -= firstArg<String>()
+          unregisterPathResponse { valid = true }
+        }
+        val manager = AgentPathManager(agent)
+        manager.reconcileDiscoveredPaths(edited.map { DiscoveredPath(it, it, "http://a/v1", "{}") })
+        held shouldBe edited.toSet()
+
+        val added = List(20) { DiscoveredPath("new$it", "new$it", "http://a/v1", "{}") }
+        manager.reconcileDiscoveredPaths(edited.map { DiscoveredPath(it, it, "http://a/v2", "{}") } + added)
+
+        held shouldBe edited.toSet()
+        manager["edited0"].shouldNotBeNull().url shouldBe "http://a/v2"
+      }
     }
 
     "reconcile should drop a stale discovered path the proxy no longer holds" {
@@ -2230,6 +2269,26 @@ class AgentPathManagerTest : StringSpec() {
         e.status.description shouldBe "no metrics0"
         e.suppressed.toList().shouldBeEmpty()
         coVerify(exactly = MAX_ASKED_AT_ONCE) { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) }
+      }
+    }
+
+    // One the proxy never answers ends only at its deadline, and the agent connects again only once this returns.
+    "registerPaths should end the calls in flight once one fails" {
+      runTest {
+        val (mockAgent, mockGrpcService) = agentWithStaticPaths("metrics0", "metrics1", "metrics2")
+        coEvery { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          delay(30.seconds)
+          throw StatusException(Status.DEADLINE_EXCEEDED)
+        }
+        coEvery { mockGrpcService.registerPathOnProxy("metrics1", any(), any(), any()) } coAnswers {
+          delay(40.milliseconds)
+          throw StatusException(Status.UNAVAILABLE)
+        }
+
+        val e = shouldThrow<StatusException> { AgentPathManager(mockAgent).registerPaths() }
+
+        e.status.code shouldBe Status.Code.UNAVAILABLE
+        currentTime shouldBe 40
       }
     }
 
