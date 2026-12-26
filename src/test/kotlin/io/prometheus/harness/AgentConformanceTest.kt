@@ -10,6 +10,7 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.nondeterministic.eventuallyConfig
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
@@ -472,6 +473,32 @@ class AgentConformanceTest : StringSpec() {
         proxy("--tf_disabled")
         agent(SERVING_SMALL.copy(transportFilterDisabled = true))
         scrapeEventually(SMALL) shouldBe SMALL_BODY
+      }
+    }
+
+    // A proxy with the filter on refuses the agent's ID on another connection, as one agent posing as another
+    "an agent whose connection takes no more calls should connect again, or with the filter off, go on over another" {
+      conformance {
+        val retiring = arrayOf("--max_connection_age_secs", "3")
+        val filtering = proxy(*retiring)
+        val unfiltered =
+          proxy("--tf_disabled", *retiring, httpPort = BACKUP_HTTP_PORT, grpcPort = BACKUP_GRPC_PORT)
+        val proxyLog =
+          captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+            agent()
+            agent(SERVING_SMALL.copy(proxy = BACKUP_PROXY, transportFilterDisabled = true))
+            scrapeEventually(SMALL)
+            scrapeEventually(SMALL, httpPort = BACKUP_HTTP_PORT)
+            val retired = filtering.ownerOf(SMALL).shouldNotBeNull()
+            val kept = unfiltered.ownerOf(SMALL).shouldNotBeNull()
+
+            // Past the first heartbeat after the connection's age, which each sends within 5 seconds of its last call
+            continually(10.seconds) { unfiltered.ownerOf(SMALL) shouldBe kept }
+            awaiting { filtering.ownerOf(SMALL).shouldNotBeNull() shouldNotBe retired }
+            scrapeEventually(SMALL) shouldBe SMALL_BODY
+            scrape(SMALL, httpPort = BACKUP_HTTP_PORT).bodyAsText() shouldBe SMALL_BODY
+          }
+        proxyLog.levelsOf("rejecting").shouldBeEmpty()
       }
     }
 

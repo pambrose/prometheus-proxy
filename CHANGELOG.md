@@ -106,6 +106,10 @@ All notable changes to this project are documented in this file.
 - `make down` removes the volume its Prometheus kept its data in, for the Ktor, network, nginx, plain Kotlin, and Spring
   Boot demos, which left one behind each time. `docker volume prune` removes those of earlier runs, with every other
   project's unused unnamed volumes
+- An agent whose connection reaches the proxy's `proxy.grpc.maxConnectionAgeSecs`, which is off by default, connects
+  again without first sending its old agent ID on a new connection. The proxy refused that call and counted it in
+  `proxy_binding_mismatches_total`, so the shipped `ProxyBindingMismatches` alert fired though nothing was wrong. The
+  agent logs one INFO line, where it logged two warnings. Only the agent needs the upgrade
 
 ### Build & Tooling
 

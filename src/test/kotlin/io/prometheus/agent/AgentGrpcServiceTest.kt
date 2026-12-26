@@ -28,6 +28,7 @@ import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -66,10 +67,13 @@ import io.prometheus.common.deadlineExceeded
 import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
+import io.prometheus.grpc.HeartBeatRequest
+import io.prometheus.grpc.HeartBeatResponse
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterAgentRequest
+import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardRequest
@@ -81,6 +85,9 @@ import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.grpc.unregisterPathResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
@@ -102,6 +109,7 @@ import java.net.ConnectException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.cert.CertificateException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
@@ -663,7 +671,7 @@ class AgentGrpcServiceTest : StringSpec() {
       val serverName = "agent-connect-backoff-${System.nanoTime()}"
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       val service = AgentGrpcService(agent, agent.options, serverName)
-      val proxy = connectOnlyProxy(serverName)
+      val proxy = InProcessProxy(serverName).server
       try {
         // No proxy yet: the first call's dial fails, the channel backs off for about a second, and the calls made
         // while it waits fail at once.
@@ -697,6 +705,85 @@ class AgentGrpcServiceTest : StringSpec() {
         } finally {
           service.channel = builtChannel
         }
+      }
+    }
+
+    // ConnectionBinding's KDoc says why.
+    "a call its connection no longer takes should go out on no other, and end the connection" {
+      withTwoProxies { service, first, second ->
+        val counts = CountingAgentMetrics().also { it.installOn(service.agent) }
+        val connection = AgentConnectionContext(128)
+        every { service.agent.currentConnection } returns connection
+        every { service.agent.grpcService } returns service
+        service.connectAgent().shouldBeTrue()
+        val requests = async { runCatchingCancellable { service.readRequestsFromProxy(mockk(), connection) } }
+        first.retire(second, lastCall = "readRequestsFromProxy")
+
+        // The whole agent's: the heartbeat's and the stream's failures are its own doing, so neither is a WARN, and the
+        // heartbeat isn't counted
+        val events =
+          captureLogs("io.prometheus.agent", Level.INFO) {
+            service.sendHeartBeat() shouldBe HeartBeatResult.TRANSIENT_FAILURE
+            withTimeout(5.seconds) { requests.await() }.isFailure.shouldBeTrue()
+          }
+
+        second.calls.shouldBeEmpty()
+        counts.heartbeats.collect().dataPoints.size shouldBe 0
+        connection.endedBy.shouldNotBeNull().message.shouldNotBeNull() shouldContain "takes no more calls"
+        events.map { it.level to it.formattedMessage } shouldBe
+          [Level.INFO to "The connection to proxy at localhost:$PROXY_AGENT_PORT takes no more calls; connecting again"]
+      }
+    }
+
+    // Behind a reverse proxy such as nginx, which retires a connection after an hour, each call names its agent.
+    "a call its connection no longer takes should go out on another with transportFilterDisabled" {
+      withTwoProxies(transportFilterDisabled = true) { service, first, second ->
+        service.connectAgent().shouldBeTrue()
+        val requests = launch { service.readRequestsFromProxy(mockk(), AgentConnectionContext(128)) }
+        first.retire(second, lastCall = "readRequestsFromProxy")
+
+        service.sendHeartBeat() shouldBe HeartBeatResult.SUCCESS
+        second.calls shouldBe ["sendHeartBeat"]
+        requests.isActive.shouldBeTrue()
+        requests.cancel()
+      }
+    }
+
+    // The agent isn't registered, so it's a failed connect, as any before that is, and a proxy whose connections never
+    // last through it isn't tried for good. But the call it cuts short says only "Channel shutdownNow invoked", which
+    // is the agent's own doing, and read as the proxy's.
+    "a connection retired as the agent registers should be a failed connect, for that reason" {
+      withTwoProxies { service, first, second ->
+        val log = AgentActivityLog(capacity = 20)
+        every { service.agent.activityLog } returns log
+        service.connectAgent().shouldBeTrue()
+        first.retire(second, lastCall = "connectAgent")
+
+        val warnings =
+          captureLogs<AgentGrpcService>(Level.WARN) {
+            val e = shouldThrow<StatusException> { service.registerAgent(CountDownLatch(1)) }
+            service.registrationFailed("registerAgent", e, null)
+          }
+
+        second.calls.shouldBeEmpty()
+        val reason = "IOException: The connection takes no more calls"
+        warnings.map { it.formattedMessage } shouldBe
+          ["Cannot connect to proxy at localhost:$PROXY_AGENT_PORT using plaintext - $reason"]
+        service.lastConnectFailed.shouldBeTrue()
+        service.connectFailuresByEndpoint.values.map { it.message } shouldBe [reason]
+        log.snapshot().entries.first().detail shouldBe "localhost:$PROXY_AGENT_PORT: $reason"
+      }
+    }
+
+    // An agent with one proxy keeps its channel after a failed connect, whose next connect can need a new connection.
+    "a connect after a failed one should go out on another connection" {
+      withTwoProxies { service, first, second ->
+        first.refusesConnects = true
+        service.connectAgent().shouldBeFalse()
+        first.retire(second, lastCall = "connectAgent")
+
+        service.connectAgent().shouldBeTrue()
+        second.calls shouldBe ["connectAgent"]
       }
     }
 
@@ -2058,7 +2145,7 @@ class AgentGrpcServiceTest : StringSpec() {
     // nothing the next one trips over, so it builds a channel that reaches the proxy.
     "a reconnect after one whose channel couldn't be built should build a working channel" {
       val serverName = "channel-rebuild-${System.nanoTime()}"
-      val proxy = connectOnlyProxy(serverName).start()
+      val proxy = InProcessProxy(serverName).server.start()
       try {
         withService("localhost:$PROXY_AGENT_PORT", inProcessServerName = serverName) { service ->
           mockkObject(GrpcDsl) {
@@ -2810,7 +2897,7 @@ class AgentGrpcServiceTest : StringSpec() {
           return next.startCall(call, requestHeaders)
         }
       }
-    val proxy = connectOnlyProxy(serverName, recorder).start()
+    val proxy = InProcessProxy(serverName, recorder).server.start()
     try {
       withService(
         "localhost:$PROXY_AGENT_PORT",
@@ -2824,20 +2911,77 @@ class AgentGrpcServiceTest : StringSpec() {
     return headers.single().get(META_AGENT_TOKEN_KEY)
   }
 
-  // An in-process proxy, not yet started, that answers only an agent's connect, in either transport filter mode,
-  // through [interceptors].
-  private fun connectOnlyProxy(
+  // Runs [block] with a service, the in-process proxy it reaches, and the one that takes the proxy's place once the
+  // block retires it.
+  private suspend fun withTwoProxies(
+    transportFilterDisabled: Boolean = false,
+    block: suspend CoroutineScope.(AgentGrpcService, InProcessProxy, InProcessProxy) -> Unit,
+  ) {
+    val serverName = "agent-two-proxies-${System.nanoTime()}"
+    val first = InProcessProxy(serverName)
+    val second = InProcessProxy(serverName)
+    first.server.start()
+    try {
+      withService(
+        "localhost:$PROXY_AGENT_PORT",
+        transportFilterDisabled = transportFilterDisabled,
+        inProcessServerName = serverName,
+      ) { service ->
+        coroutineScope { block(service, first, second) }
+      }
+    } finally {
+      listOf(first, second).forEach { it.server.shutdownNow().awaitTermination() }
+    }
+  }
+
+  // An in-process proxy, its [server] not yet started, that answers an agent's connect, in either transport filter
+  // mode, and its heartbeats, and keeps a scrape request stream open, through [interceptors]. It keeps the names of the
+  // [calls] it gets.
+  private class InProcessProxy(
     serverName: String,
     vararg interceptors: ServerInterceptor,
-  ): Server {
-    val proxyService =
-      object : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
-        override suspend fun connectAgent(request: Empty): Empty = EMPTY_INSTANCE
+  ) : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
+    val calls = CopyOnWriteArrayList<String>()
 
-        override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo =
-          agentInfo { agentId = "7" }
+    @Volatile
+    var refusesConnects = false
+
+    val server: Server =
+      server(inProcessServerName = serverName) { addService(intercept(this@InProcessProxy, *interceptors)) }
+
+    // Has this proxy take no more calls once it has [lastCall], though its open streams go on, as a server's shutdown()
+    // does, and [next] take its place.
+    suspend fun retire(
+      next: InProcessProxy,
+      lastCall: String,
+    ) {
+      eventually(5.seconds) { (lastCall in calls).shouldBeTrue() }
+      server.shutdown()
+      next.server.start()
+    }
+
+    override suspend fun connectAgent(request: Empty): Empty {
+      calls += "connectAgent"
+      if (refusesConnects)
+        throw StatusException(Status.UNAUTHENTICATED)
+      return EMPTY_INSTANCE
+    }
+
+    override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo {
+      calls += "connectAgentWithTransportFilterDisabled"
+      return agentInfo { agentId = "7" }
+    }
+
+    override suspend fun sendHeartBeat(request: HeartBeatRequest): HeartBeatResponse {
+      calls += "sendHeartBeat"
+      return heartBeatResponse { valid = true }
+    }
+
+    override fun readRequestsFromProxy(request: AgentInfo): Flow<ScrapeRequest> =
+      flow {
+        calls += "readRequestsFromProxy"
+        awaitCancellation()
       }
-    return server(inProcessServerName = serverName) { addService(intercept(proxyService, *interceptors)) }
   }
 
   // Has [this] mocked agent count a result updateScrapeResultCounter is given, as the Agent does, so a spec can verify

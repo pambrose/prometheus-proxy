@@ -212,7 +212,8 @@ document lets an agent leave out. Its rules:
   has does no harm.
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
-  elsewhere.
+  elsewhere. Its credentials (`binding`) refuse it a second connection once the agent has its ID, unless the proxy's
+  transport filter is off, and `Run` connects again; a dialer of the agent's would have gRPC ignore `HTTPS_PROXY`.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
   one whose scrape has just timed out gets to return before its path counts as stuck.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
@@ -432,10 +433,20 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   failures with `runCatchingNonFatal` (`common/NonFatal.kt`), which rethrows a JVM `Error` as well as a
   `CancellationException`, so an `OutOfMemoryError` fails the connection and `Agent.handleConnectionFailure` stops the
   agent, as a scrape's does. Don't catch one there with `runCatching` or common-utils' `runCatchingCancellable`, which
-  ended only the connection, and the agent reconnected. A failure those calls see once the agent has left RUNNING is
-  its own stop's doing, which fails every call in flight: ask `Agent.isStopping` before counting it, or a disconnect,
-  or recording it in the activity feed, and log it with `failedAsItStops`, at DEBUG (`agent/AgentStopping.kt`), rather
-  than reading `isRunning` and writing a DEBUG line at each site.
+  ended only the connection, and the agent reconnected. A failure those calls see once the agent has left RUNNING is its
+  own stop's doing, which fails every call in flight: ask `Agent.isStopping` before counting it, or a disconnect, or
+  recording it in the activity feed, and log it with `cutShort`, at DEBUG (`agent/AgentStopping.kt`), rather than
+  reading `isRunning` and writing a DEBUG line at each site. A retired connection's failures are the agent's own doing
+  too: `endedConnectionBecause` covers both, so ask that before counting a failed call. Its end still counts, though, as
+  a disconnect, or, before the agent has registered, as a failed connect, which `registrationFailed` gives the real
+  reason for, and which moves the agent on to its next proxy: one whose connections never last through a registration
+  would fail every attempt.
+- **Retired connections**: a connection past the proxy's `maxConnectionAgeSecs` takes no more calls, though its open
+  streams go on (HTTP/2's GOAWAY), and gRPC's channel then dials again for the next call by itself. With the transport
+  filter on, the proxy would refuse the agent's ID there, and count it in `proxy_binding_mismatches_total`, whose alert
+  takes any for an attack. So once a connect gives the agent its ID, `ConnectionBinding`, a transport filter on the
+  channel, shuts the channel down as it makes another connection, before gRPC hands that one a call, and the agent
+  connects again; with `agent.transportFilterDisabled`, calls go on over the new connection.
 - **Path takeover**: a non-consolidated registration takes the path (`ProxyPathManager.takeOverPath`), and a displaced
   agent of another launch stays connected. A displaced context of the registering agent's own launch left with no paths,
   an orphan, is invalidated under the lock, and `addPath` removes it once it lets go of the lock

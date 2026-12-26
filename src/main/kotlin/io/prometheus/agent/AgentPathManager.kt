@@ -339,7 +339,7 @@ internal class AgentPathManager(
     e: Throwable,
   ) {
     val path = config.path.removePrefix("/")
-    if (agent.failedAsItStops(logger, e, "Retry of static path /$path failed"))
+    if (agent.cutShort(logger, e, "Retry of static path /$path failed"))
       return
     val failure = failureKey(e)
     val next = StaticRetry(staticPacing.next(prior.backoff), failure)
@@ -708,7 +708,7 @@ internal class AgentPathManager(
       runCatchingNonFatal { doUnregisterPath(path) }
         .onSuccess { staleUnregisterFailures -= path }
         .onFailure { e ->
-          if (agent.failedAsItStops(logger, e, "Unregister of discovered path /$path failed"))
+          if (agent.cutShort(logger, e, "Unregister of discovered path /$path failed"))
             return@onFailure
           val failure = failureKey(e)
           if (staleUnregisterFailures.put(path, failure) == failure)
@@ -766,7 +766,7 @@ internal class AgentPathManager(
     }.onSuccess {
       discoveredRejections -= path
     }.onFailure { e ->
-      if (agent.failedAsItStops(logger, e, "Registration of discovered path /$path failed"))
+      if (agent.cutShort(logger, e, "Registration of discovered path /$path failed"))
         return@onFailure
       val record = DiscoveredRejection.of(context, e, discoveredPacing.next(prior?.backoff))
       discoveredRejections[path] = record
