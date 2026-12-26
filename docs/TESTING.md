@@ -346,10 +346,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   after failed ones dialing an in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and
   the channel's backoff reset only after a failed connect; a call its connection no longer takes (an in-process server's
   `shutdown()`, which lets its open streams go on) going out on no other, with the connection ended, for that reason,
-  and one INFO line, but on another with the transport filter disabled, or for a connect after a failed one; channel
-  shutdown, which waits for the channel through an
-  interrupt and keeps it, and logs a WARN when the channel (a MockK mock) doesn't terminate in time; a reconnect after
-  one whose channel couldn't be built (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
+  one INFO line, and no heartbeat counted, but on another with the transport filter disabled, or for a connect after a
+  failed one; channel shutdown, which waits for the channel through an interrupt and keeps it, and logs a WARN when the
+  channel (a MockK mock) doesn't terminate in time; a reconnect after one whose channel couldn't be built
+  (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
   with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
   traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code (or class),
   including against a port that accepts TCP but never answers HTTP/2, and one more when the cause under it changes, each
@@ -431,8 +431,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
   with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
   ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
-  names after the proxy; and a static path's retry that finds its refusal can't clear, with no discovery, ending a
-  connection that serves nothing
+  names after the proxy; a static path's retry that finds its refusal can't clear, with no discovery, ending a
+  connection that serves nothing; and a connection the agent has given up live no more before any task has ended
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -3076,8 +3076,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths
   due together, asked for a few at a time
 - **binding_test.go** — a connection past the proxy's age limit, which takes no more calls: an idle agent, and a busy one
-  at its next call, connecting again, with no call on a connection that didn't give the agent its ID; one goes on over
-  another connection with the transport filter off; and a dial that gRPC called off retires nothing
+  at its next call, connecting again, with no call on a connection that didn't give the agent its ID; one retired as the
+  agent registers, whose log line says so; one that goes on over another connection with the transport filter off; and a
+  dial that gRPC called off retires nothing
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
   or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served

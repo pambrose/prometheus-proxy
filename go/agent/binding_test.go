@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -22,11 +24,7 @@ const connectionAge = 100 * second
 // the streams open on them go on.
 func retiring(t *testing.T, test func(t *testing.T, network *fakeNet, proxy *fakeProxy)) {
 	t.Helper()
-	synctest.Test(t, func(t *testing.T) {
-		network := newFakeNet()
-		age := grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: connectionAge})
-		test(t, network, startFakeProxy(t, network, firstProxy, age))
-	})
+	onNetwork(t, test, grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: connectionAge}))
 }
 
 // wantOwnConnections fails a test whose agent made a call on a connection it hadn't got its ID on, which a proxy with
@@ -87,13 +85,37 @@ func TestABusyAgentConnectsAgainForItsNextCall(t *testing.T) {
 		wantTimes(t, "heartbeats", proxy.seen(sendHeartBeat))
 
 		freed := time.Since(network.started)
-		proxy.notices <- &pb.PathNotice{Path: "metrics"}
+		proxy.notices <- free()
 		elapse(0)
 		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, freed)
 		proxy.wantOwnConnections(t)
 		if !a.Connected() {
 			t.Error("the agent isn't connected")
 		}
+	})
+}
+
+// The call for a later path needs another connection, and is cut short: the log gives the reason, not that.
+func TestAConnectionRetiredAsTheAgentRegistersSaysSo(t *testing.T) {
+	retiring(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		const answer = connectionAge / 5
+		proxy.pathError = func(string) error {
+			time.Sleep(answer)
+			return nil
+		}
+		a := start(t, network, func(c *Config) {
+			for i := range 6 {
+				c.Paths = append(c.Paths, Path{Path: fmt.Sprint("metrics", i), Handler: http.HandlerFunc(serveUp)})
+			}
+		})
+		elapse(connectionAge * 3 / 2)
+
+		proxy.wantOwnConnections(t)
+		if log := a.logged.String(); !strings.Contains(log, errRetired.Error()) {
+			t.Errorf("the log doesn't say why: %s", log)
+		}
+		a.stop()
+		elapse(answer) // For the proxy to be done with the call it was answering
 	})
 }
 
@@ -122,7 +144,9 @@ func TestAnAgentGoesOnOverAnotherConnectionWithTheTransportFilterOff(t *testing.
 // A name with two addresses can be dialed at both, and the one that loses can still be at its handshake, called off,
 // once the other has given the agent its ID.
 func TestADialThatWasCalledOffDoesNotRetireTheConnection(t *testing.T) {
-	b := newBinding(insecure.NewCredentials())
+	attempt, end := context.WithCancelCause(t.Context())
+	defer end(nil)
+	b := &binding{TransportCredentials: insecure.NewCredentials(), retire: end}
 	client, server := net.Pipe()
 	defer func() { _, _ = client.Close(), server.Close() }()
 	if _, _, err := b.ClientHandshake(t.Context(), "", client); err != nil {
@@ -135,10 +159,8 @@ func TestADialThatWasCalledOffDoesNotRetireTheConnection(t *testing.T) {
 	if _, _, err := b.ClientHandshake(calledOff, "", client); err == nil {
 		t.Error("took a dial that was called off")
 	}
-	select {
-	case <-b.retired:
+	if attempt.Err() != nil {
 		t.Error("a dial that was called off retired the connection")
-	default:
 	}
 
 	for range 2 { // gRPC tries each of a name's addresses
@@ -146,5 +168,7 @@ func TestADialThatWasCalledOffDoesNotRetireTheConnection(t *testing.T) {
 			t.Errorf("got %v, want %v", err, errRetired)
 		}
 	}
-	<-b.retired
+	if cause := context.Cause(attempt); cause != errRetired {
+		t.Errorf("the attempt ended with %v, want %v", cause, errRetired)
+	}
 }

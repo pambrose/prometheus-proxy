@@ -33,6 +33,7 @@ import io.prometheus.agent.EndpointFailover
 import io.prometheus.agent.HeartBeatResult
 import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
+import io.prometheus.agent.endedConnectionBecause
 import io.prometheus.agent.isStopping
 import io.prometheus.agent.streamFailed
 import io.prometheus.agent.dashboard.AgentDashboardService
@@ -574,8 +575,10 @@ class Agent(
       }
   }
 
-  // Whether a connection task should keep going: the agent is running and the connection is still open.
-  private fun isConnectionLive(connectionContext: AgentConnectionContext) = isRunning && connectionContext.connected
+  // Whether a connection task should keep going: the connection is still open, and the agent hasn't ended it itself, as
+  // it stops or as the connection takes no more calls. Internal for its tests.
+  internal fun isConnectionLive(connectionContext: AgentConnectionContext) =
+    endedConnectionBecause == null && connectionContext.connected
 
   // Retries the static paths the proxy rejected at connect; see AgentPathManager.retryRejectedStaticPaths.
   private suspend fun retryRejectedStaticPathsForConnection(connectionContext: AgentConnectionContext) {

@@ -95,11 +95,13 @@ func times(calls []call) []time.Duration {
 }
 
 // onNetwork runs a test in a bubble, with a proxy at firstProxy, which is stopped once it's done.
-func onNetwork(t *testing.T, test func(t *testing.T, network *fakeNet, proxy *fakeProxy)) {
+func onNetwork(
+	t *testing.T, test func(t *testing.T, network *fakeNet, proxy *fakeProxy), options ...grpc.ServerOption,
+) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		network := newFakeNet()
-		proxy := startFakeProxy(t, network, firstProxy)
+		proxy := startFakeProxy(t, network, firstProxy, options...)
 		test(t, network, proxy)
 	})
 }

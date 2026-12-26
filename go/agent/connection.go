@@ -105,7 +105,6 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 		"writeResponsesToProxy":        c.writeResponses,
 		"writeChunkedResponsesToProxy": c.writeChunkedResponses,
 		"sendHeartBeat":                c.sendHeartbeats,
-		"connecting":                   c.binding.wait,
 	} {
 		c.tasks.Go(func() { c.end(&stepError{step, task(ctx)}) })
 	}

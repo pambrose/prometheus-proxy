@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"sync"
 	"sync/atomic"
 
 	"google.golang.org/grpc/credentials"
@@ -21,13 +20,8 @@ var errRetired = errors.New("the connection to the proxy takes no more calls")
 // too, but gRPC pays no attention to HTTPS_PROXY for a channel that has one.
 type binding struct {
 	credentials.TransportCredentials
-	bound   atomic.Bool
-	retired chan struct{} // Closed once the channel has been refused another connection
-	retire  sync.Once
-}
-
-func newBinding(transport credentials.TransportCredentials) *binding {
-	return &binding{TransportCredentials: transport, retired: make(chan struct{})}
+	bound  atomic.Bool
+	retire context.CancelCauseFunc // Ends the attempt
 }
 
 // bind refuses the channel any more connections than the one it has.
@@ -41,17 +35,7 @@ func (b *binding) ClientHandshake(
 	}
 	// gRPC can dial two of a name's addresses at once, and calls the other off once it has a connection
 	if ctx.Err() == nil {
-		b.retire.Do(func() { close(b.retired) })
+		b.retire(errRetired)
 	}
 	return nil, nil, errRetired
-}
-
-// wait returns once the connection takes no more calls, or ctx is done.
-func (b *binding) wait(ctx context.Context) error {
-	select {
-	case <-b.retired:
-		return errRetired
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }

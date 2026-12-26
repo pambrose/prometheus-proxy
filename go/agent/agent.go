@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -240,14 +239,18 @@ func (a *Agent) ProxyEndpoint() string { return a.endpoints[a.current.Load()] }
 // registered. The connection isn't kept for the next attempt: gRPC would dial again only after a backoff, which grows to
 // 2 minutes.
 func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
-	binding := newBinding(a.transport)
-	options := append(slices.Clone(a.dialOptions), grpc.WithTransportCredentials(binding))
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	binding := &binding{TransportCredentials: a.transport, retire: end}
+	options := append([]grpc.DialOption{grpc.WithTransportCredentials(binding)}, a.dialOptions...)
 	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), options...)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = conn.Close() }()
-	return newConnection(a, conn, binding).run(ctx)
+	registered, err = newConnection(a, conn, binding).run(ctx)
+	// A call that was cut short as the connection was retired says only that it was canceled
+	return registered, cmp.Or(context.Cause(ctx), err)
 }
 
 // warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.

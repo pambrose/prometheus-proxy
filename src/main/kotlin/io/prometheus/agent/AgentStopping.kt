@@ -18,24 +18,32 @@ import io.prometheus.common.shownSummary
 internal val Agent.isStopping: Boolean get() = !isRunning
 
 /**
- * Whether the agent itself failed the call [e] came from, by shutting its channel down: as it stops (see [isStopping]),
- * or as its connection takes no more calls ([AgentGrpcService.isConnectionRetired]), which is logged once, there. Logs
- * [e] with the caller's [logger] at DEBUG if so, as "<what> as the agent stops: <summary>", where [what] says what
- * became of the call, such as "Heartbeat cut short". The caller handles [e] as a failure only when this is false. Only
- * a failure that runCatchingNonFatal let through comes here: a JVM Error or a cancellation was rethrown before it.
+ * Why the agent itself ended its connection, failing every call in flight, in the words of [cutShort]'s log line: it
+ * stops (see [isStopping]), or the connection takes no more calls ([AgentGrpcService.isConnectionRetired], which is
+ * logged once, there). Null while it hasn't. Such a failure isn't the proxy's, so it's no failed call to count. The end
+ * of a connection that takes no more calls is still a disconnect, though, where a stop's isn't.
+ */
+internal val Agent.endedConnectionBecause: String?
+  get() =
+    when {
+      isStopping -> "the agent stops"
+      grpcService.isConnectionRetired -> "its connection takes no more calls"
+      else -> null
+    }
+
+/**
+ * Whether the agent itself failed the call [e] came from, by ending its connection (see [endedConnectionBecause]).
+ * Logs [e] with the caller's [logger] at DEBUG if so, as "<what> as <why>: <summary>", where [what] says what became of
+ * the call, such as "Heartbeat cut short". The caller handles [e] as a failure only when this is false. Only a failure
+ * that runCatchingNonFatal let through comes here: a JVM Error or a cancellation was rethrown before it.
  */
 internal fun Agent.cutShort(
   logger: KLogger,
   e: Throwable,
   what: String,
 ): Boolean {
-  val because =
-    when {
-      isStopping -> "the agent stops"
-      grpcService.isConnectionRetired -> "its connection takes no more calls"
-      else -> return false
-    }
-  logger.debug { "$what as $because: ${e.shownSummary}" }
+  val why = endedConnectionBecause ?: return false
+  logger.debug { "$what as $why: ${e.shownSummary}" }
   return true
 }
 

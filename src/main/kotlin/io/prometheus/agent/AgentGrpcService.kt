@@ -213,11 +213,13 @@ internal class AgentGrpcService(
   lateinit var channel: ManagedChannel
 
   // The channel's, built with it
-  @Volatile
   private lateinit var binding: ConnectionBinding
 
-  /** Whether the agent has given up its connection, which takes no more calls (see [ConnectionBinding]). */
-  val isConnectionRetired: Boolean get() = binding.isRetired
+  /**
+   * Whether a running agent has given up its connection, which takes no more calls, as [ConnectionBinding] does by
+   * shutting the channel down. Only the agent's stop shuts it down otherwise, but for a reconnect, between connections.
+   */
+  val isConnectionRetired: Boolean get() = channel.isShutdown
 
   // Ordered failover endpoints, parsed once. Never empty -- parseEndpointList throws on a spec that
   // yields none, and AgentOptions already validated the same string at startup. A single-endpoint list
@@ -814,8 +816,8 @@ internal class AgentGrpcService(
   // half-open transport (finding 2). Cancellation propagates for clean shutdown, and a JVM Error to stop the agent
   // (runCatchingNonFatal, November #7).
   // Takes its own deadline (see Agent.heartbeatDeadlineSecs) so a half-open connection is detected within a few
-  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is logged at DEBUG and
-  // counts no heartbeat (see isStopping).
+  // heartbeat intervals rather than several unary deadlines. A failure of the agent's own doing is logged at DEBUG
+  // and counts no heartbeat (see endedConnectionBecause).
   suspend fun sendHeartBeat(deadlineSecs: Long = unaryDeadlineSecs): HeartBeatResult {
     val anAgentId = agent.agentId
     if (anAgentId.isEmpty())
@@ -838,7 +840,7 @@ internal class AgentGrpcService(
         logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result ->
-      if (!agent.isStopping)
+      if (agent.endedConnectionBecause == null)
         agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() }
     }
   }

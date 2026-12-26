@@ -476,9 +476,7 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
-    // A connection past its age takes no more calls, though its open streams go on (HTTP/2's GOAWAY), and gRPC makes an
-    // agent's next call on another by itself. With the filter on, the proxy refuses the agent's ID there, and counts it
-    // in proxy_binding_mismatches_total, which the shipped alerts take for one agent posing as another.
+    // A proxy with the filter on refuses the agent's ID on another connection, as one agent posing as another
     "an agent whose connection takes no more calls should connect again, or with the filter off, go on over another" {
       conformance {
         val retiring = arrayOf("--max_connection_age_secs", "3")

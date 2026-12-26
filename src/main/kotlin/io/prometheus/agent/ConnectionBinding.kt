@@ -4,9 +4,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Attributes
 import io.grpc.ClientTransportFilter
 import io.grpc.ManagedChannel
-import io.grpc.Status
-import io.grpc.StatusException
 import io.prometheus.Agent
+import java.io.IOException
 
 /**
  * Keeps the calls of the [agent]'s [channel] on the connection the agent got its agentId on, by shutting the channel
@@ -27,11 +26,6 @@ internal class ConnectionBinding(
   @Volatile
   private var isBound = false
 
-  /** Whether the agent has given up its connection, which takes no more calls. */
-  @Volatile
-  var isRetired = false
-    private set
-
   /**
    * The agent has its agentId, so the channel may make no other connection. Until then any will do, as a channel
    * outlives a failed connect.
@@ -51,10 +45,8 @@ internal class ConnectionBinding(
   // cutShort), so the activity feed's disconnect gets the reason here. Runs on gRPC's thread, so it mustn't wait for
   // AgentGrpcService's grpcLock, which shutDownChannelLocked holds as it waits for that thread.
   private fun retire() {
-    isRetired = true
-    val reason = "The connection to proxy at ${agent.proxyHost} takes no more calls"
-    logger.info { "$reason; connecting again" }
-    agent.currentConnection?.noteFailure(StatusException(Status.UNAVAILABLE.withDescription(reason)))
+    logger.info { "The connection to proxy at ${agent.proxyHost} takes no more calls; connecting again" }
+    agent.currentConnection?.noteFailure(IOException("The connection takes no more calls"))
     // For its effect: it returns the channel
     val _ = channel.shutdownNow()
   }
