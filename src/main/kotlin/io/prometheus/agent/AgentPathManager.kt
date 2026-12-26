@@ -515,17 +515,16 @@ internal class AgentPathManager(
   // paths due soon after it. The proxy's notice after each refused reclaim wakes the reclaim task, and a pass that
   // tried any path due within the window tried one just refused again at once when its backoff was no longer than the
   // window, as with rejectedPathRetryMaxSecs = 1, as fast as the proxy could refuse it (November 26 #12). Several are
-  // tried at once, since an agent that took many paths frees them all as it leaves, and each goes unserved until then.
+  // tried at once, since an agent that took many paths frees them all as it leaves, and none is served until its turn.
   suspend fun reclaimTakenOverPaths() {
     if (paths.values.none { it.takenOver?.backoff?.isDue == true })
       return
     pathMutex.withLock {
-      val due = paths.filterValues { (it.takenOver?.backoff?.remaining ?: Duration.INFINITE) <= RECLAIM_WINDOW }.keys
-      due.askAtOnce { path ->
+      paths.filterValues { it.reclaimDueIn <= RECLAIM_WINDOW }.keys.askAtOnce { path ->
         noticeGate.holding(path) {
           // Told again since the pass began: the latest entry decides.
-          val current = paths[path] ?: return@holding
-          val tried = current.takenOver ?: return@holding
+          val current = paths[path]
+          val tried = current?.takenOver ?: return@holding
           runCatchingNonFatal { doRegisterPath(current.context) }
             .onSuccess { logger.info { current.reclaimedLine } }
             .onFailure { e -> reclaimFailed(current, tried, e) }
@@ -597,8 +596,7 @@ internal class AgentPathManager(
   // none of its paths, never reconnecting or failing over (November 26 #13).
   suspend fun reclaimTakenOverPathsWhile(active: () -> Boolean) {
     while (active()) {
-      val wait = paths.values.minOfOrNull { it.takenOver?.backoff?.remaining ?: Duration.INFINITE }
-        ?.takeIf { it.isFinite() }
+      val wait = paths.values.minOfOrNull { it.reclaimDueIn }?.takeIf { it.isFinite() }
       when {
         wait == null -> reclaimWake.receive()
         wait > Duration.ZERO -> withTimeoutOrNull(wait) { reclaimWake.receive() }
@@ -1115,6 +1113,10 @@ internal class AgentPathManager(
     val takenOver: TakenOver? = null,
     val hadIt: Boolean = true,
   ) {
+    // How long until this path's reclaim is due: zero once it is, and infinite for a path no agent has taken over.
+    val reclaimDueIn: Duration
+      get() = takenOver?.backoff?.remaining ?: Duration.INFINITE
+
     // The log line for the proxy accepting this path's reclaim.
     val reclaimedLine: String
       get() =

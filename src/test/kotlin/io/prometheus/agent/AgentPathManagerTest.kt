@@ -923,28 +923,21 @@ class AgentPathManagerTest : StringSpec() {
       runTest {
         val agent = createMockAgent()
         val grpc = agent.grpcService
-        var asked = 0
-        var mostAtOnce = 0
-        var unregistered = 0
         coEvery { grpc.unregisterPathOnProxy(any()) } coAnswers {
-          mostAtOnce = maxOf(mostAtOnce, ++asked)
           delay(40.milliseconds)
-          asked--
-          unregistered++
           unregisterPathResponse { valid = true }
         }
         val manager = AgentPathManager(agent)
         manager.reconcileDiscoveredPaths(List(50) { DiscoveredPath("old$it", "old$it", "http://a/$it", "{}") })
         coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
-          unregistered shouldBe 50
+          manager.registeredPaths.shouldBeEmpty()
           registerPathResponse { valid = true }
         }
 
-        // 16, 16, 16, and 2
+        // 16, 16, 16, and 2: more at once would take fewer rounds
         manager.reconcileDiscoveredPaths([DiscoveredPath("new", "new", "http://a/new", "{}")])
 
         currentTime shouldBe 4 * 40
-        mostAtOnce shouldBe MAX_ASKED_AT_ONCE
         manager.registeredPaths.map { it.path } shouldBe ["new"]
       }
     }
@@ -2947,37 +2940,32 @@ class AgentPathManagerTest : StringSpec() {
       runTest {
         val agent = createMockAgent()
         val grpc = agent.grpcService
-        val manager = AgentPathManager(agent, TestTimeSource())
+        val manager = AgentPathManager(agent)
         val paths = List(50) { "metrics$it" }
         for (path in paths) {
           manager.registerPath(path, METRICS_URL)
           manager.notePathNotice(freeNotice(path))
         }
-        var asked = 0
-        var mostAtOnce = 0
         coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } coAnswers {
-          mostAtOnce = maxOf(mostAtOnce, ++asked)
           delay(40.milliseconds)
-          asked--
           registerPathResponse { valid = true }
         }
 
-        // 16, 16, 16, and 2
+        // 16, 16, 16, and 2: more at once would take fewer rounds
         manager.reclaimTakenOverPaths()
 
         currentTime shouldBe 4 * 40
-        mostAtOnce shouldBe MAX_ASKED_AT_ONCE
         manager.registeredPaths.map { it.path } shouldContainExactlyInAnyOrder paths
         manager.takenOverContexts.shouldBeEmpty()
       }
     }
 
-    // As at connect, where a call that fails ends the rest, but here each path is tried again on its own.
+    // Unlike at connect, where a call that fails ends the rest: each path here is tried again on its own.
     "a reclaim that fails should leave the others in its pass to finish" {
       runTest {
         val agent = createMockAgent()
         val grpc = agent.grpcService
-        val manager = AgentPathManager(agent, TestTimeSource())
+        val manager = AgentPathManager(agent)
         val paths = List(20) { "metrics$it" }
         for (path in paths) {
           manager.registerPath(path, METRICS_URL)

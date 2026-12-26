@@ -110,10 +110,9 @@
 - **An agent with many paths connects much sooner over a slow link.** It registered its paths one after another, waiting
   for the proxy each time, and now registers up to 16 at once, discovered paths included. With 1,000 paths and a 40 ms
   round trip to the proxy, that takes 3 seconds, where it took 45, on every connect and reconnect. Taking 1,000 paths
-  back from another agent that has left takes 3 seconds too, where it took 45, and replacing 1,000 renamed in its
-  discovery file takes 6, where it took 47. Only the agent needs the upgrade. If yours connects through nginx, and you
-  set `keepalive_requests` below 16, raise it first, or an agent with many paths can't connect; the default, 1,000, is
-  fine.
+  back from an agent that has left takes 3 seconds too, where it took 45, and renaming 1,000 in the discovery file takes
+  6, where it took 87. Only the agent needs the upgrade. If yours connects through nginx, and you set
+  `keepalive_requests` below 16, raise it first, or an agent with many paths can't connect; the default, 1,000, is fine.
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.
