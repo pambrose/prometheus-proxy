@@ -2191,38 +2191,27 @@ class AgentPathManagerTest : StringSpec() {
     // An agent with thousands of paths took minutes to connect over a slow link, as each waited for the proxy's answer
     // to the one before. In virtual time.
     "an agent should ask for several of its paths at once, static or discovered, but not too many" {
-      val paths = List(50) { "metrics$it" }
-      val registering: List<Pair<String, suspend (AgentPathManager) -> Unit>> =
-        [
-          "static" to { it.registerPaths() },
-          "discovered" to { manager ->
-            manager.reconcileDiscoveredPaths(paths.map { DiscoveredPath(it, "found_$it", "http://a/$it", "{}") })
-          },
-        ]
-      for ((kind, register) in registering) {
-        runTest {
-          val (mockAgent, mockGrpcService) =
-            agentWithStaticPaths(*paths.toTypedArray().takeIf { kind == "static" }.orEmpty())
-          val asked = AtomicInt(0)
-          val mostAtOnce = AtomicInt(0)
-          coEvery { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
-            val now = asked.incrementAndFetch()
-            mostAtOnce.update { most -> maxOf(most, now) }
-            delay(40.milliseconds)
-            asked.decrementAndFetch()
-            registerPathResponse { valid = true }
-          }
-
-          val manager = AgentPathManager(mockAgent)
-          register(manager)
-
-          withClue(kind) {
-            manager.registeredPaths shouldHaveSize paths.size
-            mostAtOnce.load() shouldBe 16
-            // 16, 16, 16, and 2
-            currentTime shouldBe 4 * 40
-          }
+      runTest {
+        val (mockAgent, mockGrpcService) = agentWithStaticPaths(*Array(50) { "metrics$it" })
+        var asked = 0
+        var mostAtOnce = 0
+        coEvery { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) } coAnswers {
+          mostAtOnce = maxOf(mostAtOnce, ++asked)
+          delay(40.milliseconds)
+          asked--
+          registerPathResponse { valid = true }
         }
+        val manager = AgentPathManager(mockAgent)
+
+        // 16, 16, 16, and 2
+        manager.registerPaths()
+        currentTime shouldBe 4 * 40
+
+        manager.reconcileDiscoveredPaths(List(50) { DiscoveredPath("found$it", "found$it", "http://a/$it", "{}") })
+        currentTime shouldBe 8 * 40
+
+        manager.registeredPaths shouldHaveSize 100
+        mostAtOnce shouldBe MAX_ASKED_AT_ONCE
       }
     }
 
@@ -2240,7 +2229,7 @@ class AgentPathManagerTest : StringSpec() {
 
         e.status.description shouldBe "no metrics0"
         e.suppressed.toList().shouldBeEmpty()
-        coVerify(exactly = 16) { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) }
+        coVerify(exactly = MAX_ASKED_AT_ONCE) { mockGrpcService.registerPathOnProxy(any(), any(), any(), any()) }
       }
     }
 

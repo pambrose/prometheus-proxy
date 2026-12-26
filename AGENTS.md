@@ -455,10 +455,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   takes any for an attack. So once a connect gives the agent its ID, `ConnectionBinding`, a transport filter on the
   channel, shuts the channel down as it makes another connection, before gRPC hands that one a call, and the agent
   connects again; with `agent.transportFilterDisabled`, calls go on over the new connection.
-- **Registering paths**: an agent asks for up to 16 paths at once as it connects, since thousands, one after another over
-  a slow link, took minutes. The JVM's static paths and a discovery reconcile's go through `askAtOnce`, whose pass holds
-  `pathMutex` throughout, so what it runs must not take it, and the Go and Rust agents' through their `registerPaths` and
-  `Paths::register`. The first call to fail ends the attempt, and is the one failure reported.
+- **Registering paths**: an agent asks for up to 16 paths at once as it connects, since thousands, one after another
+  over a slow link, took minutes. The JVM's static paths and a discovery reconcile's go through `askAtOnce`, whose pass
+  holds `pathMutex` throughout, so what it runs must not take it, and must touch only what's safe to share; the Go and
+  Rust agents' go through their `registerPaths` and `Paths::register`. A call that fails as the agent connects ends the
+  attempt, and is the one failure reported, while a reconcile's failures stay with their paths. The JVM's later retries
+  and reclaims still go one at a time.
 - **Path takeover**: a non-consolidated registration takes the path (`ProxyPathManager.takeOverPath`), and a displaced
   agent of another launch stays connected. A displaced context of the registering agent's own launch left with no paths,
   an orphan, is invalidated under the lock, and `addPath` removes it once it lets go of the lock

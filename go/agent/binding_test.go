@@ -2,9 +2,7 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"net"
-	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -103,13 +101,13 @@ func TestAConnectionRetiredAsTheAgentRegistersSaysSo(t *testing.T) {
 			time.Sleep(answer)
 			return nil
 		}
-		a := start(t, network, func(c *Config) {
-			for i := range 6 {
-				c.Paths = append(c.Paths, Path{Path: fmt.Sprint("metrics", i), Handler: http.HandlerFunc(serveUp)})
-			}
-		})
+		// Asked for in 7 rounds, the last of them past the connection's age
+		a := start(t, network, withPaths(7*maxAskedAtOnce))
 		elapse(connectionAge * 3 / 2)
 
+		if len(proxy.seen(readRequests)) != 0 {
+			t.Error("the agent had registered before its connection was retired")
+		}
 		proxy.wantOwnConnections(t)
 		if log := a.logged.String(); !strings.Contains(log, errRetired.Error()) {
 			t.Errorf("the log doesn't say why: %s", log)

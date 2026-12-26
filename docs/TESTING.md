@@ -463,35 +463,35 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   or handed to `onUndeliveredResult`, once
 - **AgentPathManagerTest** — Path registration/unregistration, path lookup, concurrent access; static and discovered
   paths asked for 16 at once, in virtual time, and a connect's first failure thrown alone, with no more paths asked for;
-  every refusal of a path counted by its cause; a discovered path's repeating registration failure logs one WARN, compared by gRPC status code,
-  so timeouts whose descriptions differ only in the elapsed time log one, while a rejection for another reason is warned
-  about again; so do a static path's repeating failed retry, until the proxy answers in between, and a stale discovered
-  path's repeating failed unregister, until the path returns to the file; a static path's retry, a discovered path's
-  registration, or a stale one's unregister that the agent's stop cuts short logged at DEBUG alone, with no WARN and no
-  failure kept for the path; a static path whose retries fail in transport backs off as a rejected one does, and still
-  registers once the proxy accepts it; a reclaim that fails in transport keeps the path taken over, logged at DEBUG
-  alone, its next try twice as far off, and after a reconnect `registerPaths` still leaves it to the reclaim; one that
-  fails once the path is free, or after a reconnect, tried again after the first wait; a lookup
-  strips a requested path's leading slashes, and only them; and for the activity feed, a path registered, refused once
-  with the proxy's reason, and unregistered, static or discovered, paths refused for one cause one line, and filters
-  failing open for different reasons apart; and a JVM `Error` in a static path's retry, a discovered path's registration
-  or unregister, or a reclaim propagated, not isolated as the path's failure; the reclaim loop, parked with nothing
-  taken over, then sleeping until a taken-over path's try is due, woken from each by a notice, and taking a freed path
-  back at once; a refused path the proxy says is free, static or discovered, asked for at once and only as a reclaim,
-  across a reconnect too, again after the first wait if that fails, and left to an agent that got it first, also when
-  the notice comes before the refusal, or before a try that fails in transport, logged as registered rather than taken
-  back, forgotten when it leaves the discovery file, and not registered again by a retry pass that began before it was
-  freed, while a notice about a path the agent doesn't wait for is ignored; and the reclaim loop returning, which ends
-  the connection, once a reclaim refused for a cause that can't clear leaves no static path registered, taken over, or
-  waiting to be retried, with discovery off, and running on while one is, or with discovery on, as `registerPaths` keeps
-  a connect at which the proxy refuses every static path for good, with discovery on; a reclaim refused as
-  `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up, and counted; a takeover counted once however
-  often the proxy names its holder, and again when another agent takes the path once it's free; and the paths waiting, a
-  taken-over one as taken over, and a static path the retry task tries again, after a refusal that can clear or a call
-  that failed, or a discovered one the reconcile does, as retrying, but not a refusal that can't clear; an
-  `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric name rules or without, an entry
-  with neither changing nothing, and the registration's log line naming what an entry gave its path; and the debug
-  page's discovered paths, a URL with a line break shown escaped on its entry's one line
+  every refusal of a path counted by its cause; a discovered path's repeating registration failure logs one WARN,
+  compared by gRPC status code, so timeouts whose descriptions differ only in the elapsed time log one, while a
+  rejection for another reason is warned about again; so do a static path's repeating failed retry, until the proxy
+  answers in between, and a stale discovered path's repeating failed unregister, until the path returns to the file; a
+  static path's retry, a discovered path's registration, or a stale one's unregister that the agent's stop cuts short
+  logged at DEBUG alone, with no WARN and no failure kept for the path; a static path whose retries fail in transport
+  backs off as a rejected one does, and still registers once the proxy accepts it; a reclaim that fails in transport
+  keeps the path taken over, logged at DEBUG alone, its next try twice as far off, and after a reconnect `registerPaths`
+  still leaves it to the reclaim; one that fails once the path is free, or after a reconnect, tried again after the
+  first wait; a lookup strips a requested path's leading slashes, and only them; and for the activity feed, a path
+  registered, refused once with the proxy's reason, and unregistered, static or discovered, paths refused for one cause
+  one line, and filters failing open for different reasons apart; and a JVM `Error` in a static path's retry, a
+  discovered path's registration or unregister, or a reclaim propagated, not isolated as the path's failure; the reclaim
+  loop, parked with nothing taken over, then sleeping until a taken-over path's try is due, woken from each by a notice,
+  and taking a freed path back at once; a refused path the proxy says is free, static or discovered, asked for at once
+  and only as a reclaim, across a reconnect too, again after the first wait if that fails, and left to an agent that got
+  it first, also when the notice comes before the refusal, or before a try that fails in transport, logged as registered
+  rather than taken back, forgotten when it leaves the discovery file, and not registered again by a retry pass that
+  began before it was freed, while a notice about a path the agent doesn't wait for is ignored; and the reclaim loop
+  returning, which ends the connection, once a reclaim refused for a cause that can't clear leaves no static path
+  registered, taken over, or waiting to be retried, with discovery off, and running on while one is, or with discovery
+  on, as `registerPaths` keeps a connect at which the proxy refuses every static path for good, with discovery on; a
+  reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up, and counted; a takeover
+  counted once however often the proxy names its holder, and again when another agent takes the path once it's free; and
+  the paths waiting, a taken-over one as taken over, and a static path the retry task tries again, after a refusal that
+  can clear or a call that failed, or a discovered one the reconcile does, as retrying, but not a refusal that can't
+  clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric name rules or without,
+  an entry with neither changing nothing, and the registration's log line naming what an entry gave its path; and the
+  debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
 - **PathNoticeGateTest** — a proxy's notice about a path applied at once, but for a path being registered, whose latest
   waits until that's over, even when it throws, and holds up no other path's; and which path is being registered
 - **RetryPacingTest** — the waits between the tries for a refused path: none before the first, then doubling up to the
@@ -1917,8 +1917,9 @@ These support helpers also live here (not test classes themselves):
 ### Unit Tests — Misc (`misc/`)
 
 - **AgentProtocolDocTest** — `docs/AGENT_PROTOCOL.md`, which an agent in another language is written from, gives the
-  causes the agent retries a refused path for (`AgentPathManager.RETRYABLE_CAUSES`), the limits every proxy has, and the
-  time the conformance suite allows a program to exit. `WebsiteConfigKeysTest` checks the settings and defaults it gives
+  causes the agent retries a refused path for (`AgentPathManager.RETRYABLE_CAUSES`), how many paths the JVM, Go, and
+  Rust agents ask for at once, the limits every proxy has, and the time the conformance suite allows a program to exit.
+  `WebsiteConfigKeysTest` checks the settings and defaults it gives
 - **AgentSkillTest** — the plugin users' coding assistants install (`plugins/prometheus-proxy`): every fenced code
   block of its skill, at any indent, as a list item's, is the snippet section the `<!-- snippet: file:section -->`
   comment above it names, found from the docs site's snippet base paths, so it shows what the build compiles or tests;

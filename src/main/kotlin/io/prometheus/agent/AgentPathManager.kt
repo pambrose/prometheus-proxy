@@ -103,10 +103,14 @@ internal class AgentPathManager(
   // notice never waits on a reconcile; the wake rouses reclaimTakenOverPathsWhile.
   private val paths = ConcurrentHashMap<String, PathEntry>()
   private val reclaimWake = Channel<Unit>(CONFLATED)
+
+  // Held across a whole pass of registrations, of which askAtOnce runs several at once, each of another path. So it
+  // keeps one pass from another, but not a pass's registrations from each other: what they touch must be safe to share.
   private val pathMutex = Mutex()
 
   // The proxy's latest rejection of each discovered path, by normalized path; see registerDiscoveredPath. Guarded
-  // by pathMutex, but for a notice, which only removes one (see keepFreed).
+  // by pathMutex, but for a notice, which only removes one (see keepFreed), and a pass's registrations, each of which
+  // writes its path's.
   private val discoveredRejections = ConcurrentHashMap<String, DiscoveredRejection>()
 
   // The failure that last kept each stale discovered path registered, by normalized path, as Utils.failureKey gives

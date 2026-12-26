@@ -405,7 +405,7 @@ async fn a_connection_retired_as_the_agent_registers_says_so() {
     let said = r#"error="the connection takes no more calls""#;
     assert_eq!((agent.log.count("WARN"), agent.log.count(said)), (1, 1), "{}", agent.log.text());
     assert_eq!(proxy.times_of("registerAgent"), at(&[0, 25]));
-    let asked = [[0; MAX_ASKED_AT_ONCE].as_slice(), &[25; MAX_ASKED_AT_ONCE + 1]].concat();
+    let asked = [vec![0; MAX_ASKED_AT_ONCE], vec![25; MAX_ASKED_AT_ONCE + 1]].concat();
     assert_eq!((proxy.times_of("registerPath"), network.dials()), (at(&asked), 2));
     agent.assert_connected_to(FIRST);
 }
@@ -439,8 +439,8 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
 // out again, over another connection.
 #[tokio::test(start_paused = true)]
 async fn an_agent_connects_wherever_nginx_retires_its_connection() {
-    // Its calls for its ID, two at first, to register itself and its path, and for its four streams; and, with more paths,
-    // several calls at once, on one connection after another
+    // Its calls for its ID, two at first, to register itself and its path, and for its four streams; and, with more
+    // paths, several calls at once, on one connection after another
     for (requests, paths) in (2..=9).map(|requests| (requests, 1)).chain([(25, 100)]) {
         let network = Network::new();
         let proxy = FakeProxy::start(&network, FIRST);

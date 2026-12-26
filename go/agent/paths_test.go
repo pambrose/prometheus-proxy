@@ -355,28 +355,31 @@ func TestAnotherAgentsNameCannotFloodTheLog(t *testing.T) {
 // Over a slow link, an agent with thousands of paths took minutes to connect when it asked for one after another.
 func TestAnAgentAsksForSeveralPathsAtOnceAsItConnects(t *testing.T) {
 	const paths = 50
-	for name, failure := range map[string]error{"accepted": nil, "failing": status.Error(codes.Internal, "no")} {
+	for name, test := range map[string]struct {
+		failure       error
+		asked, warned int
+	}{
+		"accepted": {nil, paths, 0},
+		// The first failure ends the attempt, and is what the log gives as the reason
+		"failing": {status.Error(codes.Internal, "no"), maxAskedAtOnce, 1},
+	} {
 		t.Run(name, func(t *testing.T) {
 			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 				answer := make(chan struct{})
-				proxy.pathError = func(string) error { <-answer; return failure }
+				proxy.pathError = func(string) error { <-answer; return test.failure }
 				a := start(t, network, withPaths(paths))
 				defer a.stop()
 				if asked := len(proxy.seen(registerPath)); asked != maxAskedAtOnce || a.Connected() {
 					t.Errorf("asked for %d at once, want %d; connected %t", asked, maxAskedAtOnce, a.Connected())
 				}
 				close(answer)
-				asked, want := len(proxy.seen(registerPath)), paths
-				if failure != nil {
-					// The first failure ends the attempt, and is what the log gives as the reason
-					want = maxAskedAtOnce
+				if asked := len(proxy.seen(registerPath)); asked != test.asked || a.Connected() != (test.failure == nil) {
+					t.Errorf("asked for %d in all, want %d; connected %t", asked, test.asked, a.Connected())
 				}
-				if asked != want || a.Connected() != (failure == nil) {
-					t.Errorf("asked for %d in all, want %d; connected %t", asked, want, a.Connected())
-				}
-				said := strings.Count(a.logged.String(), "registerPath: rpc error: code = Internal desc = no")
-				if warned := strings.Count(a.logged.String(), "WARN"); said != warned || (warned == 1) != (failure != nil) {
-					t.Errorf("the log has %d warnings, %d of them the reason: %s", warned, said, a.logged)
+				log := a.logged.String()
+				said := strings.Count(log, "registerPath: rpc error: code = Internal desc = no")
+				if warned := strings.Count(log, "WARN"); warned != test.warned || said != test.warned {
+					t.Errorf("the log has %d warnings, %d of them the reason: %s", warned, said, log)
 				}
 			})
 		})

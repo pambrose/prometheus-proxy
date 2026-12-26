@@ -141,8 +141,9 @@ func TestTheAgentSaysWhoItIs(t *testing.T) {
 			paths[path.GetPath()] = path
 		}
 		other := paths["other"]
-		if len(paths) != 2 || paths["metrics"] == nil || other.GetAgentId() != "7" || other.GetPath() != "other" || other.GetLabels() != `{"team":"a"}` ||
-			other.GetPathSource() != "STATIC" || other.GetTargetUrl() != "in-process" || other.GetReclaim() {
+		if len(paths) != 2 || paths["metrics"] == nil || other.GetAgentId() != "7" ||
+			other.GetLabels() != `{"team":"a"}` || other.GetPathSource() != "STATIC" ||
+			other.GetTargetUrl() != "in-process" || other.GetReclaim() {
 			t.Errorf("got %v", paths)
 		}
 		for _, stream := range []string{readRequests, readPathNotices} {

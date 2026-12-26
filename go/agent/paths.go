@@ -56,9 +56,6 @@ func (c *connection) registerPaths(ctx context.Context) error {
 }
 
 func (c *connection) registerNewPath(ctx context.Context, path *servedPath) error {
-	if ctx.Err() != nil {
-		return ctx.Err() // Another path's call failed
-	}
 	answer, err := c.registerPath(ctx, path)
 	if err != nil {
 		return err

@@ -13,7 +13,7 @@ import kotlin.concurrent.atomics.AtomicReference
  * another, an agent with thousands took minutes to connect over a slow link. The proxy allows a connection 64 open
  * calls, its streams and heartbeats among them.
  */
-private const val MAX_ASKED_AT_ONCE = 16
+internal const val MAX_ASKED_AT_ONCE = 16
 
 /**
  * Runs [ask], which asks the proxy for a path, for each of these, [MAX_ASKED_AT_ONCE] at a time and begun in order, and
@@ -35,7 +35,7 @@ internal suspend fun <T> Iterable<T>.askAtOnce(ask: suspend (T) -> Unit) {
       // Undispatched, so the calls go out in order, and a path with nothing to ask costs no dispatch
       launch(start = CoroutineStart.UNDISPATCHED) {
         try {
-          runCatchingNonFatal { ask(path) }.onFailure { e -> failure.compareAndSet(null, e) }
+          runCatchingNonFatal { ask(path) }.onFailure { e -> val _ = failure.compareAndSet(null, e) }
         } finally {
           turns.release()
         }
