@@ -134,9 +134,28 @@ impl Builder {
         self
     }
 
-    /// Connects with TLS. Without it, the agent connects in plaintext, even to a proxy given with `https://`.
+    /// Connects with TLS, set up as `tls` alone says. Without it, the agent connects in plaintext, even to a proxy given
+    /// with `https://`.
     pub fn tls(mut self, tls: Tls) -> Self {
         self.tls = Some(tls);
+        self
+    }
+
+    /// Adds a [client certificate](Tls::client_certificate) to the TLS set so far, as [`Agent::from_env`] sets it, or
+    /// connects with TLS that has only that.
+    ///
+    /// ```no_run
+    /// use std::fs;
+    ///
+    /// use prometheus_proxy_agent::Agent;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let settings = Agent::from_env()?.client_certificate(fs::read("agent.pem")?, fs::read("agent.key")?);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn client_certificate(mut self, certificate: impl Into<Vec<u8>>, key: impl Into<Vec<u8>>) -> Self {
+        self.tls = Some(self.tls.unwrap_or_default().client_certificate(certificate, key));
         self
     }
 

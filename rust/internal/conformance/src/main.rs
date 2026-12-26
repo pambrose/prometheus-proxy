@@ -3,7 +3,7 @@
 
 use std::{env, error::Error, fs, thread, time::Duration};
 
-use prometheus_proxy_agent::{Agent, Metrics, Path, Scrape, SourceError, Tls};
+use prometheus_proxy_agent::{Agent, Metrics, Path, Scrape, SourceError};
 use tokio::signal::unix::{SignalKind, signal};
 
 /// How long the slow path takes, longer than any scrape waits.
@@ -52,10 +52,7 @@ fn agent(mut arguments: impl Iterator<Item = String>) -> Result<Agent, Box<dyn E
         }
     }
     if let (Some(certificate), Some(key)) = (certificate, key) {
-        let trusted = env::var("PROMETHEUS_PROXY_CERT")?;
-        let name = env::var("PROMETHEUS_PROXY_AUTHORITY")?;
-        settings =
-            settings.tls(Tls::new().ca_certificate(trusted).server_name(name).client_certificate(certificate, key));
+        settings = settings.client_certificate(certificate, key);
     }
     for path in paths {
         settings = settings.path(labels.iter().fold(path, |path, (name, value)| path.label(name, value)));

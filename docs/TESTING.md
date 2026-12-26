@@ -3109,8 +3109,8 @@ nothing of.
 - **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a name
   with an address that doesn't answer; and a lookup that hangs not keeping the program from ending
 - **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
-  have, a client certificate, and that a CA given in code replaces the machine's, which one test checks in a process of
-  its own, with `SSL_CERT_FILE` set
+  have, a client certificate, also with the rest from the environment, and that a CA given in code replaces the
+  machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set
 - **tests/scrape.rs** — what a source is given, and how one that fails, panics, hangs, or gives too much fails only its
   scrape
 - **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums

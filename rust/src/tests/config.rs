@@ -66,6 +66,7 @@ fn a_setting_that_cannot_work_is_refused() {
         ("no scrapes", valid().max_concurrent_scrapes(0), "max_concurrent_scrapes"),
         ("CA certificate", valid().tls(Tls::new().ca_certificate("secret")), "CA certificate"),
         ("client certificate", valid().tls(Tls::new().client_certificate("secret", "secret")), "client certificate"),
+        ("client certificate alone", valid().client_certificate("secret", "secret"), "client certificate"),
         ("server name", valid().tls(Tls::new().server_name("a b")), r#"server name "a b""#),
     ] {
         let problem = problem_of(builder);

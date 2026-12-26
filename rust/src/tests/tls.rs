@@ -5,9 +5,10 @@ use std::{env, process::Command};
 use tonic::transport::{Certificate, Identity, ServerTlsConfig};
 
 use super::{
-    Tls,
-    proxy::{FakeProxy, Network, Running, serving_metrics},
+    Path, Tls,
+    proxy::{FakeProxy, Network, Running, serving_metrics, up},
 };
+use crate::Builder;
 
 /// A host the proxy's certificate names, and the CA that signed it.
 const NAMED: &str = "foo.test.google.fr:50051";
@@ -22,6 +23,10 @@ const STRANGER: (&str, &str) = (
 
 /// An agent that connects to the proxy at `address` with `tls`, which asks for a client certificate if `mutual`.
 async fn connect(address: &str, tls: Tls, mutual: bool) -> (FakeProxy, Running) {
+    connect_as(serving_metrics().tls(tls), address, mutual).await
+}
+
+async fn connect_as(settings: Builder, address: &str, mutual: bool) -> (FakeProxy, Running) {
     let certificate = Identity::from_pem(
         include_str!("../../../testing/certs/server1.pem"),
         include_str!("../../../testing/certs/server1.key"),
@@ -32,7 +37,7 @@ async fn connect(address: &str, tls: Tls, mutual: bool) -> (FakeProxy, Running) 
     }
     let network = Network::new();
     let proxy = FakeProxy::start_as(&network, address, |server| server.tls_config(config).unwrap());
-    let agent = network.run(serving_metrics().proxy(address).tls(tls)).await;
+    let agent = network.run(settings.proxy(address)).await;
     (proxy, agent)
 }
 
@@ -65,6 +70,20 @@ async fn a_proxy_that_asks_for_a_certificate_gets_the_agents() {
         let (_proxy, agent) = connect(NAMED, tls, true).await;
         assert_eq!(agent.status.is_connected(), is_connected, "{}", agent.log.text());
     }
+}
+
+// The environment says which certificate to trust, and has none for the agent's
+#[tokio::test(start_paused = true)]
+async fn a_client_certificate_is_added_to_the_environments_tls() {
+    const ADDRESS: &str = "10.0.0.1:50051";
+    let vars = |name: &str| match name {
+        "PROMETHEUS_PROXY_CERT" => Some(CA.to_owned()),
+        "PROMETHEUS_PROXY_AUTHORITY" => Some("foo.test.google.fr".to_owned()),
+        _ => None,
+    };
+    let settings = Builder::from_vars(vars).unwrap().path(Path::new("metrics", up));
+    let (_proxy, agent) = connect_as(settings.client_certificate(CLIENT.0, CLIENT.1), ADDRESS, true).await;
+    agent.assert_connected_to(ADDRESS);
 }
 
 /// Set for a run of this program in which the machine trusts the test CA.

@@ -49,6 +49,7 @@ impl Agent {
     /// - `PROMETHEUS_AGENT_TOKEN` sets the [token](Builder::token).
     /// - `PROMETHEUS_PROXY_CERT`, a certificate to trust, as PEM or its base64, sets [TLS](Builder::tls), with
     ///   `PROMETHEUS_PROXY_AUTHORITY` as its [server name](crate::Tls::server_name), or `prometheus-proxy` without one.
+    ///   For a proxy that asks for the agent's certificate too, add a [client certificate](Builder::client_certificate).
     ///
     /// These are the variables, with the meanings, that the JVM agent's `fromEnvironment()` reads. One that isn't set, or
     /// is blank, sets nothing, so a program that is meant to run without a proxy too can ask

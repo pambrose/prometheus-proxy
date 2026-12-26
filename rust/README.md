@@ -58,7 +58,7 @@ let agent = Agent::builder()
   connects.
 - **It goes through an HTTP proxy** when `HTTPS_PROXY` names one and `NO_PROXY` doesn't leave the proxy out.
 - **`Agent::from_env`** reads the proxy, the token, and a certificate to trust from the variables the JVM agent's
-  `fromEnvironment()` does.
+  `fromEnvironment()` does. `client_certificate` adds the agent's, for a proxy that asks for one.
 - **It logs through [`tracing`](https://docs.rs/tracing)**, so a program sees why the agent can't connect only if it has
   a subscriber.
 
