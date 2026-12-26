@@ -76,8 +76,10 @@ agent auth is off; see [Transport Filter](configuration/proxy.md#transport-filte
     Leave nginx's `keepalive_requests` at its default, 1,000, and never set it below 16. Once a connection has taken
     that many requests, nginx takes no more on it, and the agent goes on over a new one. An agent asks the proxy for up
     to 16 paths at once as it connects, so below that, one with many paths can have a request turned away by one
-    connection after another, and never connect. Its log then says `Cannot connect to proxy`, with
-    `UNAVAILABLE: Abrupt GOAWAY closed sent stream`.
+    connection after another, and never connect. A JVM agent's log then says `Cannot connect to proxy`, with
+    `UNAVAILABLE: Abrupt GOAWAY closed sent stream`. A Go or Rust agent's says
+    `The agent isn't connected to its proxy, and tries again`, with `the connection is draining` from Go, and
+    `the connection takes no more calls` from Rust.
 
 !!! warning "Reloads and connected agents"
 
