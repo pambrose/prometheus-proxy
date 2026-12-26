@@ -307,17 +307,17 @@ async fn the_end_of_any_stream_ends_the_connection() {
     }
 }
 
-/// A proxy that tells each connection, after 100 seconds, that it takes no more calls on it, as nginx does to one that is
-/// an hour old. The streams that are open go on.
-fn retiring_connections(network: &Network) -> FakeProxy {
-    FakeProxy::start_as(network, FIRST, |server| server.max_connection_age(secs(100)))
+/// A proxy that tells each connection of this `age`, in seconds, that it takes no more calls on it, as nginx does to one
+/// that is an hour old. The streams that are open go on.
+fn retiring_connections(network: &Network, age: u64) -> FakeProxy {
+    FakeProxy::start_as(network, FIRST, |server| server.max_connection_age(secs(age)))
 }
 
 // Behind a reverse proxy, a call names its agent, so it can go on any connection
 #[tokio::test(start_paused = true)]
 async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
     let network = Network::new();
-    let proxy = retiring_connections(&network);
+    let proxy = retiring_connections(&network, 100);
     proxy.state().filter_off = true;
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
     elapse(secs(1000)).await;
@@ -332,7 +332,7 @@ async fn an_agent_whose_connection_is_retired_goes_on_over_another() {
 #[tokio::test(start_paused = true)]
 async fn an_agent_whose_only_connection_is_retired_connects_again() {
     let network = Network::new();
-    let proxy = retiring_connections(&network);
+    let proxy = retiring_connections(&network, 100);
     let agent = network.run(serving_metrics().proxy(FIRST)).await;
     elapse(secs(99)).await;
     // At 99, 103, 107, and so on, so that no heartbeat is due, and only the path's calls can tell
@@ -350,6 +350,23 @@ async fn an_agent_whose_only_connection_is_retired_connects_again() {
     // An idle one's heartbeats tell
     elapse(secs(110)).await;
     assert_eq!((proxy.times_of("registerAgent").len(), network.dials()), (3, 3), "{}", agent.log.text());
+}
+
+// The path's call that the connection no longer takes fails the attempt, and the agent starts over on another
+#[tokio::test(start_paused = true)]
+async fn a_connection_retired_as_the_agent_registers_says_so() {
+    let network = Network::new();
+    let proxy = retiring_connections(&network, 20);
+    proxy.hold_answers_to_paths(true);
+    let agent = network.run(serving_metrics().path(Path::new("more_metrics", up)).proxy(FIRST)).await;
+    elapse(secs(25)).await;
+    proxy.hold_answers_to_paths(false);
+    elapse(Duration::ZERO).await;
+    let said = "the connection to the proxy takes no more calls";
+    assert_eq!((agent.log.count("WARN"), agent.log.count(said)), (1, 1), "{}", agent.log.text());
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 25]));
+    assert_eq!((proxy.times_of("registerPath"), network.dials()), (at(&[0, 25, 25]), 2));
+    agent.assert_connected_to(FIRST);
 }
 
 /// An agent whose results wait for a proxy that doesn't read them.
