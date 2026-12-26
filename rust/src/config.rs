@@ -203,8 +203,8 @@ impl Builder {
         if !problems.is_empty() {
             return Err(Error(problems));
         }
-        if token.is_some() && self.tls.is_none() {
-            warn!("The agent has a token but not TLS, so anyone who can see its traffic can read the token");
+        if self.tls.is_none() {
+            warn_of_plaintext(token.is_some(), &self.proxies, &proxies);
         }
         let settings = Settings {
             name: self.name.filter(|name| !name.is_empty()).unwrap_or_else(|| format!("Unnamed-{host_name}")),
@@ -329,6 +329,22 @@ fn pem_of(certificate: String) -> Option<Vec<u8>> {
         let pem = if pem.contains('\n') { pem.to_owned() } else { pem.replace(r"\n", "\n") };
         tls::holds_certificates(pem.as_bytes()).then(|| pem.into_bytes())
     })
+}
+
+/// Warns of an agent without TLS that sends a token, or whose settings read as if it had TLS: `specs` gives `proxies`.
+fn warn_of_plaintext(has_token: bool, specs: &[String], proxies: &[Proxy]) {
+    if has_token {
+        warn!("The agent has a token but not TLS, so anyone who can see its traffic can read the token");
+    }
+    for (spec, proxy) in specs.iter().zip(proxies) {
+        if spec.trim().to_ascii_lowercase().starts_with("https://") {
+            let proxy = proxy.address.to_string();
+            warn!(
+                proxy,
+                "The proxy is given with https://, but the agent has no TLS settings, so it connects in plaintext"
+            );
+        }
+    }
 }
 
 /// The address of the proxy `spec` gives, with or without a port, and with or without a scheme, which is dropped.

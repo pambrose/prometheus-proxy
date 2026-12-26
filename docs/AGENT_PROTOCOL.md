@@ -247,6 +247,10 @@ quiet for its timeout. So each side also sends keepalives: messages with only `k
 - **When `stream_keepalive_millis` isn't 0, send one on each of the two response streams once it has been quiet that
   long.** Count each stream's quiet by itself: results on one don't keep the other open.
 - **When it's 0, send none.** The proxy may be one that would take a keepalive for a result.
+- **When it isn't 0, end the connection once `readRequestsFromProxy` or `readPathNoticesFromProxy` has been quiet a
+  minute longer than that,** and start again. The proxy sends its keepalives on both at that interval, so the stream's
+  connection has gone, though nothing closed it. Heartbeats needn't show it: behind a reverse proxy that has retired
+  the connection, they go over a newer one, while the streams stay on the old one, and no scrape reaches the agent.
 
 ### Path Takeovers
 

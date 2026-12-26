@@ -385,7 +385,37 @@ func TestEachResponseStreamSendsKeepalivesWhenQuiet(t *testing.T) {
 	})
 }
 
-// A proxy that asks for none would take one for a result.
+// A connection can go with nothing to say so while the heartbeats, over a newer one, are answered.
+func TestAStreamThatGoesQuietEndsTheConnection(t *testing.T) {
+	for _, quiet := range []string{readRequests, readPathNotices, "neither"} {
+		t.Run(quiet, func(t *testing.T) {
+			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+				proxy.keepalive = 30_000
+				a := start(t, network, nil)
+				defer a.stop()
+				for range 5 {
+					elapse(29 * second)
+					if quiet != readRequests {
+						proxy.requests <- &pb.ScrapeRequest{Keepalive: true}
+					}
+					if quiet != readPathNotices {
+						proxy.notices <- &pb.PathNotice{}
+					}
+				}
+				if quiet == "neither" {
+					wantTimes(t, "registrations", proxy.seen(registerAgent), 0)
+					return
+				}
+				wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 90*second)
+				if want := quiet + ": the proxy sent nothing in 1m30s"; !strings.Contains(a.logged.String(), want) {
+					t.Errorf("the log doesn't say %q: %s", want, a.logged)
+				}
+			})
+		})
+	}
+}
+
+// A proxy that asks for none would take one for a result, and sends none, so its streams can be quiet for ever.
 func TestNoKeepalivesUnlessTheProxyAsks(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		a := start(t, network, nil)
@@ -397,6 +427,7 @@ func TestNoKeepalivesUnlessTheProxyAsks(t *testing.T) {
 		if got := len(proxy.seen(writeResponses)) + len(proxy.seen(writeChunks)); got != 0 {
 			t.Errorf("got %d", got)
 		}
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0)
 	})
 }
 

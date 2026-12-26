@@ -102,6 +102,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -120,6 +122,7 @@ import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.jvm.isAccessible
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -211,6 +214,36 @@ class AgentGrpcServiceTest : StringSpec() {
     block(service, stub)
   }
 
+  private suspend fun registerWithKeepalive(
+    service: AgentGrpcService,
+    stub: ProxyServiceGrpcKt.ProxyServiceCoroutineStub,
+    millis: Long,
+  ) {
+    coEvery { stub.registerAgent(any(), any<Metadata>()) } returns registerAgentResponse {
+      valid = true
+      streamKeepaliveMillis = millis
+    }
+    service.registerAgent(CountDownLatch(1))
+  }
+
+  // Has [send] run each stream the proxy sends on, whose argument sends a keepalive.
+  private fun ProxyServiceGrpcKt.ProxyServiceCoroutineStub.streamsSending(
+    send: suspend (emit: suspend () -> Unit) -> Unit,
+  ) {
+    every { readRequestsFromProxy(any(), any()) } returns flow { send { emit(scrapeRequest { keepalive = true }) } }
+    every { readPathNoticesFromProxy(any(), any()) } returns flow { send { emit(pathNotice {}) } }
+    every { readDashboardRequestsFromProxy(any(), any()) } returns
+      flow { send { emit(dashboardRequest { keepalive = true }) } }
+  }
+
+  // The agent's read of each stream the proxy sends on.
+  private fun AgentGrpcService.reads(): List<suspend () -> Unit> =
+    [
+      { readRequestsFromProxy(mockk(), AgentConnectionContext(128)) },
+      { readPathNoticesFromProxy() },
+      { relayTransport.requests().collect {} },
+    ]
+
   // The log lines of a failed connect for each of [causes], in turn, which gRPC gives one status and description.
   private suspend fun failedConnects(
     service: AgentGrpcService,
@@ -245,11 +278,6 @@ class AgentGrpcServiceTest : StringSpec() {
   private suspend fun firstResponses(keepaliveMillis: Long): Pair<ScrapeResponse?, ChunkedScrapeResponse?> {
     var sent: Pair<ScrapeResponse?, ChunkedScrapeResponse?> = null to null
     withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
-      coEvery { stub.registerAgent(any(), any<Metadata>()) } returns
-        registerAgentResponse {
-          valid = true
-          streamKeepaliveMillis = keepaliveMillis
-        }
       val nonChunked = CompletableDeferred<ScrapeResponse>()
       val chunked = CompletableDeferred<ChunkedScrapeResponse>()
       // Each stream reads on after its first message, as the proxy does: one that ended would end the connection,
@@ -262,7 +290,7 @@ class AgentGrpcServiceTest : StringSpec() {
         arg<Flow<ChunkedScrapeResponse>>(0).collect { chunked.complete(it) }
         EMPTY_INSTANCE
       }
-      service.registerAgent(CountDownLatch(1))
+      registerWithKeepalive(service, stub, keepaliveMillis)
       coroutineScope {
         val writer =
           launch { service.writeResponsesToProxyUntilDisconnected(service.agent, AgentConnectionContext(128)) }
@@ -899,15 +927,10 @@ class AgentGrpcServiceTest : StringSpec() {
     // The proxy sets the interval, so the agent's log is where its operator sees it.
     "registerAgent should log the stream keepalive interval the proxy gives, or that it gives none" {
       withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
-        suspend fun keepaliveLines(millis: Long): List<String> {
-          coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns registerAgentResponse {
-            valid = true
-            streamKeepaliveMillis = millis
-          }
-          return captureLogs<AgentGrpcService>(Level.INFO) { service.registerAgent(CountDownLatch(1)) }
+        suspend fun keepaliveLines(millis: Long): List<String> =
+          captureLogs<AgentGrpcService>(Level.INFO) { registerWithKeepalive(service, mockStub, millis) }
             .filter { it.level == Level.INFO && "stream keepalives" in it.formattedMessage }
             .map { it.formattedMessage }
-        }
 
         keepaliveLines(30_000).single() shouldContain "after 30s without a result"
         keepaliveLines(0).single() shouldContain "no stream keepalives"
@@ -1019,15 +1042,11 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    "the relay's write keepalive should be the interval the proxy gave at registration" {
+    "the stream keepalive should be the interval the proxy gave at registration" {
       withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
         suspend fun keepaliveAfter(millis: Long): Duration {
-          coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns registerAgentResponse {
-            valid = true
-            streamKeepaliveMillis = millis
-          }
-          service.registerAgent(CountDownLatch(1))
-          return service.writeKeepalive
+          registerWithKeepalive(service, mockStub, millis)
+          return service.streamKeepalive
         }
 
         keepaliveAfter(30_000) shouldBe 30.seconds
@@ -1391,6 +1410,44 @@ class AgentGrpcServiceTest : StringSpec() {
           flow { throw StatusException(Status.UNAVAILABLE) }
 
         shouldThrow<StatusException> { service.readPathNoticesFromProxy() }.status.code shouldBe Status.Code.UNAVAILABLE
+      }
+    }
+
+    // ==================== Streams That Go Quiet ====================
+
+    // In virtual time, as the agent waits a minute past the keepalive. See failingOnceQuiet for why.
+    "a stream the proxy sends on should fail once a keepalive is a minute overdue" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
+        registerWithKeepalive(service, stub, 30_000)
+        stub.streamsSending { emit ->
+          repeat(3) {
+            delay(30.seconds)
+            emit()
+          }
+          awaitCancellation()
+        }
+
+        service.reads().forEach { read ->
+          runTest {
+            val e = shouldThrow<StatusException> { read() }
+
+            e.status.code shouldBe Status.Code.UNAVAILABLE
+            e.status.description shouldBe "the proxy sent nothing in 1m 30s, not even a keepalive"
+            currentTime shouldBe (90 + 90).seconds.inWholeMilliseconds
+          }
+        }
+      }
+    }
+
+    // Off, or a proxy predating keepalives.
+    "a stream the proxy sends no keepalives on should be let be, however quiet" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
+        registerWithKeepalive(service, stub, 0)
+        stub.streamsSending { awaitCancellation() }
+
+        service.reads().forEach { read ->
+          runTest { withTimeoutOrNull(1.days) { read() }.shouldBeNull() }
+        }
       }
     }
 

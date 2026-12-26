@@ -345,11 +345,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   other writer is the one that failed; a result of a scrape the proxy's dashboard asked for, sent whole, gzipped, or in
   chunks, or dropped, counted under no type; a response stream's failure noted as what ended the connection, and a
   stream the proxy ends with an answer ending it too; a JVM `Error` in a heartbeat or a response stream propagated, not
-  taken for a transient failure; a failed heartbeat logged with its exception's message escaped, or its class alone
-  without one; a connect, registration, heartbeat, or response stream the agent's stop cuts short logged at DEBUG, with
-  no WARN, kept as no failed connect, counted as no heartbeat, and not noted as what ended the connection; a connect
-  after failed ones dialing an in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and
-  the channel's backoff reset only after a failed connect; a call its connection no longer takes (an in-process server's
+  taken for a transient failure; each stream the proxy sends on, for requests, path notices, and the relay, failed once
+  it has been quiet a minute longer than the proxy's keepalive interval, in virtual time, and never without one; a
+  failed heartbeat logged with its exception's message escaped, or its class alone without one; a connect, registration,
+  heartbeat, or response stream the agent's stop cuts short logged at DEBUG, with no WARN, kept as no failed connect,
+  counted as no heartbeat, and not noted as what ended the connection; a connect after failed ones dialing an in-process
+  proxy started meanwhile at once, rather than waiting out gRPC's backoff, and the channel's backoff reset only after a
+  failed connect; a call its connection no longer takes (an in-process server's
   `shutdown()`, which lets its open streams go on) going out on no other, with the connection ended, for that reason,
   one INFO line, and no heartbeat counted, but on another with the transport filter disabled, or for a connect after a
   failed one; a connection retired so as the agent registers a failed connect, for that reason in the log, the
@@ -438,7 +440,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
   ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
   names after the proxy; a static path's retry that finds its refusal can't clear, with no discovery, ending a
-  connection that serves nothing; and a connection the agent has given up live no more before any task has ended
+  connection that serves nothing; and a connection the agent has given up live no more before anything closes it
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -497,6 +499,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
   exactly
+- **QuietStreamsTest** — a stream from the proxy that goes quiet (`failingOnceQuiet`), in virtual time: the time its
+  collector takes over a message not counted, a stream's end or failure passed on, and the messages before a failure
+  handed over first
 - **AgentOptionsTest** — CLI parsing, defaults at the values `config/config.conf` documents, validation, SSL settings,
   gRPC options; embedded, a setting the options reject, a wrong-typed or unparseable `-D` override included, throws
   `ConfigLoadException`; `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it, and a blank
@@ -504,8 +509,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   trusting all warned about as ignored, and not otherwise; and options built from an in-memory config take its settings,
   fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a client
   cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a
-  trust collection, and the cleartext token warning only without it; the deprecated client timeouts still read, any
-  value, with a warning only when the command line, a `-D` property, or the config file sets one
+  trust collection, and only without it the cleartext token warning, and one that names each endpoint given with
+  `https://`, from the config or `--proxy`; the deprecated client timeouts still read, any value, with a warning only
+  when the command line, a `-D` property, or the config file sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of

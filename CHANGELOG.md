@@ -110,6 +110,15 @@ All notable changes to this project are documented in this file.
   again without first sending its old agent ID on a new connection. The proxy refused that call and counted it in
   `proxy_binding_mismatches_total`, so the shipped `ProxyBindingMismatches` alert fired though nothing was wrong. The
   agent logs one INFO line, where it logged two warnings. Only the agent needs the upgrade
+- An agent behind nginx no longer stays connected to nothing. Once nginx retires a connection, after 1,000 calls by
+  default, the agent's heartbeats go over a new one while its streams stay on the old one. If that one then died without
+  closing, as one a firewall drops does, the heartbeats went on, the agent and the proxy both showed it connected, and
+  every scrape timed out, for as long as the operating system took to give the connection up, if it did. An agent now
+  connects again once a stream the proxy sends keepalives on has been quiet a minute longer than
+  `proxy.internal.streamKeepAliveSecs`: 90 seconds by default, and never with keepalives off or a proxy from 4.6.0 or
+  earlier. Only the agent needs the upgrade
+- An agent whose proxy is given with `https://` warns when it has no TLS settings, since the scheme is dropped and the
+  agent connects in plaintext
 
 ### Build & Tooling
 

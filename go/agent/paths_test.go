@@ -216,9 +216,13 @@ func TestAPathLostBeforeItsRegistrationIsAnsweredIsStillLost(t *testing.T) {
 func TestAProxyWithNoPathNoticesKeepsItsAgent(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		proxy.unknown = readPathNotices
+		proxy.keepalive = 30_000
 		a := start(t, network, nil)
 		defer a.stop()
-		elapse(800 * second)
+		for range 27 {
+			elapse(30 * second)
+			proxy.requests <- &pb.ScrapeRequest{Keepalive: true}
+		}
 		wantTimes(t, "registrations", proxy.seen(registerAgent), 0)
 		wantTimes(t, "streams", proxy.seen(readPathNotices), 0)
 	})

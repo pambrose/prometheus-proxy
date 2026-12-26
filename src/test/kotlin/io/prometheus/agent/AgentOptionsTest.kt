@@ -15,6 +15,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.ConfigLoadException
@@ -728,6 +729,28 @@ class AgentOptionsTest : StringSpec() {
       cleartextWarnings("""agent.agentToken = "tok"""").single().formattedMessage shouldContain "tls.enabled"
       cleartextWarnings("""agent { agentToken = "tok", tls.enabled = true }""").shouldBeEmpty()
       cleartextWarnings("").shouldBeEmpty()
+    }
+
+    // The scheme is dropped from the endpoint, and turns nothing on, so such an agent said nothing of its traffic going
+    // out as it is.
+    "an https:// endpoint without TLS should log a warning that names it, and with tls.enabled, not" {
+      fun plaintextWarnings(
+        config: String,
+        vararg args: String,
+      ) = captureLogs<AgentOptions> { agentOptionsFromConfig(config, extraArgs = args.toList()) }
+        .filter { it.level == Level.WARN && "plaintext" in it.formattedMessage }
+        .map { it.formattedMessage }
+
+      val endpoints = """agent.proxy.endpoints = ["http://proxy-a", "HTTPS://proxy-b:443", "proxy-c"]"""
+      plaintextWarnings(endpoints).single().apply {
+        this shouldContain "proxy-b:443"
+        this shouldNotContain "proxy-a"
+        this shouldContain "tls.enabled"
+      }
+      plaintextWarnings("""agent.proxy.hostname = "https://proxy-b"""").single() shouldContain "proxy-b:50051"
+      plaintextWarnings("", "--proxy", "https://proxy-d:443,proxy-e").single() shouldContain "proxy-d:443"
+      plaintextWarnings(endpoints, "--tls").shouldBeEmpty()
+      plaintextWarnings(endpoints, "--proxy", "proxy-e").shouldBeEmpty()
     }
 
     // ==================== Invalid settings when embedded ====================

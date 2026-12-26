@@ -88,7 +88,7 @@ type Path struct {
 //
 //   - PROMETHEUS_PROXY sets Proxies, separated by commas.
 //   - PROMETHEUS_AGENT_TOKEN sets Token.
-//   - PROMETHEUS_PROXY_CERT, a certificate to trust, as PEM or its base64, sets TLS, with
+//   - PROMETHEUS_PROXY_CERT, a certificate to trust, as PEM, on one line or not, or its base64, sets TLS, with
 //     PROMETHEUS_PROXY_AUTHORITY as its ServerName, or "prometheus-proxy" without one.
 //
 // These are the variables, with the meanings, that the JVM agent's fromEnvironment() reads. One that isn't set, or is
@@ -122,7 +122,8 @@ func listed(list string) []string {
 
 func certPool(cert string) (*x509.CertPool, bool) {
 	pool := x509.NewCertPool()
-	if pool.AppendCertsFromPEM([]byte(cert)) {
+	// PEM on one line has \n for its line breaks
+	if pool.AppendCertsFromPEM([]byte(strings.ReplaceAll(cert, `\n`, "\n"))) {
 		return pool, true
 	}
 	// base64 wraps its lines, which the decoder takes only as line breaks, not as spaces
