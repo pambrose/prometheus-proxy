@@ -11,16 +11,20 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** What a Go farm holds with its agents stopped: its goroutines, and its heap after a GC. */
+/**
+ * What a Go or Rust farm holds, which its agents, once stopped, should leave nothing in: its [tasks], a Go farm's
+ * goroutines, or a Rust farm's tokio tasks and the paths' sources its agents still have, and its heap, a Go farm's
+ * after a GC.
+ */
 data class FarmFootprint(
-  val goroutines: Int,
+  val tasks: Int,
   val heapBytes: Long,
 )
 
 /**
- * The test JVM's side of an agent farm ([AgentFarm], or the Go agent's, `go/internal/loadfarm`): the process, the
- * commands it's sent on its stdin, and the replies it answers with on its stdout. Anything else the farm prints there,
- * and its stderr, where it logs, goes to [log]. One command at a time: each waits for its reply.
+ * The test JVM's side of an agent farm ([AgentFarm], or an [AgentKind.program]): the process, the commands it's sent on
+ * its stdin, and the replies it answers with on its stdout. Anything else the farm prints there, and its stderr, where
+ * it logs, goes to [log]. One command at a time: each waits for its reply.
  */
 class FarmProcess internal constructor(
   private val index: Int,
@@ -49,14 +53,14 @@ class FarmProcess internal constructor(
   fun cpu(): Duration? = runCatching { send(FarmCommand.Cpu, CPU_TIMEOUT).toLong().nanoseconds }.getOrNull()
 
   /**
-   * What the farm's process holds, which only a Go farm says. It throws where [cpu] returns null: a report can do
+   * What the farm's process holds, which a JVM farm doesn't say. It throws where [cpu] returns null: a report can do
    * without a CPU time, but a gate that skipped a farm it couldn't read would pass a leak.
    */
   fun held(): FarmFootprint {
     val reply = send(FarmCommand.Held, HELD_TIMEOUT)
     val held = checkNotNull(HELD_REPLY.matchEntire(reply)) { "farm $index didn't say what it holds: \"$reply\"" }
-    val (goroutines, heapBytes) = held.destructured
-    return FarmFootprint(goroutines.toInt(), heapBytes.toLong())
+    val (tasks, heapBytes) = held.destructured
+    return FarmFootprint(tasks.toInt(), heapBytes.toLong())
   }
 
   /** Sends [command] and returns what the farm's `ok` reply carries, if anything; throws on an `err` reply or none. */
@@ -98,17 +102,14 @@ class FarmProcess internal constructor(
     private val QUIT_TIMEOUT = 60.seconds
     private val CPU_TIMEOUT = 10.seconds
 
-    // The farm waits for its goroutines to settle, then collects its heap, before it answers.
+    // The farm waits for its tasks to settle, and a Go one collects its heap, before it answers.
     private val HELD_TIMEOUT = 30.seconds
     private val HELD_REPLY = Regex("""(\d+) (\d+)""")
 
-    /** The Go farm, which `make load-tests LOAD_AGENT=go` builds first. */
-    val GO_FARM = File("build/go/loadfarm")
-
     /**
-     * What runs farm [index] of [profile]'s agent, its agents connecting to [proxyEndpoint]: a JVM, its target server
-     * on a port of its own, which records itself in `farm-<index>.jfr` when [LoadProfile.recordJfr] is set, or
-     * [goFarm], which has none of those.
+     * What runs farm [index] of [profile]'s agent, its agents connecting to [proxyEndpoint]: [program], given nothing
+     * else, or, for the JVM agent, which has none, a JVM, its target server on a port of its own, which records itself
+     * in `farm-<index>.jfr` when [LoadProfile.recordJfr] is set.
      */
     fun command(
       index: Int,
@@ -116,19 +117,17 @@ class FarmProcess internal constructor(
       proxyEndpoint: String,
       reportDir: File,
       logback: File,
-      goFarm: File = GO_FARM,
+      program: File? = profile.agent.program,
     ): List<String> =
-      when (profile.agent) {
-        AgentKind.JVM -> {
-          val recording = File(reportDir, "farm-$index.jfr").takeIf { profile.recordJfr }
-          ChildJvm.command(profile.farmHeap, logback, recording) +
-            listOf("-cp", ChildJvm.classpath, MAIN, "${LOAD_TARGET_BASE_PORT + index}", proxyEndpoint)
+      if (program == null) {
+        val recording = File(reportDir, "farm-$index.jfr").takeIf { profile.recordJfr }
+        ChildJvm.command(profile.farmHeap, logback, recording) +
+          listOf("-cp", ChildJvm.classpath, MAIN, "${LOAD_TARGET_BASE_PORT + index}", proxyEndpoint)
+      } else {
+        require(program.exists()) {
+          "${program.path} is missing; `make load-tests LOAD_AGENT=${profile.agent.word}` builds it first"
         }
-
-        AgentKind.GO -> {
-          require(goFarm.exists()) { "${goFarm.path} is missing; `make load-tests LOAD_AGENT=go` builds it first" }
-          listOf(goFarm.path, proxyEndpoint)
-        }
+        listOf(program.path, proxyEndpoint)
       }
 
     /** Starts the farm [command] gives, its log `farm-<index>.log` in [reportDir], and returns once it's ready. */

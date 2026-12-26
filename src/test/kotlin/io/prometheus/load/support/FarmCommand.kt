@@ -3,11 +3,11 @@
 package io.prometheus.load.support
 
 /**
- * The commands the test JVM sends an agent farm ([AgentFarm], or the Go agent's, `go/internal/loadfarm`) on its stdin,
- * one a line: a [verb], then its [args]. The farm answers each on its stdout with a line that starts with
- * [REPLY_PREFIX], then `ok <verb>`, with what [Cpu] and [Held] ask for, or `err <verb>` and why, so the reply can't be
- * mistaken for anything else a library prints there. The files in the Go farm's `testdata`, which FarmCommandTest and
- * its own tests read, keep the two sides alike.
+ * The commands the test JVM sends an agent farm ([AgentFarm], or an [AgentKind.program]) on its stdin, one a line: a
+ * [verb], then its [args]. The farm answers each on its stdout with a line that starts with [REPLY_PREFIX], then `ok
+ * <verb>`, with what [Cpu] and [Held] ask for, or `err <verb>` and why, so the reply can't be mistaken for anything
+ * else a library prints there. The files in the Go farm's `testdata`, which FarmCommandTest and the Go and Rust farms'
+ * own tests read, keep every side alike.
  */
 sealed class FarmCommand(
   val verb: String,
@@ -44,7 +44,7 @@ sealed class FarmCommand(
   /** Asks for the CPU time the farm's process has used, in nanoseconds, which its reply carries. */
   data object Cpu : FarmCommand(CPU)
 
-  /** Asks for what a Go farm holds: its goroutines, then the bytes its heap holds after a GC. A JVM farm refuses it. */
+  /** Asks what a Go or Rust farm holds: its tasks, then its heap's bytes ([FarmFootprint]). A JVM farm refuses it. */
   data object Held : FarmCommand(HELD)
 
   /** Stops every agent. */

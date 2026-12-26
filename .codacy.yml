@@ -18,3 +18,4 @@ engines:
       - "src/test/**"
       - "**/*_test.go"
       - "rust/src/tests/**"
+      - "rust/internal/loadfarm/src/tests.rs"

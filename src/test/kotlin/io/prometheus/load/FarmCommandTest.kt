@@ -19,12 +19,13 @@ class FarmCommandTest : StringSpec() {
       }
     }
 
-    // The Go farm (go/internal/loadfarm) takes these commands too, and its own tests read the same files.
-    "the commands should be those the Go farm's tests parse" {
+    // The Go and Rust farms (go/internal/loadfarm, rust/internal/loadfarm) take these commands too, and their own tests
+    // read the same files.
+    "the commands should be those the Go and Rust farms' tests parse" {
       COMMANDS.map { it.render() } shouldBe File("$GO_FARM_TESTDATA/commands.txt").readLines()
     }
 
-    "the replies should be those the Go farm writes" {
+    "the replies should be those the Go and Rust farms write" {
       listOf(
         FarmCommand.ok(FarmCommand.READY),
         FarmCommand.ok("start"),
@@ -71,7 +72,7 @@ class FarmCommandTest : StringSpec() {
   private companion object {
     const val GO_FARM_TESTDATA = "go/internal/loadfarm/testdata"
 
-    // One of each command, as the Go farm is sent them.
+    // One of each command, as the Go and Rust farms are sent them.
     val COMMANDS: List<FarmCommand> =
       [
         FarmCommand.Start(10, 5, 20, 100, 4, TargetMode.SOURCE),

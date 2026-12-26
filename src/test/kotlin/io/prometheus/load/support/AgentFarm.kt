@@ -165,7 +165,7 @@ internal class Farm(
       }
 
       FarmCommand.Held -> {
-        throw UnsupportedOperationException("only a Go farm says what it holds")
+        throw UnsupportedOperationException("a JVM farm doesn't say what it holds")
       }
 
       FarmCommand.StopAll, FarmCommand.Quit -> {

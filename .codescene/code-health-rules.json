@@ -36,7 +36,7 @@
       ]
     },
     {
-      "matching_content_path": "{website/prometheus-proxy/docs/vendor/**/*,**/*_test.go,go/**/*.pb.go,rust/src/tests/**/*,rust/src/pb/proxy_service.rs}",
+      "matching_content_path": "{website/prometheus-proxy/docs/vendor/**/*,**/*_test.go,go/**/*.pb.go,rust/src/tests/**/*,rust/internal/loadfarm/src/tests.rs,rust/src/pb/proxy_service.rs}",
       "rules": [
         {
           "name": "Complex Method",

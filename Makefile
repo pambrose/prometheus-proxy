@@ -16,7 +16,7 @@
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
         upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
         _tla-tools _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
-        release-sums _check-load-vars _load-farm
+        release-sums _check-load-vars _go-load-farm _rust-load-farm
 
 # No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
 # own rule turned demo.sh into a copy named demo for `make demo`.
@@ -360,13 +360,17 @@ _check-load-vars:
 		exit 1; \
 	fi
 
-# The program the load harness runs Go agents in, which a run with LOAD_AGENT=go builds first.
-_load-farm: _go
+# The programs the load harness runs Go and Rust agents in, which a run with LOAD_AGENT=go or LOAD_AGENT=rust builds
+# first: Rust's optimized, as Go's always is, so the CPU a run measures is that of an agent as programs ship it.
+_go-load-farm: _go
 	cd $(GO_DIR) && go build -o ../build/go/loadfarm ./internal/loadfarm
+
+_rust-load-farm: _rust
+	cd $(RUST_DIR) && cargo build -q --locked --release -p loadfarm --target-dir target
 
 # The load harness (io.prometheus.load), tagged Load so no other run includes it, then the summary of the report this
 # run wrote: one newer than the marker it touches first, so a run that failed before writing one shows no old one.
-load-tests: _check-load-vars $(if $(filter go,$(LOAD_AGENT)),_load-farm)  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large, LOAD_AGENT=jvm|go)
+load-tests: _check-load-vars $(patsubst %,_%-load-farm,$(filter go rust,$(LOAD_AGENT)))  ## Run the load harness that proves the proxy and agents scale (LOAD_PROFILE=smoke|small|medium|large, LOAD_AGENT=jvm|go|rust)
 	@$(SCALING_BANNER) load-tests "$(if $(LOAD_SETTINGS),$(LOAD_SETTINGS),the small profile)"
 	@mkdir -p $(LOAD_REPORTS) && touch $(LOAD_REPORTS)/.started; \
 	$(foreach v,$(LOAD_VARS),$(if $($(v)),$(v)="$($(v))" )) \
@@ -478,7 +482,7 @@ cd $(RUST_DIR) && cargo test -q --locked $(1)
 cd $(RUST_DIR) && RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps $(1)
 endef
 
-rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, and its generated messages (needs Rust)
+rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, its load farm, and its generated messages (needs Rust)
 	@grep -q "^channel = \"$$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $(RUST_DIR)/Cargo.toml)[.\"]" $(RUST_DIR)/rust-toolchain.toml \
 		|| { echo "Error: rust-version in $(RUST_DIR)/Cargo.toml isn't the Rust of $(RUST_DIR)/rust-toolchain.toml" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo fmt --all --check
@@ -486,6 +490,7 @@ rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without
 	cd $(RUST_DIR) && cargo clippy -q --locked --all-targets -- -D warnings
 	$(call check_rust_crate,)
 	$(call check_rust_crate,--all-features)
+	cd $(RUST_DIR) && cargo test -q --locked -p loadfarm
 	$(call generate_rust_messages,$(CURDIR)/build/rust/pb)
 	@diff $(RUST_DIR)/src/pb/proxy_service.rs build/rust/pb/proxy_service.rs >/dev/null \
 		|| { echo "Error: the Rust agent's messages aren't those of the proxy's proto; run make rust-proto" >&2; exit 1; }

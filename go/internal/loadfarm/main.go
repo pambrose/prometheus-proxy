@@ -3,7 +3,8 @@
 // Command loadfarm is the program the load harness runs the Go agent in (make load-tests LOAD_AGENT=go): many agents in
 // one process, all connecting to the proxy its argument names, which it starts and stops as the commands on its stdin
 // say. It takes the place of the JVM's farm, AgentFarm.kt, and speaks its protocol, FarmCommand.kt's. The files in
-// testdata, which both sides' tests read, hold the two to the same commands, replies, and scrape bodies.
+// testdata, which the harness's tests and the Rust farm's (rust/internal/loadfarm) read too, hold every side to the
+// same commands, replies, and scrape bodies.
 package main
 
 import (

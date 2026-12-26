@@ -1,5 +1,5 @@
 [workspace]
-members = ["internal/conformance", "internal/protogen"]
+members = ["internal/conformance", "internal/loadfarm", "internal/protogen"]
 default-members = ["."]
 
 [workspace.package]

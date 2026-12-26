@@ -67,7 +67,8 @@ class LoadReport(
   fun markdown(): String =
     buildString {
       val failed = scenarios.count { !it.passed }
-      appendLine("# Load Report: ${profile.name} Profile${if (profile.agent == AgentKind.GO) ", Go Agent" else ""}")
+      val agent = if (profile.agent == AgentKind.JVM) "" else ", ${profile.agent.label} Agent"
+      appendLine("# Load Report: ${profile.name} Profile$agent")
       appendLine()
       val notRun = planned - scenarios.map { it.name }.toSet()
       appendLine(
@@ -203,14 +204,14 @@ class LoadReport(
     const val RESULTS_FILE = "results.json"
     private const val BYTES_PER_GIB = 1024.0 * 1024 * 1024
 
-    /** `build/reports/load/<profile>-<time>`, under [root], or `<profile>-go-<time>` for a Go agent's run. */
+    /** `build/reports/load/<profile>-<time>`, under [root], or `<profile>-go-<time>` for a Go agent's run, say. */
     fun newDir(
       root: File,
       profile: LoadProfile,
       now: Instant = Instant.now(),
     ): File {
-      val go = if (profile.agent == AgentKind.GO) "-go" else ""
-      return File(root, "${profile.name}$go-${DIR_TIME.withZone(ZoneId.systemDefault()).format(now)}")
+      val agent = if (profile.agent == AgentKind.JVM) "" else "-${profile.agent.word}"
+      return File(root, "${profile.name}$agent-${DIR_TIME.withZone(ZoneId.systemDefault()).format(now)}")
     }
 
     fun num(value: Double): String =
@@ -225,13 +226,13 @@ class LoadReport(
     private fun cell(text: String) = text.replace("|", "\\|").replace("\n", " ")
 
     /**
-     * What the run ran on, which its numbers only make sense beside. [commit] and [goVersion] each run a program to
-     * find out, so a spec gives its own.
+     * What the run ran on, which its numbers only make sense beside. [commit] and [compiler] each run a program to find
+     * out, so a spec gives its own.
      */
     fun environment(
       profile: LoadProfile,
       commit: () -> String = ::checkoutCommit,
-      goVersion: () -> String = ::goFarmVersion,
+      compiler: () -> String = { farmCompiler(profile.agent) },
     ): List<Pair<String, String>> {
       val runtime = Runtime.getRuntime()
       val memory =
@@ -239,12 +240,12 @@ class LoadReport(
           ?.totalMemorySize
           ?.let { "%.0f GiB".format(it / BYTES_PER_GIB) }
           ?: "unknown"
-      val go = profile.agent == AgentKind.GO
-      val farmHeap = if (go) "at Go's defaults" else profile.farmHeap
-      val recordings = if (go) "proxy.jfr and driver.jfr" else "proxy.jfr, farm-N.jfr, and driver.jfr"
+      val jvm = profile.agent == AgentKind.JVM
+      val farmHeap = if (jvm) profile.farmHeap else "with no limit"
+      val recordings = if (jvm) "proxy.jfr, farm-N.jfr, and driver.jfr" else "proxy.jfr and driver.jfr"
       return listOfNotNull(
         "Profile" to "${profile.name}: each path every ${profile.interval}, steps of ${profile.stepDuration}",
-        "Agents" to profile.agent.description + (if (go) ", built with ${goVersion()}" else ""),
+        "Agents" to "the ${profile.agent.label} agent" + (if (jvm) "" else ", built with ${compiler()}"),
         "Targets" to "the fleet's and dense agents' paths are ${profile.fleetTargets.description} (LOAD_TARGETS)",
         "Commit" to commit(),
         "Machine" to
@@ -259,10 +260,16 @@ class LoadReport(
       )
     }
 
-    // The Go that built the farm, as `go version` reads it from the program: "build/go/loadfarm: go1.27.5".
-    private fun goFarmVersion(): String =
-      runCatching { ChildJvm.output("go", "version", FarmProcess.GO_FARM.path).substringAfterLast(": ") }
-        .getOrDefault("an unknown version")
+    // What built [agent]'s farm: "go1.27.5", as `go version` reads it from the program ("build/go/loadfarm: go1.27.5"),
+    // or "rustc 1.88.0 (6b00bc388 2025-06-23)", the Rust that rust/rust-toolchain.toml names, which a program doesn't
+    // say.
+    private fun farmCompiler(agent: AgentKind): String =
+      runCatching {
+        if (agent == AgentKind.GO)
+          ChildJvm.output("go", "version", "${agent.program}").substringAfterLast(": ")
+        else
+          ChildJvm.output("sh", "-c", "cd rust && rustc --version")
+      }.getOrDefault("an unknown version")
 
     // The checkout's commit, marked when it has changes of its own.
     private fun checkoutCommit(): String =
