@@ -116,7 +116,7 @@ sleep 10
 # dashboard's Paths view beside Grafana's Bakery dashboard, over the last five minutes, the three before the rush
 # included: a fresh demo has little more than that, so a longer window would leave its graphs' left half empty. A run
 # soon after another shows that one's rush too, so the site's shot is from a demo just started.
-shoot_screens screens "proxy/paths+grafana/d/bakery?orgId=1&kiosk&from=now-5m&to=now&theme={theme}"
+shoot_screens screens "proxy/paths+$(grafana_pane bakery 5m)"
 
 step "Clearing the backlog with the three ovens, then back to one"
 clear_backlog

@@ -102,7 +102,9 @@ Each demo's `make screenshots`, which `make help` leaves out, retakes its websit
 `bin/screenshots.sh`; those scripts source the repository's `bin/screenshots-lib.sh`, which holds what they share
 (finding Chrome, the captures, their window sizes, and the time each may take, the waits, the time limit on every
 `curl`, `run_demo`, which runs a `demo.sh` command quietly and prints what it said if it fails, the agent-row reads,
-`shoot_relayed`, which holds an agent's page as the proxy shows it open while a shot of its tab is taken, the WebP), so
+`shoot_relayed`, which holds an agent's page as the proxy shows it open while a shot of its tab is taken,
+`grafana_pane`, which makes every link to a Grafana dashboard, with a refresh too long to run in Chrome's virtual time,
+since that runs ahead of the clock and a refresh in it draws graphs past Prometheus's last scrape, the WebP), so
 change a shared step there, not in one demo's script. They take their shots in `build/screenshots/`, not `$TMPDIR`,
 whose `/tmp` a snap's Chromium doesn't share, and each demo's `make screenshots` runs the library's `check_tools`
 before `up-local`, so a missing tool fails before the build (`ScreenshotsLibTest`). The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves

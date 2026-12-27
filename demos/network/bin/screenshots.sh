@@ -43,10 +43,6 @@ DETAIL_ROWS=13
 # connection stays listed, with none, until what it had queued drains through the link.
 SKIP_PATHLESS_ROWS=1
 
-# The screens page's link to the demo's Grafana dashboard in kiosk mode, over a window each scene gives. A {theme}
-# becomes the theme's name: Grafana doesn't follow the browser's scheme.
-GRAFANA_DASHBOARD="grafana/d/prometheus-proxy-network-demo?orgId=1&kiosk&to=now&theme={theme}&from=now-"
-
 # Undoes every scenario, whatever state a failure left the demo in: heal brings back every link and proxy and removes
 # every toxic, and unfilter restarts agent-branch on its usual config.
 restore() {
@@ -83,14 +79,11 @@ back_to_normal() {
   wait_until "both agents on the primary and every job up" normal
 }
 
-# Whether agent-branch's recent scrapes on the primary show at least three filtered inventory payloads, under 300,000
-# characters, that succeeded.
+# Whether the inventory's last three scrapes, 15 seconds of them, all came back filtered: about 4,000 samples each,
+# where an unfiltered one has about 8,000, and one that failed none.
 filtered_inventory() {
-  local id row='/inventory_metrics</span><span class="pill ok">200</span>.{0,80}· [0-9]+ chars'
-  id="$(agent_id agent-branch)"
-  [[ -n "$id" ]] || return 1
-  [[ "$(curl -fsS "$DASHBOARD_URL/agents/$id" | grep -Eo "$row" | grep -Eo '[0-9]+ chars' | awk '$1 < 300000' |
-    wc -l | tr -d ' ')" -ge 3 ]]
+  prometheus_has 'min_over_time(scrape_samples_scraped{job="inventory"}[15s]) > 0' &&
+    prometheus_has 'max_over_time(scrape_samples_scraped{job="inventory"}[15s]) < 6000'
 }
 
 # Whether an agent's detail page, by URL, shows its last DETAIL_ROWS scrapes all failed, Prometheus having given up on
@@ -135,7 +128,7 @@ has_new_connect_traces() {
 
 # The screens page on Grafana's dashboard, in each theme, over the last this many seconds. The window is short, so a
 # scene's graphs show it and the minute or so of normal before it, not the scenes before that.
-shoot_grafana() { shoot_screens "$1" "${GRAFANA_DASHBOARD}${2}s"; }
+shoot_grafana() { shoot_screens "$1" "$(grafana_pane prometheus-proxy-network-demo "${2}s")"; }
 
 # The screens page on a dashboard's view, in each theme: shoot_dashboard <name> <link>. The page is the standby's, so
 # the primary's dashboard is its primary screen, and its own, proxy, is the standby's. Its panes are dashboards, so it

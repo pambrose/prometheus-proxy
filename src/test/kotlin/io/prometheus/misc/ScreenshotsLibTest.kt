@@ -7,6 +7,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -14,6 +15,8 @@ import io.kotest.matchers.string.shouldStartWith
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // Each demo's bin/screenshots.sh sources bin/screenshots-lib.sh, the code the screenshot scripts share. This runs it in
 // bash, in a copy of the repository's layout with a stub demo, and with stubs on the PATH for the programs it calls,
@@ -125,23 +128,34 @@ class ScreenshotsLibTest : StringSpec() {
       }
     }
 
-    // Virtual time runs ahead of the clock, so a graph that ended at the page's now fell off after the last scrape.
-    "a link's {end} should be as long ago as the virtual time the page gets, or now in real time" {
+    // Grafana's refresh every 5 seconds ran twice in the virtual time a shot gives it, which takes about a second, so
+    // the last one's graphs ended 10 seconds past Prometheus's last scrape, and their rates fell at the right edge.
+    "a Grafana pane should be drawn once, with no refresh in the virtual time a shot gives it" {
       val script =
         $$"""
         SCREENS_URL=http://localhost/screens; THEMES=(dark); capture() { echo "$1 $4"; }
-        shoot_screens a "grafana?to={end}&theme={theme}"
-        shoot_screens b "grafana?to={end}" 20000
-        shoot_screens c "grafana?to={end}" --timeout=9000
+        shoot_screens a "proxy/paths+$(grafana_pane bakery 5m)"
         """.trimIndent()
       bash(script).apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.trim().lines() shouldBe
-          [
-            "http://localhost/screens#grafana?to=now-15s&theme=dark 15000",
-            "http://localhost/screens#grafana?to=now-20s 20000",
-            "http://localhost/screens#grafana?to=now --timeout=9000",
-          ]
+        val (url, timing) = output.trim().split(" ")
+        url shouldBe
+          "http://localhost/screens#proxy/paths+grafana/d/bakery?orgId=1&kiosk&from=now-5m&to=now&refresh=30s&theme=dark"
+        val refresh = requireNotNull(Regex("""refresh=(\d+)s""").find(url)).groupValues[1].toInt().seconds
+        val virtualTime = timing.toInt().milliseconds
+        refresh shouldBeGreaterThan virtualTime
+        // At 15 seconds, one shot in four had a graph Chrome hadn't painted yet, which no later draw made up for.
+        virtualTime shouldBeGreaterThan 25.seconds
+      }
+    }
+
+    "each demo's script should take its links to Grafana from grafana_pane" {
+      val scripts = File(DEMOS_DIR).listFiles().orEmpty().map { File(it, "bin/screenshots.sh") }.filter { it.isFile }
+      scripts.shouldNotBeEmpty()
+      scripts.forEach { script ->
+        withClue(script.path) {
+          script.readLines().filter { "grafana/d/" in it && !it.trimStart().startsWith("#") }.shouldBeEmpty()
+        }
       }
     }
 

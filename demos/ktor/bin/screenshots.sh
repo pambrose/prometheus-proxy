@@ -78,13 +78,12 @@ step "A rush in the screens page, and a broken espresso machine in Grafana"
 wait_until "the queue to pass 30" queue_at_least 30
 # The screens page as part 3 of the tour opens it, mid-rush, with the queue growing: the coffee shop's status page
 # beside Grafana, the shop's without its refresh, as above.
-shoot_screens screens \
-  "coffee-shop/?refresh=false+grafana/d/coffee-shop?orgId=1&kiosk&from=now-10m&to=now&theme={theme}"
+shoot_screens screens "coffee-shop/?refresh=false+$(grafana_pane coffee-shop 10m)"
 # The machine breaks only once the rush has filled the queue: with it broken, every espresso drink fails at the
 # counter, and the few orders left to queue are fewer than three baristas brew.
 "$DEMO" break-machine >/dev/null
 wait_until "CoffeeShopErrors to fire" firing CoffeeShopErrors
-shoot_screens grafana "grafana/d/coffee-shop?orgId=1&kiosk&from=now-10m&to=now&theme={theme}"
+shoot_screens grafana "$(grafana_pane coffee-shop 10m)"
 "$DEMO" fix-machine >/dev/null
 "$DEMO" calm >/dev/null
 
