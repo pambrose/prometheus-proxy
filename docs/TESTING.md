@@ -2015,14 +2015,15 @@ These support helpers also live here (not test classes themselves):
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
   `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `print_sockets` lists what a
   service listens on and the connections it has open, but for Docker's DNS server's; `wait_until` stops at its time;
-  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks; and
-  `check_docker` gives `docker info`'s reason
+  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks;
+  `bring_up` notes the images and the Grafana a demo's start replaces before it runs, and ends the script when it fails;
+  and `check_docker` gives `docker info`'s reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
-  reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. Each demo's
-  `NEEDS_RELEASE_AFTER` is a release no later than the docs'
+  reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. A Docker demo that
+  builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs'
 - **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
   sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
@@ -2053,6 +2054,11 @@ These support helpers also live here (not test classes themselves):
   the run, named with its log, without stopping the rest; a demo with no `bin/screenshots.sh` stops the run before any
   starts; the `Makefile`'s `DEMOS` lists every demo, each with its script; and the target's recipe hands the script
   `DEMOS` and never names `$(MAKE)`, which would have `make -n screenshots` run it
+- **DemoStartTest** — what each compose demo's `make up` does once it has chosen (its `demo.sh`'s `start_demo`, run in a
+  copy of it and of `bin/demo-lib.sh`, with `docker` and the build tools stubs that record each call), from a release and
+  from the checkout: it notes its images and its Grafana before it changes any, then has Prometheus read its config
+  again, restarts a Grafana that was already running, though not one it has just created, and removes the old images; and
+  no compose demo's script has steps of its own for that, or for the choice of a release
 - **DemoTourTablesTest** — each demo's README and its page on the docs site have a What This Demo Shows table that names
   the demo's tour parts, its `TOUR_PARTS` in `demo.sh`, in order; a README's rows link to their parts' sections of its
   Guided Tour, each headed with its part's name; a page's rows, where they link, link only to sections below the table;

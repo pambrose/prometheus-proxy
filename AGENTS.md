@@ -86,10 +86,13 @@ lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-lo
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
 to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make up`'s
-choice of a release or the checkout, the pull of a release's images, the waits, the reads of the proxy's service
-discovery and of Prometheus, `make open`, `make down`, and the tour's parts and steps), so change a shared step there,
-not in one demo's script; a demo that needs another version of one defines its own after sourcing it, as the Kubernetes
-demo does `check_tools`.
+choice of a release or the checkout, the pull of a release's images, the steps around a demo's start, the waits, the
+reads of the proxy's service discovery and of Prometheus, `make open`, `make down`, and the tour's parts and steps), so
+change a shared step there, not in one demo's script; a demo that needs another version of one defines its own after
+sourcing it, as the Kubernetes demo does `check_tools`. A compose demo's `start_demo` has `bring_up` run the function
+that starts its services, since `bring_up` notes which images and which Grafana the demo had before anything replaces
+them; noted after, the old images would pile up and Grafana would keep its old dashboards, with no error
+(`DemoStartTest`).
 Each service in a demo's `docker/compose.yml` has `env_file: ../../no-http-proxy.env` beside its `image`, which keeps the
 HTTP proxy that Docker's own config may give every container out of it, health check included (`DemoHttpProxyTest`).
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the

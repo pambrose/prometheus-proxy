@@ -29,6 +29,8 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
 # dashboards' framing, the dashboard's trusted proxies, and relayed agent dashboards, which 4.8.0 brings.
 NEEDS_RELEASE_AFTER=4.7.0
+# What it builds from this checkout until then
+BUILDS="the proxy and agent"
 
 # nginx's config variants (nginx/): the agents' entrance, agents-<variant>.conf, and the dashboard's,
 # dashboard-<variant>.conf, each copied into conf.d as agents.conf or dashboard.conf.
@@ -388,53 +390,16 @@ nginx_log() {
       }'
 }
 
-# The proxy and agent of the release the docs give, unless it predates what the demo shows or isn't on Docker Hub yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it runs the proxy and agent built from this" \
-      "checkout, which takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't on Docker Hub yet, so the demo runs the proxy and agent" \
-      "built from this checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
-# Starts the demo, or brings a running one up to date, with a release's proxy and agent (start_demo <version>) or
-# with ones built from this checkout (start_demo).
-start_demo() {
-  local old_ids id proxy_before nginx_before nginx_stale=0
-  save_ports
-  # The images the demo ran, to remove below once nothing tags them: a build makes new ones, and a release's tags
-  # replace a build's. One another demo still runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
+# Starts the demo's services, nginx on its stock configs, for bring_up: start_services [version], as start_demo is given
+# it.
+start_services() {
+  local proxy_before nginx_before nginx_stale=0
   # The proxy's and nginx's containers, as each last started, to tell below whether up recreated the proxy.
   proxy_before="$(started proxy)"
   nginx_before="$(started nginx)"
-
   # The default keepalive interval, whatever a scenario last set, so compose recreates a proxy that runs another.
   unset NGINX_DEMO_KEEPALIVE_SECS
-  if [[ $# -gt 0 ]]; then
-    bold "Starting the demo with the proxy and agent of release $1, from Docker Hub"
-    pull_images "$1"
-    "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
-  else
-    check_jdk
-    bold "Building the proxy and agent from this checkout"
-    "$MAKE" --no-print-directory -C "$REPO_DIR" jars
-    "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
-  fi
+  start_proxy_and_agent "$@"
   # nginx looks up the proxy's address only as it starts, and up recreates the proxy for a new image, or to put back
   # the default keepalive, without restarting nginx: compose restarts a service whose dependency it recreated only from
   # 2.35, and only for a depends_on with restart: true, where the demo runs on any Compose v2. A recreated proxy can get
@@ -443,19 +408,14 @@ start_demo() {
   if [[ "$(started proxy)" != "$proxy_before" && "$(started nginx)" == "$nginx_before" ]]; then
     nginx_stale=1
   fi
-  # Compose recreates a container when its config changes, not when a file it mounts does, and Prometheus doesn't
-  # notice a changed file on its own: reload its config (SIGHUP), so a demo started from an older checkout runs this
-  # one's.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
-
   # A demo that was already running keeps nginx's configs: start this one from the stock ones.
   reset_demo "$nginx_stale"
+}
+
+# Starts the demo, or brings a running one up to date, with a release's proxy and agent (start_demo <version>) or
+# with ones built from this checkout (start_demo).
+start_demo() {
+  bring_up start_services "$@"
 
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
   wait_for "$NGINX_DASHBOARD_URL" "The proxy dashboard, through nginx,"

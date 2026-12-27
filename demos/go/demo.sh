@@ -100,14 +100,8 @@ trucks_connected() { has_paths 6; }
 # Whether Prometheus has scraped every truck's paths, which it finds a few seconds after the trucks connect.
 trucks_scraped() { [[ "$(prom_number 'count(up{job=~"truck|fridge"})')" == 6 ]]; }
 
-# Starts the demo, or brings a running one up to date, with a release's proxy (start_demo <version>) or with one built
-# from this checkout (start_demo). It starts with Squid up and every sensor working, whatever a scenario left.
-start_demo() {
-  local old_images grafana_before
-  save_ports
-  old_images="$(image_ids)"
-  grafana_before="$(container grafana)"
-
+# Builds the truck and starts the demo's services, for bring_up: start_services [version], as start_demo is given it.
+start_services() {
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the truck built from this checkout"
     pull_images "$1"
@@ -121,8 +115,12 @@ start_demo() {
     "${COMPOSE[@]}" build proxy taco-truck
   fi
   "${COMPOSE[@]}" up --detach --no-build --wait --wait-timeout 180
-  reload_configs "$grafana_before"
-  remove_untagged "$old_images"
+}
+
+# Starts the demo, or brings a running one up to date, with a release's proxy (start_demo <version>) or with one built
+# from this checkout (start_demo). It starts with Squid up and every sensor working, whatever a scenario left.
+start_demo() {
+  bring_up start_services "$@"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"

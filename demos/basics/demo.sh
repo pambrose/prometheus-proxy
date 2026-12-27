@@ -28,6 +28,8 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # release has yet, set this to the latest release on Docker Hub. 4.9.0 lacks the proxy's estimate of what each
 # identity's paths hold, which Grafana's 'Path memory at the proxy, by identity' shows, and which comes after it.
 NEEDS_RELEASE_AFTER=4.9.0
+# What it builds from this checkout until then
+BUILDS="the proxy and agent"
 # The dashboard password the login scenario gives the proxy. A demo's, in a public file, as Grafana's admin password
 # is: never use it anywhere else.
 LOGIN_PASSWORD="admin"
@@ -189,59 +191,10 @@ start_rogue_quietly() {
   done
 }
 
-# The proxy and agent of the release the docs give, unless it predates what the demo shows or isn't on Docker Hub yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it runs the proxy and agent built from this" \
-      "checkout, which takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't on Docker Hub yet, so the demo runs the proxy and agent" \
-      "built from this checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Starts the demo, or brings a running one up to date, with a release's proxy and agent (start_demo <version>) or
 # with ones built from this checkout (start_demo).
 start_demo() {
-  local old_ids id
-  save_ports
-  # The images the demo ran, to remove below once nothing tags them: a build from changed code makes new ones, and a
-  # release's tags replace a build's. One another demo still runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-
-  if [[ $# -gt 0 ]]; then
-    bold "Starting the demo with the proxy and agent of release $1, from Docker Hub"
-    pull_images "$1"
-    "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
-  else
-    check_jdk
-    bold "Building the proxy and agent from this checkout"
-    "$MAKE" --no-print-directory -C "$REPO_DIR" jars
-    "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
-  fi
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config and rules (SIGHUP), and restart
-  # Grafana for its dashboards, so a demo started from an older checkout runs this one's.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  bring_up start_proxy_and_agent "$@"
 
   wait_for "$DASHBOARD_URL" "The proxy dashboard" login
   wait_for "$SCREENS_URL" "The proxy's screens page" login
@@ -254,7 +207,7 @@ start_demo() {
 }
 
 cmd_status() {
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" ps
+  compose_all ps
   if [[ -n "$("${COMPOSE[@]}" ps --status running --quiet demo-app 2>/dev/null)" ]]; then
     echo
     bold "Simulated services"
@@ -487,7 +440,7 @@ main() {
   status) cmd_status ;;
   open) cmd_open ;;
   # With the on-demand services' profiles, as status and down have, so their logs come too.
-  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
+  logs) compose_all logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   outage)
     local service="${1:-payments}"

@@ -137,15 +137,8 @@ sales() {
 # older copy: the repository's test CA, its PEM as base64 on one line.
 save_ca() { save_env "PROXY_CA_PEM=$(base64 <"$REPO_DIR/testing/certs/ca.pem" | tr -d '\n')"; }
 
-# Starts the demo, or brings a running one up to date, with a release's proxies (start_demo <version>) or with ones
-# built from this checkout (start_demo). It ends with every machine on the primary, whatever a scenario left.
-start_demo() {
-  local old_images grafana_before
-  save_ports
-  save_ca
-  old_images="$(image_ids)"
-  grafana_before="$(container grafana)"
-
+# Builds the machine and starts the demo's services, for bring_up: start_services [version], as start_demo is given it.
+start_services() {
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the machine built from this checkout"
     pull_images "$1"
@@ -163,8 +156,13 @@ start_demo() {
   wait_for "$PROXY_URL/discovery" "The primary proxy"
   wait_for "$STANDBY_URL/discovery" "The standby proxy"
   "${COMPOSE[@]}" up --detach --no-build --wait --wait-timeout 180 "${MACHINES[@]}"
-  reload_configs "$grafana_before"
-  remove_untagged "$old_images"
+}
+
+# Starts the demo, or brings a running one up to date, with a release's proxies (start_demo <version>) or with ones
+# built from this checkout (start_demo). It ends with every machine on the primary, whatever a scenario left.
+start_demo() {
+  save_ca
+  bring_up start_services "$@"
 
   wait_for "$DASHBOARD_URL" "The primary proxy's dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"

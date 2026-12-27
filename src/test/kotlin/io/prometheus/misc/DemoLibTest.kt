@@ -204,6 +204,30 @@ class DemoLibTest : StringSpec() {
         }
     }
 
+    "bring_up should run a demo's start between noting what it replaces and dealing with that" {
+      val script =
+        $$"""
+        start() { echo "start $*" >"$DEMO_DIR/changes"; }
+        $$BRING_UP
+        bring_up start 1.2.3
+        cat "$DEMO_DIR/changes"
+        """.trimIndent()
+      bash(script, mapOf("docker" to REPLACED_BY_START), COMPOSE_YML).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe
+          ["start 1.2.3", "kill --signal SIGHUP prometheus", "restart grafana", "image rm old1"]
+      }
+    }
+
+    "bring_up should end the script when a demo's start fails, before it touches what ran" {
+      val script = $$"trap 'ls \"$DEMO_DIR\"' EXIT; start() { false; echo went on; }; $$BRING_UP; bring_up start"
+      bash(script, mapOf("docker" to REPLACED_BY_START), COMPOSE_YML).apply {
+        exitCode shouldBe 1
+        output shouldNotContain "went on"
+        output shouldNotContain "changes"
+      }
+    }
+
     "remove_untagged should remove the images nothing tags any more" {
       val docker =
         $$"""
@@ -386,6 +410,22 @@ class DemoLibTest : StringSpec() {
       0: 0000000000000000FFFF00000200A8C0:D433 0000000000000000FFFF00000400A8C0:01BB 01
       == udp
       0: 00000000:14E9 00000000:0000 07
+      """.trimIndent()
+
+    // What a demo sets for bring_up, and the compose file it reads the ports from
+    private const val BRING_UP = "COMPOSE=(docker compose) IMAGES=(demo/app:local)"
+    private val COMPOSE_YML = mapOf("docker/compose.yml" to $$"ports: [\"${A_PORT:-8080}:8080\"]\n")
+
+    // A docker whose image is another once the demo's start has run, and whose Grafana is the one it had. What changes
+    // something goes in the file the start writes, since bring_up hides what these print.
+    private val REPLACED_BY_START =
+      $$"""
+      case "$*" in
+      "image inspect -f {{.Id}} "*) if [ -f "$DEMO_DIR/changes" ]; then echo new1; else echo old1; fi ;;
+      "image inspect "*) echo ;;
+      *"ps --quiet grafana") echo grafana1 ;;
+      *) echo "$*" | sed 's/^compose --progress quiet //' >>"$DEMO_DIR/changes" ;;
+      esac
       """.trimIndent()
 
     // Has a wait try again at once.
