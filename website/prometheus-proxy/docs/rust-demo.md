@@ -186,6 +186,12 @@ machines reads both proxies' service discovery, so its config names no machine:
 --8<-- "demos/rust/prometheus/prometheus.yml:discovery"
 ```
 
+!!! note "For machines you alert on, list the targets"
+
+    Service discovery suits this demo, which has no alerts. A machine that can reach neither proxy is in neither's list,
+    so Prometheus drops its target rather than show it as down, and no alert on it fires.
+    [Scraping an HA Pair](production.md#scraping-an-ha-pair) gives the job to use instead.
+
 ### The Machines in Grafana
 
 Grafana's Vending Machines dashboard shows each site's sales, the stock left of each product, which falls until it sells
@@ -274,12 +280,6 @@ the larger of a machine's two (`max by (site)`). The screens page shows the path
   ![The screens page, with the standby's Paths view listing the three machines' paths, beside Grafana's dashboard](images/rust-demo/failover-light.webp#only-light){ loading=lazy }
   <figcaption>After <code>proxy-stop</code>: the standby lists every machine's path, and Grafana's graphs go on</figcaption>
 </figure>
-
-!!! note "For machines you alert on, list the targets"
-
-    Service discovery suits this demo, which has no alerts. A machine that can reach neither proxy is in neither's list,
-    so Prometheus drops its target rather than show it as down, and no alert on it fires.
-    [Scraping an HA Pair](production.md#scraping-an-ha-pair) gives the job to use instead.
 
 ## Scenario Reference
 

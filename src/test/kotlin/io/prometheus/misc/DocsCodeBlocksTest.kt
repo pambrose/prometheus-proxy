@@ -29,9 +29,25 @@ class DocsCodeBlocksTest : StringSpec() {
         .flatMap { (file, description) -> description.lines().filter { BROKEN_WORD.containsMatchIn(it) }.map { file } }
         .shouldBe([])
     }
+
+    // GitHub shows these, and can only hold a copy: the docs site's pages include theirs from the program itself.
+    "the code a demo's README shows should be its program's, as it is" {
+      val shown =
+        File("demos").listFiles { file -> File(file, "README.md").isFile }!!.sorted().flatMap { demo ->
+          WebsitePages.codeBlocks(File(demo, "README.md"))
+            .filter { it.language in PROGRAM_LANGUAGES }
+            .map { it to sources(File(demo, "app"), PROGRAM_LANGUAGES.getValue(it.language)) }
+        }
+
+      shown.shouldNotBeEmpty()
+      shown.filterNot { (block, sources) -> sources.any { block.code in it } }.map { it.first.location } shouldBe []
+    }
   }
 
   companion object {
+    // The languages of the demos' programs, as a fence names each, with its files' extension
+    private val PROGRAM_LANGUAGES = mapOf("go" to "go", "kotlin" to "kt", "rust" to "rs")
+
     private val SCRAPES_OWN_PORT = Regex("""localhost:8083/metrics""")
     private val TURNS_PORT_ON = Regex("""metrics\.enabled\s*[=:]\s*true|metrics\s*\{[^}]*\benabled\s*[=:]\s*true""")
     private val ACC_DESCR = Regex("""accDescr\s*\{(.*?)}""", RegexOption.DOT_MATCHES_ALL)
@@ -46,6 +62,17 @@ class DocsCodeBlocksTest : StringSpec() {
           File("demos").walkTopDown().maxDepth(2).toList() +
           File("README.md")
       ).filter { it.isFile && it.extension == "md" && "_REVIEW_" !in it.name }
+
+    // The text of each source file in [app], a demo's program, without what its builds leave there.
+    private fun sources(
+      app: File,
+      extension: String,
+    ): List<String> =
+      app.walkTopDown()
+        .onEnter { it.name !in ["build", "target"] }
+        .filter { it.extension == extension }
+        .map { it.readText() }
+        .toList()
 
     // Each fenced block of [language] in those files, with the file it's in. The docs site's pages put a space after
     // the fence, as in ``` mermaid, and the READMEs don't.

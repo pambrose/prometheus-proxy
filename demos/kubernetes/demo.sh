@@ -398,10 +398,11 @@ restarts() {
 # name and path count as data attributes (agentListInner in ProxyDashboardHtml.kt), and the closing quote keeps one
 # name from matching another that starts with it.
 lists_agent() {
-  local html
+  local html rows
   html="$(curl -fsS "$DASHBOARD_URL" 2>/dev/null)" || return 1
-  grep -Eo '<[a-z]+ [^>]*data-agent-name="[^"]*"[^>]*>' <<<"$html" | grep -F "data-agent-name=\"$1\"" |
-    grep -qvF 'data-path-count="0"'
+  rows="$(grep -Eo '<[a-z]+ [^>]*data-agent-name="[^"]*"[^>]*>' <<<"$html" | grep -F "data-agent-name=\"$1\"")" ||
+    return 1
+  grep -qvF 'data-path-count="0"' <<<"$rows"
 }
 
 # Whether a scrape of a path through the proxy succeeds, as Prometheus's would.

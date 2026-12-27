@@ -131,7 +131,7 @@ require_demo() {
 }
 
 # Whether the coffee shop's address, its load balancer, answers from version $1.
-serves_version() { curl -fsS "$APP_URL/status" 2>/dev/null | grep -Eq "^Version: +$1\$"; }
+serves_version() { grep -Eq "^Version: +$1\$" <<<"$(curl -fsS "$APP_URL/status" 2>/dev/null)"; }
 
 wait_for_version() {
   wait_until 30 serves_version "$1" || die "the coffee shop didn't answer as version $1 within 30s; see '$0 logs'"
