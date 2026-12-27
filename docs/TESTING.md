@@ -1947,7 +1947,8 @@ These support helpers also live here (not test classes themselves):
   (`demos/*/docker/compose.yml`, every demo's but the Kubernetes demo's) pulls is pinned by digest and any Prometheus it
   runs is the `Makefile`'s, as is every image the Kubernetes demo's manifests and kind configs (`demos/kubernetes/k8s`
   and `demos/kubernetes/kind`) name, the kind node image among them, every `astral-sh/setup-uv` step installs a pinned
-  uv, the same one in each, the CRD schemas `helm-lint` validates against come from a fixed commit, `docs.yml`
+  uv, the same one in each, the Kubernetes and CRD schemas `helm-lint` validates against come from fixed commits, and
+  the `helm` job keeps them for its next run, `docs.yml`
   uploads and deploys the site only from the `workflow_dispatch` `make release` starts with `make gh-docs`, every
   job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the name `make release-check` reads (a matrix job's
   per value), `docs.yml`'s `build` among them, every workflow a push or pull request runs runs on `develop` and
