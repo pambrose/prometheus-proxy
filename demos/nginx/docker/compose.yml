@@ -27,6 +27,7 @@ x-agent-depends-on: &agent-depends-on
 services:
   proxy:
     image: prometheus-proxy-demo/proxy:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/proxy.Dockerfile
@@ -60,6 +61,7 @@ services:
   # so the agents dial nginx by a name it covers, its alias below.
   nginx:
     image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    env_file: ../../no-http-proxy.env
     command:
       - sh
       - -c
@@ -93,8 +95,7 @@ services:
     # Healthy once it passes a request through to the proxy's dashboard, so the agents start once both are up. The
     # address is IPv4's, which nginx listens on: wget would try localhost's IPv6 address first.
     healthcheck:
-      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/dashboard"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/dashboard"]
       interval: 2s
       timeout: 2s
       retries: 60
@@ -106,15 +107,13 @@ services:
   # published here on the same port, since a dashboard names its session cookie for the port it listens on.
   agent-current:
     image: prometheus-proxy-demo/agent:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/agent.Dockerfile
     hostname: storefront-01
     environment:
       AGENT_CONFIG: /app/agent.conf
-      # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which this agent
-      # follows, and 4.6.0's doesn't. That one can't find a service of this file, so the agent dials nginx directly.
-      NO_PROXY: nginx.test.google.fr
     volumes:
       - ../config/agent-current.conf:/app/agent.conf:ro
       - ../../../testing/certs/ca.pem:/certs/ca.pem:ro
@@ -127,6 +126,7 @@ services:
   # left alone by Dependabot (.github/dependabot.yml). It has no dashboard: 4.6.0's agent has none.
   agent-legacy:
     image: pambrose/prometheus-agent:4.6.0@sha256:283aa633dcc0b243db067078b3fbd346a5ae7725a91f2d1152a34d67da2e6729
+    env_file: ../../no-http-proxy.env
     hostname: warehouse-01
     environment:
       AGENT_CONFIG: /app/agent.conf
@@ -139,10 +139,8 @@ services:
   # The applications behind the firewall, simulated (app/nginx_app.py).
   nginx-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+    env_file: ../../no-http-proxy.env
     command: ["python", "-u", "/app/nginx_app.py"]
-    environment:
-      # For the healthcheck, or Python asks the HTTP proxy Docker's own config gives its containers, if any.
-      NO_PROXY: localhost
     volumes:
       - ../app:/app:ro
     healthcheck:
@@ -155,6 +153,7 @@ services:
   # The same image, digest included, as PROMETHEUS_IMAGE in the root Makefile.
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -162,7 +161,7 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30

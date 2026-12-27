@@ -10,9 +10,9 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.TestCerts
 import java.io.File
 import java.util.concurrent.TimeUnit
-import kotlin.io.encoding.Base64
 import kotlin.io.path.createTempDirectory
 
 // The scenarios of the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos, each demo.sh's own functions, run in
@@ -234,7 +234,7 @@ class DemoScenariosTest : StringSpec() {
         """.trimIndent()
       runDemo("rust", script).apply {
         withClue(output) { exitCode shouldBe 0 }
-        val ca = Base64.encode(File("testing/certs/ca.pem").readBytes())
+        val ca = TestCerts.base64(TestCerts.CA_CERT)
         output.trim().lines() shouldBe ["RUST_DEMO_PROXY_PORT=8899", "PROXY_CA_PEM=$ca"]
       }
     }

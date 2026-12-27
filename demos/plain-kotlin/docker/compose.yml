@@ -24,15 +24,13 @@ name: prometheus-proxy-plain-kotlin-demo
 x-oven-env: &oven-env
   PROMETHEUS_PROXY: proxy:50051
   PROMETHEUS_AGENT_TOKEN: demo-bakery-token
-  # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which the agent follows.
-  # That one can't find a service of this file, so the agent goes to the demo's proxy directly.
-  NO_PROXY: proxy
   REDIS_URL: redis://redis:6379
 
 # What every oven shares: its image, which demo.sh builds, and what it waits for: the queue, and the proxy, which an
 # agent retries until it's there.
 x-oven: &oven
   image: prometheus-proxy-demo/plain-kotlin-app:local
+  env_file: ../../no-http-proxy.env
   depends_on:
     redis:
       condition: service_healthy
@@ -83,6 +81,7 @@ services:
   # disk: the queue starts empty each time.
   redis:
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    env_file: ../../no-http-proxy.env
     command: [redis-server, --save, "", --appendonly, "no"]
     tmpfs: [/data]
     healthcheck:
@@ -96,6 +95,7 @@ services:
   # one oven keeps up with. `demo.sh rush` runs a rush beside it, in this container. The Redis image, for its redis-cli.
   counter:
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    env_file: ../../no-http-proxy.env
     entrypoint: [sh, /counter.sh]
     volumes:
       - ../counter/counter.sh:/counter.sh:ro
@@ -109,6 +109,7 @@ services:
   # network.
   proxy:
     image: prometheus-proxy-demo/proxy:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/proxy.Dockerfile
@@ -130,6 +131,7 @@ services:
   # The same image, digest included, as PROMETHEUS_IMAGE in the Makefile.
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -137,8 +139,7 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -146,6 +147,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    env_file: ../../no-http-proxy.env
     environment:
       # Anyone who opens Grafana sees the dashboards without signing in, as a Viewer, the only role Grafana gives
       # anonymous users. To use Explore or change a dashboard, sign in as admin / admin.
@@ -159,9 +161,6 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
-      # of this file, so it goes to Prometheus directly.
-      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/bakery.json:/etc/grafana/dashboards/bakery.json:ro
@@ -173,7 +172,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60

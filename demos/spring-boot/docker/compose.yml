@@ -7,6 +7,7 @@ name: prometheus-proxy-spring-boot-demo
 services:
   roastery:
     image: prometheus-proxy-demo/spring-boot-app:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../app
       args:
@@ -19,10 +20,6 @@ services:
       PROMETHEUS_PROXY_CERT: ${PROXY_CA_PEM:-}
       # The name the test certificate (testing/certs/server1.pem) was issued to
       PROMETHEUS_PROXY_AUTHORITY: foo.test.google.fr
-      # Read by the agent itself, not application.yml: Docker gives each container the HTTP proxy its own config names,
-      # if any, as HTTPS_PROXY, which the agent follows. That one can't find a service of this file, so the agent goes
-      # to the demo's proxy directly.
-      NO_PROXY: proxy
       # The agent's own dashboard: the starter's prometheus-proxy.agent.dashboard.port, which Spring Boot binds from
       # this variable, so application.yml needn't change. It has no password, so the agent warns at startup that it
       # listens on every interface without a login: the container's, whose port is published on 127.0.0.1 only.
@@ -48,6 +45,7 @@ services:
 
   proxy:
     image: prometheus-proxy-demo/proxy:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/proxy.Dockerfile
@@ -72,6 +70,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -79,8 +78,7 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30

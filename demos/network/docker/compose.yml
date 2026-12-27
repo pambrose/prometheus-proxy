@@ -24,14 +24,12 @@ name: prometheus-proxy-network-demo
 # so the two demos don't keep two copies of it.
 x-agent: &agent
   image: prometheus-proxy-demo/agent:local
+  env_file: ../../no-http-proxy.env
   build:
     context: ../../..
     dockerfile: etc/docker/agent.Dockerfile
-  environment: &agent-env
+  environment:
     AGENT_CONFIG: /app/agent.conf
-    # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which an agent follows.
-    # That one can't find a service of this file, so an agent dials its links to the demo's proxies directly.
-    NO_PROXY: hq-to-proxy,hq-to-standby,branch-to-proxy,branch-to-standby
   depends_on:
     wan:
       condition: service_healthy
@@ -45,6 +43,7 @@ x-agent: &agent
 # The two proxies share one image, the latest release's or built from this checkout's proxy jar, as the agents' is.
 x-proxy: &proxy
   image: prometheus-proxy-demo/proxy:local
+  env_file: ../../no-http-proxy.env
   build:
     context: ../../..
     dockerfile: etc/docker/proxy.Dockerfile
@@ -93,6 +92,7 @@ services:
   # as they would behind a NAT. Its API (8474) is published nowhere: demo.sh runs the CLI inside the container.
   wan:
     image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    env_file: ../../no-http-proxy.env
     command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
     volumes:
       - ../config/toxiproxy.json:/config/toxiproxy.json:ro
@@ -129,7 +129,6 @@ services:
     <<: *agent
     hostname: branch-01
     environment:
-      <<: *agent-env
       # `demo.sh filter` starts it on agent-branch-filtered.conf, which includes agent-branch.conf, so both are mounted.
       AGENT_CONFIG: /app/${NETWORK_DEMO_BRANCH_CONFIG:-agent-branch.conf}
     volumes:
@@ -141,10 +140,8 @@ services:
   # The applications behind the firewall, simulated (app/network_app.py).
   network-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+    env_file: ../../no-http-proxy.env
     command: ["python", "-u", "/app/network_app.py"]
-    environment:
-      # For the healthcheck, or Python asks the HTTP proxy Docker's own config gives its containers, if any.
-      NO_PROXY: localhost
     volumes:
       - ../app:/app:ro
     healthcheck:
@@ -157,6 +154,7 @@ services:
   # The same image, digest included, as PROMETHEUS_IMAGE in the root Makefile.
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../prometheus/network-alerts.yml:/etc/prometheus/rules/network-alerts.yml:ro
@@ -166,8 +164,7 @@ services:
       - proxy
       - proxy-standby
     healthcheck:
-      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -175,6 +172,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    env_file: ../../no-http-proxy.env
     environment:
       # Anyone who opens Grafana sees the dashboard without signing in, as a Viewer, the only role Grafana gives
       # anonymous users. To use Explore or change the dashboard, sign in as admin / admin.
@@ -188,9 +186,6 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
-      # of this file, so it goes to Prometheus directly.
-      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/network-overview.json:/etc/grafana/dashboards/network-overview.json:ro
@@ -199,7 +194,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60
@@ -208,13 +203,9 @@ services:
   # Every proxy and agent reports a span for each gRPC call between them but heartbeats and the path notices stream, and
   # for each scrape, so a presenter can follow a reconnect through the WAN.
   zipkin:
+    # The image's own healthcheck reports it healthy once it accepts spans.
     image: openzipkin/zipkin:3.6.1@sha256:d17e856dcbba7ffeefbbfc252f89ab78a4ab6faed47e646d46daad78f91b5ee2
+    env_file: ../../no-http-proxy.env
     ports:
       - "127.0.0.1:${NETWORK_DEMO_ZIPKIN_PORT:-9511}:9411"
-    # Healthy once it accepts spans, as the image's own healthcheck reports, but that one's wget has no -Y off.
-    healthcheck:
-      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9411/health"]
-      interval: 2s
-      timeout: 2s
-      retries: 60
     restart: on-failure

@@ -32,10 +32,6 @@ SCREENS_URL="http://localhost:${RUST_DEMO_STANDBY_DASHBOARD_PORT:-8895}/screens"
 PROMETHEUS_URL="http://localhost:${RUST_DEMO_PROMETHEUS_PORT:-9890}"
 STANDBY_URL="http://localhost:${RUST_DEMO_STANDBY_PORT:-8881}"
 
-# The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_HISTORY_WAIT takes exactly 1; any other
-# value leaves the wait in.
-SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
-
 # The Vending Machines dashboard in kiosk mode, over the last five minutes, up to shoot_screens' {end}. A {theme}
 # becomes the theme's name: Grafana doesn't follow the browser's scheme.
 GRAFANA_DASHBOARD="grafana/d/vending-machines?orgId=1&kiosk&from=now-5m&to={end}&theme={theme}"
@@ -65,14 +61,10 @@ moved() {
 
 step "Sending the machines to the primary, if an earlier scenario left them on the standby"
 run_demo reset
-if [[ "$SKIP_HISTORY_WAIT" == 1 ]]; then
-  step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shots are for" \
-    "checking a change, not for the site"
-else
-  # Half a minute more than the graphs show, so the machines' move to the primary, or their start, is out of view.
-  step "Waiting up to six minutes, until Grafana's five minutes of graphs show nothing but scrapes that worked"
-  WAIT_SECS=$((WAIT_SECS > 390 ? WAIT_SECS : 390)) wait_until "five minutes of scrapes that all worked" steady_for 330
-fi
+# Half a minute more than the graphs show, so the machines' move to the primary, or their start, is out of view.
+wait_for_history \
+  "Waiting up to six minutes, until Grafana's five minutes of graphs show nothing but scrapes that worked" \
+  390 "five minutes of scrapes that all worked" steady_for 330
 
 step "The machines, in Grafana"
 shoot_screens machines "$GRAFANA_DASHBOARD"

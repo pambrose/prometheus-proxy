@@ -160,6 +160,24 @@ class ScreenshotsLibTest : StringSpec() {
       bash("run_demo reset || echo kept going", demo = "exit 1").output shouldContain "kept going"
     }
 
+    "wait_for_history should wait at least its limit for Grafana's graphs, or not at all when told to skip it" {
+      val script =
+        $$"""
+        check() { echo "waited up to $WAIT_SECS"; }
+        wait_for_history "Waiting for the graphs" 200 "some scrapes" check
+        echo "then $WAIT_SECS"
+        """.trimIndent()
+      bash(script).output.apply {
+        this shouldContain "Waiting for the graphs"
+        this shouldContain "waited up to 200\nthen 150"
+      }
+      bash(script, env = mapOf("WAIT_SECS" to "400")).output shouldContain "waited up to 400"
+      bash(script, env = mapOf("SKIP_HISTORY_WAIT" to "1")).output.apply {
+        this shouldContain "SKIP_HISTORY_WAIT=1"
+        this shouldNotContain "waited"
+      }
+    }
+
     // up-local, a prerequisite, built for minutes before bin/screenshots.sh found a tool missing.
     "each demo's make screenshots should check the tools before up-local's build" {
       val demos = File(DEMOS_DIR).listFiles { file -> File(file, "Makefile").isFile }.orEmpty().toList()

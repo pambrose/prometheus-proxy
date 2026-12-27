@@ -90,6 +90,8 @@ choice of a release or the checkout, the pull of a release's images, the waits, 
 discovery and of Prometheus, `make open`, `make down`, and the tour's parts and steps), so change a shared step there,
 not in one demo's script; a demo that needs another version of one defines its own after sourcing it, as the Kubernetes
 demo does `check_tools`.
+Each service in a demo's `docker/compose.yml` has `env_file: ../../no-http-proxy.env` beside its `image`, which keeps the
+HTTP proxy that Docker's own config may give every container out of it, health check included (`DemoHttpProxyTest`).
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link
 a `demo.sh` prints must reach a page and section the site has (`DemoTourTablesTest`).

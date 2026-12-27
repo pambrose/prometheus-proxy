@@ -114,7 +114,7 @@ internal class HttpConnectProxy private constructor(
     fun shownUrl(url: String): String =
       when {
         url.isBlank() -> url
-        addressIn(url.trim().replaceFirst(SCHEME, "")) == null -> "(set)"
+        addressIn(url) == null -> "(set)"
         '@' in url -> "***@${url.substringAfterLast('@')}"
         else -> url
       }
@@ -132,18 +132,20 @@ internal class HttpConnectProxy private constructor(
         "$source names a proxy to reach over $scheme, and the agent reaches an HTTP proxy only over $HTTP_PREFIX"
       }
       val authority = url.drop(scheme.length)
-      val address = addressIn(authority)
+      val address = addressIn(url)
       require(address != null) {
         "$source isn't a URL such as ${HTTP_PREFIX}host:port or ${HTTP_PREFIX}user:password@host:port"
       }
       return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source)
     }
 
-    // The host and port in [authority], a URL without its scheme, or null when it has none the agent can use. A host
-    // holds a colon only as an IPv6 address: any other is a login with no host after it, its password's colon and all.
-    private fun addressIn(authority: String): HostPort? =
-      runCatching { parseHostPort(authority.substringAfterLast('@').removeSuffix("/"), DEFAULT_PORT) }
-        .getOrNull()
+    // The host and port in [url], a proxy's, or null when it has none the agent can use. A host holds a colon only as
+    // an IPv6 address: any other is a login with no host after it, its password's colon and all.
+    private fun addressIn(url: String): HostPort? =
+      runCatching {
+        val authority = url.trim().replaceFirst(SCHEME, "")
+        parseHostPort(authority.substringAfterLast('@').removeSuffix("/"), DEFAULT_PORT)
+      }.getOrNull()
         ?.takeIf { it.port > 0 && it.host.none { c -> c.isWhitespace() || c in "/?#\\" } }
         ?.takeIf { ':' !in it.host || ipAddressOf(it.host) != null }
 

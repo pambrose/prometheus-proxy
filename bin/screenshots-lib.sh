@@ -172,6 +172,20 @@ wait_until() {
   done
 }
 
+# Waits until Grafana's graphs have some history, for WAIT_SECS or for a limit of its own, whichever is longer, or not
+# at all with SKIP_HISTORY_WAIT=1, exactly, whose shots show short graphs:
+# wait_for_history <step> <limit> <what> <check>...
+wait_for_history() {
+  local limit=$((WAIT_SECS > $2 ? WAIT_SECS : $2))
+  if [[ "${SKIP_HISTORY_WAIT:-}" == 1 ]]; then
+    step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shots are for" \
+      "checking a change, not for the site"
+    return
+  fi
+  step "$1"
+  WAIT_SECS=$limit wait_until "${@:3}"
+}
+
 # Waits this many seconds, so a graph or a countdown can move: wait_until with a check that passes once they're up.
 elapsed_since() { ((SECONDS >= $1)); }
 wait_secs() {

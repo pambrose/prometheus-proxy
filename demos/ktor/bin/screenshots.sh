@@ -30,10 +30,6 @@ DASHBOARD_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/dashboard"
 SCREENS_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/screens"
 PROMETHEUS_URL="http://localhost:${KTOR_DEMO_PROMETHEUS_PORT:-9390}"
 
-# The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_HISTORY_WAIT takes exactly 1; any other
-# value leaves the wait in.
-SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
-
 # Undoes every scenario, whatever state the demo was left in.
 normal() {
   "$DEMO" proxy-start >/dev/null 2>&1 || true
@@ -64,13 +60,8 @@ history_of() { prometheus_has "count_over_time(up{job=\"coffee-shop\"}[10m]) * 5
 step "Putting the coffee shop back to normal"
 normal
 wait_until "coffee-shop-1.0 to serve its two paths" serves_paths coffee-shop-1.0 2
-if [[ "$SKIP_HISTORY_WAIT" == 1 ]]; then
-  step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shots are for" \
-    "checking a change, not for the site"
-else
-  step "Waiting up to three minutes so Grafana's graphs have some history: the demo was just started"
-  WAIT_SECS=$((WAIT_SECS > 200 ? WAIT_SECS : 200)) wait_until "three minutes of scrapes" history_of 180
-fi
+wait_for_history "Waiting up to three minutes so Grafana's graphs have some history: the demo was just started" \
+  200 "three minutes of scrapes" history_of 180
 
 shop="$(agent_id coffee-shop-1.0)"
 [[ -n "$shop" ]] || die "coffee-shop-1.0 isn't connected"
