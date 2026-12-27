@@ -79,7 +79,8 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30

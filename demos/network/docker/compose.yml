@@ -142,6 +142,9 @@ services:
   network-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
     command: ["python", "-u", "/app/network_app.py"]
+    environment:
+      # For the healthcheck, or Python asks the HTTP proxy Docker's own config gives its containers, if any.
+      NO_PROXY: localhost
     volumes:
       - ../app:/app:ro
     healthcheck:
@@ -163,7 +166,8 @@ services:
       - proxy
       - proxy-standby
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -195,7 +199,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60
@@ -204,8 +208,13 @@ services:
   # Every proxy and agent reports a span for each gRPC call between them but heartbeats and the path notices stream, and
   # for each scrape, so a presenter can follow a reconnect through the WAN.
   zipkin:
-    # The image's own healthcheck reports it healthy once it accepts spans.
     image: openzipkin/zipkin:3.6.1@sha256:d17e856dcbba7ffeefbbfc252f89ab78a4ab6faed47e646d46daad78f91b5ee2
     ports:
       - "127.0.0.1:${NETWORK_DEMO_ZIPKIN_PORT:-9511}:9411"
+    # Healthy once it accepts spans, as the image's own healthcheck reports, but that one's wget has no -Y off.
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9411/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
     restart: on-failure

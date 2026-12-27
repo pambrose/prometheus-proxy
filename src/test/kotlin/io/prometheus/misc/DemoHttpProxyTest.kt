@@ -53,6 +53,25 @@ class DemoHttpProxyTest : StringSpec() {
         }
       }
     }
+
+    "the Ktor demo's load balancer should reach the shop directly too" {
+      val compose = composeFiles.single { it.path.startsWith("demos/ktor/") }
+      val balancers = clients(compose, CADDY_IMAGE) { upstreams(compose) }
+      balancers.shouldNotBeEmpty()
+      balancers.flatMap { it.proxied() }.shouldBeEmpty()
+    }
+
+    // BusyBox's wget reads HTTP_PROXY but not NO_PROXY, and Python's urllib asks a proxy for localhost unless NO_PROXY
+    // names it. A check that fails there keeps make up waiting for a container that's up.
+    "each demo's health checks should ask their containers directly" {
+      assertSoftly {
+        for (compose in composeFiles) {
+          withClue(compose.path) {
+            services(compose).filterNot { (_, service) -> asksDirectly(service) }.map { it.first }.shouldBeEmpty()
+          }
+        }
+      }
+    }
   }
 
   // A service of a demo, and the other services it connects to
@@ -74,14 +93,31 @@ class DemoHttpProxyTest : StringSpec() {
     image: String,
     endpoints: (YamlMap) -> List<HostPort>,
   ): List<Client> =
+    services(compose)
+      .filter { (_, service) -> imageOf(service).startsWith(image) }
+      .map { (name, service) -> Client(name, environment(service), endpoints(service)) }
+      .filter { it.endpoints.isNotEmpty() }
+
+  private fun services(compose: File): List<Pair<String, YamlMap>> =
     (YAML.parseToYamlNode(compose.readText()) as YamlMap)
       .get<YamlMap>("services")
       ?.entries
       .orEmpty()
       .map { (name, service) -> name.content to service as YamlMap }
-      .filter { (_, service) -> service.get<YamlScalar>("image")?.content.orEmpty().startsWith(image) }
-      .map { (name, service) -> Client(name, environment(service), endpoints(service)) }
-      .filter { it.endpoints.isNotEmpty() }
+
+  private fun imageOf(service: YamlMap) = service.get<YamlScalar>("image")?.content.orEmpty()
+
+  // Whether a service's health check, if it has one, stays off Docker's HTTP proxy. Zipkin's image brings its own,
+  // which doesn't, so its service has to replace it.
+  private fun asksDirectly(service: YamlMap): Boolean {
+    val check = service.get<YamlMap>("healthcheck")?.get<YamlList>("test")
+    val test = check?.items.orEmpty().map { (it as YamlScalar).content }
+    return when {
+      "wget" in test -> test.windowed(2).any { it == ["-Y", "off"] }
+      "python" in test -> "localhost" in environment(service)["NO_PROXY"].orEmpty().split(',')
+      else -> test.isNotEmpty() || !imageOf(service).startsWith(ZIPKIN_IMAGE)
+    }
+  }
 
   private fun environment(service: YamlMap): Map<String, String> =
     service
@@ -111,6 +147,14 @@ class DemoHttpProxyTest : StringSpec() {
       .flatMap { file -> DATA_SOURCE_URL.findAll(file.readText()).map { URI(it.groupValues[1]) } }
       .map { HostPort(it.host, it.port) }
 
+  // The servers a demo's Caddyfile has Caddy send requests to
+  private fun upstreams(compose: File): List<HostPort> =
+    UPSTREAMS
+      .findAll(File(compose.parentFile.parentFile, "config/Caddyfile").readText())
+      .flatMap { it.groupValues[1].split(' ') }
+      .map { parseHostPort(it, HTTP_PORT) }
+      .toList()
+
   // The proxies the agent's config names, read from the file the service mounts at [path]
   private fun configured(
     compose: File,
@@ -126,6 +170,10 @@ class DemoHttpProxyTest : StringSpec() {
   companion object {
     private const val DEMO_IMAGES = "prometheus-proxy-demo/"
     private const val GRAFANA_IMAGE = "grafana/grafana:"
+    private const val CADDY_IMAGE = "caddy:"
+    private const val ZIPKIN_IMAGE = "openzipkin/zipkin:"
+    private const val HTTP_PORT = 80
+    private val UPSTREAMS = Regex("""reverse_proxy ([^{\n]*[^{\s])""")
     private val DATA_SOURCE_URL = Regex("""^\s+url: (\S+)$""", RegexOption.MULTILINE)
     private val YAML = Yaml(configuration = YamlConfiguration(anchorsAndAliases = AnchorsAndAliases.Permitted()))
 

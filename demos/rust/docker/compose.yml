@@ -149,7 +149,8 @@ services:
       - proxy
       - proxy-standby
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -185,7 +186,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60

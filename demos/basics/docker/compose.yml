@@ -123,6 +123,9 @@ services:
   demo-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
     command: ["python", "-u", "/app/demo_app.py"]
+    environment:
+      # For the healthcheck, or Python asks the HTTP proxy Docker's own config gives its containers, if any.
+      NO_PROXY: localhost
     volumes:
       - ../app:/app:ro
       - discovery:/discovery
@@ -145,7 +148,8 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -180,7 +184,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60

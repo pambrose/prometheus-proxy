@@ -104,6 +104,10 @@ services:
   # answering at the same URL through a deploy.
   load-balancer:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      # Caddy too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service of
+      # this file, so it goes to the shop directly.
+      NO_PROXY: coffee-shop,coffee-shop-next
     volumes:
       - ../config/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
@@ -112,7 +116,8 @@ services:
       coffee-shop:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -160,7 +165,7 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -195,7 +200,7 @@ services:
     depends_on:
       - prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 2s
       timeout: 2s
       retries: 60

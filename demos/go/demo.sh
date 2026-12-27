@@ -223,7 +223,7 @@ cmd_way_out() {
   # shellcheck disable=SC2016 # $1 is the container's shell's
   answers="$(on_network_of taco-truck '
     tunnel() { printf "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n" "$1" "$1" | nc -w 2 squid 3128 2>&1 | head -1; }
-    wget -T 3 -q -O /dev/null http://proxy:443/ 2>&1 | head -1
+    wget -Y off -T 3 -q -O /dev/null http://proxy:443/ 2>&1 | head -1
     tunnel proxy:443
     tunnel proxy:50051' | tr -d '\r')"
   bold "From the truck's network"

@@ -2005,7 +2005,8 @@ These support helpers also live here (not test classes themselves):
 - **DemoHttpProxyTest** — each compose demo's agents go to the demo's proxies directly, whatever HTTP proxy Docker's own
   config has it give their containers as `HTTPS_PROXY`: their `NO_PROXY` covers every proxy that the service's
   `PROMETHEUS_PROXY`, or the config it mounts, names, as the agent reads it; the Go demo's name an HTTP proxy of their
-  own; and each demo's Grafana goes directly to its data source, the demo's Prometheus
+  own; each demo's Grafana goes directly to its data source, the demo's Prometheus, as the Ktor demo's load balancer
+  does to the shop; and each health check asks its container directly
 - **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the `PATH`:
   `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no version;
   `load_saved_ports` reads a `docker/.env` port as compose does (a CR, `export`, quotes, a comment) and refuses one with

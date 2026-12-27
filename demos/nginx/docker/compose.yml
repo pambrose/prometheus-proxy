@@ -93,7 +93,8 @@ services:
     # Healthy once it passes a request through to the proxy's dashboard, so the agents start once both are up. The
     # address is IPv4's, which nginx listens on: wget would try localhost's IPv6 address first.
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/dashboard"]
+      # -Y off, or wget asks the HTTP proxy Docker's own config gives its containers, if any, even for localhost.
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/dashboard"]
       interval: 2s
       timeout: 2s
       retries: 60
@@ -139,6 +140,9 @@ services:
   nginx-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
     command: ["python", "-u", "/app/nginx_app.py"]
+    environment:
+      # For the healthcheck, or Python asks the HTTP proxy Docker's own config gives its containers, if any.
+      NO_PROXY: localhost
     volumes:
       - ../app:/app:ro
     healthcheck:
@@ -158,7 +162,7 @@ services:
     depends_on:
       - proxy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
       interval: 2s
       timeout: 2s
       retries: 30
