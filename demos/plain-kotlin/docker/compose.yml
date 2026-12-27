@@ -24,6 +24,9 @@ name: prometheus-proxy-plain-kotlin-demo
 x-oven-env: &oven-env
   PROMETHEUS_PROXY: proxy:50051
   PROMETHEUS_AGENT_TOKEN: demo-bakery-token
+  # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which the agent follows.
+  # That one can't find a service of this file, so the agent goes to the demo's proxy directly.
+  NO_PROXY: proxy
   REDIS_URL: redis://redis:6379
 
 # What every oven shares: its image, which demo.sh builds, and what it waits for: the queue, and the proxy, which an
@@ -155,6 +158,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
+      # of this file, so it goes to Prometheus directly.
+      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/bakery.json:/etc/grafana/dashboards/bakery.json:ro

@@ -122,6 +122,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
+      # of this file, so it goes to Prometheus directly.
+      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/food-trucks.json:/etc/grafana/dashboards/food-trucks.json:ro

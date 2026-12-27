@@ -28,6 +28,9 @@ x-coffee-shop-env: &coffee-shop-env
   PROMETHEUS_AGENT_TOKEN: ${AGENT_TOKEN:-}
   PROMETHEUS_PROXY_CERT: ${PROXY_CA_PEM:-}
   PROMETHEUS_PROXY_AUTHORITY: foo.test.google.fr
+  # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which the agent follows.
+  # That one can't find a service of this file, so the agent goes to the demo's proxy directly.
+  NO_PROXY: proxy
   # Read by the agent itself, not the app, and over anything the app's code sets: its admin endpoints, on 8093, with
   # /debug, and its dashboard, on the port each version's DASHBOARD_PORT gives. Its own metrics need nothing here: the
   # app's code serves them at the proxy's /coffee_shop_agent_metrics. Take ADMIN_ENABLED and DEBUG_ENABLED out once
@@ -178,6 +181,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
+      # of this file, so it goes to Prometheus directly.
+      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/coffee-shop.json:/etc/grafana/dashboards/coffee-shop.json:ro

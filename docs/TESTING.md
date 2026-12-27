@@ -547,7 +547,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **HttpConnectProxyTest** — the HTTP proxy each endpoint is reached through: `agent.proxy.httpProxy` for every
   endpoint, before `HTTPS_PROXY`, read in either case, which skips this machine, what `NO_PROXY` covers, and what the
   JVM's own settings route; the address and login gRPC is told to dial; its URL's forms, and one it can't use refused
-  without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`
+  without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor
+  the password of one with no host, which an embedded agent's settings show only as set
 - **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
   and an entry's port, with `localhost` and the loopback addresses always covered and an unreadable entry never
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
@@ -2001,6 +2002,10 @@ These support helpers also live here (not test classes themselves):
 - **DataClassTest** — Config data classes (AdminConfig, MetricsConfig, ZipkinConfig parsing), each admin and metrics
   config built, as the options build it, from the enabled flag, port, and host its section sets; the buffer pool,
   compilation, and native memory export flags each turn on only their own MetricsConfig field
+- **DemoHttpProxyTest** — each compose demo's agents go to the demo's proxies directly, whatever HTTP proxy Docker's own
+  config has it give their containers as `HTTPS_PROXY`: their `NO_PROXY` covers every proxy that the service's
+  `PROMETHEUS_PROXY`, or the config it mounts, names, as the agent reads it; the Go demo's name an HTTP proxy of their
+  own; and each demo's Grafana goes directly to its data source, the demo's Prometheus
 - **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the `PATH`:
   `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no version;
   `load_saved_ports` reads a `docker/.env` port as compose does (a CR, `export`, quotes, a comment) and refuses one with

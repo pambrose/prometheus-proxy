@@ -19,6 +19,10 @@ services:
       PROMETHEUS_PROXY_CERT: ${PROXY_CA_PEM:-}
       # The name the test certificate (testing/certs/server1.pem) was issued to
       PROMETHEUS_PROXY_AUTHORITY: foo.test.google.fr
+      # Read by the agent itself, not application.yml: Docker gives each container the HTTP proxy its own config names,
+      # if any, as HTTPS_PROXY, which the agent follows. That one can't find a service of this file, so the agent goes
+      # to the demo's proxy directly.
+      NO_PROXY: proxy
       # The agent's own dashboard: the starter's prometheus-proxy.agent.dashboard.port, which Spring Boot binds from
       # this variable, so application.yml needn't change. It has no password, so the agent warns at startup that it
       # listens on every interface without a login: the container's, whose port is published on 127.0.0.1 only.

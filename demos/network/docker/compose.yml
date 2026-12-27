@@ -27,8 +27,11 @@ x-agent: &agent
   build:
     context: ../../..
     dockerfile: etc/docker/agent.Dockerfile
-  environment:
+  environment: &agent-env
     AGENT_CONFIG: /app/agent.conf
+    # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which an agent follows.
+    # That one can't find a service of this file, so an agent dials its links to the demo's proxies directly.
+    NO_PROXY: hq-to-proxy,hq-to-standby,branch-to-proxy,branch-to-standby
   depends_on:
     wan:
       condition: service_healthy
@@ -126,6 +129,7 @@ services:
     <<: *agent
     hostname: branch-01
     environment:
+      <<: *agent-env
       # `demo.sh filter` starts it on agent-branch-filtered.conf, which includes agent-branch.conf, so both are mounted.
       AGENT_CONFIG: /app/${NETWORK_DEMO_BRANCH_CONFIG:-agent-branch.conf}
     volumes:
@@ -180,6 +184,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
+      # of this file, so it goes to Prometheus directly.
+      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/network-overview.json:/etc/grafana/dashboards/network-overview.json:ro

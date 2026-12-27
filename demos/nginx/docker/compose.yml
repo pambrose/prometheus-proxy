@@ -111,6 +111,9 @@ services:
     hostname: storefront-01
     environment:
       AGENT_CONFIG: /app/agent.conf
+      # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which this agent
+      # follows, and 4.6.0's doesn't. That one can't find a service of this file, so the agent dials nginx directly.
+      NO_PROXY: nginx.test.google.fr
     volumes:
       - ../config/agent-current.conf:/app/agent.conf:ro
       - ../../../testing/certs/ca.pem:/certs/ca.pem:ro

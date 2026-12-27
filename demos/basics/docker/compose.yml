@@ -33,6 +33,9 @@ x-agent: &agent
     dockerfile: etc/docker/agent.Dockerfile
   environment:
     AGENT_CONFIG: /app/agent.conf
+    # Docker gives each container the HTTP proxy its own config names, if any, as HTTPS_PROXY, which an agent follows.
+    # That one can't find a service of this file, so the agent goes to the demo's proxy directly.
+    NO_PROXY: proxy
   depends_on:
     proxy:
       condition: service_started
@@ -163,6 +166,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      # Grafana too follows the HTTP proxy Docker's own config gives its containers, if any, which can't find a service
+      # of this file, so it goes to Prometheus directly.
+      NO_PROXY: prometheus
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards/demo-overview.json:/etc/grafana/dashboards/demo-overview.json:ro
