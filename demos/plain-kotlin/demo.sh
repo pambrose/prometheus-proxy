@@ -131,14 +131,8 @@ has_count() {
   [[ "$("$@")" == "$want" ]]
 }
 
-# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
-# with ones built from this checkout (start_demo). It runs one oven, whatever a scenario scaled them to.
-start_demo() {
-  local old_images grafana_before
-  save_ports
-  old_images="$(image_ids)"
-  grafana_before="$(container grafana)"
-
+# Builds the oven and starts the demo's services, for bring_up: start_services [version], as start_demo is given it.
+start_services() {
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the oven built against it"
     pull_images "$1"
@@ -153,11 +147,14 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     PLAIN_KOTLIN_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  reload_configs "$grafana_before"
+}
+
+# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
+# with ones built from this checkout (start_demo). It runs one oven, whatever a scenario scaled them to.
+start_demo() {
+  bring_up start_services "$@"
   # The bakery opens with no orders waiting, whatever an earlier run's rush left in a Redis that kept running.
   "${COMPOSE[@]}" exec -T redis redis-cli DEL orders >/dev/null
-
-  remove_untagged "$old_images"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"

@@ -3,11 +3,11 @@
 # The code the demos' scripts, demos/*/demo.sh, share, which each sources once it has set DEMO_DIR, its demo's
 # directory: the make to run, the output's wrapping and headings, the ports and other settings a compose demo saves in
 # docker/.env, the release and tool checks, make up's choice of a release or this checkout, the pull of a release's
-# images and the removal of old ones, the waits, the reads of the proxy's service discovery, of Prometheus, and of what
-# a service has open and uses, the start and removal of a service only one scenario runs, make open, make down, and the
-# tour's parts and steps. What's left in each demo.sh is its demo's own: its services and URLs, its commands and
-# scenarios, and its tour's text. Change a shared step here, for every demo, rather than in one demo.sh: the copies each
-# demo once had drifted apart.
+# images and the removal of old ones, the steps around a demo's start, the waits, the reads of the proxy's service
+# discovery, of Prometheus, and of what a service has open and uses, the start and removal of a service only one
+# scenario runs, make open, make down, and the tour's parts and steps. What's left in each demo.sh is its demo's own:
+# its services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo,
+# rather than in one demo.sh: the copies each demo once had drifted apart.
 #
 # A demo.sh sets, before the functions that read them run:
 #   DEMO_DIR          its directory, before it sources this file
@@ -19,15 +19,17 @@
 #   PROMETHEUS_URL    its Prometheus, for prom_number and print_targets
 #   COMPOSE           a compose demo's docker compose command, for each function here that asks compose something
 #   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for compose_all
-#   IMAGES            the images it runs, the released ones first, which pull_images tags, for image_ids too
+#   IMAGES            the images it runs, the released ones first, which pull_images tags, for bring_up too
 #   RELEASED_IMAGES   those images on Docker Hub, in the same order, for pull_images and cmd_up
 #   NEEDS_RELEASE_AFTER  the newest release that lacks something the demo shows, for cmd_up
 #   BUILDS            what it builds from this checkout with no release to run, such as "the proxy", for cmd_up
+#   BUILD_TAKES       what that build takes, for cmd_up, if it's more than the JDK every demo's does
 #   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
 #                     page covers in a dedicated section, the one the page's What This Demo Shows table links it to
 #   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
 # and defines print_urls, which cmd_open prints with no way to open a browser, and start_demo, which cmd_up and
-# cmd_up_local run: start_demo <version> with a release, or start_demo with what this checkout builds.
+# cmd_up_local run: start_demo <version> with a release, or start_demo with what this checkout builds. A compose demo's
+# has bring_up run the function that starts its services, then waits for its URLs.
 #
 # A demo.sh that needs another version of a function here defines its own after sourcing this file, which takes its
 # place, as the Kubernetes demo's check_tools does.
@@ -203,16 +205,16 @@ pull_images() {
 # Starts a compose demo with the release the docs give, unless it predates what the demo shows or isn't published yet,
 # and then with BUILDS built from this checkout.
 cmd_up() {
-  local release
+  local release takes="${BUILD_TAKES:-a JDK 17 or later}"
   check_tools
   release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
   if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
     wrap "" "" "The latest release, $release, predates this demo, so it builds $BUILDS from this checkout, which" \
-      "takes a JDK 17 or later."
+      "takes $takes."
     start_demo
   elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
     wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds $BUILDS from this" \
-      "checkout, which takes a JDK 17 or later."
+      "checkout, which takes $takes."
     start_demo
   else
     start_demo "$release"
@@ -222,6 +224,35 @@ cmd_up() {
 cmd_up_local() {
   check_tools
   start_demo
+}
+
+# Starts a compose demo, or brings a running one up to date, with the function of its script that pulls or builds its
+# images and starts its services: bring_up <function> [version]. Which images and which Grafana that function replaces
+# is noted before it runs. Noted after, nothing would fail, but the old images would pile up, and Grafana would keep
+# showing the dashboards it had.
+bring_up() {
+  local old_images grafana_before
+  save_ports
+  old_images="$(image_ids)"
+  grafana_before="$(container grafana)"
+  "$@"
+  reload_configs "$grafana_before"
+  remove_untagged "$old_images"
+}
+
+# Starts the services of a demo whose only images are the proxy's and the agent's, with a release's
+# (start_proxy_and_agent <version>) or with ones built from this checkout (start_proxy_and_agent), for bring_up.
+start_proxy_and_agent() {
+  if [[ $# -gt 0 ]]; then
+    bold "Starting the demo with the proxy and agent of release $1, from Docker Hub"
+    pull_images "$1"
+    "${COMPOSE[@]}" up --detach --wait --wait-timeout 180
+  else
+    check_jdk
+    bold "Building the proxy and agent from this checkout"
+    "$MAKE" --no-print-directory -C "$REPO_DIR" jars
+    "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
+  fi
 }
 
 # The IDs of the images the demo runs, one a line, for remove_untagged once it runs new ones: each build makes them.
@@ -242,7 +273,7 @@ remove_untagged() {
 # the demo up, if any: reload_configs <container, or nothing>. Compose recreates a container when its config changes,
 # not when a file it mounts does, and neither of the two reliably notices a changed file on its own. This reloads
 # Prometheus's config (SIGHUP), and restarts a Grafana that was already running for its dashboards, so a demo started
-# from an older checkout runs this one's. A Grafana just created read them as they are.
+# from an older checkout runs this one's. A Grafana just created read them as they are, and a demo may run none.
 reload_configs() {
   "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
   if [[ -n "$1" && "$1" == "$(container grafana)" ]]; then

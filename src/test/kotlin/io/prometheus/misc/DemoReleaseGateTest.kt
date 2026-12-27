@@ -80,6 +80,16 @@ class DemoReleaseGateTest : StringSpec() {
       }
     }
 
+    "make up should say what a build from the checkout takes" {
+      demos.filterNot { it.isKubernetes }.forEach { demo ->
+        withClue(demo.name) {
+          val takes = if (demo.name == "spring-boot") "a JDK 17 or later, and Maven." else "a JDK 17 or later."
+          up(demo, release = OLD, local = false, hub = "published").output shouldContain "which takes $takes"
+          up(demo, release = NEW, local = false, hub = "missing").output shouldContain "which takes $takes"
+        }
+      }
+    }
+
     "make up should run the release once Docker Hub has it" {
       demos.forEach { demo ->
         withClue(demo.name) {

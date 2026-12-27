@@ -28,6 +28,9 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # this checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
 # release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
+# What it builds from this checkout until then
+BUILDS="the library, the proxy, and the roastery"
+BUILD_TAKES="a JDK 17 or later, and Maven"
 # The version up-local publishes this checkout's library at, to the local Maven repository, for the roastery's Maven
 # build: never a released one, so nothing mistakes it for one.
 LOCAL_LIBRARY_VERSION="$(sed -n 's/^version=//p' "$REPO_DIR/gradle.properties")"
@@ -107,7 +110,7 @@ require_roastery() {
 }
 
 # A service's log lines that match an extended regex, one a line, or nothing: log_lines <service> <regex>
-log_lines() { "${COMPOSE[@]}" logs --no-log-prefix "$1" 2>/dev/null | grep -E "$2" || true; }
+log_lines() { service_log "$1" | grep -E "$2" || true; }
 
 # How many lines some text has, not counting an empty one.
 count_lines() { grep -c . <<<"$1" || true; }
@@ -156,39 +159,8 @@ EOF
   )
 }
 
-# The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the" \
-      "roastery from this checkout, which takes a JDK 17 or later, and Maven."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
-      "proxy, and the roastery from this checkout, which takes a JDK 17 or later, and Maven."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
-# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
-# with ones built from this checkout (start_demo).
-start_demo() {
-  local old_ids id
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  write_env
-  save_ports
-
+# Builds the roastery and starts the demo's services, for bring_up: start_services [version], as start_demo is given it.
+start_services() {
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the roastery built against it"
     pull_images "$1"
@@ -207,15 +179,13 @@ start_demo() {
       -Dmaven.test.skip=true package
     SPRING_BOOT_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its config changes, not when a file it mounts does: reload Prometheus's
-  # config (SIGHUP), so a demo started from an older checkout runs this one's.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
+}
 
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
+# with ones built from this checkout (start_demo).
+start_demo() {
+  write_env
+  bring_up start_services "$@"
 
   wait_for "$APP_URL/actuator/health" "The roastery"
   wait_for "$SCREENS_URL" "The proxy's screens page"

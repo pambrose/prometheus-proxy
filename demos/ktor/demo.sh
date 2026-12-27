@@ -27,6 +27,8 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
 # release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.8.0
+# What it builds from this checkout until then
+BUILDS="the library, the proxy, and the coffee shop"
 # The secrets the demo's containers read (compose.yml), which up writes the first time it runs.
 ENV_FILE="$DEMO_DIR/docker/.env"
 CERTS_DIR="$REPO_DIR/testing/certs"
@@ -138,10 +140,10 @@ wait_for_version() {
 }
 
 # Whether a service's container is running, an on-demand one's included: running <service>
-running() { [[ -n "$("${COMPOSE[@]}" "${ON_DEMAND[@]}" ps --quiet --status running "$1" 2>/dev/null)" ]]; }
+running() { [[ -n "$(compose_all ps --quiet --status running "$1" 2>/dev/null)" ]]; }
 
 # A service's log lines that match an extended regex, one a line, or nothing: service_lines <service> <regex>
-service_lines() { "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --no-log-prefix "$1" 2>/dev/null | grep -E "$2" || true; }
+service_lines() { service_log "$1" | grep -E "$2" || true; }
 
 # How many lines some text has, not counting an empty one.
 count_lines() { grep -c . <<<"$1" || true; }
@@ -196,41 +198,8 @@ EOF
   )
 }
 
-# The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the coffee" \
-      "shop from this checkout, which takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
-      "proxy, and the coffee shop from this checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
-# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
-# with ones built from this checkout (start_demo).
-start_demo() {
-  local old_ids id grafana_before
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
-  grafana_before="$("${COMPOSE[@]}" ps --quiet grafana 2>/dev/null || true)"
-  write_env
-  save_ports
-
+# Builds the coffee shop and starts the demo's services, for bring_up: start_services [version], as start_demo is given it.
+start_services() {
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the coffee shop built against it"
     pull_images "$1"
@@ -245,20 +214,13 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     KTOR_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config and rules (SIGHUP), and restart
-  # a Grafana that was already running for its dashboards, so a demo started from an older checkout runs this one's. A
-  # Grafana just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$("${COMPOSE[@]}" ps --quiet grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
+}
 
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+# Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
+# with ones built from this checkout (start_demo).
+start_demo() {
+  write_env
+  bring_up start_services "$@"
 
   wait_for "$APP_URL/healthz" "The coffee shop"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
@@ -270,7 +232,7 @@ start_demo() {
 }
 
 cmd_status() {
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" ps
+  compose_all ps
   if answers "$APP_URL/healthz"; then
     echo
     bold "The coffee shop"
@@ -472,7 +434,7 @@ main() {
   down) cmd_down ;;
   status) cmd_status ;;
   open) cmd_open ;;
-  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
+  logs) compose_all logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   peek)
     local code
@@ -767,10 +729,10 @@ main() {
     # The version that serves the shop: 1.0, or 1.1 once finish-deploy has stopped 1.0.
     running coffee-shop || shop=coffee-shop-next
     bold "The coffee shop's settings for its agent, by name (their values stay in the container):"
-    "${COMPOSE[@]}" "${ON_DEMAND[@]}" exec -T "$shop" printenv | cut -d= -f1 | { grep -E '^PROMETHEUS_' || true; } |
+    compose_all exec -T "$shop" printenv | cut -d= -f1 | { grep -E '^PROMETHEUS_' || true; } |
       sort | sed 's/^/  /'
     bold "What the coffee shop's container holds, besides the JRE: the app, and no config file"
-    "${COMPOSE[@]}" "${ON_DEMAND[@]}" exec -T "$shop" ls /app | sed 's/^/  /'
+    compose_all exec -T "$shop" ls /app | sed 's/^/  /'
     # The proxy's container, stopped too, as proxy-stop leaves it, whose settings docker inspect reads all the same.
     proxy_id="$("${COMPOSE[@]}" ps --all --quiet proxy)"
     bold "The proxy's secrets, by name:"
