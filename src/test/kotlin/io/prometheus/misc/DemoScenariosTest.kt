@@ -168,6 +168,17 @@ class DemoScenariosTest : StringSpec() {
       }
     }
 
+    // The wait is where a Ctrl-C mostly comes, with the thief running and its agent trying every 3 seconds.
+    "a Ctrl-C while a thief's scenario waits should remove its thief, then end the script" {
+      val script = "wait_until() { kill -INT $$; }; main thief office; echo went on"
+      runDemo("rust", script, docker = refusedBy("proxy"), curl = ANSWERS).apply {
+        withClue(output) { exitCode shouldBe INTERRUPTED }
+        output shouldNotContain "went on"
+        composeChanges().map { it.removePrefix("--profile thief ") } shouldContainExactly
+          ["up --detach --no-deps --force-recreate thief-office", "rm --stop --force thief-office"]
+      }
+    }
+
     "a thief's scenario should remove its thief once" {
       runDemo("rust", "main thief office", docker = refusedBy("proxy"), curl = ANSWERS).apply {
         withClue(output) { exitCode shouldBe 0 }
@@ -285,6 +296,9 @@ class DemoScenariosTest : StringSpec() {
   companion object {
     private const val DEMOS_DIR = "demos"
     private const val TIMEOUT_SECS = 30L
+
+    // The status of a script a SIGINT ended
+    private const val INTERRUPTED = 130
 
     // A curl that reaches nothing, as with the demo down, and one that every URL answers.
     private const val REFUSED = "exit 7"

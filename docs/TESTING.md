@@ -2030,9 +2030,11 @@ These support helpers also live here (not test classes themselves):
   an unhealthy check from `/healthcheck`'s 500, and its `secrets` reads version 1.1 after a finished deploy and a proxy
   stopped; `peek`, and the Spring Boot demo's `settings`, `proxy-stop`, and `stop-app`, say how to start what isn't
   running; the plain Kotlin demo's scale-in keeps the first ovens by number, whatever gaps the numbers have, and goes on
-  when a stopped oven logged none of the stop's lines; and a misconfigured oven's scenario removes its oven once, even
-  when its wait gives up, showing the oven's last lines, or compose can't start it, whose error it keeps; the Rust
-  demo's thief is removed too, whatever became of it
+  when a stopped oven logged none of the stop's lines; a misconfigured oven's scenario removes its oven once, even when
+  its wait gives up, showing the oven's last lines, or compose can't start it, whose error it keeps; the Rust demo's
+  thief is removed once too, even when its wait gives up or a Ctrl-C ends the script; its scenario shows what the proxy
+  that refused it logged, the standby when the primary is stopped; and sending the Rust demo's machines home starts a
+  stopped primary before it restarts the standby, and does nothing when they're on the primary already
 - **DemoScreensLinksTest** — for each demo whose tour runs in a proxy's screens page (its `DEMOS`), every link into the
   page in its `demo.sh` (`$SCREENS_URL#…`), README, and docs page (the page's address at the default port, such as
   `http://localhost:8094/screens#…`) parses as the page parses it and names only the proxy's tab, the grid, or a screen
@@ -2064,8 +2066,8 @@ These support helpers also live here (not test classes themselves):
   name one, since a raw `.md` file isn't readable without a viewer
 - **DocsCodeBlocksTest** — the fenced blocks of the docs site's pages, the maintainer docs, and the READMEs: every
   HOCON block that has an agent scrape its own metrics port, `localhost:8083`, turns the port on too, as it's off by
-  default; and no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken
-  at its hyphen
+  default; no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken at
+  its hyphen; and the Go, Rust, or Kotlin code a demo's README shows is its program's, as it is
 - **DocsExamplesTest** — every `examples/*.conf` loads through `AgentOptions` and `ProxyOptions` (a discovery
   targets file through `FileDiscoverySource`) with labels service discovery can serve; `simple.conf` and
   `prom-agent.conf` fetch the proxy's metrics from `PROXY_HOSTNAME`, as an agent in its own container needs, or from
