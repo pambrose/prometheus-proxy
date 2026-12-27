@@ -1,0 +1,24 @@
+[package]
+name = "vending-machine"
+version = "0.0.0"
+description = "The Rust demo's vending machine, which embeds the Prometheus Proxy agent"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+# The agent of this checkout. A program of yours names a version instead: cargo add prometheus-proxy-agent
+prometheus-proxy-agent = { path = "../../../rust", features = ["prometheus-client"] }
+fastrand = "2"
+prometheus-client = "0.26"
+signal-hook = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["rt", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+
+[profile.release]
+strip = true

@@ -32,10 +32,6 @@ SCREENS_URL="http://localhost:${GO_DEMO_DASHBOARD_PORT:-8794}/screens"
 PROMETHEUS_URL="http://localhost:${GO_DEMO_PROMETHEUS_PORT:-9790}"
 PROXY_URL="http://localhost:${GO_DEMO_PROXY_PORT:-8780}"
 
-# The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_HISTORY_WAIT takes exactly 1; any other
-# value leaves the wait in.
-SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
-
 # Puts the demo back when the script ends, or fails.
 restore() { run_demo reset || true; }
 start_shots "$PROXY_URL/discovery"
@@ -54,13 +50,9 @@ fridge_down() {
 
 step "Starting Squid and fixing the sensor, if an earlier scenario left either as it was"
 run_demo reset
-if [[ "$SKIP_HISTORY_WAIT" == 1 ]]; then
-  step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shots are for" \
-    "checking a change, not for the site"
-else
-  step "Waiting up to five minutes so Grafana's graphs have five minutes of history: the demo was just started"
-  WAIT_SECS=$((WAIT_SECS > 330 ? WAIT_SECS : 330)) wait_until "five minutes of scrapes that all worked" steady_for 300
-fi
+wait_for_history \
+  "Waiting up to five minutes so Grafana's graphs have five minutes of history: the demo was just started" \
+  330 "five minutes of scrapes that all worked" steady_for 300
 
 step "The pizza truck's order times, as a heatmap"
 shoot_screens order-times "grafana/d/food-trucks?orgId=1&kiosk&from=now-5m&to=now&theme={theme}"

@@ -27,6 +27,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # on Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
 # release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
+BUILDS="the library, the proxy, and the oven"
 # The services only a scenario starts, so down and status cover them too.
 ON_DEMAND=(--profile misconfigured)
 # The most ovens `scale` runs.
@@ -46,9 +47,6 @@ PROXY_URL="http://localhost:${PLAIN_KOTLIN_DEMO_PROXY_PORT:-8680}"
 SCREENS_URL="http://localhost:${PLAIN_KOTLIN_DEMO_DASHBOARD_PORT:-8694}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${PLAIN_KOTLIN_DEMO_DASHBOARD_PORT:-8694}/"
-
-# A log line a scenario found, under a heading: logged <who> <line>
-logged() { printf '\033[36m%s logged:\033[0m %s\n' "$1" "$2"; }
 
 usage() {
   cat <<EOF
@@ -133,39 +131,13 @@ has_count() {
   [[ "$("$@")" == "$want" ]]
 }
 
-# The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the oven" \
-      "from this checkout, which takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
-      "proxy, and the oven from this checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
 # with ones built from this checkout (start_demo). It runs one oven, whatever a scenario scaled them to.
 start_demo() {
-  local old_ids id grafana_before
+  local old_images grafana_before
   save_ports
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
-  grafana_before="$("${COMPOSE[@]}" ps --quiet grafana 2>/dev/null || true)"
+  old_images="$(image_ids)"
+  grafana_before="$(container grafana)"
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the oven built against it"
@@ -181,22 +153,11 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     PLAIN_KOTLIN_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
-  # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
-  # just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$("${COMPOSE[@]}" ps --quiet grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
+  reload_configs "$grafana_before"
   # The bakery opens with no orders waiting, whatever an earlier run's rush left in a Redis that kept running.
   "${COMPOSE[@]}" exec -T redis redis-cli DEL orders >/dev/null
 
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  remove_untagged "$old_images"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
@@ -210,7 +171,7 @@ start_demo() {
 
 cmd_status() {
   local number host path waiting
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" ps
+  compose_all ps
   if answers "$PROXY_URL/discovery"; then
     echo
     bold "The ovens, and the paths their agents registered with the proxy"
@@ -443,53 +404,21 @@ cmd_scale() {
   fi
 }
 
-# A misconfigured oven's log: oven_log <service>
-oven_log() { "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --no-log-prefix "$1" 2>/dev/null || true; }
-
-# Whether a misconfigured oven has logged its agent's line and its first order: oven_logged <service> <regex>
-oven_logged() {
-  local log
-  log="$(oven_log "$1")"
-  grep -qE "$2" <<<"$log" && grep -q "Baked the first order" <<<"$log"
-}
-
-# The misconfigured oven a scenario has started and not yet removed, which leftover_oven removes.
-SCENARIO_OVEN=""
-
-# Removes the scenario's oven, should the script end before the scenario removes it, on a Ctrl-C or a wait that gave
-# up: otherwise it would keep running, a wrong-token oven's agent retrying with its refused token, and scale 1
-# wouldn't remove it, as it isn't one of the ovens.
-leftover_oven() { [[ -z "$SCENARIO_OVEN" ]] || remove_oven "$SCENARIO_OVEN" || true; }
-
-# The no-proxy, bad-certificate, and wrong-token ovens: starts one of them and waits for its agent's line, an extended
-# regex, and its first order. misconfigured_oven <service> <regex>. A Ctrl-C removes the oven, then ends the script
-# as the signal would have, so a tour that runs the scenario ends too.
+# The no-proxy, bad-certificate, and wrong-token ovens: starts one of them, which its scenario removes with
+# remove_service, since scale 1 wouldn't, as it isn't one of the ovens. It waits for the oven's agent's line, an
+# extended regex, and its first order: misconfigured_oven <service> <regex>
 misconfigured_oven() {
   require_demo
-  SCENARIO_OVEN="$1"
-  trap leftover_oven EXIT
-  trap 'leftover_oven; trap - INT; kill -INT $$' INT
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" up --detach --no-deps --force-recreate "$1"
-  if ! wait_until 60 oven_logged "$1" "$2"; then
-    # Its log, before the oven goes with it
-    oven_log "$1" | tail -20 >&2
-    die "$1 didn't log what was expected within 60s; its last lines are above"
-  fi
+  start_briefly "$1" "$2" "Baked the first order"
 }
 
 # Prints a misconfigured oven's lines: its agent's, an extended regex, and its first order.
 # show_oven_lines <service> <regex>
 show_oven_lines() {
   local log
-  log="$(oven_log "$1")"
+  log="$(service_log "$1")"
   logged "The oven" "$(grep -E "$2" <<<"$log" | head -1)"
   logged "Then it" "$(grep "Baked the first order" <<<"$log" | head -1)"
-}
-
-# Stops and removes a misconfigured oven: remove_oven <service>
-remove_oven() {
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" rm --stop --force "$1" >/dev/null 2>&1
-  SCENARIO_OVEN=""
 }
 
 cmd_no_proxy() {
@@ -497,7 +426,7 @@ cmd_no_proxy() {
   misconfigured_oven oven-no-proxy "$pattern"
   bold "An oven with no proxy set bakes, with its agent off"
   show_oven_lines oven-no-proxy "$pattern"
-  remove_oven oven-no-proxy
+  remove_service oven-no-proxy
   how_it_works "This starts oven-no-proxy, the same image with PROMETHEUS_PROXY unset, as on a developer's machine," \
     "then stops it. fromEnvironment() leaves the proxy unset, so startIfConfigured() doesn't start the agent: it logs" \
     "one INFO line, returns null, and use { } runs the oven all the same. Starting Where There's a Proxy, on the" \
@@ -512,7 +441,7 @@ cmd_bad_cert() {
   misconfigured_oven oven-bad-cert "$pattern"
   bold "An oven whose agent can't start bakes, with its agent off"
   show_oven_lines oven-bad-cert "$pattern"
-  remove_oven oven-bad-cert
+  remove_service oven-bad-cert
   how_it_works "This starts oven-bad-cert, with PROMETHEUS_PROXY_CERT set to text that isn't a certificate, then" \
     "stops it. fromEnvironment() reads it as the certificate the agent trusts the proxy by, which the agent rejects" \
     "as it starts. startIfConfigured() logs why, at ERROR, without the PEM itself, and returns null, so the oven" \
@@ -528,10 +457,10 @@ cmd_wrong_token() {
   misconfigured_oven oven-wrong-token "$pattern"
   # The agent retries every few seconds: watch it for a while, to see that only the first refusal is logged above DEBUG
   sleep 20
-  errors="$(oven_log oven-wrong-token | grep -c "$pattern" || true)"
+  errors="$(service_log oven-wrong-token | grep -c "$pattern" || true)"
   bold "An oven whose token the proxy refuses bakes, while its agent retries"
   show_oven_lines oven-wrong-token "$pattern"
-  remove_oven oven-wrong-token
+  remove_service oven-wrong-token
   sleep 6
   refusals=$(($(prom_number 'sum(proxy_agent_auth_failures_total)') - before))
   echo
@@ -654,7 +583,7 @@ main() {
   down) cmd_down ;;
   status) cmd_status ;;
   open) cmd_open ;;
-  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
+  logs) compose_all logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   sockets) cmd_sockets ;;
   metrics) cmd_metrics ;;

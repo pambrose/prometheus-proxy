@@ -329,3 +329,5 @@ beside Grafana: <http://localhost:8794/screens#proxy/paths+grafana>
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
       reading its metrics in-process
+    - [Rust Demo](rust-demo.md): three vending machines, Rust programs in other people's buildings, which prove who
+      they are and move to a standby proxy by themselves

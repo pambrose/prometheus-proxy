@@ -337,3 +337,5 @@ log, and stop it, and each oven bakes:
       from properties
     - [Go Demo](go-demo.md): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in
       a few lines of its `main`
+    - [Rust Demo](rust-demo.md): three vending machines, Rust programs in other people's buildings, which prove who
+      they are and move to a standby proxy by themselves

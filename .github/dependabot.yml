@@ -106,13 +106,16 @@ updates:
       go-agent:
         patterns: ["*"]
 
-  # The Rust agent's crate and its workspace's internal members (rust/Cargo.lock). An update of tonic or prost brings
-  # its code generator with it, so when make rust-check fails on one, run make rust-proto. The crate supports the Rust
-  # that rust/rust-toolchain.toml names, so an update that needs a newer one fails there, and waits for a decision to
-  # move. The indirect crates update too, as for the Go modules above.
+  # The Rust agent's crate and its workspace's internal members (rust/Cargo.lock), and the Rust demo's vending machine
+  # (demos/rust/app), which takes the agent from the checkout, so its tonic and prost are the agent's: the two update
+  # together. An update of tonic or prost brings its code generator with it, so when make rust-check fails on one, run
+  # make rust-proto. The crate supports the Rust that rust-toolchain.toml names, so an update that needs a newer one
+  # fails there, and waits for a decision to move. The indirect crates update too, as for the Go modules above.
   - package-ecosystem: cargo
     target-branch: develop
-    directory: /rust
+    directories:
+      - /rust
+      - /demos/rust/app
     schedule:
       interval: weekly
     cooldown:
@@ -160,6 +163,7 @@ updates:
       - /demos/ktor/docker
       - /demos/network/docker
       - /demos/plain-kotlin/docker
+      - /demos/rust/docker
     schedule:
       interval: weekly
     cooldown:
@@ -287,6 +291,23 @@ updates:
     ignore:
       # The oldest Go the agent supports, as go/go.mod gives it; moving to a newer line goes with that.
       - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # The image the Rust demo's vending machine is built in (demos/rust/app/Dockerfile), Rust's, pinned by tag and digest.
+  # The machine runs in an empty image.
+  - package-ecosystem: docker
+    target-branch: develop
+    directory: /demos/rust/app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      rust-demo-app:
+        patterns: ["*"]
+    ignore:
+      # The oldest Rust the agent supports, as rust/Cargo.toml gives it; moving to a newer one goes with that.
+      - dependency-name: "rust"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # The Kubernetes demo's third-party images in its manifests (demos/kubernetes/k8s), which the docker ecosystem reads:

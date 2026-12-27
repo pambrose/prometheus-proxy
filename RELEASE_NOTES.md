@@ -51,6 +51,10 @@
   coming back by themselves after the HTTP proxy stops, and a metrics handler that panics or hangs without taking the
   program, or its other metrics, with it. The docs site's [Go Demo](https://prometheus-proxy.com/go-demo/) page walks
   through it.
+- **A demo of the Rust agent.** `demos/rust` runs three vending machines, Rust programs with no HTTP server, each in
+  someone else's building. Its tour shows their metrics in Grafana, a stolen machine that can't pose as another, with
+  mutual TLS and a token for each site, and the machines moving to a standby proxy by themselves when the first goes
+  down. The docs site's [Rust Demo](https://prometheus-proxy.com/rust-demo/) page walks through it.
 - **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
   the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
   An app that embeds the agent gives the native histograms in its registry too, and a path with a metric filter those

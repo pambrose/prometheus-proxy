@@ -265,6 +265,8 @@ them:
   properties
 - [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
+- [Rust demo](../rust): three vending machines, Rust programs in other people's buildings, which prove who they are and
+  move to a standby proxy by themselves
 
 The demos use different ports, so they can run side by side, but each takes memory and CPU: `make down` stops this one
 and frees its resources.

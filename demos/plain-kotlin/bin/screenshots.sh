@@ -32,10 +32,6 @@ SCREENS_URL="http://localhost:${PLAIN_KOTLIN_DEMO_DASHBOARD_PORT:-8694}/screens"
 PROMETHEUS_URL="http://localhost:${PLAIN_KOTLIN_DEMO_PROMETHEUS_PORT:-9690}"
 PROXY_URL="http://localhost:${PLAIN_KOTLIN_DEMO_PROXY_PORT:-8680}"
 
-# The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_HISTORY_WAIT takes exactly 1; any other
-# value leaves the wait in.
-SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
-
 # Puts the demo back to one oven when the script ends, or fails. A rush, once started, runs its 50 seconds out, and a
 # backlog left to one oven takes a quarter of an hour to clear, so the script clears it with three before it ends, and,
 # after a run that failed, before its next scene.
@@ -105,13 +101,8 @@ clear_backlog
 "${COMPOSE[@]}" --progress quiet up --detach --force-recreate --no-deps --no-build proxy
 wait_until "the recreated proxy's dashboard to answer" curl -fs -o /dev/null "$DASHBOARD_URL"
 wait_until "the oven's agent to register its paths again" discovers_ovens 1
-if [[ "$SKIP_HISTORY_WAIT" == 1 ]]; then
-  step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shot is for" \
-    "checking a change, not for the site"
-else
-  step "Waiting up to three minutes so Grafana's graphs have some history: the demo was just started"
-  WAIT_SECS=$((WAIT_SECS > 200 ? WAIT_SECS : 200)) wait_until "three minutes of scrapes" history_of 180
-fi
+wait_for_history "Waiting up to three minutes so Grafana's graphs have some history: the demo was just started" \
+  200 "three minutes of scrapes" history_of 180
 
 step "A rush, and two more ovens to clear it"
 "$DEMO" rush >/dev/null

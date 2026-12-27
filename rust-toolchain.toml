@@ -1,0 +1,6 @@
+# The oldest Rust the Rust agent supports (rust-version in rust/Cargo.toml), for it and the Rust demo's vending machine,
+# so code that needs a newer one fails here.
+[toolchain]
+channel = "1.88.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

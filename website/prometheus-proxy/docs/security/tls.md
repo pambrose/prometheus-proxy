@@ -36,7 +36,8 @@ Both sides authenticate each other:
 Each file can be given as its PEM text instead, in a setting or an environment variable; see
 [Certificates as Environment Variables](#certificates-as-environment-variables). The
 [Kubernetes Demo](../kubernetes-demo.md#mutual-tls-refuses-an-agent-without-a-certificate) runs mutual TLS between the
-Helm charts, and shows the proxy refusing an agent that has the token but no client certificate.
+Helm charts, and shows the proxy refusing an agent that has the token but no client certificate, as the
+[Rust Demo](../rust-demo.md#a-stolen-machine) does with agents embedded in programs.
 
 !!! note "TLS provider"
 

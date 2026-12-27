@@ -125,6 +125,26 @@ class ScreenshotsLibTest : StringSpec() {
       }
     }
 
+    // Virtual time runs ahead of the clock, so a graph that ended at the page's now fell off after the last scrape.
+    "a link's {end} should be as long ago as the virtual time the page gets, or now in real time" {
+      val script =
+        $$"""
+        SCREENS_URL=http://localhost/screens; THEMES=(dark); capture() { echo "$1 $4"; }
+        shoot_screens a "grafana?to={end}&theme={theme}"
+        shoot_screens b "grafana?to={end}" 20000
+        shoot_screens c "grafana?to={end}" --timeout=9000
+        """.trimIndent()
+      bash(script).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe
+          [
+            "http://localhost/screens#grafana?to=now-15s&theme=dark 15000",
+            "http://localhost/screens#grafana?to=now-20s 20000",
+            "http://localhost/screens#grafana?to=now --timeout=9000",
+          ]
+      }
+    }
+
     // demo.sh's reason for a failure went to /dev/null, so a scene ended the run after its heading with none.
     "run_demo should keep a command quiet, and print what a failed one said" {
       bash("run_demo recover; echo done", demo = "echo noise; echo more noise >&2").apply {
@@ -138,6 +158,24 @@ class ScreenshotsLibTest : StringSpec() {
         output shouldNotContain "not reached"
       }
       bash("run_demo reset || echo kept going", demo = "exit 1").output shouldContain "kept going"
+    }
+
+    "wait_for_history should wait at least its limit for Grafana's graphs, or not at all when told to skip it" {
+      val script =
+        $$"""
+        check() { echo "waited up to $WAIT_SECS"; }
+        wait_for_history "Waiting for the graphs" 200 "some scrapes" check
+        echo "then $WAIT_SECS"
+        """.trimIndent()
+      bash(script).output.apply {
+        this shouldContain "Waiting for the graphs"
+        this shouldContain "waited up to 200\nthen 150"
+      }
+      bash(script, env = mapOf("WAIT_SECS" to "400")).output shouldContain "waited up to 400"
+      bash(script, env = mapOf("SKIP_HISTORY_WAIT" to "1")).output.apply {
+        this shouldContain "SKIP_HISTORY_WAIT=1"
+        this shouldNotContain "waited"
+      }
     }
 
     // up-local, a prerequisite, built for minutes before bin/screenshots.sh found a tool missing.

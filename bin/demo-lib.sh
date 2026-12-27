@@ -1,27 +1,33 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2153,SC2154 # The variables a demo.sh sets, listed below
 # The code the demos' scripts, demos/*/demo.sh, share, which each sources once it has set DEMO_DIR, its demo's
-# directory: the make to run, the output's wrapping and headings, the ports a compose demo saves in docker/.env, the
-# release and tool checks, the pull of a release's images, the waits, the reads of the proxy's service discovery and of
-# Prometheus, make open, make down, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its
-# services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather
-# than in one demo.sh: the copies each demo once had drifted apart.
+# directory: the make to run, the output's wrapping and headings, the ports and other settings a compose demo saves in
+# docker/.env, the release and tool checks, make up's choice of a release or this checkout, the pull of a release's
+# images and the removal of old ones, the waits, the reads of the proxy's service discovery, of Prometheus, and of what
+# a service has open and uses, the start and removal of a service only one scenario runs, make open, make down, and the
+# tour's parts and steps. What's left in each demo.sh is its demo's own: its services and URLs, its commands and
+# scenarios, and its tour's text. Change a shared step here, for every demo, rather than in one demo.sh: the copies each
+# demo once had drifted apart.
 #
 # A demo.sh sets, before the functions that read them run:
 #   DEMO_DIR          its directory, before it sources this file
-#   PORTS_FILE        a compose demo's docker/.env, where load_saved_ports and save_ports keep its moved ports
+#   PORTS_FILE        a compose demo's docker/.env, where load_saved_ports and save_ports keep its moved ports, and
+#                     save_env whatever else compose reads there
 #   PAGE_URL          its page on the docs site, which the tour links to
 #   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
-#   PROXY_URL         the proxy's scrape port, for discovered_paths
+#   PROXY_URL         the proxy's scrape port, for discovered_paths given no other proxy's
 #   PROMETHEUS_URL    its Prometheus, for prom_number and print_targets
-#   COMPOSE           a compose demo's docker compose command, for cmd_down
-#   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for cmd_down
-#   IMAGES            the images it runs, the released ones first, which pull_images tags
-#   RELEASED_IMAGES   those images on Docker Hub, in the same order, for pull_images
+#   COMPOSE           a compose demo's docker compose command, for each function here that asks compose something
+#   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for compose_all
+#   IMAGES            the images it runs, the released ones first, which pull_images tags, for image_ids too
+#   RELEASED_IMAGES   those images on Docker Hub, in the same order, for pull_images and cmd_up
+#   NEEDS_RELEASE_AFTER  the newest release that lacks something the demo shows, for cmd_up
+#   BUILDS            what it builds from this checkout with no release to run, such as "the proxy", for cmd_up
 #   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
 #                     page covers in a dedicated section, the one the page's What This Demo Shows table links it to
 #   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
-# and defines print_urls, which cmd_open prints with no way to open a browser.
+# and defines print_urls, which cmd_open prints with no way to open a browser, and start_demo, which cmd_up and
+# cmd_up_local run: start_demo <version> with a release, or start_demo with what this checkout builds.
 #
 # A demo.sh that needs another version of a function here defines its own after sourcing this file, which takes its
 # place, as the Kubernetes demo's check_tools does.
@@ -105,26 +111,29 @@ load_saved_ports() {
   done <"$PORTS_FILE"
 }
 
-# Saves in docker/.env each port variable compose.yml reads that the environment sets, in place of its old line,
-# keeping the file's other lines: save_ports
+# Saves in docker/.env each port variable compose.yml reads that the environment sets: save_ports
 save_ports() {
-  local name saved=""
+  local name
   local -a lines=()
   while IFS= read -r name; do
-    if [[ -n "${!name:-}" ]]; then
-      lines+=("$name=${!name}")
-      saved+="|$name"
-    fi
+    [[ -z "${!name:-}" ]] || lines+=("$name=${!name}")
   done < <(grep -oE '\$\{[A-Z0-9_]+_PORT:-' "$DEMO_DIR/docker/compose.yml" | sed 's/^\${//; s/:-$//' | sort -u)
   ((${#lines[@]})) || return 0
+  save_env "${lines[@]}"
+}
+
+# Sets variables in docker/.env, each in place of its old line, in any form compose reads, keeping the file's other
+# lines: save_env <NAME=value>...
+save_env() {
+  local line names=""
+  for line in "$@"; do names+="|${line%%=*}"; done
   (
     umask 077
     {
-      # The file's other lines, a saved port's old line in any form compose reads; grep finds none when every line is a
-      # port saved again, which isn't a failure
+      # grep finds no line when every one is being set again, which isn't a failure
       [[ ! -f "$PORTS_FILE" ]] ||
-        grep -vE "^[[:space:]]*(export[[:space:]]+)?(${saved#|})[[:space:]]*=" "$PORTS_FILE" || true
-      printf '%s\n' "${lines[@]}"
+        grep -vE "^[[:space:]]*(export[[:space:]]+)?(${names#|})[[:space:]]*=" "$PORTS_FILE" || true
+      printf '%s\n' "$@"
     } >"$PORTS_FILE.new"
     mv "$PORTS_FILE.new" "$PORTS_FILE"
   )
@@ -191,6 +200,56 @@ pull_images() {
   done
 }
 
+# Starts a compose demo with the release the docs give, unless it predates what the demo shows or isn't published yet,
+# and then with BUILDS built from this checkout.
+cmd_up() {
+  local release
+  check_tools
+  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
+  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
+    wrap "" "" "The latest release, $release, predates this demo, so it builds $BUILDS from this checkout, which" \
+      "takes a JDK 17 or later."
+    start_demo
+  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
+    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds $BUILDS from this" \
+      "checkout, which takes a JDK 17 or later."
+    start_demo
+  else
+    start_demo "$release"
+  fi
+}
+
+cmd_up_local() {
+  check_tools
+  start_demo
+}
+
+# The IDs of the images the demo runs, one a line, for remove_untagged once it runs new ones: each build makes them.
+image_ids() { docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true; }
+
+# Removes those of these images that nothing tags any more. One another demo still runs is in use, and stays.
+# remove_untagged <ids, one a line>
+remove_untagged() {
+  local id
+  for id in $1; do
+    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
+      docker image rm "$id" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+# Has a running Prometheus and Grafana read their files again, given the container Grafana had before compose brought
+# the demo up, if any: reload_configs <container, or nothing>. Compose recreates a container when its config changes,
+# not when a file it mounts does, and neither of the two reliably notices a changed file on its own. This reloads
+# Prometheus's config (SIGHUP), and restarts a Grafana that was already running for its dashboards, so a demo started
+# from an older checkout runs this one's. A Grafana just created read them as they are.
+reload_configs() {
+  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
+  if [[ -n "$1" && "$1" == "$(container grafana)" ]]; then
+    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
+  fi
+}
+
 # Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
 # wait_until <seconds> <command>...
 wait_until() {
@@ -208,9 +267,10 @@ answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
 # Waits up to two minutes for a URL to answer, or ends the script: wait_for <url> <what it is>
 wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
-# The paths the proxy's service discovery lists, one a line, without their leading slash.
+# The paths the proxy's service discovery lists, one a line, without their leading slash, or another proxy's, by its
+# scrape port's URL: discovered_paths [url]
 discovered_paths() {
-  curl -fsS "$PROXY_URL/discovery" 2>/dev/null | grep -oE '"__metrics_path__": *"/[^"]*"' |
+  curl -fsS "${1:-$PROXY_URL}/discovery" 2>/dev/null | grep -oE '"__metrics_path__": *"/[^"]*"' |
     sed -E 's/^"__metrics_path__": *"\/(.*)"$/\1/' | sort || true
 }
 
@@ -228,6 +288,117 @@ print_targets() {
   curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
     grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
     grep -F "$1" | sort | awk -F'\t' '{ printf "  %-56s %s\n", $1, $2 }' || true
+}
+
+# Runs a compose command that covers the services only a scenario starts too, if there are any: compose_all <command>
+compose_all() { "${COMPOSE[@]}" ${ON_DEMAND[@]+"${ON_DEMAND[@]}"} "$@"; }
+
+# A compose service's container's ID, or nothing when it isn't running: container <service>
+container() { "${COMPOSE[@]}" ps --quiet "$1" 2>/dev/null || true; }
+
+# Runs a shell script in a container on a service's network, in the service's own network namespace, for a service whose
+# image has no shell: the demo's Prometheus image, which is here already and has one. on_network_of <service> <script>
+on_network_of() {
+  local id image
+  id="$(container "$1")"
+  [[ -n "$id" ]] || die "$1 isn't running; start the demo with '$MAKE_NAME up'"
+  image="$(docker inspect -f '{{.Config.Image}}' "$(container prometheus)")"
+  docker run --rm --network "container:$id" --entrypoint sh "$image" -c "$2" 2>&1
+}
+
+# Prints the ports a service publishes on the host, or that it publishes none: print_published <service>
+print_published() {
+  local published
+  published="$(docker port "$(container "$1")" 2>/dev/null || true)"
+  echo "  docker port: ${published:-(nothing)}"
+}
+
+# Prints the memory a service uses, and the size of its image, one that holds its program alone:
+# print_usage <service> <image>
+print_usage() {
+  local memory image
+  memory="$(docker stats --no-stream --format '{{.MemUsage}}' "$(container "$1")")"
+  image="$(docker image ls --format '{{.Size}}' "$2")"
+  printf '  %-12s %s\n' "Memory:" "${memory%% /*}" "Image:" "$image, with one file in it, the program"
+}
+
+# Prints the ports a service listens on, or that it listens on none, and those it has a connection to, naming the one
+# it's expected to have: print_sockets <service> <port> <what's at that port>. Docker's DNS resolver, on 127.0.0.11 in
+# every container's network, is left out.
+print_sockets() {
+  local sockets listening table hex port
+  # One socket a line: "listening <TCP|UDP> <port, in hex>", or "connected <remote port, in hex>". In /proc/net's
+  # tables, a TCP socket's state is 0A listening and 01 connected, and an unconnected UDP one's 07.
+  # shellcheck disable=SC2016 # $t is the container's shell's
+  sockets="$(on_network_of "$1" 'for t in tcp tcp6 udp udp6; do echo "== $t"; cat "/proc/net/$t" 2>/dev/null; done')" ||
+    die "can't read $1's sockets${sockets:+: $sockets}"
+  sockets="$(awk '
+    /^== / { table = $2; next }
+    { split($2, local, ":"); split($3, remote, ":") }
+    local[1] == "0B00007F" { next }
+    table ~ /^tcp/ && $4 == "0A" { print "listening", "TCP", local[2] }
+    table ~ /^tcp/ && $4 == "01" { print "connected", remote[2] }
+    table ~ /^udp/ && $4 == "07" { print "listening", "UDP", local[2] }' <<<"$sockets")"
+  listening="$(awk '$1 == "listening" { print $2, $3 }' <<<"$sockets")"
+  if [[ -z "$listening" ]]; then
+    printf '  %-12s %s\n' "Listening:" "nothing: no TCP port, and no UDP one"
+  else
+    while read -r table hex; do
+      printf '  %-12s %s\n' "Listening:" "$table port $((16#$hex))"
+    done <<<"$listening"
+  fi
+  while read -r hex; do
+    port=$((16#$hex))
+    if ((port == $2)); then
+      printf '  %-12s %s\n' "Connected:" "out to $3, on port $port"
+    else
+      printf '  %-12s %s\n' "Connected:" "to port $port"
+    fi
+  done < <(awk '$1 == "connected" { print $2 }' <<<"$sockets" | sort -u)
+}
+
+# A log line a scenario found, under a heading: logged <who> <line>
+logged() { printf '\033[36m%s logged:\033[0m %s\n' "$1" "$2"; }
+
+# A service's log, or the part these flags of compose's logs leave of it: service_log <service> [flag]...
+service_log() { compose_all logs --no-log-prefix "${@:2}" "$1" 2>/dev/null || true; }
+
+# Whether a service has logged a line for each of these, extended regexes: service_logged <service> <regex>...
+service_logged() {
+  local log regex
+  log="$(service_log "$1")"
+  shift
+  for regex in "$@"; do
+    grep -qE "$regex" <<<"$log" || return 1
+  done
+}
+
+# The service start_briefly has started and remove_service hasn't yet removed, which remove_leftover does.
+BRIEF_SERVICE=""
+
+# Removes that service, should the script end before the scenario removes it, on a Ctrl-C or a wait that gave up:
+# otherwise it would keep running, its agent retrying what the proxy refuses it.
+remove_leftover() { [[ -z "$BRIEF_SERVICE" ]] || remove_service "$BRIEF_SERVICE" || true; }
+
+# Starts one of ON_DEMAND's services, which runs only while its scenario does, and waits up to a minute for it to log a
+# line for each of these, extended regexes: start_briefly <service> <regex>... A Ctrl-C removes the service, then ends
+# the script as the signal would have, so a tour that runs the scenario ends too.
+start_briefly() {
+  BRIEF_SERVICE="$1"
+  trap remove_leftover EXIT
+  trap 'remove_leftover; trap - INT; kill -INT $$' INT
+  compose_all up --detach --no-deps --force-recreate "$1"
+  if ! wait_until 60 service_logged "$@"; then
+    # Its log, before the service goes with it
+    service_log "$1" | tail -20 >&2
+    die "$1 didn't log what was expected within 60s; its last lines are above"
+  fi
+}
+
+# Stops and removes services start_briefly started: remove_service <service>...
+remove_service() {
+  compose_all rm --stop --force "$@" >/dev/null 2>&1
+  BRIEF_SERVICE=""
 }
 
 # Whether a program is on the PATH: need <program> <what to do if not>. type -P, not command -v, which would find a
@@ -268,10 +439,9 @@ check_jdk() {
   ((version >= 17)) || die "building from this checkout takes a JDK 17 or later, not Java $version ($java)"
 }
 
-# Stops a compose demo, and removes its containers, networks, and volumes. ON_DEMAND's profiles include a service a
-# scenario left running, and --volumes the unnamed volume Prometheus's image keeps its data in, which the next up
-# wouldn't use.
-cmd_down() { "${COMPOSE[@]}" ${ON_DEMAND[@]+"${ON_DEMAND[@]}"} down --volumes --remove-orphans; }
+# Stops a compose demo, and removes its containers, a service a scenario left running included, its networks, and its
+# volumes, the unnamed one Prometheus's image keeps its data in included, which the next up wouldn't use.
+cmd_down() { compose_all down --volumes --remove-orphans; }
 
 # Opens the proxy's screens page, through the dashboard port's root, which leads to it, or prints the URLs with no way
 # to open a browser. open is macOS's; on Debian and Ubuntu, /usr/bin/open is openvt, which opens a virtual console.
@@ -467,7 +637,7 @@ tour_ending() {
   wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
   echo
   bold "The other demos:"
-  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin go; do
+  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin go rust; do
     [[ "$demo" != "$1" ]] || continue
     case "$demo" in
     basics)
@@ -501,6 +671,10 @@ tour_ending() {
     go)
       wrap "  - " "    " "The agent embedded in Go programs whose only way out is an HTTP proxy, with native" \
         "histograms, is in the Go demo, in demos/go."
+      ;;
+    rust)
+      wrap "  - " "    " "The agent embedded in Rust programs, with mutual TLS, a token for each, and a standby" \
+        "proxy, is in the Rust demo, in demos/rust."
       ;;
     esac
   done

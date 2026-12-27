@@ -580,6 +580,16 @@ class DemoScreensLinksTest : StringSpec() {
         proxyService = "proxy",
       )
 
+    // The Rust demo's page is the standby's, which its tour only restarts, and its agents have no dashboard.
+    val RUST =
+      ScreensDemo(
+        dir = "demos/rust",
+        config = "config/proxy-standby.conf",
+        page = "website/prometheus-proxy/docs/rust-demo.md",
+        pageUrl = "http://localhost:8895/screens",
+        proxyService = "proxy-standby",
+      )
+
     // The Spring Boot demo's page is the proxy's, which part 4 of its tour stops. The tour gives no address while
     // it's down: the agent's own dashboard, open in a browser tab from the step before, keeps answering there.
     val SPRING_BOOT =
@@ -641,6 +651,6 @@ class DemoScreensLinksTest : StringSpec() {
         proxyService = null,
       )
 
-    val DEMOS = [BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, GO, KUBERNETES]
+    val DEMOS = [BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, GO, RUST, KUBERNETES]
   }
 }

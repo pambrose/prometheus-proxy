@@ -67,6 +67,7 @@ class HttpConnectProxyTest : StringSpec() {
           Triple(" 127.0.0.1:3128 ", "127.0.0.1:3128", null),
           Triple("http://127.0.0.1", "127.0.0.1:80", null),
           Triple("http://[::1]:3128", "[::1]:3128", null),
+          Triple("http://::1", "[::1]:80", null),
           Triple("agent@127.0.0.1:3128", "127.0.0.1:3128", "agent:"),
           // An @ or a / left as it is in a password
           Triple("http://agent:p@ss/word@127.0.0.1:3128", "127.0.0.1:3128", "agent:p@ss/word"),
@@ -89,6 +90,8 @@ class HttpConnectProxyTest : StringSpec() {
           "socks5://agent:$SECRET@corp:1080" to "socks5://",
           // No @, so the password stands where the port does
           "http://agent:$SECRET" to "host:port",
+          // A password with a colon in it, which reads as an IPv6 address without its brackets
+          "http://agent:$SECRET:x" to "host:port",
           "http://agent:$SECRET@" to "host:port",
           "http://agent:$SECRET@corp:0" to "host:port",
           "http://agent:$SECRET@corp:70000" to "host:port",
@@ -220,6 +223,25 @@ class HttpConnectProxyTest : StringSpec() {
         shown shouldNotContain SECRET
       }
       "${embeddedAgent { setting("proxy.httpProxy", HTTP_PROXY_URL) }}" shouldContain "httpProxy=$HTTP_PROXY_URL"
+    }
+
+    // With no host, the password stands where the host or the port does, and the agent refuses the setting.
+    "an embedded agent's settings should show only that a proxy the agent can't read is set" {
+      assertSoftly {
+        for (url in [
+          "http://agent:$SECRET",
+          "agent:$SECRET",
+          "http://agent:$SECRET:x",
+          "http://agent:$SECRET/x",
+          "http://corp:3128@agent:$SECRET",
+        ]) {
+          withClue(url) {
+            val shown = "${embeddedAgent { setting("proxy.httpProxy", url) }}"
+            shown shouldContain "httpProxy=(set)"
+            shown shouldNotContain SECRET
+          }
+        }
+      }
     }
   }
 

@@ -1,0 +1,3 @@
+# The Rust demo builds its machine with this directory as a build context (demos/rust/app/Dockerfile): without cargo's
+# build files, which can be gigabytes.
+target

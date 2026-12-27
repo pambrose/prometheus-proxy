@@ -24,9 +24,7 @@ class RustAgentDocsTest : StringSpec() {
     File(AGENT_DIR).listFiles { file -> file.extension == "rs" }!!.sorted().joinToString("\n") { it.readText() }
   }
 
-  private val docs by lazy {
-    AgentDocs("website/prometheus-proxy/docs/rust-agent.md", "references/rust.md", CRATE_README, agent)
-  }
+  private val docs by lazy { AgentDocs("rust", agent) }
 
   private fun rustBlocks(file: File) = WebsitePages.codeBlocks(file).filter { it.language == "rust" }
 
@@ -60,6 +58,10 @@ class RustAgentDocsTest : StringSpec() {
       docs.shouldAskForVersion(RUST_VERSION, versions.getValue("rust-version"))
     }
 
+    "the Rust demo's image should build with the crate's Rust version" {
+      docs.shouldBuildDemoWith("rust", versions.getValue("rust-version"))
+    }
+
     "the settings the docs give should be the methods of the agent's builder, with their defaults" {
       val builder = agent.substringAfter("\nimpl Builder {").substringBefore("\n}")
       val methods = SETTER.findAll(builder).map { it.groupValues[1] }.toList()
@@ -88,6 +90,7 @@ class RustAgentDocsTest : StringSpec() {
       [pageText, referenceText].forEach {
         it shouldContain "The same failure within ${constant("WARNING_INTERVAL", MINUTES)} minutes"
       }
+      docs.demo.forEach { it shouldContain "tries again every $pause" }
       // What both agents' pages link to for an older proxy
       WebsitePages.prose.getValue("upgrading.md") shouldContain
         "at most ${constant("MAX_RETRY_WAIT", MINUTES)} minutes after the path is free"

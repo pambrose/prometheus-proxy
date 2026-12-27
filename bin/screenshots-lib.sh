@@ -172,6 +172,20 @@ wait_until() {
   done
 }
 
+# Waits until Grafana's graphs have some history, for WAIT_SECS or for a limit of its own, whichever is longer, or not
+# at all with SKIP_HISTORY_WAIT=1, exactly, whose shots show short graphs:
+# wait_for_history <step> <limit> <what> <check>...
+wait_for_history() {
+  local limit=$((WAIT_SECS > $2 ? WAIT_SECS : $2))
+  if [[ "${SKIP_HISTORY_WAIT:-}" == 1 ]]; then
+    step "Skipping the wait for Grafana's graphs to have some history (SKIP_HISTORY_WAIT=1): the shots are for" \
+      "checking a change, not for the site"
+    return
+  fi
+  step "$1"
+  WAIT_SECS=$limit wait_until "${@:3}"
+}
+
 # Waits this many seconds, so a graph or a countdown can move: wait_until with a check that passes once they're up.
 elapsed_since() { ((SECONDS >= $1)); }
 wait_secs() {
@@ -417,8 +431,13 @@ shoot_wide() {
 
 # The proxy's screens page in each theme, opened on a link (its part after the #), a whole WIDE_WIDTH x WIDE_HEIGHT
 # window. A {theme} in the link becomes the theme's name, for a Grafana pane. The timing is capture's, Grafana's 15000
-# unless given. shoot_screens <name> <link> [timing]
-shoot_screens() { shoot_wide "$1" "$SCREENS_URL#$2" "${3:-15000}"; }
+# unless given. An {end} in the link, for a Grafana pane's to, becomes now less that virtual time, which runs ahead of
+# the clock: past Prometheus's last scrape, a graph of a rate would seem to fall. shoot_screens <name> <link> [timing]
+shoot_screens() {
+  local timing="${3:-15000}" end=now
+  [[ "$timing" == --* ]] || end="now-$((timing / 1000))s"
+  shoot_wide "$1" "$SCREENS_URL#${2//\{end\}/$end}" "$timing"
+}
 
 # Cuts a region out of a shot, in every theme, as a shot of its own, for a page that shows only part of a capture at a
 # size its text can be read at. The region is in the capture's pixels, WxH+X+Y. crop_shot <name> <new name> <region>

@@ -27,6 +27,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no release
 # has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.11.0
+BUILDS="the proxy"
 
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only
 # there, never to a raw Markdown file, which isn't readable without a viewer.
@@ -90,9 +91,6 @@ require_trucks() {
     die "the trucks' agents aren't all connected, as when Squid is stopped; run '$0 reset'"
 }
 
-# A service's container's ID, or nothing when it isn't running: container <service>
-container() { "${COMPOSE[@]}" ps --quiet "$1" 2>/dev/null || true; }
-
 # Whether the proxy's service discovery lists this many paths: has_paths <count>
 has_paths() { [[ "$(discovered_paths | grep -c . || true)" == "$1" ]]; }
 
@@ -102,48 +100,12 @@ trucks_connected() { has_paths 6; }
 # Whether Prometheus has scraped every truck's paths, which it finds a few seconds after the trucks connect.
 trucks_scraped() { [[ "$(prom_number 'count(up{job=~"truck|fridge"})')" == 6 ]]; }
 
-# Runs a shell script in a container on a truck's network, in the truck's own network namespace, since the truck's image
-# has no shell: the demo's Prometheus image, which is here already and has one. on_truck <truck> <script>
-on_truck() {
-  local truck image
-  truck="$(container "$1-truck")"
-  [[ -n "$truck" ]] || die "the $1 truck isn't running; start the demo with '$MAKE_NAME up' in demos/go"
-  image="$(docker inspect -f '{{.Config.Image}}' "$(container prometheus)")"
-  docker run --rm --network "container:$truck" --entrypoint sh "$image" -c "$2" 2>&1
-}
-
-# The release the docs give, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the proxy from this checkout, which" \
-      "takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the proxy from this" \
-      "checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Starts the demo, or brings a running one up to date, with a release's proxy (start_demo <version>) or with one built
 # from this checkout (start_demo). It starts with Squid up and every sensor working, whatever a scenario left.
 start_demo() {
-  local old_ids id grafana_before
+  local old_images grafana_before
   save_ports
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
+  old_images="$(image_ids)"
   grafana_before="$(container grafana)"
 
   if [[ $# -gt 0 ]]; then
@@ -159,20 +121,8 @@ start_demo() {
     "${COMPOSE[@]}" build proxy taco-truck
   fi
   "${COMPOSE[@]}" up --detach --no-build --wait --wait-timeout 180
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
-  # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
-  # just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$(container grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
-
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  reload_configs "$grafana_before"
+  remove_untagged "$old_images"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
@@ -201,47 +151,15 @@ cmd_status() {
 }
 
 cmd_sockets() {
-  local truck published sockets listening memory image table port hex
   require_trucks
-  truck="$(container taco-truck)"
-  published="$(docker port "$truck" 2>/dev/null || true)"
   bold "The taco truck publishes no port"
-  echo "  docker port: ${published:-(nothing)}"
+  print_published taco-truck
   echo
-  # The sockets in the truck's network namespace, which only the truck and Docker's DNS resolver, on 127.0.0.11, have
-  # any in, one a line: "listening <tcp|udp> <port, in hex>", or "connected <remote port, in hex>". In /proc/net's
-  # tables, a TCP socket's state is 0A listening and 01 connected.
-  # shellcheck disable=SC2016 # $t is the container's shell's
-  sockets="$(on_truck taco 'for t in tcp tcp6 udp udp6; do echo "== $t"; cat "/proc/net/$t" 2>/dev/null; done' | awk '
-    /^== / { table = $2; next }
-    { split($2, local, ":"); split($3, remote, ":") }
-    local[1] == "0B00007F" { next }
-    table ~ /^tcp/ && $4 == "0A" { print "listening", "TCP", local[2] }
-    table ~ /^tcp/ && $4 == "01" { print "connected", remote[2] }
-    table ~ /^udp/ && $4 == "07" { print "listening", "UDP", local[2] }')"
   bold "What the truck has open, from /proc/net on its network"
-  listening="$(awk '$1 == "listening" { print $2, $3 }' <<<"$sockets")"
-  if [[ -z "$listening" ]]; then
-    printf '  %-12s %s\n' "Listening:" "nothing: no TCP port, and no UDP one"
-  else
-    while read -r table hex; do
-      printf '  %-12s %s\n' "Listening:" "$table port $((16#$hex))"
-    done <<<"$listening"
-  fi
-  while read -r hex; do
-    port=$((16#$hex))
-    if ((port == 3128)); then
-      printf '  %-12s %s\n' "Connected:" "out to Squid, the HTTP proxy, on port $port"
-    else
-      printf '  %-12s %s\n' "Connected:" "to port $port"
-    fi
-  done < <(awk '$1 == "connected" { print $2 }' <<<"$sockets" | sort -u)
+  print_sockets taco-truck 3128 "Squid, the HTTP proxy"
   echo
   bold "What the truck uses, its agent included"
-  memory="$(docker stats --no-stream --format '{{.MemUsage}}' "$truck")"
-  printf '  %-12s %s\n' "Memory:" "${memory%% /*}"
-  image="$(docker image ls --format '{{.Size}}' "${IMAGES[1]}")"
-  printf '  %-12s %s\n' "Image:" "$image, with one file in it, the program"
+  print_usage taco-truck "${IMAGES[1]}"
   echo
   bold "Prometheus scrapes the trucks anyway, through the proxy"
   wait_until 30 trucks_scraped || true
@@ -303,9 +221,9 @@ cmd_way_out() {
   # One helper container for all three, since starting each takes longer than asking. nc's head takes the answer's
   # first line, and leaves the tunnel.
   # shellcheck disable=SC2016 # $1 is the container's shell's
-  answers="$(on_truck taco '
+  answers="$(on_network_of taco-truck '
     tunnel() { printf "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n" "$1" "$1" | nc -w 2 squid 3128 2>&1 | head -1; }
-    wget -T 3 -q -O /dev/null http://proxy:443/ 2>&1 | head -1
+    wget -Y off -T 3 -q -O /dev/null http://proxy:443/ 2>&1 | head -1
     tunnel proxy:443
     tunnel proxy:50051' | tr -d '\r')"
   bold "From the truck's network"

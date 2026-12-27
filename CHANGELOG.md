@@ -22,6 +22,12 @@ All notable changes to this project are documented in this file.
   and is scraped all the same, order times stored as native histograms (`histogram`), the agents reconnecting once Squid
   is back (`way-out`, `squid-stop`, `squid-start`), and a metrics handler that panics or hangs while the truck's other
   path answers (`fridge`). `make go-demo-check`, in CI's `go` job, tests the truck against the checkout's agent
+- A Rust demo, in `demos/rust`: three vending machines, Rust programs with no HTTP server, each with the Rust agent
+  embedded, which connect to a proxy over mutual TLS with a token for each site, and to a standby while that proxy is
+  down. Its tour, about 10 minutes, shows a machine that listens on no port and is scraped all the same (`sockets`), a
+  thief with the gym's token, refused without the gym's certificate and refused the office's path with it (`thief`), and
+  the machines moving to the standby and back (`proxy-stop`, `proxy-start`, `standby-restart`). `make rust-demo-check`,
+  in CI's `rust` job, tests the machine against the checkout's agent
 - Native histograms reach Prometheus through the proxy: a job that sets `scrape_native_histograms: true` gets its
   targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
   both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that

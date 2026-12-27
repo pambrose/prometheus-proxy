@@ -118,8 +118,9 @@ enforces, on every path registration, that the requested path matches one of the
 | Empty `paths` list       | Identity may register **any** path (allow-all)     |
 
 The [Basics Demo](../basics-demo.md#per-team-tokens-restrict-which-paths-an-agent-can-register) shows a contractor's
-agent refused a path its identity doesn't allow, with the proxy's reason, and in the
-[nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a separate token.
+agent refused a path its identity doesn't allow, with the proxy's reason. In the
+[nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a separate token, and in
+the [Rust Demo](../rust-demo.md#a-stolen-machine) a stolen machine's token can't get another machine's path.
 
 <span id="path-patterns"></span>Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of
 characters and `?` matches exactly one. A pattern may start with one `/`, as a path may, and matches the same paths

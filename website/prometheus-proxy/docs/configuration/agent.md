@@ -320,7 +320,8 @@ with `static_config`, never `http_sd_config`.
 
 The [Network Demo](../network-demo.md#the-primary-proxy-stops-and-the-agents-fail-over-to-the-standby) fails two agents
 over to a standby proxy when the primary stops, and again
-[when a link goes silent](../network-demo.md#a-link-goes-silent-the-agent-detects-it-and-fails-over).
+[when a link goes silent](../network-demo.md#a-link-goes-silent-the-agent-detects-it-and-fails-over). The
+[Rust Demo](../rust-demo.md#the-proxy-goes-down) shows it with agents embedded in programs, and how they go back.
 
 ## Agent Authentication
 

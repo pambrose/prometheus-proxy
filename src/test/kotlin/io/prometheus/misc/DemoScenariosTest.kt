@@ -5,17 +5,19 @@ package io.prometheus.misc
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.TestCerts
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
-// The scenarios of the basics, Ktor, Spring Boot, and plain Kotlin demos, each demo.sh's own functions, run in bash
-// with docker and curl stubbed on the PATH, for what the November 28 review of the demo scripts found them getting
-// wrong. Nothing reaches a real Docker or a port.
+// The scenarios of the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos, each demo.sh's own functions, run in
+// bash with docker and curl stubbed on the PATH, for what the November 28 review of the demo scripts found the first
+// four getting wrong, and for what the Rust demo's have to put back. Nothing reaches a real Docker or a port.
 class DemoScenariosTest : StringSpec() {
   // How the script ended, what it printed, and the docker commands it ran, each as docker was given it.
   private class Run(
@@ -24,6 +26,10 @@ class DemoScenariosTest : StringSpec() {
     val dockerCalls: List<String>,
   ) {
     fun called(text: String) = dockerCalls.any { text in it }
+
+    // The compose commands that changed something, in order, without what comes before each one's name.
+    fun composeChanges(): List<String> =
+      dockerCalls.map { it.substringAfter("compose.yml ") }.filterNot { it.startsWith("ps ") }
   }
 
   init {
@@ -149,6 +155,87 @@ class DemoScenariosTest : StringSpec() {
         output shouldContain "no such image: prometheus-proxy-demo/plain-kotlin-app:local"
         output shouldNotContain "within 60s"
         called("rm --stop --force oven-bad-cert").shouldBeTrue()
+      }
+    }
+
+    "a thief whose scenario gives up should be removed, its last lines shown" {
+      val script = "wait_until() { return 1; }; main thief office"
+      runDemo("rust", script, docker = refusedBy("proxy"), curl = ANSWERS).apply {
+        exitCode shouldBe 1
+        output shouldContain "NOT_AUTHORIZED"
+        output shouldContain "thief-office didn't log what was expected within 60s; its last lines are above"
+        called("rm --stop --force thief-office").shouldBeTrue()
+      }
+    }
+
+    "a thief's scenario should remove its thief once" {
+      runDemo("rust", "main thief office", docker = refusedBy("proxy"), curl = ANSWERS).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        dockerCalls.count { "rm --stop --force thief-office" in it } shouldBe 1
+      }
+      runDemo("rust", "main thief gym", curl = ANSWERS).apply {
+        exitCode shouldBe 1
+        output shouldContain "say which thief to send: no-cert or office"
+        called(" up ") shouldBe false
+      }
+    }
+
+    // With the primary stopped, as proxy-stop leaves it, the standby is the one that refuses the thief, and logs it.
+    "a thief's scenario should show what the proxy that refused the thief logged" {
+      runDemo("rust", "main thief office", docker = refusedBy("proxy-standby"), curl = ANSWERS).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output shouldContain "'gym' on proxy-standby denied registration of path /office_machine_metrics"
+        output shouldContain "/screens#proxy/activity"
+        output shouldNotContain "#primary/activity"
+      }
+      runDemo("rust", "main thief office", docker = refusedBy("proxy"), curl = ANSWERS).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output shouldContain "'gym' on proxy denied registration of path /office_machine_metrics"
+        output shouldContain "/screens#primary/activity"
+      }
+      runDemo("rust", "main thief no-cert", docker = refusedBy("proxy-standby"), curl = ANSWERS).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output shouldContain "proxy-standby: A TLS handshake on the agent port from 172.18.0.7 failed"
+      }
+    }
+
+    // An agent goes back to its first proxy only once its connection to the standby ends.
+    "sending the machines home should start a stopped primary before it restarts the standby" {
+      runDemo("rust", "$RUST_URLS; send_home", curl = MACHINES_ON_STANDBY).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        composeChanges() shouldContainExactly ["start proxy", "restart proxy-standby"]
+      }
+    }
+
+    "machines already on the primary should be left alone" {
+      runDemo("rust", "$RUST_URLS; send_home", docker = PROXY_RUNNING, curl = MACHINES_ON_PRIMARY).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        composeChanges().shouldBeEmpty()
+      }
+    }
+
+    // A machine that found only the standby up would settle there.
+    "the Rust demo's machines should start only once both proxies answer" {
+      runDemo("rust", $$"PORTS_FILE=$STUB_DIR/env; wait_for() { return 1; }; start_demo 4.11.0").apply {
+        exitCode shouldBe 1
+        val started = dockerCalls.filter { " up " in it }.joinToString("\n")
+        started shouldContain "proxy proxy-standby"
+        started shouldNotContain "-machine"
+      }
+    }
+
+    "starting the Rust demo should save the CA its machines trust, and keep the ports saved with it" {
+      val script =
+        $$"""
+        PORTS_FILE=$STUB_DIR/env
+        printf 'RUST_DEMO_PROXY_PORT=8899\nPROXY_CA_PEM=old' >"$PORTS_FILE"
+        save_ca
+        cat "$PORTS_FILE"
+        """.trimIndent()
+      runDemo("rust", script).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        val ca = TestCerts.base64(TestCerts.CA_CERT)
+        output.trim().lines() shouldBe ["RUST_DEMO_PROXY_PORT=8899", "PROXY_CA_PEM=$ca"]
       }
     }
   }
@@ -281,6 +368,39 @@ class DemoScenariosTest : StringSpec() {
     private val NO_PROXY_LOG =
       """
       case "$*" in *" logs "*) printf 'No proxy is set\nBaked the first order\n' ;; esac
+      """.trimIndent()
+
+    // Where the two proxies' stubs below answer, whatever ports docker/.env moves the demo's to.
+    private const val RUST_URLS = "PROXY_URL=http://primary; STANDBY_URL=http://standby"
+
+    private const val MACHINES =
+      """[{"__metrics_path__": "/gym_machine_metrics"}, {"__metrics_path__": "/office_machine_metrics"}, """ +
+        """{"__metrics_path__": "/station_machine_metrics"}]"""
+
+    // The Rust demo with its machines on the standby until that restarts, and then on the primary.
+    private val MACHINES_ON_STANDBY =
+      $$"""
+      home=http://standby
+      if grep -q 'restart proxy-standby' "$STUB_LOG"; then home=http://primary; fi
+      case "$*" in *"$home/discovery"*) echo '$$MACHINES' ;; *) echo '[]' ;; esac
+      """.trimIndent()
+
+    private const val MACHINES_ON_PRIMARY =
+      $$"""case "$*" in *http://primary/discovery*) echo '$$MACHINES' ;; *) echo '[]' ;; esac"""
+
+    private const val PROXY_RUNNING = $$"""case "$*" in *"ps --quiet proxy") echo proxy123 ;; esac"""
+
+    // The logs of a thief that one of the two proxies refused, and of that proxy.
+    private fun refusedBy(proxy: String) =
+      $$"""
+      case "$*" in
+      *" logs "*" thief-office") echo 'The proxy refused a path cause="NOT_AUTHORIZED" proxy="$${proxy}:50051"' ;;
+      *" logs "*" thief-no-cert") echo 'error="received fatal alert: CertificateRequired" proxy="$${proxy}:50051"' ;;
+      *" logs "*" $${proxy}")
+        echo "$${proxy}: A TLS handshake on the agent port from 172.18.0.7 failed: no certificate"
+        echo "Agent identity 'gym' on $${proxy} denied registration of path /office_machine_metrics"
+        ;;
+      esac
       """.trimIndent()
 
     // A compose that can't start the oven, which says why.

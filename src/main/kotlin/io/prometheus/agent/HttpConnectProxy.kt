@@ -10,6 +10,7 @@ import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.credentialsIn
+import io.prometheus.common.ipAddressOf
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -106,8 +107,17 @@ internal class HttpConnectProxy private constructor(
           ProxySelector.getDefault()?.select(uri).orEmpty().any { it.type() != Proxy.Type.DIRECT }
         }.getOrDefault(false)
 
-    /** [url], a proxy's, as a setting's value is shown: with whatever stands before its last `@` masked. */
-    fun shownUrl(url: String): String = if ('@' in url) "***@${url.substringAfterLast('@')}" else url
+    /**
+     * [url], a proxy's, as a setting's value is shown: with whatever stands before its last `@` masked. One with no
+     * host in it, which the agent refuses, is shown only as set, since a password may stand where the host should.
+     */
+    fun shownUrl(url: String): String =
+      when {
+        url.isBlank() -> url
+        addressIn(url) == null -> "(set)"
+        '@' in url -> "***@${url.substringAfterLast('@')}"
+        else -> url
+      }
 
     // The proxy [value], [source]'s, names, as http://[user:password@]host[:port], the scheme optional, as curl and
     // Go's programs take it. An @ or a / left as it is in the password is the password's, as the last @ ends it. No
@@ -122,16 +132,22 @@ internal class HttpConnectProxy private constructor(
         "$source names a proxy to reach over $scheme, and the agent reaches an HTTP proxy only over $HTTP_PREFIX"
       }
       val authority = url.drop(scheme.length)
-      val hostPort = authority.substringAfterLast('@').removeSuffix("/")
-      val address =
-        runCatching { parseHostPort(hostPort, DEFAULT_PORT) }
-          .getOrNull()
-          ?.takeIf { it.port > 0 && it.host.none { c -> c.isWhitespace() || c in "/?#\\" } }
+      val address = addressIn(url)
       require(address != null) {
         "$source isn't a URL such as ${HTTP_PREFIX}host:port or ${HTTP_PREFIX}user:password@host:port"
       }
       return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source)
     }
+
+    // The host and port in [url], a proxy's, or null when it has none the agent can use. A host holds a colon only as
+    // an IPv6 address: any other is a login with no host after it, its password's colon and all.
+    private fun addressIn(url: String): HostPort? =
+      runCatching {
+        val authority = url.trim().replaceFirst(SCHEME, "")
+        parseHostPort(authority.substringAfterLast('@').removeSuffix("/"), DEFAULT_PORT)
+      }.getOrNull()
+        ?.takeIf { it.port > 0 && it.host.none { c -> c.isWhitespace() || c in "/?#\\" } }
+        ?.takeIf { ':' !in it.host || ipAddressOf(it.host) != null }
 
     // The user name and password of [userInfo], [source]'s, or null for none. HTTP Basic auth ends the name at its
     // first ':', so a name can't hold one.

@@ -25,9 +25,7 @@ class GoAgentDocsTest : StringSpec() {
       .joinToString("\n") { it.readText() }
   }
 
-  private val docs by lazy {
-    AgentDocs("website/prometheus-proxy/docs/go-agent.md", "references/go.md", "go/README.md", agent)
-  }
+  private val docs by lazy { AgentDocs("go", agent) }
 
   // How many of [unit] the agent's constant [name] is, or null when it isn't given in that unit
   private fun amount(
@@ -60,9 +58,8 @@ class GoAgentDocsTest : StringSpec() {
       docs.shouldAskForVersion(GO_VERSION, moduleGoVersion)
     }
 
-    // CI builds the Go demo's truck with the module's Go, never its image, so an image left behind fails only make up.
     "the Go demo's image should build with the module's Go version" {
-      IMAGE_GO_VERSION.find(File(TRUCK_DOCKERFILE).readText())?.groupValues?.get(1) shouldBe moduleGoVersion
+      docs.shouldBuildDemoWith("golang", moduleGoVersion)
     }
 
     "the settings the docs give should be the fields of the agent's Config, with their defaults" {
@@ -96,10 +93,8 @@ class GoAgentDocsTest : StringSpec() {
       [pageText, referenceText].forEach {
         it shouldContain "The same failure within $interval"
       }
-      // The Go demo gives them too: its page, its README, and its tour, whose text is in quoted pieces.
-      val demo = DEMO_FILES.map { File(it).readText().replace(Regex("""["\\\s]+"""), " ") }
-      demo.forEach { it shouldContain "tries again every $pause" }
-      demo.last() shouldContain "a repeat within $interval"
+      docs.demo.forEach { it shouldContain "tries again every $pause" }
+      docs.demo.last() shouldContain "a repeat within $interval"
     }
 
     "each log line the docs give should be one the agent writes" {
@@ -110,14 +105,10 @@ class GoAgentDocsTest : StringSpec() {
   companion object {
     private const val AGENT_DIR = "go/agent"
     private const val EXAMPLES_DIR = "go/examples/docs"
-    private val DEMO_FILES: List<String> =
-      ["website/prometheus-proxy/docs/go-demo.md", "demos/go/README.md", "demos/go/demo.sh"]
-    private const val TRUCK_DOCKERFILE = "demos/go/app/Dockerfile"
     private const val COMMENT_INDENT = "//\t"
     private val GO_GET = Regex("""go get github\.com/pambrose/prometheus-proxy/go[\w/-]*""")
     private val GO_VERSION = Regex("""\bGo\s+(\d+\.\d+)""")
     private val MODULE_GO_VERSION = Regex("""^go (\d+\.\d+)""", RegexOption.MULTILINE)
-    private val IMAGE_GO_VERSION = Regex("""^FROM golang:(\d+\.\d+)""", RegexOption.MULTILINE)
     private val CONFIG_FIELD = Regex("""^\t([A-Z]\w*) """, RegexOption.MULTILINE)
   }
 }

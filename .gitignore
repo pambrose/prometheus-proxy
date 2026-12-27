@@ -23,8 +23,9 @@ specs/tla/states/
 # Lake's build files for the Lean proofs (`make lean-checks`)
 specs/lean/.lake/
 
-# Cargo's build files for the Rust agent
+# Cargo's build files for the Rust agent and the Rust demo's vending machine
 rust/target/
+demos/rust/app/target/
 
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/

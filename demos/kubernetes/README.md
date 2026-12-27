@@ -454,3 +454,5 @@ In the order the website's [Demos](https://prometheus-proxy.com/demos/) page giv
   metrics in-process
 - [Go demo](../go): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in a few
   lines of its `main`
+- [Rust demo](../rust): three vending machines, Rust programs in other people's buildings, which prove who they are and
+  move to a standby proxy by themselves

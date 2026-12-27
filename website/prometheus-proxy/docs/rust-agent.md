@@ -54,7 +54,8 @@ This worker has no HTTP server. The agent serves its metrics at the proxy's `/wo
   can't connect, or a connection drops, it tries again every 3 seconds, and never gives up.
 
 [`rust/examples/orders.rs`](https://github.com/pambrose/prometheus-proxy/blob/master/rust/examples/orders.rs) is a
-whole program to run.
+whole program to run, and the [Rust Demo](rust-demo.md) runs three, with two proxies, Prometheus, and Grafana, from one
+command.
 
 ### See the First Scrape
 

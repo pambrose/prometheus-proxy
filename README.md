@@ -25,8 +25,8 @@ works, with the agent beside an app in any language, or embedded in a Java or Ko
 
 <a href="https://youtu.be/jYlvJiahM5w"><img alt="Watch the video on YouTube: See behind the firewall" src="website/prometheus-proxy/docs/images/video-thumbnail.webp" width="640"></a>
 
-**See it work on your laptop:** eight self-contained [demos](#-try-the-demos) run the proxy, its agents, and
-Prometheus, with Grafana in four of them, with one command, and a guided tour walks you through each one.
+**See it work on your laptop:** nine self-contained [demos](#-try-the-demos) run the proxy, its agents, and
+Prometheus, with Grafana in six of them, with one command, and a guided tour walks you through each one.
 
 ## Table of Contents
 
@@ -43,7 +43,7 @@ Prometheus, with Grafana in four of them, with one command, and a guided tour wa
 
 ## 🎬 Try the Demos
 
-The quickest way to understand Prometheus Proxy is to watch it work. The repository ships eight self-contained demos,
+The quickest way to understand Prometheus Proxy is to watch it work. The repository ships nine self-contained demos,
 each started with `make up` and run locally. Each has a guided tour, `make tour`, that walks you through
 it one step at a time: what to open, what to look for, and how each step does what it does.
 
@@ -60,15 +60,16 @@ it one step at a time: what to open, what to look for, and how each step does wh
 | [Spring Boot](demos/spring-boot) | A Spring Boot roastery, written in Java, with the agent embedded by the project's Spring Boot starter. The agent starts and stops with the app, reports its connection in Actuator's health, reads the app's metrics in-process, with no `/actuator/prometheus`, runs with the versions of its libraries Spring Boot picks, serves its direct dashboard from inside the app, and goes first in a graceful shutdown. | 5 parts, about 10 minutes |
 | [Plain Kotlin](demos/plain-kotlin) | A bakery whose ovens are plain Kotlin programs, with no framework or HTTP server, each with the agent embedded in a few lines of its `main`. An oven listens on no port and is scraped through the proxy all the same, a rush builds a backlog that two more ovens clear, each a separate Prometheus target through the proxy's service discovery with no config change, a scale-in stops ovens cleanly, and ovens with no proxy, a bad certificate, or a wrong token bake all the same. | 5 parts, about 12 minutes |
 | [Go](demos/go) | Three food trucks, Go programs with no HTTP server, each with the agent embedded in a few lines of its `main`, on a network whose only way out is an HTTP proxy. A truck listens on no port and is scraped all the same, its order times reach Prometheus as native histograms, the agents come back by themselves after the HTTP proxy stops, and a metrics handler that panics or hangs fails only its path. | 5 parts, about 12 minutes |
+| [Rust](demos/rust) | Three vending machines, Rust programs with no HTTP server, each in someone else's building with the agent embedded in its `main`. A machine listens on no port and is scraped all the same, over mutual TLS with a token for its site. A thief with the gym's token can't connect without the gym's certificate, and with it can't have the office's path. When the proxy goes down, the machines move to a standby by themselves, and sell on. | 4 parts, about 10 minutes |
 
 Start with the basics demo. The proxy and agent are the released images, from Docker Hub, so there's nothing to build:
-on macOS or Linux, the basics, network, nginx, Ktor, Spring Boot, plain Kotlin, and Go demos need only
+on macOS or Linux, the basics, network, nginx, Ktor, Spring Boot, plain Kotlin, Go, and Rust demos need only
 [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, `make`, `curl`, and a browser; the
-Ktor, Spring Boot, plain Kotlin, and Go demos build their apps inside Docker. The Kubernetes demo runs two Kubernetes clusters in Docker, so it also
-needs [kind](https://kind.sigs.k8s.io/) 0.33.0 or later, [`kubectl`](https://kubernetes.io/docs/tasks/tools/), and
-[Helm](https://helm.sh/) 3 or 4. From the repository's root, `make demos-up` (or `make demos-up-local`, to build them
-from the checkout) starts every demo, one after another, and `make demos-down` stops them all; together they take a lot
-of memory and CPU.
+Ktor, Spring Boot, plain Kotlin, Go, and Rust demos build their apps inside Docker. The Kubernetes demo runs two
+Kubernetes clusters in Docker, so it also needs [kind](https://kind.sigs.k8s.io/) 0.33.0 or later,
+[`kubectl`](https://kubernetes.io/docs/tasks/tools/), and [Helm](https://helm.sh/) 3 or 4. From the repository's root,
+`make demos-up` (or `make demos-up-local`, to build them from the checkout) starts every demo, one after another, and
+`make demos-down` stops them all; together they take a lot of memory and CPU.
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.11.0 https://github.com/pambrose/prometheus-proxy.git
@@ -86,8 +87,9 @@ script, and the website's
 [Kubernetes Demo](https://prometheus-proxy.com/kubernetes-demo/),
 [Ktor Demo](https://prometheus-proxy.com/ktor-demo/),
 [Spring Boot Demo](https://prometheus-proxy.com/spring-boot-demo/),
-[Plain Kotlin Demo](https://prometheus-proxy.com/plain-kotlin-demo/), and
-[Go Demo](https://prometheus-proxy.com/go-demo/) pages walk through the same
+[Plain Kotlin Demo](https://prometheus-proxy.com/plain-kotlin-demo/),
+[Go Demo](https://prometheus-proxy.com/go-demo/), and
+[Rust Demo](https://prometheus-proxy.com/rust-demo/) pages walk through the same
 scenarios.
 
 ## ✨ New Features
@@ -157,7 +159,7 @@ The docs site's [Architecture](https://prometheus-proxy.com/architecture/) page 
 
 ## 🚀 Quick Start
 
-> 🎬 **Rather watch it first?** The [demos](#-try-the-demos) start the proxy, agents, and Prometheus, with Grafana in four of them, with one command.
+> 🎬 **Rather watch it first?** The [demos](#-try-the-demos) start the proxy, agents, and Prometheus, with Grafana in six of them, with one command.
 >
 > 🤖 **Using a coding agent?** Install the project's skill, so it embeds the agent and writes configs that work: see [Building with a Coding Agent](#-building-with-a-coding-agent).
 

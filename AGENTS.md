@@ -22,6 +22,7 @@ make ci                                  # Run the CI workflow's jobs locally (n
 make go-check go-conformance             # Check the Go agent (go/), and run it against this checkout's proxy (needs Go)
 make rust-check rust-conformance         # The same for the Rust agent (rust/; needs Rust, through rustup)
 make go-demo-check                       # Check the Go demo's truck against this checkout's Go agent (needs Go)
+make rust-demo-check                     # The same for the Rust demo's vending machine and the Rust agent (needs Rust)
 make zizmor                              # Audit .github/ workflows and dependabot.yml (needs Docker)
 make codescene                           # CodeScene's pull request check, run locally with its cs CLI
 ```
@@ -64,7 +65,7 @@ one of these needs more:
 |--------|----------|
 | The dashboards' scripts | `make js-check js-tests` |
 | `go/`, the Go demo's truck, the proto, or what the proxy expects of an agent | `make go-check go-demo-check go-conformance` |
-| `rust/`, the proto, or what the proxy expects of an agent | `make rust-check rust-conformance` |
+| `rust/`, the Rust demo's machine, the proto, or what the proxy expects of an agent | `make rust-check rust-demo-check rust-conformance` |
 | `specs/tla/`, or the locking, ordering, or lifecycle it models | `make tla-checks` |
 | The public API, a dependency, the Ktor plugin, the Spring Boot starter, or a JVM demo's app | `make consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check` |
 | The scrape path, the fat JARs, or the Dockerfiles | `make container-tests` (needs Docker) |
@@ -84,10 +85,13 @@ Each demo under `demos/` is self-contained, with its own Makefile run from its d
 lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-local`, and `demos-down`, run every
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
-to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the pull
-of a release's images, the waits, the reads of the proxy's service discovery and of Prometheus, `make open`, `make
-down`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
-another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
+to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make up`'s
+choice of a release or the checkout, the pull of a release's images, the waits, the reads of the proxy's service
+discovery and of Prometheus, `make open`, `make down`, and the tour's parts and steps), so change a shared step there,
+not in one demo's script; a demo that needs another version of one defines its own after sourcing it, as the Kubernetes
+demo does `check_tools`.
+Each service in a demo's `docker/compose.yml` has `env_file: ../../no-http-proxy.env` beside its `image`, which keeps the
+HTTP proxy that Docker's own config may give every container out of it, health check included (`DemoHttpProxyTest`).
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link
 a `demo.sh` prints must reach a page and section the site has (`DemoTourTablesTest`).
@@ -146,6 +150,18 @@ website's Go Demo page shows its `main` and its fridge's handler between snippet
 network whose only way out is Squid, which tunnels to 443 alone, so the demo's proxy takes its agents there. CI's `go`
 job runs `make go-demo-check` (gofmt, `go mod tidy -diff`, vet, and its tests), so a change to the Go agent's API must
 keep it compiling. Its agents have no dashboard, so its screens page has no agent tabs.
+
+The Rust demo's vending machine, `demos/rust/app`, is a Cargo package of its own, outside the crate's workspace, a
+program of plain blocking code with no HTTP server that runs the Rust agent on a thread. Its `Cargo.toml` takes the
+agent from the checkout's `rust/` by path, and its image is built with `rust/` as a second build context, as the Go
+demo's is with `go/`. The three machines are one program, run for the gym, the office, and the station, and the tour's
+thief is that program too, with the gym's token and another site's name. They connect over mutual TLS, each with a token
+that allows only its site's paths, to a primary proxy or, while that's down, a standby, whose config includes the
+primary's and which serves the screens page. An agent goes back to its first proxy only when its connection ends, so
+`demo.sh` starts the machines once both proxies answer, and restarting the standby sends them home. The website's Rust
+Demo page shows the machine's `main` between snippet markers. CI's `rust` job runs `make rust-demo-check` (rustfmt,
+clippy, and its tests), so a change to the crate's API must keep it compiling. A global git ignore may hide its
+`Cargo.lock`, which has to be committed, since the check and its image build with `--locked`.
 
 The Spring Boot starter, `spring-boot-starter/`, is one of the build's two subprojects (`:spring-boot-starter`), in Java,
 published alongside the agent at its version as `com.pambrose:prometheus-proxy-spring-boot-starter`: auto-configuration

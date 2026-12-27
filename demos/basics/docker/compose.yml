@@ -28,6 +28,7 @@ name: prometheus-proxy-demo
 # session cookie after the port it listens on, and a browser sends localhost's cookies to every port.
 x-agent: &agent
   image: prometheus-proxy-demo/agent:local
+  env_file: ../../no-http-proxy.env
   build:
     context: ../../..
     dockerfile: etc/docker/agent.Dockerfile
@@ -44,6 +45,7 @@ services:
   # The latest release's, or built from this checkout's proxy jar, as the agents' image is.
   proxy:
     image: prometheus-proxy-demo/proxy:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/proxy.Dockerfile
@@ -119,6 +121,7 @@ services:
   # The applications behind the firewall, simulated; it also writes agent-east's discovery file (app/demo_app.py).
   demo-app:
     image: python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+    env_file: ../../no-http-proxy.env
     command: ["python", "-u", "/app/demo_app.py"]
     volumes:
       - ../app:/app:ro
@@ -133,6 +136,7 @@ services:
   # The same image, digest included, as PROMETHEUS_IMAGE in the Makefile.
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../prometheus/demo-alerts.yml:/etc/prometheus/rules/demo-alerts.yml:ro
@@ -150,6 +154,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    env_file: ../../no-http-proxy.env
     environment:
       # Anyone who opens Grafana sees the dashboards without signing in, as a Viewer, the only role Grafana gives
       # anonymous users. To use Explore or change a dashboard, sign in as admin / admin.

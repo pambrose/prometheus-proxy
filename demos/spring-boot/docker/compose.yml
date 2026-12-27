@@ -7,6 +7,7 @@ name: prometheus-proxy-spring-boot-demo
 services:
   roastery:
     image: prometheus-proxy-demo/spring-boot-app:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../app
       args:
@@ -44,6 +45,7 @@ services:
 
   proxy:
     image: prometheus-proxy-demo/proxy:local
+    env_file: ../../no-http-proxy.env
     build:
       context: ../../..
       dockerfile: etc/docker/proxy.Dockerfile
@@ -68,6 +70,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    env_file: ../../no-http-proxy.env
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:

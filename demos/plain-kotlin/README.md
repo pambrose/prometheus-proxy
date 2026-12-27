@@ -291,6 +291,8 @@ Each oven bakes all the same. That's the tour. The other demos, in the order the
   properties
 - [Go demo](../go): three food trucks, Go programs whose only way out is an HTTP proxy, each with the agent in a few
   lines of its `main`
+- [Rust demo](../rust): three vending machines, Rust programs in other people's buildings, which prove who they are and
+  move to a standby proxy by themselves
 
 The demos use different ports, so they can run side by side, but each takes memory and CPU: `make down` stops this one
 and frees its resources.
