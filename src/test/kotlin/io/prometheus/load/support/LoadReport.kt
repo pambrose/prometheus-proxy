@@ -261,8 +261,7 @@ class LoadReport(
     }
 
     // What built [agent]'s farm: "go1.27.5", as `go version` reads it from the program ("build/go/loadfarm: go1.27.5"),
-    // or "rustc 1.88.0 (6b00bc388 2025-06-23)", the Rust that rust/rust-toolchain.toml names, which a program doesn't
-    // say.
+    // or "rustc 1.88.0 (6b00bc388 2025-06-23)", the Rust that rust-toolchain.toml names, which a program doesn't say.
     private fun farmCompiler(agent: AgentKind): String =
       runCatching {
         if (agent == AgentKind.GO)

@@ -2,10 +2,11 @@
 # shellcheck disable=SC2153,SC2154 # The variables a demo.sh sets, listed below
 # The code the demos' scripts, demos/*/demo.sh, share, which each sources once it has set DEMO_DIR, its demo's
 # directory: the make to run, the output's wrapping and headings, the ports a compose demo saves in docker/.env, the
-# release and tool checks, the pull of a release's images, the waits, the reads of the proxy's service discovery and of
-# Prometheus, make open, make down, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its
-# services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather
-# than in one demo.sh: the copies each demo once had drifted apart.
+# release and tool checks, the pull of a release's images, the waits, the reads of the proxy's service discovery, of
+# Prometheus, and of a service's sockets, the start and removal of a service only one scenario runs, make open, make
+# down, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its services and URLs, its
+# commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather than in one demo.sh:
+# the copies each demo once had drifted apart.
 #
 # A demo.sh sets, before the functions that read them run:
 #   DEMO_DIR          its directory, before it sources this file
@@ -14,8 +15,9 @@
 #   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
 #   PROXY_URL         the proxy's scrape port, for discovered_paths
 #   PROMETHEUS_URL    its Prometheus, for prom_number and print_targets
-#   COMPOSE           a compose demo's docker compose command, for cmd_down
-#   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for cmd_down
+#   COMPOSE           a compose demo's docker compose command, for container, print_sockets, start_briefly, and cmd_down
+#   ON_DEMAND         the --profile flags of the services only a scenario starts, if it has any, for start_briefly and
+#                     cmd_down
 #   IMAGES            the images it runs, the released ones first, which pull_images tags
 #   RELEASED_IMAGES   those images on Docker Hub, in the same order, for pull_images
 #   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
@@ -228,6 +230,98 @@ print_targets() {
   curl -fsS "$PROMETHEUS_URL/api/v1/targets?state=active" 2>/dev/null |
     grep -oE '"scrapeUrl":"[^"]*"|"health":"[a-z]*"' | sed -E 's/^"[a-zA-Z]+":"(.*)"$/\1/' | paste - - |
     grep -F "$1" | sort | awk -F'\t' '{ printf "  %-56s %s\n", $1, $2 }' || true
+}
+
+# A compose service's container's ID, or nothing when it isn't running: container <service>
+container() { "${COMPOSE[@]}" ps --quiet "$1" 2>/dev/null || true; }
+
+# Runs a shell script in a container on a service's network, in the service's own network namespace, for a service whose
+# image has no shell: the demo's Prometheus image, which is here already and has one. on_network_of <service> <script>
+on_network_of() {
+  local id image
+  id="$(container "$1")"
+  [[ -n "$id" ]] || die "$1 isn't running; start the demo with '$MAKE_NAME up'"
+  image="$(docker inspect -f '{{.Config.Image}}' "$(container prometheus)")"
+  docker run --rm --network "container:$id" --entrypoint sh "$image" -c "$2" 2>&1
+}
+
+# Prints the ports a service listens on, or that it listens on none, and those it has a connection to, naming the one
+# it's expected to have: print_sockets <service> <port> <what's at that port>. Docker's DNS resolver, on 127.0.0.11 in
+# every container's network, is left out.
+print_sockets() {
+  local sockets listening table hex port
+  # One socket a line: "listening <TCP|UDP> <port, in hex>", or "connected <remote port, in hex>". In /proc/net's
+  # tables, a TCP socket's state is 0A listening and 01 connected, and an unconnected UDP one's 07.
+  # shellcheck disable=SC2016 # $t is the container's shell's
+  sockets="$(on_network_of "$1" 'for t in tcp tcp6 udp udp6; do echo "== $t"; cat "/proc/net/$t" 2>/dev/null; done')" ||
+    die "can't read $1's sockets${sockets:+: $sockets}"
+  sockets="$(awk '
+    /^== / { table = $2; next }
+    { split($2, local, ":"); split($3, remote, ":") }
+    local[1] == "0B00007F" { next }
+    table ~ /^tcp/ && $4 == "0A" { print "listening", "TCP", local[2] }
+    table ~ /^tcp/ && $4 == "01" { print "connected", remote[2] }
+    table ~ /^udp/ && $4 == "07" { print "listening", "UDP", local[2] }' <<<"$sockets")"
+  listening="$(awk '$1 == "listening" { print $2, $3 }' <<<"$sockets")"
+  if [[ -z "$listening" ]]; then
+    printf '  %-12s %s\n' "Listening:" "nothing: no TCP port, and no UDP one"
+  else
+    while read -r table hex; do
+      printf '  %-12s %s\n' "Listening:" "$table port $((16#$hex))"
+    done <<<"$listening"
+  fi
+  while read -r hex; do
+    port=$((16#$hex))
+    if ((port == $2)); then
+      printf '  %-12s %s\n' "Connected:" "out to $3, on port $port"
+    else
+      printf '  %-12s %s\n' "Connected:" "to port $port"
+    fi
+  done < <(awk '$1 == "connected" { print $2 }' <<<"$sockets" | sort -u)
+}
+
+# A log line a scenario found, under a heading: logged <who> <line>
+logged() { printf '\033[36m%s logged:\033[0m %s\n' "$1" "$2"; }
+
+# The log of one of ON_DEMAND's services: service_log <service>
+service_log() { "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --no-log-prefix "$1" 2>/dev/null || true; }
+
+# Whether a service has logged a line for each of these, extended regexes: service_logged <service> <regex>...
+service_logged() {
+  local log regex
+  log="$(service_log "$1")"
+  shift
+  for regex in "$@"; do
+    grep -qE "$regex" <<<"$log" || return 1
+  done
+}
+
+# The service start_briefly has started and remove_service hasn't yet removed, which remove_leftover does.
+BRIEF_SERVICE=""
+
+# Removes that service, should the script end before the scenario removes it, on a Ctrl-C or a wait that gave up:
+# otherwise it would keep running, its agent retrying what the proxy refuses it.
+remove_leftover() { [[ -z "$BRIEF_SERVICE" ]] || remove_service "$BRIEF_SERVICE" || true; }
+
+# Starts one of ON_DEMAND's services, which runs only while its scenario does, and waits up to a minute for it to log a
+# line for each of these, extended regexes: start_briefly <service> <regex>... A Ctrl-C removes the service, then ends
+# the script as the signal would have, so a tour that runs the scenario ends too.
+start_briefly() {
+  BRIEF_SERVICE="$1"
+  trap remove_leftover EXIT
+  trap 'remove_leftover; trap - INT; kill -INT $$' INT
+  "${COMPOSE[@]}" "${ON_DEMAND[@]}" up --detach --no-deps --force-recreate "$1"
+  if ! wait_until 60 service_logged "$@"; then
+    # Its log, before the service goes with it
+    service_log "$1" | tail -20 >&2
+    die "$1 didn't log what was expected within 60s; its last lines are above"
+  fi
+}
+
+# Stops and removes a service start_briefly started: remove_service <service>
+remove_service() {
+  "${COMPOSE[@]}" "${ON_DEMAND[@]}" rm --stop --force "$1" >/dev/null 2>&1
+  BRIEF_SERVICE=""
 }
 
 # Whether a program is on the PATH: need <program> <what to do if not>. type -P, not command -v, which would find a
@@ -467,7 +561,7 @@ tour_ending() {
   wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
   echo
   bold "The other demos:"
-  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin go; do
+  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin go rust; do
     [[ "$demo" != "$1" ]] || continue
     case "$demo" in
     basics)
@@ -501,6 +595,10 @@ tour_ending() {
     go)
       wrap "  - " "    " "The agent embedded in Go programs whose only way out is an HTTP proxy, with native" \
         "histograms, is in the Go demo, in demos/go."
+      ;;
+    rust)
+      wrap "  - " "    " "The agent embedded in Rust programs, with mutual TLS, a token for each, and a standby" \
+        "proxy, is in the Rust demo, in demos/rust."
       ;;
     esac
   done

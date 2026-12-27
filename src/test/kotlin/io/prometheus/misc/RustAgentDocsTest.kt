@@ -60,6 +60,13 @@ class RustAgentDocsTest : StringSpec() {
       docs.shouldAskForVersion(RUST_VERSION, versions.getValue("rust-version"))
     }
 
+    // CI builds the Rust demo's machine with the crate's Rust, never its image, so an image left behind fails only make
+    // up.
+    "the Rust demo's image should build with the crate's Rust version" {
+      IMAGE_RUST_VERSION.find(File(MACHINE_DOCKERFILE).readText())?.groupValues?.get(1) shouldBe
+        versions.getValue("rust-version")
+    }
+
     "the settings the docs give should be the methods of the agent's builder, with their defaults" {
       val builder = agent.substringAfter("\nimpl Builder {").substringBefore("\n}")
       val methods = SETTER.findAll(builder).map { it.groupValues[1] }.toList()
@@ -88,6 +95,10 @@ class RustAgentDocsTest : StringSpec() {
       [pageText, referenceText].forEach {
         it shouldContain "The same failure within ${constant("WARNING_INTERVAL", MINUTES)} minutes"
       }
+      // The Rust demo gives it too: its page, its README, and its tour, whose text is in quoted pieces.
+      DEMO_FILES.map { File(it).readText().replace(Regex("""["\\\s]+"""), " ") }.forEach {
+        it shouldContain "tries again every $pause"
+      }
       // What both agents' pages link to for an older proxy
       WebsitePages.prose.getValue("upgrading.md") shouldContain
         "at most ${constant("MAX_RETRY_WAIT", MINUTES)} minutes after the path is free"
@@ -103,12 +114,16 @@ class RustAgentDocsTest : StringSpec() {
     private const val EXAMPLES_DIR = "rust/examples/docs"
     private const val CRATE_README = "rust/README.md"
     private const val CRATE = "prometheus-proxy-agent"
+    private val DEMO_FILES: List<String> =
+      ["website/prometheus-proxy/docs/rust-demo.md", "demos/rust/README.md", "demos/rust/demo.sh"]
+    private const val MACHINE_DOCKERFILE = "demos/rust/app/Dockerfile"
 
     // name = "version", or name = { version = "version", … }
     private const val GIVEN_VERSION = """([\w-]+) = (?:\{ version = )?"(\d[\d.]*)""""
     private val VERSION = Regex("^$GIVEN_VERSION", RegexOption.MULTILINE)
     private val ADDED_CRATE = Regex(GIVEN_VERSION)
     private val RUST_VERSION = Regex("""\bRust\s+(\d+\.\d+)""")
+    private val IMAGE_RUST_VERSION = Regex("""^FROM rust:(\d+\.\d+)""", RegexOption.MULTILINE)
     private val SETTER = Regex("""^    pub fn (\w+)\(mut self""", RegexOption.MULTILINE)
     private const val NUMBER = """(\d+)"""
     private const val SECONDS = """Duration::from_secs\((\d+)\)"""

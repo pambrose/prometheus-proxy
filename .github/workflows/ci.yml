@@ -265,9 +265,10 @@ jobs:
       - name: Run the agent conformance suite with the Go agent
         run: make go-conformance
 
-  # Checks the Rust agent (rust/), a Cargo workspace of its own (make rust-check), then runs the agent conformance suite
-  # with it against this commit's proxy (make rust-conformance). The runner's rustup installs the Rust that
-  # rust/rust-toolchain.toml names, the oldest the crate supports, so code that needs a newer one fails here.
+  # Checks the Rust agent (rust/), a Cargo workspace of its own (make rust-check), and the Rust demo's vending machine,
+  # which embeds it (make rust-demo-check), then runs the agent conformance suite with it against this commit's proxy
+  # (make rust-conformance). The runner's rustup installs the Rust that rust-toolchain.toml names, the oldest the crate
+  # supports, so code that needs a newer one fails here.
   rust:
     if: >-
       github.event_name != 'pull_request' || github.base_ref != 'develop' ||
@@ -289,10 +290,11 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
       - name: Install the pinned Rust
-        working-directory: rust
         run: rustup toolchain install
       - name: Check the Rust agent
         run: make rust-check
+      - name: Check the Rust demo's vending machine
+        run: make rust-demo-check
       - name: Run the agent conformance suite with the Rust agent
         run: make rust-conformance
 

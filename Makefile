@@ -3,7 +3,7 @@
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
         zizmor codescene go-proto go-check go-conformance _go rust-proto rust-check rust-conformance _rust _protoc \
         container-tests helm-smoke scaling-tests load-tests all-tests ci ci-build pre-merge js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
-        plain-kotlin-demo-check go-demo-check demos-up demos-up-local demos-down screenshots \
+        plain-kotlin-demo-check go-demo-check rust-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
         all-scaling scaling-paths scaling-agents scaling-payload scaling-consolidated scaling-concurrency scaling-soak \
@@ -84,11 +84,12 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 	plugins/prometheus-proxy/evals/spring-boot-starter/graders/criteria-build.md \
 	demos/basics/README.md demos/network/README.md demos/nginx/README.md demos/kubernetes/README.md \
 	demos/ktor/README.md demos/spring-boot/README.md demos/spring-boot/app/pom.xml demos/plain-kotlin/README.md \
-	demos/go/README.md \
+	demos/go/README.md demos/rust/README.md \
 	website/prometheus-proxy/docs/basics-demo.md website/prometheus-proxy/docs/network-demo.md \
 	website/prometheus-proxy/docs/nginx-demo.md website/prometheus-proxy/docs/kubernetes-demo.md \
 	website/prometheus-proxy/docs/ktor-demo.md website/prometheus-proxy/docs/spring-boot-demo.md \
-	website/prometheus-proxy/docs/plain-kotlin-demo.md website/prometheus-proxy/docs/go-demo.md
+	website/prometheus-proxy/docs/plain-kotlin-demo.md website/prometheus-proxy/docs/go-demo.md \
+	website/prometheus-proxy/docs/rust-demo.md
 # The CI jobs that must have passed for the release commit, as workflow-file/job-name, separated by semicolons since job
 # names can hold spaces. make release itself runs only the tests (all-tests, which takes in the container suite, the
 # full TLA+ checks, and the Lean proofs) and the distro build, so these are what cover the coverage floors, the alerting
@@ -127,9 +128,10 @@ KTOR_DEMO_DIR := demos/ktor
 SPRING_BOOT_DEMO_DIR := demos/spring-boot
 PLAIN_KOTLIN_DEMO_DIR := demos/plain-kotlin
 GO_DEMO_DIR := demos/go
+RUST_DEMO_DIR := demos/rust
 # The demos demos-up, demos-up-local, and demos-down run, in that order: the Kubernetes demo, which needs kind, kubectl,
 # and Helm too, last.
-DEMOS := basics network nginx ktor spring-boot plain-kotlin go kubernetes
+DEMOS := basics network nginx ktor spring-boot plain-kotlin go rust kubernetes
 
 # Runs a target of every demo's own Makefile, one after another: $(call run_demos,<target>). A demo that fails doesn't
 # stop the rest; the failed ones are listed at the end.
@@ -194,7 +196,7 @@ CHARTS := prometheus-proxy prometheus-agent
 
 # The jobs of the CI workflow (.github/workflows/ci.yml) that `make ci` runs, quickest first; build-site is its docs-site
 # job, and ci-build its build job. Keep the list, and ci-build's steps, in step with that workflow.
-CI_JOBS := go-check go-demo-check rust-check tla-checks check-rules helm-lint build-site go-conformance rust-conformance \
+CI_JOBS := go-check go-demo-check rust-check rust-demo-check tla-checks check-rules helm-lint build-site go-conformance rust-conformance \
 	consumer-check spring-boot-demo-check ktor-demo-check plain-kotlin-demo-check ci-build
 
 # What `make pre-merge` runs: CI's jobs and container-tests.yml's two, so every job that skips the repository owner's own
@@ -466,8 +468,8 @@ go-conformance: _go  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md)
 	cd $(GO_DIR) && go build -o ../build/go/conformance ./internal/conformance
 	$(GRADLE) harnessTest --tests '*AgentConformanceTest' -PconformanceAgent=build/go/conformance
 
-# The Rust agent's targets use the Rust that rust/rust-toolchain.toml names, the oldest the crate supports, which rustup
-# fetches the first time.
+# The Rust targets use the Rust that rust-toolchain.toml names, the oldest the crate supports, which rustup fetches the
+# first time.
 _rust:
 	@command -v cargo >/dev/null 2>&1 || { echo "Error: Rust is not installed; see https://rustup.rs" >&2; exit 1; }
 
@@ -486,8 +488,8 @@ cd $(RUST_DIR) && RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps $(1
 endef
 
 rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, its load farm, its package, and its generated messages (needs Rust)
-	@grep -q "^channel = \"$$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $(RUST_DIR)/Cargo.toml)[.\"]" $(RUST_DIR)/rust-toolchain.toml \
-		|| { echo "Error: rust-version in $(RUST_DIR)/Cargo.toml isn't the Rust of $(RUST_DIR)/rust-toolchain.toml" >&2; exit 1; }
+	@grep -q "^channel = \"$$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $(RUST_DIR)/Cargo.toml)[.\"]" rust-toolchain.toml \
+		|| { echo "Error: rust-version in $(RUST_DIR)/Cargo.toml isn't the Rust of rust-toolchain.toml" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo fmt --all --check
 	cd $(RUST_DIR) && cargo clippy -q --locked --workspace --all-targets --all-features -- -D warnings
 	cd $(RUST_DIR) && cargo clippy -q --locked --all-targets -- -D warnings
@@ -498,6 +500,13 @@ rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without
 	$(call generate_rust_messages,$(CURDIR)/build/rust/pb)
 	@diff $(RUST_DIR)/src/pb/proxy_service.rs build/rust/pb/proxy_service.rs >/dev/null \
 		|| { echo "Error: the Rust agent's messages aren't those of the proxy's proto; run make rust-proto" >&2; exit 1; }
+
+# Also in CI's rust job: checks the Rust demo's vending machine (demos/rust/app), a Cargo package of its own that takes
+# the agent from this checkout, so a change to the crate's API that breaks the demo fails here.
+rust-demo-check: _rust  ## Check the Rust demo's vending machine against this checkout's agent: its format, clippy, and tests (needs Rust)
+	cd $(RUST_DEMO_DIR)/app && cargo fmt --check
+	cd $(RUST_DEMO_DIR)/app && cargo clippy -q --locked --all-targets -- -D warnings
+	cd $(RUST_DEMO_DIR)/app && cargo test -q --locked
 
 rust-conformance: _rust  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Rust agent, against this checkout's proxy (needs Rust)
 	cd $(RUST_DIR) && cargo build -q --locked -p conformance --target-dir target
@@ -516,8 +525,9 @@ lean-checks:  ## Check the Lean proofs in specs/lean (needs elan; see specs/lean
 
 # Each demo's Prometheus config is checked as the demo's Prometheus sees it, with the rule files the demo mounts where
 # its rule_files glob looks, so promtool also checks the demo's alerting rules and that the config loads them. The
-# nginx, Kubernetes, Spring Boot, plain Kotlin, and Go demos' have no rules. etc/promtool/alerts-test.yml unit-tests
-# grafana/alerts.yml's rules, which it names by their path from it, so both are mounted where the checkout has them.
+# nginx, Kubernetes, Spring Boot, plain Kotlin, Go, and Rust demos' have no rules. etc/promtool/alerts-test.yml
+# unit-tests grafana/alerts.yml's rules, which it names by their path from it, so both are mounted where the checkout
+# has them.
 check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml, and validate each demo's Prometheus config and rules, with promtool (needs Docker)
 	docker run --rm -v "$(CURDIR)/grafana:/rules:ro" --entrypoint promtool $(PROMETHEUS_IMAGE) check rules /rules/alerts.yml
 	docker run --rm -v "$(CURDIR)/grafana:/repo/grafana:ro" -v "$(CURDIR)/etc/promtool:/repo/etc/promtool:ro" \
@@ -542,6 +552,8 @@ check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml
 	docker run --rm -v "$(CURDIR)/$(PLAIN_KOTLIN_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 	docker run --rm -v "$(CURDIR)/$(GO_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
+	docker run --rm -v "$(CURDIR)/$(RUST_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 
 helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs Docker)

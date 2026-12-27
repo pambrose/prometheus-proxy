@@ -1,0 +1,43 @@
+# Prometheus config for the Rust demo (demos/rust/docker/compose.yml). It names no machine: one job discovers every path
+# the machines' agents register, through each proxy's HTTP service discovery endpoint, and scrapes each through the
+# proxy that lists it. `make check-rules` validates this file with promtool.
+#
+# A machine's agent is connected to one proxy at a time, so one proxy lists its path and the other doesn't. When the
+# primary stops (`demo.sh proxy-stop`), its discovery stops answering, and Prometheus keeps the targets it last listed,
+# which go down, while the standby's lists the same paths, which come up. So the demo's dashboard takes the larger of a
+# machine's two series (max by site).
+#
+# This suits a demo with no alerts. A machine that can reach neither proxy is in neither's list, so Prometheus drops its
+# target rather than show it as down. For machines you alert on, list the targets under both proxies instead:
+# https://prometheus-proxy.com/production/#scraping-an-ha-pair
+
+global:
+  # Short intervals so Grafana moves visibly during the tour.
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 5s
+
+# The website's Rust Demo page shows the machines' job, from here to the end marker.
+# --8<-- [start:discovery]
+scrape_configs:
+  # Each machine registers one path, /<site>_machine_metrics, with a label its
+  # code sets: site="gym", and so on. A target's instance is the address it's
+  # scraped at, so it names the proxy the machine is connected to.
+  - job_name: vending
+    http_sd_configs:
+      - url: http://proxy:8080/discovery
+        refresh_interval: 5s
+      - url: http://proxy-standby:8080/discovery
+        refresh_interval: 5s
+    relabel_configs:
+      - action: labeldrop
+        regex: agentName|hostName
+# --8<-- [end:discovery]
+
+  # The proxies' own metrics, under a job each, so the standby being up can't hide the primary being down.
+  - job_name: prometheus-proxy
+    static_configs:
+      - targets: [ 'proxy:8082' ]
+  - job_name: prometheus-proxy-standby
+    static_configs:
+      - targets: [ 'proxy-standby:8082' ]

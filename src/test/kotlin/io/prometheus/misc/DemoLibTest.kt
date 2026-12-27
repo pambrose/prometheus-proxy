@@ -226,6 +226,36 @@ class DemoLibTest : StringSpec() {
       }
     }
 
+    "print_sockets should name each port a service listens on, and each it's connected to" {
+      bash("COMPOSE=(docker compose); print_sockets app 50051 'the proxy'", stubs = mapOf("docker" to sockets(OPEN)))
+        .apply {
+          withClue(output) { exitCode shouldBe 0 }
+          output.trimEnd().lines() shouldBe
+            [
+              "  Listening:   TCP port 8080",
+              "  Listening:   UDP port 5353",
+              "  Connected:   to port 443",
+              "  Connected:   out to the proxy, on port 50051",
+            ]
+        }
+    }
+
+    // Docker's DNS resolver listens on 127.0.0.11 in every container's network, and isn't the service's.
+    "print_sockets should say so when a service listens on nothing, and leave out Docker's resolver" {
+      bash("COMPOSE=(docker compose); print_sockets app 50051 'the proxy'", stubs = mapOf("docker" to sockets("")))
+        .apply {
+          withClue(output) { exitCode shouldBe 0 }
+          output.trimEnd() shouldBe "  Listening:   nothing: no TCP port, and no UDP one"
+        }
+    }
+
+    "print_sockets should say so when the service isn't running" {
+      bash("COMPOSE=(docker compose); print_sockets app 50051 'the proxy'", stubs = mapOf("docker" to ":")).apply {
+        exitCode shouldBe 1
+        output shouldContain "Error: app isn't running"
+      }
+    }
+
     "check_docker should say why docker info failed" {
       val docker =
         """
@@ -290,6 +320,38 @@ class DemoLibTest : StringSpec() {
     private const val DEMO_LIB = "bin/demo-lib.sh"
     private const val ENV_FILE = "docker/.env"
     private const val TIMEOUT_SECS = 30L
+
+    // A docker with two running services, app and prometheus, whose image a container on app's network runs, printing
+    // /proc/net's tables: Docker's resolver's sockets, then [open], the service's.
+    private fun sockets(open: String): String =
+      """
+      case "$*" in
+      *"ps --quiet app") echo app123 ;;
+      *"ps --quiet prometheus") echo prom123 ;;
+      inspect*prom123) echo prom/prometheus ;;
+      "run --rm --network container:app123 --entrypoint sh prom/prometheus "*)
+        echo '== tcp'
+        echo '  sl  local_address rem_address   st'
+        echo '   0: 0B00007F:A2D1 00000000:0000 0A'
+        echo '== udp'
+        echo '   0: 0B00007F:9C40 00000000:0000 07'
+        echo '$open'
+        ;;
+      esac
+      """.trimIndent()
+
+    // A TCP and a UDP port listened on, a connection to the proxy, and one to another port, twice, on IPv4 and IPv6.
+    private val OPEN =
+      """
+      == tcp
+      0: 00000000:1F90 00000000:0000 0A
+      1: 0200A8C0:D431 0300A8C0:C383 01
+      2: 0200A8C0:D432 0400A8C0:01BB 01
+      == tcp6
+      0: 0000000000000000FFFF00000200A8C0:D433 0000000000000000FFFF00000400A8C0:01BB 01
+      == udp
+      0: 00000000:14E9 00000000:0000 07
+      """.trimIndent()
 
     // Has a wait try again at once.
     private val NO_SLEEP: Map<String, String> = mapOf("sleep" to ":")

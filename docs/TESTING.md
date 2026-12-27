@@ -134,10 +134,13 @@ make rust-check       # The Rust agent (rust/), with its prometheus-client featu
                       #   tests and docs, the examples the docs show, its package, and that its protobuf messages
                       #   are those of the proxy's proto, which `make rust-proto` regenerates; needs Rust, through
                       #   rustup
+make rust-demo-check  # The Rust demo's vending machine (demos/rust/app), against this checkout's agent: rustfmt,
+                      #   clippy, and its tests (CI's rust job); needs Rust
 make rust-conformance # AgentConformanceTest with the Rust agent in place of the JVM's; needs Rust
 make ci               # The CI workflow's jobs, run in turn: the Go agent (`make go-check` and
                       #   `make go-conformance`) and the Go demo's truck (`make go-demo-check`), the Rust agent
-                      #   (`make rust-check` and `make rust-conformance`), TLA+, alerting
+                      #   (`make rust-check` and `make rust-conformance`) and the Rust demo's vending machine
+                      #   (`make rust-demo-check`), TLA+, alerting
                       #   rules (`make check-rules`), Helm charts (`make helm-lint`), the docs site
                       #   (`make build-site`), the consumer check and the demos built against it, and the build job
                       #   (`make ci-build`: the scripts' syntax check and tests, MINI tests + coverage floors);
@@ -2006,7 +2009,8 @@ These support helpers also live here (not test classes themselves):
   demo's page its `TOUR_PARTS` entry names, which neither its title nor the contents show; `wrap` passes over an empty
   argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the demo back
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
-  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `wait_until` stops at its time;
+  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `print_sockets` lists what a
+  service listens on and the connections it has open, but for Docker's DNS server's; `wait_until` stops at its time;
   `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks; and
   `check_docker` gives `docker info`'s reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
@@ -2015,16 +2019,16 @@ These support helpers also live here (not test classes themselves):
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. Each demo's
   `NEEDS_RELEASE_AFTER` is a release no later than the docs'
-- **DemoScenariosTest** — the basics, Ktor, Spring Boot, and plain Kotlin demos' own scenarios, each `demo.sh` sourced
-  in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
+- **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
+  sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
   Ktor demo's knobs work with a `curl` that has no `--fail-with-body`, and say why the shop refused, its `debug` shows
   an unhealthy check from `/healthcheck`'s 500, and its `secrets` reads version 1.1 after a finished deploy and a proxy
   stopped; `peek`, and the Spring Boot demo's `settings`, `proxy-stop`, and `stop-app`, say how to start what isn't
   running; the plain Kotlin demo's scale-in keeps the first ovens by number, whatever gaps the numbers have, and goes on
-  when a stopped oven logged none of the stop's lines; and a
-  misconfigured oven's scenario removes its oven once, even when its wait gives up, showing the oven's last lines, or
-  compose can't start it, whose error it keeps
+  when a stopped oven logged none of the stop's lines; and a misconfigured oven's scenario removes its oven once, even
+  when its wait gives up, showing the oven's last lines, or compose can't start it, whose error it keeps; the Rust
+  demo's thief is removed too, whatever became of it
 - **DemoScreensLinksTest** — for each demo whose tour runs in a proxy's screens page (its `DEMOS`), every link into the
   page in its `demo.sh` (`$SCREENS_URL#…`), README, and docs page (the page's address at the default port, such as
   `http://localhost:8094/screens#…`) parses as the page parses it and names only the proxy's tab, the grid, or a screen
@@ -2171,9 +2175,10 @@ These support helpers also live here (not test classes themselves):
   checks read is an input of `unitTest` (`checkedFiles()` in `build.gradle.kts`), so an edit to one reruns them
 - **RustAgentDocsTest** — the Rust agent's docs against its code (`rust/`): each Rust block of the README, the release
   notes, and `llms.txt` is a section of `rust/examples/docs` or a block of the crate's README, all of which
-  `make rust-check` compiles; the crates the docs have a user add are at the versions its `Cargo.toml` gives, and the
-  Rust version is the crate's; and the settings, defaults, variables, limits, and log lines of the Rust Agent page, and
-  of the skill's `references/rust.md`, are the agent's
+  `make rust-check` compiles; the crates the docs have a user add are at the versions its `Cargo.toml` gives, and the Rust
+  version, and the one the Rust demo's image builds with, is the crate's; and the settings, defaults, variables, limits,
+  and log lines of the Rust Agent page, and of the skill's `references/rust.md`, are the agent's, as is the time between
+  attempts the Rust demo's page, README, and tour give
 - **RustReleaseTest** — `make rust-release`, run as `GoReleaseTest` runs its target, with a stub `cargo`: it builds the
   package, asks, publishes it, and only then tags HEAD and pushes the tag; it publishes nothing without a yes, nor a
   malformed version, one that isn't `Cargo.toml`'s, a commit the `rust` job hasn't passed for, a version whose tag
@@ -3170,10 +3175,11 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 ### Rust Agent Tests (`rust/`)
 
 `make rust-check` runs them, with the crate's `prometheus-client` feature and without, and CI's `rust` job runs it, then
-`make rust-conformance`, at the oldest Rust the crate supports. They need no JVM, and are the Go agent's cases, but for
-those of what only one of the two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test
-asks. The examples in the crate's documentation and its `README.md` are compiled, and those that can be are run. It
-builds the crate from its package too, as `cargo publish` does.
+`make rust-demo-check`, the Rust demo's vending machine's tests (`demos/rust/app`), and `make rust-conformance`, at the
+oldest Rust the crate supports. They need no JVM, and are the Go agent's cases, but for those of what only one of the
+two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test asks. The examples in the
+crate's documentation and its `README.md` are compiled, and those that can be are run. It builds the crate from its
+package too, as `cargo publish` does.
 
 The connection's tests run the agent at its real timings, on tokio's paused clock, over an in-memory network, and assert
 the moment of each call. `tests/proxy.rs` says how, and how a test waits for a source's thread, which that clock knows

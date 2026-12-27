@@ -78,9 +78,9 @@ merged to `master`, `make gh-docs` deploys it.
    - The `git clone --branch` tag the demos and the Helm install check out, so a reader runs the scripts released with
      the images they pull: `README.md` and `llms.txt`, `demos/basics/README.md`, `demos/network/README.md`,
      `demos/nginx/README.md`, `demos/kubernetes/README.md`, `demos/ktor/README.md`,
-     `demos/spring-boot/README.md`, `demos/plain-kotlin/README.md`, and `demos/go/README.md`, and the website's
-     `basics-demo.md`, `network-demo.md`, `nginx-demo.md`, `kubernetes-demo.md`, `ktor-demo.md`, `spring-boot-demo.md`,
-     `plain-kotlin-demo.md`, `go-demo.md`, and `getting-started.md`.
+     `demos/spring-boot/README.md`, `demos/plain-kotlin/README.md`, `demos/go/README.md`, and `demos/rust/README.md`,
+     and the website's `basics-demo.md`, `network-demo.md`, `nginx-demo.md`, `kubernetes-demo.md`, `ktor-demo.md`,
+     `spring-boot-demo.md`, `plain-kotlin-demo.md`, `go-demo.md`, `rust-demo.md`, and `getting-started.md`.
    - `demos/spring-boot/app/pom.xml` — `prometheus-proxy.version`, the release of the Spring Boot starter the Spring
      Boot demo's roastery builds against with `make up`.
    - The plugin users' coding assistants install: `plugins/prometheus-proxy/.claude-plugin/plugin.json`'s `version`,
@@ -259,7 +259,8 @@ and fails unless:
 
 - `RUST_VERSION` is a release version, as `v0.1.0`, and the one `rust/Cargo.toml` gives;
 - the checkout and the tag are as `make go-release-check` requires;
-- CI's `rust` job, which runs `make rust-check` and `make rust-conformance`, passed for the commit itself;
+- CI's `rust` job, which runs `make rust-check`, `make rust-demo-check`, and `make rust-conformance`, passed for the
+  commit itself;
 - cargo builds the crate from what its package would hold (`cargo publish --dry-run`).
 
 It then asks before it publishes. `make rust-release` can't be run again once crates.io has the version, so if it stops

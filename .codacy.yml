@@ -19,3 +19,5 @@ engines:
       - "**/*_test.go"
       - "rust/**/tests/**"
       - "rust/**/tests.rs"
+      - "demos/rust/**/tests/**"
+      - "demos/rust/**/tests.rs"

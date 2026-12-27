@@ -106,4 +106,9 @@ Each runs on your laptop with `make up`, in Docker, with a guided tour.
     Three food trucks: Go programs with no HTTP server, whose agents reach the proxy through an HTTP proxy, their only
     way out.
 
+- [Rust Demo](../rust-demo.md)
+
+    Three vending machines: Rust programs in other people's buildings, whose agents prove who they are, and move to a
+    standby proxy by themselves.
+
 </div>

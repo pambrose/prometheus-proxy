@@ -90,9 +90,6 @@ require_trucks() {
     die "the trucks' agents aren't all connected, as when Squid is stopped; run '$0 reset'"
 }
 
-# A service's container's ID, or nothing when it isn't running: container <service>
-container() { "${COMPOSE[@]}" ps --quiet "$1" 2>/dev/null || true; }
-
 # Whether the proxy's service discovery lists this many paths: has_paths <count>
 has_paths() { [[ "$(discovered_paths | grep -c . || true)" == "$1" ]]; }
 
@@ -101,16 +98,6 @@ trucks_connected() { has_paths 6; }
 
 # Whether Prometheus has scraped every truck's paths, which it finds a few seconds after the trucks connect.
 trucks_scraped() { [[ "$(prom_number 'count(up{job=~"truck|fridge"})')" == 6 ]]; }
-
-# Runs a shell script in a container on a truck's network, in the truck's own network namespace, since the truck's image
-# has no shell: the demo's Prometheus image, which is here already and has one. on_truck <truck> <script>
-on_truck() {
-  local truck image
-  truck="$(container "$1-truck")"
-  [[ -n "$truck" ]] || die "the $1 truck isn't running; start the demo with '$MAKE_NAME up' in demos/go"
-  image="$(docker inspect -f '{{.Config.Image}}' "$(container prometheus)")"
-  docker run --rm --network "container:$truck" --entrypoint sh "$image" -c "$2" 2>&1
-}
 
 # The release the docs give, unless it predates what the demo shows or isn't published yet.
 cmd_up() {
@@ -201,41 +188,15 @@ cmd_status() {
 }
 
 cmd_sockets() {
-  local truck published sockets listening memory image table port hex
+  local truck published memory image
   require_trucks
   truck="$(container taco-truck)"
   published="$(docker port "$truck" 2>/dev/null || true)"
   bold "The taco truck publishes no port"
   echo "  docker port: ${published:-(nothing)}"
   echo
-  # The sockets in the truck's network namespace, which only the truck and Docker's DNS resolver, on 127.0.0.11, have
-  # any in, one a line: "listening <tcp|udp> <port, in hex>", or "connected <remote port, in hex>". In /proc/net's
-  # tables, a TCP socket's state is 0A listening and 01 connected.
-  # shellcheck disable=SC2016 # $t is the container's shell's
-  sockets="$(on_truck taco 'for t in tcp tcp6 udp udp6; do echo "== $t"; cat "/proc/net/$t" 2>/dev/null; done' | awk '
-    /^== / { table = $2; next }
-    { split($2, local, ":"); split($3, remote, ":") }
-    local[1] == "0B00007F" { next }
-    table ~ /^tcp/ && $4 == "0A" { print "listening", "TCP", local[2] }
-    table ~ /^tcp/ && $4 == "01" { print "connected", remote[2] }
-    table ~ /^udp/ && $4 == "07" { print "listening", "UDP", local[2] }')"
   bold "What the truck has open, from /proc/net on its network"
-  listening="$(awk '$1 == "listening" { print $2, $3 }' <<<"$sockets")"
-  if [[ -z "$listening" ]]; then
-    printf '  %-12s %s\n' "Listening:" "nothing: no TCP port, and no UDP one"
-  else
-    while read -r table hex; do
-      printf '  %-12s %s\n' "Listening:" "$table port $((16#$hex))"
-    done <<<"$listening"
-  fi
-  while read -r hex; do
-    port=$((16#$hex))
-    if ((port == 3128)); then
-      printf '  %-12s %s\n' "Connected:" "out to Squid, the HTTP proxy, on port $port"
-    else
-      printf '  %-12s %s\n' "Connected:" "to port $port"
-    fi
-  done < <(awk '$1 == "connected" { print $2 }' <<<"$sockets" | sort -u)
+  print_sockets taco-truck 3128 "Squid, the HTTP proxy"
   echo
   bold "What the truck uses, its agent included"
   memory="$(docker stats --no-stream --format '{{.MemUsage}}' "$truck")"
@@ -303,7 +264,7 @@ cmd_way_out() {
   # One helper container for all three, since starting each takes longer than asking. nc's head takes the answer's
   # first line, and leaves the tunnel.
   # shellcheck disable=SC2016 # $1 is the container's shell's
-  answers="$(on_truck taco '
+  answers="$(on_network_of taco-truck '
     tunnel() { printf "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n" "$1" "$1" | nc -w 2 squid 3128 2>&1 | head -1; }
     wget -T 3 -q -O /dev/null http://proxy:443/ 2>&1 | head -1
     tunnel proxy:443
