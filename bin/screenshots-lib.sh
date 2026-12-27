@@ -319,7 +319,7 @@ refuse() {
 
 # Captures a page, by URL, to a PNG, in a theme, at SCALE: the dashboards, the screens page, Prometheus, and the demos'
 # apps follow the browser's preferred color scheme. The timing is the virtual time the page gets to load and run, in
-# milliseconds, 3000 unless given (Grafana, which renders after loading its data, takes 15000), or Chrome's
+# milliseconds, 3000 unless given (Grafana, which renders after loading its data, takes 28000), or Chrome's
 # --timeout=<ms>, real time, for a page waiting on something virtual time skips past, such as a WebSocket's answer. The
 # window is WIDTH x HEIGHT CSS pixels unless given. capture <url> <png> <theme> [timing] [width] [height]
 #
@@ -430,14 +430,19 @@ shoot_wide() {
 }
 
 # The proxy's screens page in each theme, opened on a link (its part after the #), a whole WIDE_WIDTH x WIDE_HEIGHT
-# window. A {theme} in the link becomes the theme's name, for a Grafana pane. The timing is capture's, Grafana's 15000
-# unless given. An {end} in the link, for a Grafana pane's to, becomes now less that virtual time, which runs ahead of
-# the clock: past Prometheus's last scrape, a graph of a rate would seem to fall. shoot_screens <name> <link> [timing]
-shoot_screens() {
-  local timing="${3:-15000}" end=now
-  [[ "$timing" == --* ]] || end="now-$((timing / 1000))s"
-  shoot_wide "$1" "$SCREENS_URL#${2//\{end\}/$end}" "$timing"
-}
+# window. A {theme} in the link becomes the theme's name, for a Grafana pane (grafana_pane). The timing is capture's,
+# Grafana's 28000 unless given. shoot_screens <name> <link> [timing]
+shoot_screens() { shoot_wide "$1" "$SCREENS_URL#$2" "${3:-28000}"; }
+
+# A screens link's Grafana pane: a dashboard, by its uid, in kiosk mode, over the last while, in the theme being shot,
+# which Grafana doesn't take from the browser: grafana_pane <uid> <window>, as grafana_pane bakery 5m.
+#
+# Its refresh is longer than the virtual time shoot_screens gives it, so its panels are drawn once. That time passes in
+# a second or so, and with the demos' dashboards' refresh, every 5 seconds, the last draw would end 10 seconds after
+# Prometheus's last scrape, where every graph of a rate falls, and the panels' numbers with it. Nor can that time be
+# much shorter: no later draw makes up for a graph Chrome hasn't painted when it takes the shot, which with 15 seconds
+# left one blank in a quarter of the shots, and with 28 in none of 40.
+grafana_pane() { echo "grafana/d/$1?orgId=1&kiosk&from=now-$2&to=now&refresh=30s&theme={theme}"; }
 
 # Cuts a region out of a shot, in every theme, as a shot of its own, for a page that shows only part of a capture at a
 # size its text can be read at. The region is in the capture's pixels, WxH+X+Y. crop_shot <name> <new name> <region>

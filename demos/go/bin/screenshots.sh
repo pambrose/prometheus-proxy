@@ -55,7 +55,7 @@ wait_for_history \
   330 "five minutes of scrapes that all worked" steady_for 300
 
 step "The pizza truck's order times, as a heatmap"
-shoot_screens order-times "grafana/d/food-trucks?orgId=1&kiosk&from=now-5m&to=now&theme={theme}"
+shoot_screens order-times "$(grafana_pane food-trucks 5m)"
 
 step "Unplugging the taco truck's fridge sensor"
 run_demo fridge panic

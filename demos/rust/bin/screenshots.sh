@@ -32,9 +32,8 @@ SCREENS_URL="http://localhost:${RUST_DEMO_STANDBY_DASHBOARD_PORT:-8895}/screens"
 PROMETHEUS_URL="http://localhost:${RUST_DEMO_PROMETHEUS_PORT:-9890}"
 STANDBY_URL="http://localhost:${RUST_DEMO_STANDBY_PORT:-8881}"
 
-# The Vending Machines dashboard in kiosk mode, over the last five minutes, up to shoot_screens' {end}. A {theme}
-# becomes the theme's name: Grafana doesn't follow the browser's scheme.
-GRAFANA_DASHBOARD="grafana/d/vending-machines?orgId=1&kiosk&from=now-5m&to={end}&theme={theme}"
+# The Vending Machines dashboard, over the last five minutes.
+GRAFANA_DASHBOARD="$(grafana_pane vending-machines 5m)"
 
 # Puts the demo back when the script ends, or fails.
 restore() { run_demo reset || true; }

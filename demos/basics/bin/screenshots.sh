@@ -122,6 +122,10 @@ east_up_a_minute() {
 # Whether Prometheus has DemoTargetDown firing for at least this many targets.
 alerts_firing() { prometheus_has "count(ALERTS{alertname=\"DemoTargetDown\",alertstate=\"firing\"}) >= $1"; }
 
+# Whether every target's scrapes have all worked for 80 seconds. With the 20 seconds and more an outage takes to fire
+# its alerts, that's longer than the minute and a half grafana-rows shows, so the proxy's recreation stays out of it.
+steady() { prometheus_has 'count(min_over_time(up[80s]) == 1 and count_over_time(up[80s]) >= 15) == 9'; }
+
 # The Last scrape times in a Paths view's HTML, one a line. Each is a <time datetime="…Z">, the view's only <time>, in
 # UTC to the second, so every one has the same width and they order as strings (ProxyDashboardHtmlTest pins this): no
 # date parsing, which differs between macOS's date and GNU's. Matched by that form, since the page's script mentions the
@@ -235,6 +239,7 @@ excerpt_shot layout-paths layout-paths-rows 684x963+23+374 388x963+910+374 154x9
 shoot layout-settings "$DASHBOARD_URL/settings"
 
 step "A failing service and a hung one"
+wait_until "every target to have been up for 80 seconds" steady
 "$DEMO" outage >/dev/null
 "$DEMO" slow >/dev/null
 wait_until "DemoTargetDown to fire for payments and inventory" alerts_firing 2
@@ -244,7 +249,7 @@ shoot_dashboard outage proxy/paths
 # the Target to History columns showed it at 4. Its regions follow the rows and columns this scene shows: Path takes its
 # copy and refresh buttons, which follow each path's text.
 excerpt_shot outage outage-rows 616x426+56+942 154x426+3728+942 524x426+4218+942
-shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
+shoot_screens grafana "$(grafana_pane prometheus-proxy-demo 15m)"
 # The demo page's: Grafana's Target health panel, its title over its job names beside the panel's last minute and a
 # half, where the outage, begun just before the shot, turns inventory's and payments' rows red, narrow enough that a
 # phone's column shows its text at about 10px, where the whole dashboard showed it at 5 on a desktop. Each region keeps
@@ -254,8 +259,7 @@ excerpt_shot grafana grafana-health 366x860+162+1244 486x860+4462+1244
 stack_shot grafana-rows grafana-title grafana-health
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.
-shoot_screens screens \
-  "proxy/paths?problems=1+grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
+shoot_screens screens "proxy/paths?problems=1+$(grafana_pane prometheus-proxy-demo 15m)"
 "$DEMO" recover >/dev/null
 wait_healthy "the services to recover" 9
 

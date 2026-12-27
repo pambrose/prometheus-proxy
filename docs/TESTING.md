@@ -2204,7 +2204,9 @@ These support helpers also live here (not test classes themselves):
   time limit; the shots are taken in `build/screenshots`, which the exit trap clears; a capture that writes no shot
   says so with Chrome's last lines, even over an old shot, leaving no profile behind, one whose Chrome exits nonzero
   after writing it passes, and one that runs past `CAPTURE_SECS` is stopped and fails; `release_relay` stops
-  `hold_relay`'s Chrome, at once when it takes the TERM and 5 seconds on when it ignores one; `run_demo` keeps a command
+  `hold_relay`'s Chrome, at once when it takes the TERM and 5 seconds on when it ignores one; a Grafana pane is drawn
+  once, with no refresh in the virtual time a shot gives it, which would end its graphs past Prometheus's last scrape,
+  and every demo's script takes its links to Grafana from `grafana_pane`; `run_demo` keeps a command
   quiet, and prints what a failed one said; `wait_for_history` waits at least its limit, or not at all with
   `SKIP_HISTORY_WAIT=1`; and each demo's `make screenshots` checks the tools, as its recipe runs the check, before
   `up-local`'s build
