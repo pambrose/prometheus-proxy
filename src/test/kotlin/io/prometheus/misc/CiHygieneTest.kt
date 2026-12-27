@@ -470,10 +470,28 @@ class CiHygieneTest : StringSpec() {
       cases.filterNot { (base, head, passed) -> passes(script, base, head) == passed }.shouldBeEmpty()
     }
 
-    // datreeio's main branch moves, and with it the ServiceMonitor schema that helm-lint validates against.
-    "the CRD schemas should come from a fixed commit of the catalog" {
-      makeVars["CRD_SCHEMAS_COMMIT"].orEmpty() shouldMatch Regex("[0-9a-f]{40}")
-      makeVars["CRD_SCHEMAS"].orEmpty() shouldMatch Regex(""".*/CRDs-catalog/\$\(CRD_SCHEMAS_COMMIT\)/.*""")
+    // The catalogs' main branches move, and with them the schemas that helm-lint validates against.
+    "the Kubernetes and CRD schemas should come from a fixed commit of their catalogs" {
+      ["KUBERNETES_SCHEMAS_COMMIT", "CRD_SCHEMAS_COMMIT"].forEach { commit ->
+        withClue(commit) { makeVars[commit].orEmpty() shouldMatch Regex("[0-9a-f]{40}") }
+      }
+      makeVars["KUBERNETES_SCHEMA"].orEmpty() shouldContain "/kubernetes-json-schema/$(KUBERNETES_SCHEMAS_COMMIT)/"
+      makeVars["CRD_SCHEMA"].orEmpty() shouldContain "/CRDs-catalog/$(CRD_SCHEMAS_COMMIT)/"
+    }
+
+    // GitHub refuses some of the runners' downloads of the schemas, which failed the job, so a run keeps them for the
+    // next. With two locations, kubeconform asked the first for the ServiceMonitor's too, and doesn't keep a 404.
+    "the helm job should keep the schemas helm-lint downloads, each from one location" {
+      val cache = stepsUsing(CACHE).filter { (job, _) -> job == "ci.yml/helm" }.map { (_, step) -> step }.single()
+      cache.input("path") shouldBe makeVars["KUBECONFORM_CACHE"]
+      // A chart that needs another schema, or a catalog's new commit, saves a new cache, which starts from the last.
+      cache.input("key").orEmpty() shouldContain "hashFiles('Makefile', 'charts/**')"
+      cache.input("key").orEmpty().substringBefore("$") shouldBe cache.input("restore-keys")
+
+      val lint = recipe(File(MAKEFILE).readText(), "helm-lint")
+      lint shouldContain "$(KUBECONFORM_CACHE):/cache"
+      lint shouldContain "-cache /cache"
+      Regex("-schema-location").findAll(lint).count() shouldBe 1
     }
   }
 
@@ -538,6 +556,7 @@ class CiHygieneTest : StringSpec() {
     private val KUBERNETES_DEMO_IMAGE_DIRS = ["$DEMOS_DIR/kubernetes/k8s", "$DEMOS_DIR/kubernetes/kind"]
     private val YAML_EXTENSIONS: Set<String> = ["yaml", "yml"]
     private const val SETUP_UV = "astral-sh/setup-uv@"
+    private const val CACHE = "actions/cache@"
     private const val SETUP_GRADLE = "gradle/actions/setup-gradle@"
     private const val SAVE_ON_RUN_BRANCHES =
       "\${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}"

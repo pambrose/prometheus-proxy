@@ -9,9 +9,9 @@ Pull requests go to `develop`. `master`, the default branch GitHub shows visitor
 `make release` moves it, fast-forwarding it to the release commit, and a hotfix (see [Hotfixes](#hotfixes)).
 `AGENTS.md`'s Branches section has the rules.
 
-Steps 1-3 are edits to merge to `develop`. After that, publish the Rust agent if it has a new version (step 4), and
-`make release` runs steps 4-8 from a clean, up-to-date `develop` checkout. It first runs `make release-check`, which
-publishes nothing and fails unless:
+Steps 1-3 are edits to merge to `develop`. After that, publish the Go and Rust agents if either has something new
+(step 4), and `make release` runs steps 4-8 from a clean, up-to-date `develop` checkout. It first runs
+`make release-check`, which publishes nothing and fails unless:
 
 - the working tree is clean, on `develop`, and matches `origin/develop`, and `origin/master` is an ancestor of it, so
   `master` can fast-forward to the release;
@@ -121,8 +121,13 @@ merged to `master`, `make gh-docs` deploys it.
 
 4) Verify everything passes before merging: `make tests` (or `make all-tests` to also run Lincheck, the
    Docker-based container suite, the full TLA+ checks, and the Lean proofs). Once they're merged and CI has passed, and
-   just before `make release`, run `make rust-release` ([The Rust Agent](#the-rust-agent)) if `rust/Cargo.toml` has a
-   version crates.io doesn't: the README, the coding-agent skill, and the docs site tell users to add it.
+   just before `make release`, publish the agents that have something new, since the README, the coding-agent skill, and
+   the docs site tell users to add them:
+   - `make go-release` ([The Go Agent](#the-go-agent)), if `go/` has a change its users should get since its last tag,
+     or no tag yet. `git log --oneline go/v0.1.0.. -- go`, with the last tag, lists the changes. Nothing else reminds
+     you: `make release-check` passes without it.
+   - `make rust-release` ([The Rust Agent](#the-rust-agent)), if `rust/Cargo.toml` has a version crates.io doesn't.
+     `make release-check` fails without it.
 
 5) Build the standalone fat jars: `make distro`. This produces `build/libs/prometheus-agent.jar` and
    `build/libs/prometheus-proxy.jar`.
@@ -242,7 +247,8 @@ up to 30 minutes.
   whose `go.mod` retracts it.
 - While the module is v0, a change to its API raises the minor version, and any other the patch.
 - Don't create a GitHub release for the tag: it could take **Latest** from the proxy's.
-- The docs site's Go Agent page, like every page, goes live only with the proxy's next release.
+- The docs site's Go Agent page, like every page, goes live only with the proxy's next release, so publish a version
+  just before that release (step 4 above), whose page then describes what `go get` gives.
 
 ## The Rust Agent
 

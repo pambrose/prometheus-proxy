@@ -188,10 +188,19 @@ COMPOSE_IMAGE := docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9
 HELM_IMAGE := alpine/helm:3.22.0@sha256:70ed3f7b02ab2eee12aa520ad6870305db8a82516b07aff62f5656c657a26e2a
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 KUBERNETES_VERSION := 1.30.0
-# The CRD schemas come from a fixed commit of datreeio's catalog (2026-10-25), not its main branch, which changed
-# them without a diff here.
+# Where kubeconform finds a kind's schema: its default catalog, for Kubernetes' kinds, and datreeio's, for CRDs. Each is
+# at a fixed commit (2026-12-17 and 2026-10-25), not its main branch, which changed the CRDs' without a diff here.
+KUBERNETES_SCHEMAS_COMMIT := d1c4696e4196b30341bd6831f1eaead0585ce936
+KUBERNETES_SCHEMA := yannh/kubernetes-json-schema/$(KUBERNETES_SCHEMAS_COMMIT)/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}
 CRD_SCHEMAS_COMMIT := 3eb90d47aba8d61919d4419dd38301536e32a94b
-CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/$(CRD_SCHEMAS_COMMIT)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+CRD_SCHEMA := datreeio/CRDs-catalog/$(CRD_SCHEMAS_COMMIT)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}
+CRD_SCHEMAS := https://raw.githubusercontent.com/$(CRD_SCHEMA).json
+# The same two as one location, for helm-lint. Given two, kubeconform would ask the first for the ServiceMonitor's on
+# every run, as KUBECONFORM_CACHE keeps the schemas it downloads, but not a 404.
+CHART_SCHEMAS := https://raw.githubusercontent.com/{{if eq .Group "monitoring.coreos.com"}}$(CRD_SCHEMA){{else}}$(KUBERNETES_SCHEMA){{end}}.json
+# CI keeps this directory from one run to the next (ci.yml's helm job), since GitHub refuses some of the runners'
+# downloads, which failed the job.
+KUBECONFORM_CACHE := build/kubeconform
 CHARTS := prometheus-proxy prometheus-agent
 
 # The jobs of the CI workflow (.github/workflows/ci.yml) that `make ci` runs, quickest first; build-site is its docs-site
@@ -552,12 +561,14 @@ check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml
 	done
 
 helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs Docker)
+	@mkdir -p $(KUBECONFORM_CACHE)
 	@set -e; for chart in $(CHARTS); do for values in charts/$$chart/ci/*-values.yaml; do \
 		echo "==> $$chart with $$(basename $$values)"; \
 		docker run --rm -v "$(CURDIR)/charts:/charts:ro" $(HELM_IMAGE) lint --strict /charts/$$chart -f /$$values; \
 		manifests=$$(docker run --rm -v "$(CURDIR)/charts:/charts:ro" $(HELM_IMAGE) template ci /charts/$$chart -f /$$values); \
-		printf '%s\n' "$$manifests" | docker run --rm -i $(KUBECONFORM_IMAGE) -strict -summary \
-			-kubernetes-version $(KUBERNETES_VERSION) -schema-location default -schema-location '$(CRD_SCHEMAS)' -; \
+		printf '%s\n' "$$manifests" | docker run --rm -i --user "$$(id -u):$$(id -g)" \
+			-v "$(CURDIR)/$(KUBECONFORM_CACHE):/cache" $(KUBECONFORM_IMAGE) -cache /cache -strict -summary \
+			-kubernetes-version $(KUBERNETES_VERSION) -schema-location '$(CHART_SCHEMAS)' -; \
 		printf '%s\n' "$$manifests" | grep -q '^      automountServiceAccountToken: false$$' || \
 			{ echo "Error: $$chart's pod mounts a Kubernetes API token it doesn't use (automountServiceAccountToken)" >&2; exit 1; }; \
 		if [ "$$(basename $$values)" = secret-config-values.yaml ]; then \

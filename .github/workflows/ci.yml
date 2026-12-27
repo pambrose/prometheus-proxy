@@ -204,6 +204,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The schemas helm-lint validates against (the Makefile's KUBECONFORM_CACHE), so a run downloads only those the
+      # last one didn't have: GitHub refuses some of the runners' downloads, which failed this job.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/kubeconform
+          key: kubeconform-${{ hashFiles('Makefile', 'charts/**') }}
+          restore-keys: kubeconform-
       - name: Lint the charts and validate their manifests
         run: make helm-lint
 
