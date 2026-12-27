@@ -185,6 +185,41 @@ class DemoLibTest : StringSpec() {
       }
     }
 
+    // The Rust demo has two proxies.
+    "discovered_paths should read another proxy's paths, given its URL" {
+      val curl = $$"""case "$*" in *http://standby/discovery*) echo '{"__metrics_path__": "/a"}' ;; *) exit 7 ;; esac"""
+      bash("PROXY_URL=http://proxy; discovered_paths http://standby", stubs = mapOf("curl" to curl)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim() shouldBe "a"
+      }
+    }
+
+    "reload_configs should restart only a Grafana that was already running" {
+      val docker = $$"""case "$*" in *"ps --quiet grafana") echo new1 ;; *) echo "$*" >&2 ;; esac"""
+      bash("COMPOSE=(docker); reload_configs new1; reload_configs old1; reload_configs ''", mapOf("docker" to docker))
+        .apply {
+          withClue(output) { exitCode shouldBe 0 }
+          output.lines().count { it.endsWith("kill --signal SIGHUP prometheus") } shouldBe 3
+          output.lines().count { it.endsWith("restart grafana") } shouldBe 1
+        }
+    }
+
+    "remove_untagged should remove the images nothing tags any more" {
+      val docker =
+        $$"""
+        case "$*" in
+        *"image inspect"*tagged) echo demo:local ;;
+        *"image inspect"*) echo ;;
+        *) echo "$*" >>"$DEMO_DIR/removals"; echo "in use" >&2; exit 1 ;;
+        esac
+        """.trimIndent()
+      // Docker refuses to remove one a container still runs, which fails nothing.
+      bash($$"remove_untagged 'tagged old1 old2'; cat \"$DEMO_DIR/removals\"", mapOf("docker" to docker)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe ["image rm old1", "image rm old2"]
+      }
+    }
+
     "wait_until should run a command until it succeeds, and fail once its time is up" {
       val script = "tries=0; third() { ((++tries == 3)); }; wait_until 30 third; echo \$tries; wait_until 0 false"
       bash(script, NO_SLEEP).apply {

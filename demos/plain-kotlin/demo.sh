@@ -27,6 +27,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # on Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
 # release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
+BUILDS="the library, the proxy, and the oven"
 # The services only a scenario starts, so down and status cover them too.
 ON_DEMAND=(--profile misconfigured)
 # The most ovens `scale` runs.
@@ -130,39 +131,13 @@ has_count() {
   [[ "$("$@")" == "$want" ]]
 }
 
-# The release the docs give, its proxy and library, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the library, the proxy, and the oven" \
-      "from this checkout, which takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the library, the" \
-      "proxy, and the oven from this checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Starts the demo, or brings a running one up to date, with a release's proxy and library (start_demo <version>) or
 # with ones built from this checkout (start_demo). It runs one oven, whatever a scenario scaled them to.
 start_demo() {
-  local old_ids id grafana_before
+  local old_images grafana_before
   save_ports
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
-  grafana_before="$("${COMPOSE[@]}" ps --quiet grafana 2>/dev/null || true)"
+  old_images="$(image_ids)"
+  grafana_before="$(container grafana)"
 
   if [[ $# -gt 0 ]]; then
     bold "Starting the demo with the proxy of release $1, from Docker Hub, and the oven built against it"
@@ -178,22 +153,11 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     PLAIN_KOTLIN_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
-  # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
-  # just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$("${COMPOSE[@]}" ps --quiet grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
+  reload_configs "$grafana_before"
   # The bakery opens with no orders waiting, whatever an earlier run's rush left in a Redis that kept running.
   "${COMPOSE[@]}" exec -T redis redis-cli DEL orders >/dev/null
 
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  remove_untagged "$old_images"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
@@ -207,7 +171,7 @@ start_demo() {
 
 cmd_status() {
   local number host path waiting
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" ps
+  compose_all ps
   if answers "$PROXY_URL/discovery"; then
     echo
     bold "The ovens, and the paths their agents registered with the proxy"
@@ -619,7 +583,7 @@ main() {
   down) cmd_down ;;
   status) cmd_status ;;
   open) cmd_open ;;
-  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
+  logs) compose_all logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   sockets) cmd_sockets ;;
   metrics) cmd_metrics ;;

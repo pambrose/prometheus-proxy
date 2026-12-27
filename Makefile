@@ -502,11 +502,12 @@ rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without
 		|| { echo "Error: the Rust agent's messages aren't those of the proxy's proto; run make rust-proto" >&2; exit 1; }
 
 # Also in CI's rust job: checks the Rust demo's vending machine (demos/rust/app), a Cargo package of its own that takes
-# the agent from this checkout, so a change to the crate's API that breaks the demo fails here.
+# the agent from this checkout, so a change to the crate's API that breaks the demo fails here. It builds in the crate's
+# target directory, where rust-check has built most of what the two need: the versions their Cargo.lock files share.
 rust-demo-check: _rust  ## Check the Rust demo's vending machine against this checkout's agent: its format, clippy, and tests (needs Rust)
 	cd $(RUST_DEMO_DIR)/app && cargo fmt --check
-	cd $(RUST_DEMO_DIR)/app && cargo clippy -q --locked --all-targets -- -D warnings
-	cd $(RUST_DEMO_DIR)/app && cargo test -q --locked
+	cd $(RUST_DEMO_DIR)/app && cargo clippy -q --locked --all-targets --target-dir $(CURDIR)/$(RUST_DIR)/target -- -D warnings
+	cd $(RUST_DEMO_DIR)/app && cargo test -q --locked --target-dir $(CURDIR)/$(RUST_DIR)/target
 
 rust-conformance: _rust  ## Run the agent conformance suite (docs/AGENT_PROTOCOL.md) with the Rust agent, against this checkout's proxy (needs Rust)
 	cd $(RUST_DIR) && cargo build -q --locked -p conformance --target-dir target
@@ -539,22 +540,16 @@ check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml
 	docker run --rm -v "$(CURDIR)/$(NETWORK_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		-v "$(CURDIR)/$(NETWORK_DEMO_DIR)/prometheus/network-alerts.yml:/etc/prometheus/rules/network-alerts.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(NGINX_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(KUBERNETES_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 	docker run --rm -v "$(CURDIR)/$(KTOR_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		-v "$(CURDIR)/$(KTOR_DEMO_DIR)/prometheus/ktor-alerts.yml:/etc/prometheus/rules/ktor-alerts.yml:ro" \
 		-v "$(CURDIR)/grafana/alerts.yml:/etc/prometheus/rules/alerts.yml:ro" \
 		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(SPRING_BOOT_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(PLAIN_KOTLIN_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(GO_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
-	docker run --rm -v "$(CURDIR)/$(RUST_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
+	@set -e; for demo in $(NGINX_DEMO_DIR) $(KUBERNETES_DEMO_DIR) $(SPRING_BOOT_DEMO_DIR) $(PLAIN_KOTLIN_DEMO_DIR) \
+			$(GO_DEMO_DIR) $(RUST_DEMO_DIR); do \
+		echo "==> $$demo"; \
+		docker run --rm -v "$(CURDIR)/$$demo/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+			--entrypoint promtool $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml; \
+	done
 
 helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs Docker)
 	@set -e; for chart in $(CHARTS); do for values in charts/$$chart/ci/*-values.yaml; do \

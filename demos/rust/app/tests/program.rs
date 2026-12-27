@@ -1,7 +1,6 @@
 //! The whole program, run as its container runs it.
 
 use std::{
-    env, fs,
     io::{BufRead, BufReader},
     process::{Child, Command, ExitStatus, Stdio},
     sync::mpsc,
@@ -74,16 +73,12 @@ fn exit_status(child: &mut Child) -> Option<ExitStatus> {
 
 #[test]
 fn a_missing_certificate_is_named() {
-    let dir =
-        env::temp_dir().join(format!("vending-machine-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
     let said = failure(&[
         ("SITE", "gym"),
         ("PROMETHEUS_PROXY", "localhost:1"),
-        ("CLIENT_CERT_DIR", dir.to_str().unwrap()),
+        ("CLIENT_CERT_DIR", "/no/such/dir"),
     ]);
-    fs::remove_dir(&dir).unwrap();
-    assert!(said.contains(dir.join("client.pem").to_str().unwrap()), "{said}");
+    assert!(said.contains("/no/such/dir/client.pem"), "{said}");
 }
 
 #[test]

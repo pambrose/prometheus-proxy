@@ -417,8 +417,13 @@ shoot_wide() {
 
 # The proxy's screens page in each theme, opened on a link (its part after the #), a whole WIDE_WIDTH x WIDE_HEIGHT
 # window. A {theme} in the link becomes the theme's name, for a Grafana pane. The timing is capture's, Grafana's 15000
-# unless given. shoot_screens <name> <link> [timing]
-shoot_screens() { shoot_wide "$1" "$SCREENS_URL#$2" "${3:-15000}"; }
+# unless given. An {end} in the link, for a Grafana pane's to, becomes now less that virtual time, which runs ahead of
+# the clock: past Prometheus's last scrape, a graph of a rate would seem to fall. shoot_screens <name> <link> [timing]
+shoot_screens() {
+  local timing="${3:-15000}" end=now
+  [[ "$timing" == --* ]] || end="now-$((timing / 1000))s"
+  shoot_wide "$1" "$SCREENS_URL#${2//\{end\}/$end}" "$timing"
+}
 
 # Cuts a region out of a shot, in every theme, as a shot of its own, for a page that shows only part of a capture at a
 # size its text can be read at. The region is in the capture's pixels, WxH+X+Y. crop_shot <name> <new name> <region>

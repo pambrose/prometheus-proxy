@@ -107,10 +107,11 @@ The machine's `main` (`app/src/main.rs`) makes the machine, gives the agent its 
 ```rust
     // The proxies, the site's token, and the CA to trust, from the environment
     let mut settings = Agent::from_env()?;
-    if let Some(dir) = env::var_os("CLIENT_CERT_DIR").map(PathBuf::from) {
-        let certificate = read(&dir.join("client.pem"))?;
-        settings = settings
-            .client_certificate(certificate, read(&dir.join("client.key"))?);
+    if let Ok(dir) = env::var("CLIENT_CERT_DIR") {
+        settings = settings.client_certificate(
+            read(&format!("{dir}/client.pem"))?,
+            read(&format!("{dir}/client.key"))?,
+        );
     }
     let path = Path::registry(format!("{site}_machine_metrics"), metrics);
     let agent = settings

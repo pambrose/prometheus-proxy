@@ -125,6 +125,26 @@ class ScreenshotsLibTest : StringSpec() {
       }
     }
 
+    // Virtual time runs ahead of the clock, so a graph that ended at the page's now fell off after the last scrape.
+    "a link's {end} should be as long ago as the virtual time the page gets, or now in real time" {
+      val script =
+        $$"""
+        SCREENS_URL=http://localhost/screens; THEMES=(dark); capture() { echo "$1 $4"; }
+        shoot_screens a "grafana?to={end}&theme={theme}"
+        shoot_screens b "grafana?to={end}" 20000
+        shoot_screens c "grafana?to={end}" --timeout=9000
+        """.trimIndent()
+      bash(script).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines() shouldBe
+          [
+            "http://localhost/screens#grafana?to=now-15s&theme=dark 15000",
+            "http://localhost/screens#grafana?to=now-20s 20000",
+            "http://localhost/screens#grafana?to=now --timeout=9000",
+          ]
+      }
+    }
+
     // demo.sh's reason for a failure went to /dev/null, so a scene ended the run after its heading with none.
     "run_demo should keep a command quiet, and print what a failed one said" {
       bash("run_demo recover; echo done", demo = "echo noise; echo more noise >&2").apply {

@@ -21,7 +21,7 @@ const NAP: Duration = Duration::from_millis(200);
 
 /// A vending machine, and the metrics it keeps of its sales.
 pub struct Machine {
-    slots: Vec<Slot>,
+    slots: [Slot; 2],
     celsius: Gauge<f64, AtomicU64>,
 }
 
@@ -72,11 +72,11 @@ impl Machine {
             slot.stock.set(FULL);
             slot
         });
-        Ok((Machine { slots: slots.into(), celsius }, metrics))
+        Ok((Machine { slots, celsius }, metrics))
     }
 
     /// Sells to one customer after another until it's told to close.
-    pub fn open(&mut self, closing: &AtomicBool) {
+    pub fn open(&self, closing: &AtomicBool) {
         info!("The machine is open");
         while next_customer(closing) {
             self.sell();
@@ -85,7 +85,7 @@ impl Machine {
     }
 
     /// Sells one item, of a product picked at random, which it refills first if it's sold out.
-    pub fn sell(&mut self) {
+    pub fn sell(&self) {
         let slot = &self.slots[fastrand::usize(..self.slots.len())];
         if slot.stock.get() == 0 {
             slot.stock.set(FULL);

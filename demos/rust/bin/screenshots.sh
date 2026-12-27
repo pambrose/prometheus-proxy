@@ -36,19 +36,23 @@ STANDBY_URL="http://localhost:${RUST_DEMO_STANDBY_PORT:-8881}"
 # value leaves the wait in.
 SKIP_HISTORY_WAIT="${SKIP_HISTORY_WAIT:-}"
 
-# The Vending Machines dashboard in kiosk mode, over the last five minutes but for 15 seconds: the capture's virtual
-# time runs ahead of the clock, and past Prometheus's last scrape the sales would seem to fall. A {theme} becomes the
-# theme's name: Grafana doesn't follow the browser's scheme.
-GRAFANA_DASHBOARD="grafana/d/vending-machines?orgId=1&kiosk&from=now-5m&to=now-15s&theme={theme}"
+# The Vending Machines dashboard in kiosk mode, over the last five minutes, up to shoot_screens' {end}. A {theme}
+# becomes the theme's name: Grafana doesn't follow the browser's scheme.
+GRAFANA_DASHBOARD="grafana/d/vending-machines?orgId=1&kiosk&from=now-5m&to={end}&theme={theme}"
 
 # Puts the demo back when the script ends, or fails.
 restore() { run_demo reset || true; }
 start_shots "$STANDBY_URL/discovery"
 
+# Whether every machine has been scraped through a proxy for at least this many seconds: scraped_for <proxy> <seconds>
+scraped_for() {
+  prometheus_has "count(sum_over_time(up{job=\"vending\",instance=\"$1:8080\"}[${2}s]) * 5 >= $2 - 10) == 3"
+}
+
 # Whether every machine has been scraped through the primary for at least this many seconds, and nothing refused in the
 # last five minutes, so the graphs have some history, with nothing of an earlier tour's thieves or failovers in it.
 steady_for() {
-  prometheus_has "count(sum_over_time(up{job=\"vending\",instance=\"proxy:8080\"}[${1}s]) * 5 >= $1 - 10) == 3" &&
+  scraped_for proxy "$1" &&
     prometheus_has "(sum(increase(proxy_tls_handshake_failures_total[5m])) or vector(0))
       + (sum(increase(proxy_path_rejections_total[5m])) or vector(0)) == 0"
 }
@@ -56,7 +60,7 @@ steady_for() {
 # Whether the standby has had every machine for 30 seconds, and Prometheus has scraped each through it all the while.
 moved() {
   prometheus_has 'min_over_time(proxy_agent_map_size{job="prometheus-proxy-standby"}[30s]) == 3' &&
-    prometheus_has 'count(sum_over_time(up{job="vending",instance="proxy-standby:8080"}[30s]) * 5 >= 20) == 3'
+    scraped_for proxy-standby 30
 }
 
 step "Sending the machines to the primary, if an earlier scenario left them on the standby"

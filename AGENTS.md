@@ -85,10 +85,11 @@ Each demo under `demos/` is self-contained, with its own Makefile run from its d
 lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-local`, and `demos-down`, run every
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds what they share (`REPO_DIR` and the make
-to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, the pull
-of a release's images, the waits, the reads of the proxy's service discovery and of Prometheus, `make open`, `make
-down`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
-another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
+to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make up`'s
+choice of a release or the checkout, the pull of a release's images, the waits, the reads of the proxy's service
+discovery and of Prometheus, `make open`, `make down`, and the tour's parts and steps), so change a shared step there,
+not in one demo's script; a demo that needs another version of one defines its own after sourcing it, as the Kubernetes
+demo does `check_tools`.
 A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
 page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link
 a `demo.sh` prints must reach a page and section the site has (`DemoTourTablesTest`).

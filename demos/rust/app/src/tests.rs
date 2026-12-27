@@ -26,10 +26,7 @@ fn values(metrics: &Registry, name: &str) -> Vec<f64> {
 }
 
 #[test]
-fn only_a_site_with_a_machine_opens() {
-    for site in ["gym", "office", "station"] {
-        assert!(Machine::new(site).is_ok(), "{site}");
-    }
+fn a_site_with_no_machine_is_refused() {
     assert_eq!(
         Machine::new("pool").err().as_deref(),
         Some(r#"SITE is "pool", not gym, office, or station"#)
@@ -47,7 +44,7 @@ fn each_product_has_its_series_before_its_first_sale() {
 
 #[test]
 fn a_sale_takes_an_item_from_stock() {
-    let (mut machine, metrics) = Machine::new("gym").unwrap();
+    let (machine, metrics) = Machine::new("gym").unwrap();
     machine.sell();
     assert_eq!(values(&metrics, SALES).iter().sum::<f64>(), 1.0);
     assert_eq!(values(&metrics, STOCK).iter().sum::<f64>(), 79.0);
@@ -55,7 +52,7 @@ fn a_sale_takes_an_item_from_stock() {
 
 #[test]
 fn a_product_that_sells_out_is_refilled() {
-    let (mut machine, metrics) = Machine::new("gym").unwrap();
+    let (machine, metrics) = Machine::new("gym").unwrap();
     for _ in 0..500 {
         machine.sell();
         for stock in values(&metrics, STOCK) {
@@ -67,7 +64,7 @@ fn a_product_that_sells_out_is_refilled() {
 
 #[test]
 fn the_cabinet_stays_cold() {
-    let (mut machine, metrics) = Machine::new("gym").unwrap();
+    let (machine, metrics) = Machine::new("gym").unwrap();
     let mut seen = values(&metrics, CELSIUS);
     for _ in 0..500 {
         machine.sell();
@@ -80,7 +77,7 @@ fn the_cabinet_stays_cold() {
 
 #[test]
 fn a_closing_machine_stops_selling() {
-    let (mut machine, _metrics) = Machine::new("gym").unwrap();
+    let (machine, _metrics) = Machine::new("gym").unwrap();
     let closing = AtomicBool::new(false);
     let start = Instant::now();
     thread::scope(|scope| {

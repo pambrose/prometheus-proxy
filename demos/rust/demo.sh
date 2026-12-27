@@ -31,6 +31,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no release
 # has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
+BUILDS="the proxy"
 
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only
 # there, never to a raw Markdown file, which isn't readable without a viewer.
@@ -99,9 +100,9 @@ require_machines() {
 
 # The machines' paths a proxy's service discovery lists, one a line: machine_paths <proxy|proxy-standby>
 machine_paths() {
-  local PROXY_URL="$PROXY_URL"
-  [[ "$1" == proxy ]] || PROXY_URL="$STANDBY_URL"
-  discovered_paths | grep '_machine_metrics$' || true
+  local url="$PROXY_URL"
+  [[ "$1" == proxy ]] || url="$STANDBY_URL"
+  discovered_paths "$url"
 }
 
 # How many machines are connected to a proxy, each of which registers one path: machines_on <proxy|proxy-standby>
@@ -132,53 +133,17 @@ sales() {
   done | awk '/^vending_sales_total/ { sum += $NF } END { printf "%d\n", sum }' || true
 }
 
-# The release the docs give, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the proxy from this checkout, which" \
-      "takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the proxy from this" \
-      "checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Saves the CA whose certificates the machines trust in docker/.env, from which compose gives it to them, in place of an
-# older copy, keeping the file's other lines: the repository's test CA, its PEM as base64 on one line.
-save_ca() {
-  (
-    umask 077
-    {
-      # grep finds no line when the CA was the only one, which isn't a failure
-      [[ ! -f "$PORTS_FILE" ]] || grep -v '^PROXY_CA_PEM=' "$PORTS_FILE" || true
-      printf 'PROXY_CA_PEM=%s\n' "$(base64 <"$REPO_DIR/testing/certs/ca.pem" | tr -d '\n')"
-    } >"$PORTS_FILE.new"
-    mv "$PORTS_FILE.new" "$PORTS_FILE"
-  )
-}
+# older copy: the repository's test CA, its PEM as base64 on one line.
+save_ca() { save_env "PROXY_CA_PEM=$(base64 <"$REPO_DIR/testing/certs/ca.pem" | tr -d '\n')"; }
 
 # Starts the demo, or brings a running one up to date, with a release's proxies (start_demo <version>) or with ones
 # built from this checkout (start_demo). It ends with every machine on the primary, whatever a scenario left.
 start_demo() {
-  local old_ids id grafana_before
+  local old_images grafana_before
   save_ports
   save_ca
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
+  old_images="$(image_ids)"
   grafana_before="$(container grafana)"
 
   if [[ $# -gt 0 ]]; then
@@ -198,20 +163,8 @@ start_demo() {
   wait_for "$PROXY_URL/discovery" "The primary proxy"
   wait_for "$STANDBY_URL/discovery" "The standby proxy"
   "${COMPOSE[@]}" up --detach --no-build --wait --wait-timeout 180 "${MACHINES[@]}"
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
-  # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
-  # just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$(container grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
-
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  reload_configs "$grafana_before"
+  remove_untagged "$old_images"
 
   wait_for "$DASHBOARD_URL" "The primary proxy's dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
@@ -260,21 +213,15 @@ cmd_status() {
 }
 
 cmd_sockets() {
-  local machine published memory image
   require_machines
-  machine="$(container gym-machine)"
-  published="$(docker port "$machine" 2>/dev/null || true)"
   bold "The gym's machine publishes no port"
-  echo "  docker port: ${published:-(nothing)}"
+  print_published gym-machine
   echo
   bold "What the machine has open, from /proc/net on its network"
   print_sockets gym-machine 50051 "the proxy"
   echo
   bold "What the machine uses, its agent included"
-  memory="$(docker stats --no-stream --format '{{.MemUsage}}' "$machine")"
-  printf '  %-12s %s\n' "Memory:" "${memory%% /*}"
-  image="$(docker image ls --format '{{.Size}}' "${IMAGES[1]}")"
-  printf '  %-12s %s\n' "Image:" "$image, with one file in it, the program"
+  print_usage gym-machine "${IMAGES[1]}"
   echo
   bold "Prometheus scrapes the machines anyway, through the proxy"
   wait_until 30 machines_scraped || true
@@ -294,16 +241,22 @@ cmd_sockets() {
 # as when another thief came less than a minute before. proxy_logged <service> <seconds> <regex>
 proxy_logged() {
   local line
-  line="$("${COMPOSE[@]}" logs --no-log-prefix --since "$2s" "$1" 2>/dev/null | grep -E "$3" | head -1 || true)"
+  line="$(service_log "$1" --since "$2s" | grep -E "$3" | head -1 || true)"
   echo "${line:-nothing new, since it logs a repeat within a minute only at DEBUG}"
 }
 
 cmd_thief() {
-  local thief refusal proxy_line before began thief_line refuser=proxy name=primary
+  local thief refusal proxy_line outcome before began thief_line refuser=proxy name=primary
   local activity="${SCREENS_URL}#primary/activity"
   case "${1:-}" in
-  no-cert) thief=thief-no-cert refusal=CertificateRequired proxy_line="TLS handshake on the agent port" ;;
-  office) thief=thief-office refusal=NOT_AUTHORIZED proxy_line="denied registration" ;;
+  no-cert)
+    thief=thief-no-cert refusal=CertificateRequired proxy_line="TLS handshake on the agent port"
+    outcome="The proxy refused the thief's connection"
+    ;;
+  office)
+    thief=thief-office refusal=NOT_AUTHORIZED proxy_line="denied registration"
+    outcome="The proxy took the thief's connection, and refused it the office's path"
+    ;;
   *) die "say which thief to send: no-cert or office" ;;
   esac
   require_demo
@@ -312,11 +265,7 @@ cmd_thief() {
   start_briefly "$thief" "$refusal"
   # Two more of its agent's tries, and time for the office's machine to sell something meanwhile
   sleep 6
-  if [[ "$1" == no-cert ]]; then
-    bold "The proxy refused the thief's connection"
-  else
-    bold "The proxy took the thief's connection, and refused it the office's path"
-  fi
+  bold "$outcome"
   thief_line="$(service_log "$thief" | grep "$refusal" | head -1 || true)"
   # While the primary is stopped, the standby refuses the thief, whose line names the proxy it tried.
   if [[ "$thief_line" == *'proxy="proxy-standby:'* ]]; then
@@ -434,7 +383,7 @@ cmd_standby_restart() {
 # Puts back what the scenarios change: a thief one left, and the machines, on the primary.
 cmd_reset() {
   require_demo
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" rm --stop --force "${THIEVES[@]}" >/dev/null 2>&1
+  remove_service "${THIEVES[@]}"
   send_home
   bold "Both proxies are running, and every machine is on the primary"
 }
@@ -523,7 +472,7 @@ main() {
   down) cmd_down ;;
   status) cmd_status ;;
   open) cmd_open ;;
-  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
+  logs) compose_all logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   sockets) cmd_sockets ;;
   thief) cmd_thief "$@" ;;

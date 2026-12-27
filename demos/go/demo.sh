@@ -27,6 +27,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy)
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no release
 # has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.11.0
+BUILDS="the proxy"
 
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only
 # there, never to a raw Markdown file, which isn't readable without a viewer.
@@ -99,38 +100,12 @@ trucks_connected() { has_paths 6; }
 # Whether Prometheus has scraped every truck's paths, which it finds a few seconds after the trucks connect.
 trucks_scraped() { [[ "$(prom_number 'count(up{job=~"truck|fridge"})')" == 6 ]]; }
 
-# The release the docs give, unless it predates what the demo shows or isn't published yet.
-cmd_up() {
-  local release
-  check_tools
-  release="$(latest_release)" || die "can't tell the latest release from the docs (make site-version)"
-  if ! version_after "$release" "$NEEDS_RELEASE_AFTER"; then
-    wrap "" "" "The latest release, $release, predates this demo, so it builds the proxy from this checkout, which" \
-      "takes a JDK 17 or later."
-    start_demo
-  elif ! published "$release" "${RELEASED_IMAGES[@]}"; then
-    wrap "" "" "Release $release, which the docs give, isn't published yet, so the demo builds the proxy from this" \
-      "checkout, which takes a JDK 17 or later."
-    start_demo
-  else
-    start_demo "$release"
-  fi
-}
-
-cmd_up_local() {
-  check_tools
-  start_demo
-}
-
 # Starts the demo, or brings a running one up to date, with a release's proxy (start_demo <version>) or with one built
 # from this checkout (start_demo). It starts with Squid up and every sensor working, whatever a scenario left.
 start_demo() {
-  local old_ids id grafana_before
+  local old_images grafana_before
   save_ports
-  # The images the demo ran, to remove below once nothing tags them: each build makes new ones. One another demo still
-  # runs is in use, and stays.
-  old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
-  # The Grafana container of a demo already running, if any, which has to be restarted to read changed files.
+  old_images="$(image_ids)"
   grafana_before="$(container grafana)"
 
   if [[ $# -gt 0 ]]; then
@@ -146,20 +121,8 @@ start_demo() {
     "${COMPOSE[@]}" build proxy taco-truck
   fi
   "${COMPOSE[@]}" up --detach --no-build --wait --wait-timeout 180
-  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
-  # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
-  # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
-  # just created read them as they are.
-  "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
-  if [[ -n "$grafana_before" && "$grafana_before" == "$(container grafana)" ]]; then
-    "${COMPOSE[@]}" --progress quiet restart grafana >/dev/null
-  fi
-
-  for id in $old_ids; do
-    if [[ -z "$(docker image inspect -f '{{join .RepoTags ""}}' "$id" 2>/dev/null)" ]]; then
-      docker image rm "$id" >/dev/null 2>&1 || true
-    fi
-  done
+  reload_configs "$grafana_before"
+  remove_untagged "$old_images"
 
   wait_for "$PROXY_URL/discovery" "The proxy"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
@@ -188,21 +151,15 @@ cmd_status() {
 }
 
 cmd_sockets() {
-  local truck published memory image
   require_trucks
-  truck="$(container taco-truck)"
-  published="$(docker port "$truck" 2>/dev/null || true)"
   bold "The taco truck publishes no port"
-  echo "  docker port: ${published:-(nothing)}"
+  print_published taco-truck
   echo
   bold "What the truck has open, from /proc/net on its network"
   print_sockets taco-truck 3128 "Squid, the HTTP proxy"
   echo
   bold "What the truck uses, its agent included"
-  memory="$(docker stats --no-stream --format '{{.MemUsage}}' "$truck")"
-  printf '  %-12s %s\n' "Memory:" "${memory%% /*}"
-  image="$(docker image ls --format '{{.Size}}' "${IMAGES[1]}")"
-  printf '  %-12s %s\n' "Image:" "$image, with one file in it, the program"
+  print_usage taco-truck "${IMAGES[1]}"
   echo
   bold "Prometheus scrapes the trucks anyway, through the proxy"
   wait_until 30 trucks_scraped || true

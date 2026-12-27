@@ -160,7 +160,7 @@ class DemoScenariosTest : StringSpec() {
 
     "a thief whose scenario gives up should be removed, its last lines shown" {
       val script = "wait_until() { return 1; }; main thief office"
-      runDemo("rust", script, docker = THIEF_LOG, curl = ANSWERS).apply {
+      runDemo("rust", script, docker = refusedBy("proxy"), curl = ANSWERS).apply {
         exitCode shouldBe 1
         output shouldContain "NOT_AUTHORIZED"
         output shouldContain "thief-office didn't log what was expected within 60s; its last lines are above"
@@ -169,11 +169,11 @@ class DemoScenariosTest : StringSpec() {
     }
 
     "a thief's scenario should remove its thief once" {
-      runDemo("rust", "main thief office", docker = THIEF_LOG, curl = ANSWERS).apply {
+      runDemo("rust", "main thief office", docker = refusedBy("proxy"), curl = ANSWERS).apply {
         withClue(output) { exitCode shouldBe 0 }
         dockerCalls.count { "rm --stop --force thief-office" in it } shouldBe 1
       }
-      runDemo("rust", "main thief gym", docker = THIEF_LOG, curl = ANSWERS).apply {
+      runDemo("rust", "main thief gym", curl = ANSWERS).apply {
         exitCode shouldBe 1
         output shouldContain "say which thief to send: no-cert or office"
         called(" up ") shouldBe false
@@ -389,10 +389,6 @@ class DemoScenariosTest : StringSpec() {
       $$"""case "$*" in *http://primary/discovery*) echo '$$MACHINES' ;; *) echo '[]' ;; esac"""
 
     private const val PROXY_RUNNING = $$"""case "$*" in *"ps --quiet proxy") echo proxy123 ;; esac"""
-
-    // The log of a thief the proxy refused the office's path.
-    private const val THIEF_LOG =
-      $$"""case "$*" in *" logs "*) printf 'The proxy refused a path cause="NOT_AUTHORIZED"\n' ;; esac"""
 
     // The logs of a thief that one of the two proxies refused, and of that proxy.
     private fun refusedBy(proxy: String) =
