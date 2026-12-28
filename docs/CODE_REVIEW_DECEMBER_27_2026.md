@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 3 resolved, 30 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 6 resolved, 27 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 on the branch `dec-27-review-fixes`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 on the branch `go-agent-handler-answers`, not yet merged.
 
 **Date:** 2026-12-27
 
@@ -21,9 +21,9 @@
 | 3  | A `NO_PROXY` that ends in a line break doesn't cover its last entry | Proxy & JVM Agent | correctness | medium | ✅ |
 | 4  | Only the first address of an HTTP proxy's name is ever tried | Proxy & JVM Agent | correctness | medium | ⬜ |
 | 5  | The compose example and the Docker commands send the agent through Docker's HTTP proxy | Docker Examples & Demos | correctness | medium | ⬜ |
-| 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ⬜ |
+| 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ✅ |
 | 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ⬜ |
-| 8  | A handler that waited for its turn is told too long a timeout | Go Agent | correctness | low | ⬜ |
+| 8  | A handler that waited for its turn is told too long a timeout | Go Agent | correctness | low | ✅ |
 | 9  | Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever | Rust Agent | correctness | medium | ⬜ |
 | 10 | An address that accepts and then fails is the only one ever tried | Rust Agent | correctness | low | ⬜ |
 | 11 | A certificate the agent trusts is refused when the proxy also sends an expired issuer | Rust Agent | correctness | low | ⬜ |
@@ -31,7 +31,7 @@
 | 13 | The Go demo's Squid config leaves out two things the packaged one has | Docker Examples & Demos | correctness | medium | ⬜ |
 | 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ⬜ |
 | 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ⬜ |
-| 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ⬜ |
+| 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ✅ |
 | 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ⬜ |
 | 18 | The steps for the Rust agent's next version leave the demo's lock file behind | CI & Releases | correctness | medium | ⬜ |
 | 19 | `make release-check` passes when the Rust agent changed since its published version | CI & Releases | correctness | low | ⬜ |
@@ -73,7 +73,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | Step | Findings | Theme | Touches | Wave | Status |
 |------|----------|-------|---------|------|--------|
 | 1 | #1, #2, #3 | The notice of a freed path, protobuf without its module, and `NO_PROXY` | `ProxyPathManager.kt`, `FreedPaths.kt` (new), `RegistryMetricsSource.kt`, `NoProxy.kt`, `dial.rs` | A | ✅ |
-| 2 | #6, #8, #16 | How the Go agent runs a handler | `go/agent/scrape.go`, `result.go` | A | ⬜ |
+| 2 | #6, #8, #16 | How the Go agent runs a handler | `go/agent/scrape.go`, `result.go` | A | ✅ |
 | 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ⬜ |
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `paths.rs` | B, after 1 | ⬜ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ⬜ |
@@ -146,7 +146,7 @@ The review changed nothing in the repository.
 
 **Fix:** Hold back the notice to agents of another identity or mode for longer than a restart takes, and drop it if the path is served again by then.
 
-**Resolution:** Fixed on the branch `dec-27-review-fixes`. The new `FreedPaths` keeps the agents of another identity or mode waiting until the path has been free for `proxy.internal.freedPathNoticeDelaySecs`, 30 seconds by default and 0 for at once. An agent of the identity and mode of the one that left is still told at once. If an agent registers the path within the delay, those still waiting go back on its waiting list, but for consolidated agents that can join it there, which are told at once. Run again on the fixed build, the first agent had its path back after every restart (4 of 4) and every reset (3 of 3 each for JVM, Go, and Rust agents), and through three connections ended by age. A path whose agent left for good went to the waiting agent after 30 s with each of the three agents. One gap stays, as in 4.11.0: a waiting agent also retries by itself, and one whose retry falls while the path is free gets it.
+**Resolution:** Fixed in #890. The new `FreedPaths` keeps the agents of another identity or mode waiting until the path has been free for `proxy.internal.freedPathNoticeDelaySecs`, 30 seconds by default and 0 for at once. An agent of the identity and mode of the one that left is still told at once. If an agent registers the path within the delay, those still waiting go back on its waiting list, but for consolidated agents that can join it there, which are told at once. Run again on the fixed build, the first agent had its path back after every restart (4 of 4) and every reset (3 of 3 each for JVM, Go, and Rust agents), and through three connections ended by age. A path whose agent left for good went to the waiting agent after 30 s with each of the three agents. One gap stays, as in 4.11.0: a waiting agent also retries by itself, and one whose retry falls while the path is free gets it.
 
 ### 2. ✅ In-process metrics answer 503 to a protobuf scrape when the app leaves out the client's protobuf module
 
@@ -162,7 +162,7 @@ The review changed nothing in the repository.
 
 **Fix:** When the writer isn't available, choose again with the protobuf entries taken out of the header, and correct the comment.
 
-**Resolution:** Fixed on the branch `dec-27-review-fixes`. `write` checks `isAvailable`, and otherwise chooses again with `AgentHttpService.textOnlyAccept(accept)`, so such an app answers in the text format the scrape takes next, names escaped as it asks. The spec runs the sources in a class loader without the module.
+**Resolution:** Fixed in #890. `write` checks `isAvailable`, and otherwise chooses again with `AgentHttpService.textOnlyAccept(accept)`, so such an app answers in the text format the scrape takes next, names escaped as it asks. The spec runs the sources in a class loader without the module.
 
 ### 3. ✅ A `NO_PROXY` that ends in a line break doesn't cover its last entry
 
@@ -178,7 +178,7 @@ The review changed nothing in the repository.
 
 **Fix:** Split on any whitespace as well as commas, in both agents.
 
-**Resolution:** Fixed on the branch `dec-27-review-fixes`. Both agents split on commas and any whitespace, and the agent configuration page says so.
+**Resolution:** Fixed in #890. Both agents split on commas and any whitespace, and the agent configuration page says so.
 
 ### 4. ⬜ Only the first address of an HTTP proxy's name is ever tried
 
@@ -239,7 +239,7 @@ The review changed nothing in the repository.
 
 ## 🐹 Go Agent
 
-### 6. ⬜ A body its handler cut short is served as a complete scrape
+### 6. ✅ A body its handler cut short is served as a complete scrape
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -252,6 +252,8 @@ The review changed nothing in the repository.
 **Impact:** A program that relays a sidecar's metrics can lose series, or report a shortened value, with `up` still 1. In a run, 15,421 of 30,890 bytes were served as a 200 and the agent logged nothing, where `net/http` gave the client an `unexpected EOF`. Of every possible cut of a sample body, 22% still parsed. The JVM agent fails such a scrape since #766 (December 16 review, #24).
 
 **Fix:** Put an `*http.Server` under `http.ServerContextKey` in the handler's context, and fail a scrape whose body is shorter than its `Content-Length`.
+
+**Resolution:** Fixed on the branch `go-agent-handler-answers`. A handler's context holds an `http.Server`, so a reverse proxy whose upstream dies mid-body panics with `http.ErrAbortHandler`, which fails the scrape and, as in `net/http`, isn't logged as a panic. A body that isn't as long as its `Content-Length`, shorter or longer, fails its scrape with a 503 that gives both numbers.
 
 ### 7. ⬜ An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted
 
@@ -267,7 +269,7 @@ The review changed nothing in the repository.
 
 **Fix:** Check the variable in `New`. For a URL that isn't `http://`, warn and add `grpc.WithNoProxy()`, as the other two agents do. Take a missing port as 80, and either read `NO_PROXY` as they do or say on the page what gRPC leaves out.
 
-### 8. ⬜ A handler that waited for its turn is told too long a timeout
+### 8. ✅ A handler that waited for its turn is told too long a timeout
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -280,7 +282,9 @@ The review changed nothing in the repository.
 
 **Fix:** Set the header from the time left until the context's deadline.
 
-### 16. ⬜ A handler's error body is dropped and logged nowhere
+**Resolution:** Fixed on the branch `go-agent-handler-answers`. The header gives the time left until the context's deadline.
+
+### 16. ✅ A handler's error body is dropped and logged nowhere
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -293,6 +297,8 @@ The review changed nothing in the repository.
 **Impact:** With the docs' `promhttp.Handler()`, a duplicate or failing collector fails every scrape of the path, and the log says only `the path's handler answered 500 Internal Server Error`. The program has no port to `curl`, so finding the collector takes a code change.
 
 **Fix:** Log the start of the body as `cause`, cut and escaped, beside the status.
+
+**Resolution:** Fixed on the branch `go-agent-handler-answers`. The WARN has the start of the body as `cause`, up to 1,024 bytes, since a metrics library's error gives the metric at fault with its labels. The proxy still isn't told it.
 
 ### 17. ⬜ A proxy given as an IPv6 address with a zone passes `New` and can't be dialed
 

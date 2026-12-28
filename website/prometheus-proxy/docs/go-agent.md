@@ -165,10 +165,15 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
 
 - **A handler that panics fails only its scrape.** The agent recovers the panic, logs it with its stack, and answers
   with a 503.
+- **An answer cut short fails its scrape** with a 503 too, so Prometheus never takes part of the metrics for all of them.
+  That's one whose body isn't as long as its `Content-Length`, or whose handler panics with `http.ErrAbortHandler`, as
+  an `httputil.ReverseProxy` does when its target goes away partway through. That panic is logged only as a failed
+  scrape.
 - **A handler that hangs holds up only its scrape.** At the timeout, the agent answers with a 408 and leaves the handler
   behind, its request's context done. Until that call returns, the path's scrapes get a 503, so calls don't pile up.
 - **A handler sees the scrape's request.** It has Prometheus's query string, such as its `name[]` parameters, and its
-  `Accept` and `Authorization` headers, so a handler that checks a login goes on working.
+  `Accept` and `Authorization` headers, so a handler that checks a login goes on working. Its
+  `X-Prometheus-Scrape-Timeout-Seconds` header gives the time it has, less any wait for its turn.
 - **A body can be up to 10 MiB,** past which the scrape fails with a 413.
 - **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
   `scrape_native_histograms`, for a path that isn't consolidated.
@@ -241,4 +246,4 @@ and a path another agent took, which are always a WARN.
 | `The agent isn't connected to its proxy, and tries again` | Read its `error`. `connection refused` or a timeout is the proxy's address or a firewall, `Unauthenticated` the [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token), and `x509` or `tls` the certificate ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself ([Registration Is Rejected](troubleshooting.md#registration-is-rejected))                                            |
 | `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, whose new version takes the path. If both agents should be scraped, see [When Another Agent Takes a Path](#when-another-agent-takes-a-path) |
-| `A scrape failed`                                         | Its `status` and `reason` say what became of the handler ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error))                                             |
+| `A scrape failed`                                         | Its `status` and `reason` say what became of the handler, and its `cause` has the start of what one that answered with an error wrote, which the proxy isn't told ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error)) |

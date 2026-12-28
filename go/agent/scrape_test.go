@@ -5,14 +5,17 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"log/slog"
 	"math"
 	"net/http"
+	"net/http/httputil"
 	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -77,7 +80,6 @@ func TestAHandlerSeesTheScrape(t *testing.T) {
 			request.EncodedQueryParams = "name%5B%5D=up&name%5B%5D=a%26b"
 			request.Accept = protobuf + "," + text
 			request.AuthHeader = "Basic secret"
-			request.ScrapeTimeoutMillis = 2500
 			request.Protobuf = c.protobuf
 			a.scrape(t.Context(), request, time.Now())
 
@@ -91,15 +93,29 @@ func TestAHandlerSeesTheScrape(t *testing.T) {
 				seen.RequestURI != "/metrics?name%5B%5D=up&name%5B%5D=a%26b" {
 				t.Errorf("got %s %s for %q, as %s", seen.Method, seen.URL, seen.Host, seen.RequestURI)
 			}
-			for header, want := range map[string]string{
-				"Accept": c.wantAccept, "Authorization": "Basic secret", "X-Prometheus-Scrape-Timeout-Seconds": "2.5",
-			} {
+			for header, want := range map[string]string{"Accept": c.wantAccept, "Authorization": "Basic secret"} {
 				if got := seen.Header.Get(header); got != want {
 					t.Errorf("got %s %q, want %q", header, got, want)
 				}
 			}
 		})
 	}
+}
+
+// A handler that probes something sizes its work by the header, and would outlast its scrape if told the whole timeout.
+func TestAHandlerIsToldTheTimeItHasLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var told string
+		a, _ := serving(t, func(_ http.ResponseWriter, r *http.Request) { told = r.Header.Get(timeoutHeader) })
+		request := scrapeOf("metrics")
+		request.ScrapeTimeoutMillis = 10_500
+		arrived := time.Now()
+		time.Sleep(4 * time.Second) // Waiting for its turn
+		a.scrape(t.Context(), request, arrived)
+		if told != "6.5" {
+			t.Errorf("told %q seconds, want 6.5", told)
+		}
+	})
 }
 
 func TestAHandlerIsNotTold(t *testing.T) {
@@ -139,9 +155,22 @@ func TestAScrapeAnswersAsItsHandlerDoes(t *testing.T) {
 			w.WriteHeader(http.StatusEarlyHints)
 			_, _ = io.WriteString(w, "up 1\n")
 		}, 200, defaultContentType, "up 1\n"},
+		"as long as it says": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "5")
+			_, _ = io.WriteString(w, "up 1\n")
+			w.Header().Set("Content-Length", "500")
+		}, 200, defaultContentType, "up 1\n"},
+		"a length that isn't one": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "-1")
+			_, _ = io.WriteString(w, "up 1\n")
+		}, 200, defaultContentType, "up 1\n"},
 		"an error": {func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "database password is hunter2", http.StatusInternalServerError)
 		}, 500, "", ""},
+		"an error cut short": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "500")
+			w.WriteHeader(http.StatusBadGateway)
+		}, 502, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := serving(t, c.handler)
@@ -155,6 +184,70 @@ func TestAScrapeAnswersAsItsHandlerDoes(t *testing.T) {
 		})
 	}
 }
+
+// The program has no port to ask for what the handler wrote, which the proxy isn't told.
+func TestTheLogHasWhatAHandlerWroteWithAnError(t *testing.T) {
+	for name, c := range map[string]struct {
+		wrote string
+		want  string
+	}{
+		"nothing": {"", `cause=""`},
+		"a few lines": {
+			"An error has occurred while serving metrics:\n\ncollected before\n",
+			`cause="An error has occurred while serving metrics:\n\ncollected before"`,
+		},
+		"a page": {strings.Repeat("x", 5000), "cause=" + strings.Repeat("x", maxCause) + "..."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, logged := serving(t, func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, c.wrote, http.StatusInternalServerError)
+			})
+			a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
+			if got := logged.String(); !strings.HasSuffix(got, " "+c.want+"\n") || strings.Count(got, "\n") != 1 {
+				t.Errorf("got %s", got)
+			}
+		})
+	}
+}
+
+// Or Prometheus could take part of the metrics for all of them.
+func TestAnAnswerCutShortFailsItsScrape(t *testing.T) {
+	relay := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Host = "sidecar" },
+		Transport: roundTripper(func(*http.Request) (*http.Response, error) {
+			body := io.MultiReader(strings.NewReader("half 1\n"), iotest.ErrReader(io.ErrUnexpectedEOF))
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(body)}, nil
+		}),
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+	writes := func(length string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", length)
+			_, _ = io.WriteString(w, "half 1\n")
+		}
+	}
+	for name, handler := range map[string]http.HandlerFunc{
+		"by a reverse proxy whose target went away": relay.ServeHTTP,
+		"by a handler that wrote too little":        writes("14"),
+		"by a handler that wrote too much":          writes("4"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, logged := serving(t, handler)
+			r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
+			if r.status != http.StatusServiceUnavailable || r.text != "" {
+				t.Errorf("got %d %q %q", r.status, r.reason, r.text)
+			}
+			// It's no fault of the handler's, and the failed scrape is logged
+			if got := logged.String(); strings.Contains(got, "panicked") || strings.Count(got, "\n") != 1 {
+				t.Errorf("logged %s", got)
+			}
+		})
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestAPathTheAgentDoesNotServe(t *testing.T) {
 	a, _ := serving(t, noMetrics)
