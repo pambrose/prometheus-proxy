@@ -130,9 +130,12 @@ object TestUtils {
     }
   }
 
+  /** The agentIds of the agents serving [path], in the order they joined it. */
+  fun Proxy.agentsOf(path: String): List<String> =
+    pathManager.getAgentContextInfo(path)?.agentContexts.orEmpty().map { it.agentId }
+
   /** The agentId of the one agent serving [path], or null when none, or more than one, does. */
-  fun Proxy.ownerOf(path: String): String? =
-    pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
+  fun Proxy.ownerOf(path: String): String? = agentsOf(path).singleOrNull()
 
   /** The agentIds of the agents that wait on [path], which the proxy tells once it's free. */
   fun Proxy.waitersOf(path: String): List<String> =

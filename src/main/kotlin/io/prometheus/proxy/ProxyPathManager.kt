@@ -78,7 +78,7 @@ internal class ProxyPathManager(
     // service discovery serves, stay the first registrant's.
     val agentTargets: Map<String, PathTarget> = emptyMap(),
     // The agents of other launches this path was taken from, or that were refused it because others hold it, which are
-    // told once no agent serves it, so each can register it; see PathWaiters. Only agents that read path notices, at
+    // told once it's free for them, so each can register it; see PathWaiters. Only agents that read path notices, at
     // most PathWaiters.MAX_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries
     // charges.
     val waiting: List<AgentContext> = [],
@@ -161,11 +161,11 @@ internal class ProxyPathManager(
     identity: String = "",
   ) = pathCounts.add(agentId, delta, identity, heldDelta)
 
-  // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
-  private val budget = PathBudget(pathBytes, pathCounts, proxy.pathHistory?.historySize ?: 0)
-
   // The paths no agent serves that agents still wait on without having been told so; guarded by pathMap.
   private val freedPaths = FreedPaths(proxy.freedPathNoticeDelaySecs.seconds, pathBytes, clock)
+
+  // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
+  private val budget = PathBudget(pathBytes, pathCounts, freedPaths, proxy.pathHistory?.historySize ?: 0)
 
   // What a registration won't serve as sent, warned of once a minute for the agent and path.
   private val registrationWarnings = RegistrationWarnings(proxy, logger)
@@ -570,14 +570,7 @@ internal class ProxyPathManager(
         else
           quotaRejection(path, agentContext, agentInfo, entry, join)
       )
-      ?: budget.rejection(
-        path = path,
-        agentId = agentContext.agentId,
-        held = agentInfo,
-        entry = entry,
-        dropped = join?.dropped.orEmpty(),
-        keptFree = freedPaths.chargeOf(path),
-      )?.let {
+      ?: budget.rejection(path, agentContext.agentId, agentInfo, entry, join?.dropped.orEmpty())?.let {
         rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
       }
   }
@@ -880,7 +873,6 @@ internal class ProxyPathManager(
           }
 
           else -> {
-            countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
             dropAgentFromPath(key, agentInfo, agentId)
             proxy.activityLog?.record(ActivityKind.PATH_UNREGISTERED, agentContext, key)
             null
@@ -918,14 +910,8 @@ internal class ProxyPathManager(
     // The paths the agent served, and those no agent is left on.
     val (servedPathCount, removedPathCount) =
       synchronized(pathMap) {
-        val count = pathCounts.of(agentId)
         // Snapshot the agent's entries first, since dropping it from a path changes pathMap.
-        val served = if (count == 0) emptyMap() else pathMap.servedBy(agentId)
-        // The sweep takes every path the agent served, off its count and its identity's, and what each held. They go
-        // first, as removePath's do, since what a freed path keeps takes the place of what its agent held (see
-        // FreedPaths).
-        if (count > 0)
-          countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
+        val served = if (pathCounts.of(agentId) == 0) emptyMap() else pathMap.servedBy(agentId)
         served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
         // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
         pathMap.forgetWaiter(agentId)
@@ -939,13 +925,15 @@ internal class ProxyPathManager(
     return servedPathCount
   }
 
-  // Takes [agentId] off [path], whose entry is [agentInfo], removing the path once no agent is left on it. Leaves
-  // pathCounts to the caller. Callers MUST hold pathMap.
+  // Takes [agentId] off [path], whose entry is [agentInfo], and off the counts, removing the path once no agent is left
+  // on it. Callers MUST hold pathMap.
   private fun dropAgentFromPath(
     path: String,
     agentInfo: AgentContextInfo,
     agentId: String,
   ) {
+    // First, since what a freed path is charged takes the place of what its agent held; see FreedPaths
+    countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
     val remaining = agentInfo.agentContexts.filterNot { it.agentId == agentId }
     if (remaining.isEmpty()) {
       pathMap.store(path, null)

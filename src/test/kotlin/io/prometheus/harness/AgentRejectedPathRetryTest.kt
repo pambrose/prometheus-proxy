@@ -23,6 +23,7 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
+import io.prometheus.harness.support.TestUtils.agentsOf
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -165,10 +166,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
         exclusive.stopSync(10.seconds)
         val second = startAgentWithToken(TOKEN_A, "--consolidated").also(stopAfter)
 
-        eventually(10.seconds) {
-          val info = proxy.pathManager.getAgentContextInfo(SHARED_PATH).shouldNotBeNull()
-          info.agentContexts.map { it.agentId } shouldBe [second.agentId, first.agentId]
-        }
+        eventually(10.seconds) { proxy.agentsOf(SHARED_PATH) shouldBe [second.agentId, first.agentId] }
       }
     }
 

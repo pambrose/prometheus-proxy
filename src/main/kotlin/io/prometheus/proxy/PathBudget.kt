@@ -10,12 +10,14 @@ import kotlinx.serialization.json.JsonObject
  *
  * @param pathBytes what the paths hold, against the budgets
  * @param counts the paths each agent serves, which name the identity each agent's paths count against
+ * @param freedPaths the paths no agent serves, each charged for the agents waiting on it until an agent registers it
  * @param historySize the scrapes each path's ring keeps on the dashboard, `proxy.dashboard.pathHistorySize`, and 0
  *   with it off
  */
 internal class PathBudget(
   private val pathBytes: PathBytes,
   private val counts: PathCounts,
+  private val freedPaths: FreedPaths,
   private val historySize: Int,
 ) {
   /**
@@ -67,9 +69,9 @@ internal class PathBudget(
    * null. An exclusive registration displaces every agent on the path, itself included when it registers again, and a
    * consolidated one gives back its own registration before and those of the agents it takes off the path, [dropped],
    * so a re-registration is checked on what it grows by: registering paths with no labels, and then again with many,
-   * can't get past the budgets. A path no agent serves gives back what it's charged meanwhile, [keptFree], with the
-   * identity it's charged to ([FreedPaths.chargeOf]), or an agent whose identity's paths nearly filled its budget was
-   * refused its own path as it came back.
+   * can't get past the budgets. A path no agent serves gives back what [FreedPaths] charges for it meanwhile, to the
+   * identity charged, or an agent whose identity's paths nearly filled its budget was refused its own path as it came
+   * back.
    */
   fun rejection(
     path: String,
@@ -77,7 +79,6 @@ internal class PathBudget(
     held: AgentContextInfo?,
     entry: AgentContextInfo,
     dropped: List<AgentContext>,
-    keptFree: Pair<String, Long>?,
   ): PathBytes.Refusal? {
     val identity = counts.identityOf(agentId) ?: entry.identityName
     val droppedIds = dropped.mapTo(HashSet()) { it.agentId }
@@ -87,7 +88,7 @@ internal class PathBudget(
           info.agentContexts
             .filter { !entry.isConsolidated || it.agentId == agentId || it.agentId in droppedIds }
             .map { counts.identityOf(it.agentId) to info.bytesOf(it.agentId) }
-        }.orEmpty() + listOfNotNull(keptFree)
+        }.orEmpty() + listOfNotNull(freedPaths.chargeOf(path))
     val bytes = entry.bytesOf(agentId)
     return pathBytes
       .rejection(

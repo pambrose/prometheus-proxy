@@ -6,8 +6,8 @@ import PathLedger.Spec
 
 `Exact` says the counts are what the agents serve and hold, each against the identity it's counted against. A call of
 `countPaths` that takes off no more than that keeps them so (`Exact.count`), and so nothing is ever clamped. Each
-operation then comes down to what it changes of one path's entry, or for a disconnect of every entry of its agent's,
-beside the calls it makes (`Inv.store`).
+operation then comes down to what it changes of one path's entry, beside the calls it makes (`Inv.store`), as a
+disconnect does for one of its agent's paths after another.
 -/
 
 namespace PathLedger
@@ -640,6 +640,25 @@ theorem without_spec {e : Entry A I} {a : A} (hg : e.Good agents) :
         exact hg.targets x (by simpa [hx] using hm)
     · simp [servesIn, holdsIn, hx, Entry.bytesOf]
 
+theorem drop_inv {p : κ} {e : Entry A I} {a : A} {noIdentity : I} (hk : keys.Nodup) (hn : agents.Nodup)
+    (hi : ids.Nodup) (h : Inv keys agents ids s other) (he : s.entries p = some e) (hm : a ∈ e.agents) :
+    Inv keys agents ids (drop noIdentity s p e a) other := by
+  have hp := h.covers p e he
+  have hg := h.entry p e he
+  obtain ⟨g1, g2, g3, g4⟩ := without_spec (a := a) hg
+  have hx := (h.exact.path (e := e.without a) (id := noIdentity) hk hp hn hi (hg.known a hm)
+    (fun hc => absurd ((h.exact.counted a).mp hc) (servesOf_ne_zero hp he hm))
+    (fun x hx => by rw [he]; exact (g4 x hx).1) (fun x hx => by rw [he]; exact (g4 x hx).2)).1
+  have e1 : servesIn (e.without a) a - servesIn (s.entries p) a = -1 := by
+    rw [g2, he, servesIn_mem, ite_eq_left hm]; rfl
+  have e2 : holdsIn (e.without a) a - holdsIn (s.entries p) a = -(e.bytesOf a : Int) := by
+    rw [g3, he, holdsIn_mem, ite_eq_left hm]; omega
+  rw [e1, e2] at hx
+  unfold drop
+  dsimp only
+  rw [count_entries]
+  exact h.store hp hx g1
+
 theorem removePath_inv {p : κ} {a : A} {noIdentity : I} (hk : keys.Nodup) (hn : agents.Nodup) (hi : ids.Nodup)
     (h : Inv keys agents ids s other) : Inv keys agents ids (removePath noIdentity s p a) other := by
   unfold removePath
@@ -648,104 +667,73 @@ theorem removePath_inv {p : κ} {a : A} {noIdentity : I} (hk : keys.Nodup) (hn :
   | some e =>
     dsimp only
     split
-    · next hm =>
-      have hp := h.covers p e he
-      have hg := h.entry p e he
-      obtain ⟨g1, g2, g3, g4⟩ := without_spec (a := a) hg
-      have hx := (h.exact.path (e := e.without a) (id := noIdentity) hk hp hn hi (hg.known a hm)
-        (fun hc => absurd ((h.exact.counted a).mp hc) (servesOf_ne_zero hp he hm))
-        (fun x hx => by rw [he]; exact (g4 x hx).1) (fun x hx => by rw [he]; exact (g4 x hx).2)).1
-      have e1 : servesIn (e.without a) a - servesIn (s.entries p) a = -1 := by
-        rw [g2, he, servesIn_mem, ite_eq_left hm]; rfl
-      have e2 : holdsIn (e.without a) a - holdsIn (s.entries p) a = -(e.bytesOf a : Int) := by
-        rw [g3, he, holdsIn_mem, ite_eq_left hm]; omega
-      rw [e1, e2] at hx
-      rw [count_entries]
-      exact h.store hp hx g1
+    · next hm => exact drop_inv hk hn hi h he hm
     · exact h
 
-omit [DecidableEq I] in
-/-- The sweep's drops, one after another, of the paths of `ks` the agent served in `entries` -/
-theorem drops_eq (entries : κ → Option (Entry A I)) (a : A) (ks : List κ) (s : State κ A I) :
-    (ks.filterMap fun p => (entries p).bind fun e => if a ∈ e.agents then some (p, e) else none).foldl
-        (fun s pe => { s with entries := set s.entries pe.1 (pe.2.without a) }) s =
-      { s with entries := fun p => if p ∈ ks ∧ servesIn (entries p) a = 1 then (entries p).bind (·.without a)
-          else s.entries p } := by
+/-- The agent's drops from the paths of `ks`, one after another, as `entries` had them before the first: each finds its
+path's entry as it was. -/
+theorem drops_inv {entries : κ → Option (Entry A I)} {a : A} {noIdentity : I} (hk : keys.Nodup) (hn : agents.Nodup)
+    (hi : ids.Nodup) (ks : List κ) (hks : ks.Nodup) (s : State κ A I) (h : Inv keys agents ids s other)
+    (he : ∀ p ∈ ks, s.entries p = entries p) :
+    let after := (ks.filterMap fun p => (entries p).bind fun e => if a ∈ e.agents then some (p, e) else none).foldl
+      (fun s pe => drop noIdentity s pe.1 pe.2 a) s
+    Inv keys agents ids after other ∧ (∀ p, p ∉ ks → after.entries p = s.entries p) ∧
+      ∀ p ∈ ks, ∀ e, after.entries p = some e → a ∉ e.agents := by
   induction ks generalizing s with
-  | nil => simp
+  | nil => exact ⟨h, fun _ _ => rfl, by simp⟩
   | cons k ks ih =>
-    cases he : entries k <;> grind [servesIn, PathEntries.set_apply]
+    obtain ⟨hkn, hks⟩ := List.nodup_cons.mp hks
+    have hek := he k (by simp)
+    -- Whatever the drops from the other paths leave, the first path's entry is as the state after its own has it.
+    have rest : ∀ s' : State κ A I, Inv keys agents ids s' other → (∀ p, p ≠ k → s'.entries p = s.entries p) →
+        (∀ e, s'.entries k = some e → a ∉ e.agents) →
+        let after := (ks.filterMap fun p => (entries p).bind fun e =>
+          if a ∈ e.agents then some (p, e) else none).foldl (fun s pe => drop noIdentity s pe.1 pe.2 a) s'
+        Inv keys agents ids after other ∧ (∀ p, p ∉ k :: ks → after.entries p = s.entries p) ∧
+          ∀ p ∈ k :: ks, ∀ e, after.entries p = some e → a ∉ e.agents := by
+      intro s' h' hother hk'
+      obtain ⟨h1, h2, h3⟩ := ih hks s' h' fun p hp => by
+        rw [hother p fun e => hkn (e ▸ hp)]; exact he p (List.mem_cons_of_mem k hp)
+      refine ⟨h1, fun p hp => ?_, fun p hp e hpe => ?_⟩
+      · simp only [List.mem_cons, not_or] at hp
+        rw [h2 p hp.2, hother p hp.1]
+      · by_cases hpk : p = k
+        · subst hpk; exact hk' e (by rw [← h2 p hkn]; exact hpe)
+        · exact h3 p ((List.mem_cons.mp hp).resolve_left hpk) e hpe
+    cases hc : entries k with
+    | none =>
+      simp only [List.filterMap_cons, hc, Option.bind_none]
+      exact rest s h (fun _ _ => rfl) (by simp [hek, hc])
+    | some e =>
+      by_cases hm : a ∈ e.agents
+      · simp only [List.filterMap_cons, hc, Option.bind_some, hm, ite_true, List.foldl_cons]
+        have hs : (drop noIdentity s k e a).entries = set s.entries k (e.without a) := by simp [drop]
+        refine rest _ (drop_inv hk hn hi h (hek.trans hc) hm) (fun p hp => by rw [hs, set_other hp]) fun e' he' hm' => ?_
+        rw [hs, set_same] at he'
+        have := (without_spec (a := a) (h.entry k e (hek.trans hc))).2.1
+        rw [he', servesIn_mem, ite_eq_left hm'] at this
+        omega
+      · simp only [List.filterMap_cons, hc, Option.bind_some, hm, ite_false]
+        exact rest s h (fun _ _ => rfl) (by simp [hek, hc, hm])
 
-omit [DecidableEq κ] [DecidableEq I] in
-/-- What the paths swept held of the agent's is all it held. -/
-theorem swept_bytes (s : State κ A I) (a : A) :
-    ((servedBy keys s a).map fun pe => (pe.2.bytesOf a : Int)).sum = holdsOf keys s.entries a := by
-  unfold servedBy holdsOf
-  induction keys with
-  | nil => rfl
-  | cons k ks ih =>
-    cases he : s.entries k with
-    | none => simp [he, ih, holdsIn]
-    | some e => by_cases hm : a ∈ e.agents <;> simp [he, hm, ih, holdsIn]
-
-theorem sweep_inv {a : A} {noIdentity : I} (hn : agents.Nodup) (hi : ids.Nodup)
+theorem sweep_inv {a : A} {noIdentity : I} (hk : keys.Nodup) (hn : agents.Nodup) (hi : ids.Nodup)
     (h : Inv keys agents ids s other) :
     Inv keys agents ids (sweep keys noIdentity s a) other ∧
       ∀ p e, (sweep keys noIdentity s a).entries p = some e → a ∉ e.agents := by
-  have hcount := h.exact.agentCounts a
-  have hnn := h.exact.serves_nonneg a
   unfold sweep
-  by_cases h0 : s.agentCounts a = 0
-  · simp only [h0, ite_true, List.foldl_nil, gt_iff_lt, Int.lt_irrefl, ite_false]
-    refine ⟨h, fun p e he hm => ?_⟩
-    have := servesOf_ne_zero (h.covers p e he) he hm
-    omega
-  · have hpos : s.agentCounts a > 0 := by omega
-    simp only [h0, ite_false, hpos, ite_true]
-    rw [swept_bytes s a]
-    unfold servedBy
-    rw [drops_eq, count_entries]
-    generalize hE : (fun p => if p ∈ keys ∧ servesIn (s.entries p) a = 1 then (s.entries p).bind (·.without a)
-      else s.entries p) = swept
-    have hsw : ∀ p, (∀ e, swept p = some e → e.Good agents ∧ p ∈ keys) ∧ servesIn (swept p) a = 0 ∧
-        holdsIn (swept p) a = 0 ∧
-        ∀ x, x ≠ a → servesIn (swept p) x = servesIn (s.entries p) x ∧
-          holdsIn (swept p) x = holdsIn (s.entries p) x := by
-      intro p
-      rw [← hE]
-      dsimp only
-      cases he : s.entries p with
-      | none => simp [servesIn, holdsIn]
-      | some e =>
-        have hg := h.entry p e he
-        have hp := h.covers p e he
-        by_cases hm : a ∈ e.agents
-        · obtain ⟨g1, g2, g3, g4⟩ := without_spec (a := a) hg
-          simp only [hp, servesIn_mem, hm, ite_true, and_self, Option.bind_some]
-          exact ⟨fun e' he' => ⟨g1 e' he', trivial⟩, g2, g3, g4⟩
-        · simp [hp, servesIn, holdsIn, hm, hg]
-    have hs0 : servesOf keys swept a = 0 := sum_zero fun p _ => (hsw p).2.1
-    have hh0 : holdsOf keys swept a = 0 := sum_zero fun p _ => (hsw p).2.2.1
-    have e1 : set (servesOf keys s.entries) a (servesOf keys s.entries a + -s.agentCounts a) = servesOf keys swept :=
-      set_sum (by unfold servesOf at *; omega) fun x hx p _ => ((hsw p).2.2.2 x hx).1
-    have e2 : set (holdsOf keys s.entries) a (holdsOf keys s.entries a + -holdsOf keys s.entries a) =
-        holdsOf keys swept :=
-      set_sum (by unfold holdsOf at *; omega) fun x hx p _ => ((hsw p).2.2.2 x hx).2
-    have hne : s.counted a ≠ none := fun e => by have := (h.exact.counted a).mp e; omega
-    obtain ⟨j, hj⟩ := Option.ne_none_iff_exists'.mp hne
-    have ha : a ∈ agents := by
-      refine Classical.byContradiction fun hna => ?_
-      have : servesOf keys s.entries a = 0 := sum_zero fun p _ => by
-        have := fun e he => (h.entry p e he).known a
-        cases he : s.entries p <;> grind [servesIn]
-      omega
-    have hx := h.exact.count (a := a) (d := -s.agentCounts a) (held := -holdsOf keys s.entries a)
-      (id := noIdentity) hn hi ha (by rw [hj]; exact h.exact.ids a j hj) (by omega) (by omega) (by omega)
-    rw [e1, e2] at hx
-    refine ⟨⟨{ hx with }, fun p e he => ((hsw p).1 e he).2, fun p e he => ((hsw p).1 e he).1⟩, fun p e he hm => ?_⟩
-    have := (hsw p).2.1
-    rw [show swept p = some e from he, servesIn_mem, ite_eq_left hm] at this
-    omega
+  dsimp only
+  split
+  · next h0 =>
+    have none : servesOf keys s.entries a = 0 := by rw [← h.exact.agentCounts, h0]
+    exact ⟨h, fun p e he hm => servesOf_ne_zero (h.covers p e he) he hm none⟩
+  · obtain ⟨h1, -, h3⟩ := drops_inv (a := a) (noIdentity := noIdentity) hk hn hi keys hk s h fun _ _ => rfl
+    exact ⟨h1, fun p e he => h3 p (h1.covers p e he) e he⟩
+
+omit [DecidableEq κ] in
+/-- A change of what the lists and series hold leaves the map as it was. -/
+theorem Inv.change {i : I} {d : Int} (h : Inv keys agents ids s other) (hi : ids.Nodup) (hid : i ∈ ids)
+    (h0 : 0 ≤ other i + d) : Inv keys agents ids (s.change i d) (set other i (other i + d)) :=
+  ⟨by simpa using h.exact.change hi hid h0, by simpa using h.covers, by simpa using h.entry⟩
 
 omit [DecidableEq κ] [DecidableEq A] in
 @[simp] theorem takeBack_entries (r : Registration A I) (s : State κ A I) : (r.takeBack s).entries = s.entries := by
@@ -760,14 +748,12 @@ omit [DecidableEq κ] in
 holds. -/
 theorem takeBack_inv {r : Registration A I} (hi : ids.Nodup) (h : Inv keys agents ids s other)
     (hkept : r.KeptIn ids other) : Inv keys agents ids (r.takeBack s) (r.leaves other) := by
-  refine ⟨?_, by simpa using h.covers, by simpa using h.entry⟩
-  rw [takeBack_entries]
   unfold Registration.takeBack Registration.leaves
   split
   · next i bytes hf =>
     obtain ⟨hid, hle⟩ := hkept i bytes hf
-    exact h.exact.change hi hid (by omega)
-  · exact h.exact
+    exact h.change hi hid (by omega)
+  · exact h
 
 theorem register_inv {max : Budgets} {r : Registration A I} {p : κ} {noIdentity : I} (hk : keys.Nodup)
     (hp : p ∈ keys) (hn : agents.Nodup) (hi : ids.Nodup) (h : Inv keys agents ids s other) (ha : r.agent ∈ agents)
@@ -784,9 +770,7 @@ theorem register_inv {max : Budgets} {r : Registration A I} {p : κ} {noIdentity
     obtain ⟨hx, hg, -, -⟩ := counts_exact (noIdentity := noIdentity) hk hp hn hi h' ha hid h1 (by simpa using h2)
     have hents : (r.counts (r.takeBack s) noIdentity (s.entries p)).entries = (r.takeBack s).entries := by
       unfold Registration.counts; cases s.entries p <;> simp
-    rw [takeBack_entries] at hg
-    rw [hents]
-    rw [show s.entries p = (r.takeBack s).entries p by simp] at hg ⊢
+    rw [hents, show s.entries p = (r.takeBack s).entries p by simp]
     exact h'.store hp hx fun e' he => by cases he; exact hg
 
 /-! ## The theorems -/
@@ -800,11 +784,8 @@ theorem reach_inv {max : Budgets} {noIdentity : I} (hk : keys.Nodup) (hn : agent
   | empty => exact empty_inv agents ids
   | register path r _ hp ha hid hkept ih => exact register_inv hk hp hn hi ih ha hid hkept
   | removePath path agent _ ih => exact removePath_inv hk hn hi ih
-  | sweep agent _ ih => exact (sweep_inv hn hi ih).1
-  | other i delta _ hid h0 ih =>
-    exact ⟨by simpa [step] using ih.exact.change hi hid h0,
-      fun p e he => ih.covers p e (by simpa [step] using he),
-      fun p e he => ih.entry p e (by simpa [step] using he)⟩
+  | sweep agent _ ih => exact (sweep_inv hk hn hi ih).1
+  | other i delta _ hid h0 ih => exact ih.change hi hid h0
 
 omit [DecidableEq κ] in
 /-- With no path left and nothing in the lists and series, nothing is counted: nothing charged is kept for good. -/

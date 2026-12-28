@@ -4,6 +4,7 @@ package io.prometheus.proxy
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.prometheus.proxy.PathFootprint.ENTRY
 import io.prometheus.proxy.PathFootprint.FREED
@@ -139,6 +140,23 @@ class PathFootprintTest : StringSpec() {
 
     "a freed path should count its waiting list and what keeps it" {
       PathFootprint.freed("metrics", 2) shouldBe FREED + PathFootprint.waiting("metrics", 2)
+    }
+
+    // FreedPaths charges it without asking the budgets, in place of what the path held, so it has to be the less.
+    "a freed path should count for less than the path did while an agent served it, however little that was" {
+      val none = labels()
+      val least =
+        PathFootprint.registration(
+          key = "m",
+          labels = none,
+          served = none,
+          targetUrl = "",
+          pathSource = "",
+          historySize = 0,
+        )
+      [1, PathWaiters.MAX_PER_PATH].forEach { count ->
+        PathFootprint.freed("m", count) shouldBeLessThan least + PathFootprint.waiting("m", count)
+      }
     }
   }
 }

@@ -128,7 +128,6 @@ fun rejection(
   held: AgentContextInfo?,
   entry: AgentContextInfo,
   dropped: List<AgentContext>,
-  keptFree: Pair<String, Long>?,
 ): PathBytes.Refusal? {
   val identity = counts.identityOf(agentId) ?: entry.identityName
   val droppedIds = dropped.mapTo(HashSet()) { it.agentId }
@@ -138,7 +137,7 @@ fun rejection(
         info.agentContexts
           .filter { !entry.isConsolidated || it.agentId == agentId || it.agentId in droppedIds }
           .map { counts.identityOf(it.agentId) to info.bytesOf(it.agentId) }
-      }.orEmpty() + listOfNotNull(keptFree)
+      }.orEmpty() + listOfNotNull(freedPaths.chargeOf(path))
   val bytes = entry.bytesOf(agentId)
   return pathBytes
     .rejection(
@@ -285,14 +284,7 @@ private fun lockedRejection(
       else
         quotaRejection(path, agentContext, agentInfo, entry, join)
     )
-    ?: budget.rejection(
-      path = path,
-      agentId = agentContext.agentId,
-      held = agentInfo,
-      entry = entry,
-      dropped = join?.dropped.orEmpty(),
-      keptFree = freedPaths.chargeOf(path),
-    )?.let {
+    ?: budget.rejection(path, agentContext.agentId, agentInfo, entry, join?.dropped.orEmpty())?.let {
       rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
     }
 }
@@ -524,7 +516,6 @@ fun removePath(
         }
 
         else -> {
-          countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
           dropAgentFromPath(key, agentInfo, agentId)
           proxy.activityLog?.record(ActivityKind.PATH_UNREGISTERED, agentContext, key)
           null
@@ -568,14 +559,8 @@ fun removeFromPathManager(
   // The paths the agent served, and those no agent is left on.
   val (servedPathCount, removedPathCount) =
     synchronized(pathMap) {
-      val count = pathCounts.of(agentId)
       // Snapshot the agent's entries first, since dropping it from a path changes pathMap.
-      val served = if (count == 0) emptyMap() else pathMap.servedBy(agentId)
-      // The sweep takes every path the agent served, off its count and its identity's, and what each held. They go
-      // first, as removePath's do, since what a freed path keeps takes the place of what its agent held (see
-      // FreedPaths).
-      if (count > 0)
-        countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
+      val served = if (pathCounts.of(agentId) == 0) emptyMap() else pathMap.servedBy(agentId)
       served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
       // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
       pathMap.forgetWaiter(agentId)
@@ -596,6 +581,8 @@ private fun dropAgentFromPath(
   agentInfo: AgentContextInfo,
   agentId: String,
 ) {
+  // First, since what a freed path is charged takes the place of what its agent held; see FreedPaths
+  countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
   val remaining = agentInfo.agentContexts.filterNot { it.agentId == agentId }
   if (remaining.isEmpty()) {
     pathMap.store(path, null)
@@ -698,7 +685,7 @@ structure Registration (A I : Type) where
   older : A → Bool
   /-- Whether any check refuses it but the ones `register` makes -/
   refused : Bool
-  /-- What the path is charged when no agent serves it, after the identity it's charged to, `chargeOf(path)` -/
+  /-- What the path is charged when no agent serves it, after the identity charged, `freedPaths.chargeOf(path)` -/
   keptFree : Option (I × Nat)
 
 /-- `ConsolidatedJoin`'s `dropped`: the gone, then the stale -/
@@ -806,15 +793,16 @@ def Entry.without (e : Entry A I) (agent : A) : Option (Entry A I) :=
   if remaining = [] then none
   else some { e with agents := remaining, targets := fun a => if a = agent then none else e.targets a }
 
+/-- `dropAgentFromPath(path, agentInfo, agentId)` -/
+def drop (noIdentity : I) (s : State κ A I) (path : κ) (e : Entry A I) (agent : A) : State κ A I :=
+  let s := s.count agent (-1) (-(e.bytesOf agent : Int)) noIdentity
+  { s with entries := set s.entries path (e.without agent) }
+
 /-- `removePath(path, agentId)` -/
 def removePath (noIdentity : I) (s : State κ A I) (path : κ) (agent : A) : State κ A I :=
   match s.entries path with
   | none => s
-  | some e =>
-    if agent ∈ e.agents then
-      let s := s.count agent (-1) (-(e.bytesOf agent : Int)) noIdentity
-      { s with entries := set s.entries path (e.without agent) }
-    else s
+  | some e => if agent ∈ e.agents then drop noIdentity s path e agent else s
 
 /-- `servedBy(agentId)`, of a map whose keys are among `keys`: each path the agent serves, with its entry -/
 def servedBy (keys : List κ) (s : State κ A I) (agent : A) : List (κ × Entry A I) :=
@@ -822,12 +810,8 @@ def servedBy (keys : List κ) (s : State κ A I) (agent : A) : List (κ × Entry
 
 /-- `removeFromPathManager(agentId)`, of a map whose keys are among `keys` -/
 def sweep (keys : List κ) (noIdentity : I) (s : State κ A I) (agent : A) : State κ A I :=
-  let count := s.agentCounts agent
-  let served := if count = 0 then [] else servedBy keys s agent
-  let s :=
-    if count > 0 then s.count agent (-count) (-(served.map fun pe => (pe.2.bytesOf agent : Int)).sum) noIdentity
-    else s
-  served.foldl (fun s pe => { s with entries := set s.entries pe.1 (pe.2.without agent) }) s
+  let served := if s.agentCounts agent = 0 then [] else servedBy keys s agent
+  served.foldl (fun s pe => drop noIdentity s pe.1 pe.2 agent) s
 
 /-- What changes the counts -/
 inductive Op (κ A I : Type) where
@@ -904,7 +888,7 @@ private def two := runs roomy [.register "p" (reg "1" "x" false 10), .register "
 -- which makes no room in the budget of another identity.
 private def freed (identity : String) : State String String String :=
   runs ⟨60, 100⟩ [.register "q" (reg "2" "y" false 10), .other "x" 20,
-    .register "p" (reg "1" identity false 60 [] [] (some ("x", 20)))]
+    .register "p" (reg "1" identity false 60 (keptFree := some ("x", 20)))]
 #guard (freed "x").byIdentity "x" == 60 && (freed "x").total == 70
 #guard ((freed "y").entries "p").isNone && (freed "y").total == 30
 

@@ -28,6 +28,7 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.serving
+import io.prometheus.harness.support.TestUtils.agentsOf
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -161,13 +162,10 @@ class AgentLossTest : StringSpec() {
               this shouldContain BODY_A
               this shouldNotContain BODY_B
             }
-            proxy.pathManager.getAgentContextInfo(PATH).shouldNotBeNull().agentContexts.size shouldBe 2
+            proxy.agentsOf(PATH).size shouldBe 2
 
             agentB.stopSync(10.seconds)
-            eventually(10.seconds) {
-              proxy.pathManager.getAgentContextInfo(PATH).shouldNotBeNull().agentContexts.map { it.agentId } shouldBe
-                [agentA.agentId]
-            }
+            eventually(10.seconds) { proxy.agentsOf(PATH) shouldBe [agentA.agentId] }
             scrape() shouldBe BODY_A
           }
         }

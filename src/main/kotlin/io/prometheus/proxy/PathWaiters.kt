@@ -10,6 +10,7 @@ import io.prometheus.grpc.pathNotice
  * The agents that wait on a path another agent holds, and what they're told of it: those the path was taken from, and
  * those refused it. Each is told once no agent serves the path, so it can register it, whatever kept it from the path
  * meanwhile: another agent of its identity, one of another identity, or consolidated agents. [FreedPaths] says when.
+ * A consolidated one is told too once only an agent it can join serves the path ([tellThoseThatJoin]).
  *
  * [ProxyPathManager] calls these under its path map's lock.
  */
@@ -46,6 +47,7 @@ internal object PathWaiters {
    * path takes any agent of its identity that is consolidated too, so each of those is told the path is free instead,
    * and its reclaim joins [holder] there. Told only who holds the path, which an agent ignores of one it never had, it
    * joined at its next paced try, up to `rejectedPathRetryMaxSecs` later, and scrapes got only [holder]'s metrics.
+   * With nobody left waiting, returns the empty list every entry shares, as `AgentContextInfo.withoutWaiter` keeps.
    */
   fun tellThoseThatJoin(
     path: String,
@@ -54,7 +56,7 @@ internal object PathWaiters {
   ): List<AgentContext> {
     val (joining, waiting) = of(candidates, holder).partition { holder.consolidated && it.servesAs(holder) }
     tellFree(path, joining)
-    return waiting
+    return waiting.ifEmpty { emptyList() }
   }
 
   /**
@@ -88,6 +90,9 @@ internal object PathWaiters {
     path: String,
     waiting: List<AgentContext>,
   ) {
+    // As for most paths an agent leaves or registers
+    if (waiting.isEmpty())
+      return
     val notice = pathNotice { this.path = path }
     waiting.forEach { it.queuePathNotice(notice) }
   }
