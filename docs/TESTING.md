@@ -973,8 +973,11 @@ Five support helpers also live here (not test classes themselves):
   identity or mode than the agent that left told only once the path has been free for `freedPathNoticeDelaySecs`, on a
   test's clock, and one of its identity and mode at once; the agents waiting on a freed path put back on its list, told
   who holds it if they may be, when an agent registers it within the delay, the delay starting over when that one
-  leaves, one that gives the path up meanwhile told nothing, and what a freed path keeps charged to its identity until
-  they're told, or not kept past a budget; a consolidated path keeping its waiting agents as its only agent reconnects;
+  leaves, one that gives the path up meanwhile told nothing, and a consolidated one told to join a consolidated one of
+  its identity that registers it, as when that one starts a gone agent's path afresh; what a freed path keeps charged to
+  its identity until they're told, however full its budget, with no warning that it nears it, and given back as the path
+  is registered, which then fits a budget it filled before, but makes no room in another identity's; a consolidated path
+  keeping its waiting agents as its only agent reconnects;
   and, through random registrations, takeovers, reconnects, late registrations from connections agents have left,
   unregisters, and disconnects by agents of two identities, each agent's and identity's path count, and what each
   identity's paths hold, always what the path map says, everything given back once every agent is swept, and each
@@ -2369,7 +2372,8 @@ mechanism that the standard suite cannot reach:
   every 60s, with no reconnect, while a path the agent's identity may never register reaches the proxy once rather than
   on every retry, whether static or discovered; a path taken from an agent, which went to one of another identity, comes
   back as soon; and, at the default delay, a path whose agent restarts goes back to it, not to the agent of another
-  identity that waits on it; Netty, so each token resolves to its own identity
+  identity that waits on it, and two agents of one identity, switched to consolidated one after the other, both serve
+  their path within seconds; Netty, so each token resolves to its own identity
 - **EmbeddedAgentApiTest** — the public `startAsyncAgent()` handle connects from a config file, reports its
   identity, and disconnects on `shutdown()`; the `EmbeddedAgentConfig` builder's `start()` starts an agent from
   settings built in memory, whose path the proxy serves, and the overload of `startAsyncAgent()` that takes an

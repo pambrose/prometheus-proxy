@@ -17,7 +17,8 @@ after the join does, and an agent once invalid stays so. The counts and the char
 
 The path budgets also count the waiting lists, which `PathEntries` proves exact, what `FreedPaths` keeps of the paths
 no agent serves, and the metric series; here they are a change of any identity's bytes at any time that doesn't take
-back more than those hold (`Op.other`). The model takes each operation whole, under the path map's lock. A metric series
+back more than those hold (`Op.other`). A registration gives back what `FreedPaths` keeps of its path, `keptFree`, which
+the budgets are asked of too. The model takes each operation whole, under the path map's lock. A metric series
 is counted without that lock, but a change of an identity's bytes in the midst of an operation adds to what the
 operation changes, whichever comes first.
 -/
@@ -127,6 +128,7 @@ fun rejection(
   held: AgentContextInfo?,
   entry: AgentContextInfo,
   dropped: List<AgentContext>,
+  keptFree: Pair<String, Long>?,
 ): PathBytes.Refusal? {
   val identity = counts.identityOf(agentId) ?: entry.identityName
   val droppedIds = dropped.mapTo(HashSet()) { it.agentId }
@@ -136,7 +138,7 @@ fun rejection(
         info.agentContexts
           .filter { !entry.isConsolidated || it.agentId == agentId || it.agentId in droppedIds }
           .map { counts.identityOf(it.agentId) to info.bytesOf(it.agentId) }
-      }.orEmpty()
+      }.orEmpty() + listOfNotNull(keptFree)
   val bytes = entry.bytesOf(agentId)
   return pathBytes
     .rejection(
@@ -283,7 +285,14 @@ private fun lockedRejection(
       else
         quotaRejection(path, agentContext, agentInfo, entry, join)
     )
-    ?: budget.rejection(path, agentContext.agentId, agentInfo, entry, join?.dropped.orEmpty())?.let {
+    ?: budget.rejection(
+      path = path,
+      agentId = agentContext.agentId,
+      held = agentInfo,
+      entry = entry,
+      dropped = join?.dropped.orEmpty(),
+      keptFree = freedPaths.chargeOf(path),
+    )?.let {
       rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
     }
 }
@@ -361,9 +370,9 @@ private fun joinPath(
       orphans += stale
   }
   // With none of its earlier agents left on it, the path starts afresh but for the agents waiting on it, as one an
-  // agent takes over does.
+  // agent takes over does, less those that can now join it.
   return join.kept?.joinedBy(agentContext, entry)
-    ?: entry.copy(waiting = PathWaiters.of(join.held.waiting, agentContext))
+    ?: entry.copy(waiting = PathWaiters.tellThoseThatJoin(path, agentContext, join.held.waiting))
 }
 -/
 
@@ -562,12 +571,14 @@ fun removeFromPathManager(
       val count = pathCounts.of(agentId)
       // Snapshot the agent's entries first, since dropping it from a path changes pathMap.
       val served = if (count == 0) emptyMap() else pathMap.servedBy(agentId)
+      // The sweep takes every path the agent served, off its count and its identity's, and what each held. They go
+      // first, as removePath's do, since what a freed path keeps takes the place of what its agent held (see
+      // FreedPaths).
+      if (count > 0)
+        countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
       served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
       // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
       pathMap.forgetWaiter(agentId)
-      // The sweep took every path the agent served, off its count and its identity's, and what each held.
-      if (count > 0)
-        countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
       served.size to served.keys.count { it !in pathMap }
     }
 
@@ -687,6 +698,8 @@ structure Registration (A I : Type) where
   older : A → Bool
   /-- Whether any check refuses it but the ones `register` makes -/
   refused : Bool
+  /-- What the path is charged when no agent serves it, after the identity it's charged to, `chargeOf(path)` -/
+  keptFree : Option (I × Nat)
 
 /-- `ConsolidatedJoin`'s `dropped`: the gone, then the stale -/
 def Registration.dropped (r : Registration A I) (held : Entry A I) : List A :=
@@ -731,18 +744,24 @@ def Registration.stored (r : Registration A I) (held : Option (Entry A I)) : Ent
   | some kept => kept.joinedBy r.agent (r.entry held)
   | none => r.entry held
 
-/-- What `rejection` finds the registration gives back, each with the identity it's counted against -/
+/-- What `rejection` finds the registration gives back of what agents hold on the path, each with the identity it's
+counted against -/
 def Registration.freed (r : Registration A I) (s : State κ A I) : Option (Entry A I) → List (Option I × Int)
   | none => []
   | some held =>
     (held.agents.filter fun a => !r.consolidated || (decide (a = r.agent) || decide (a ∈ r.dropped held))).map
       fun a => (s.counted a, (held.bytesOf a : Int))
 
+/-- What `rejection` finds the registration gives back, `keptFree` included -/
+def Registration.givenBack (r : Registration A I) (s : State κ A I) (held : Option (Entry A I)) :
+    List (Option I × Int) :=
+  r.freed s held ++ (r.keptFree.map fun k => (some k.1, (k.2 : Int))).toList
+
 /-- The path budgets refuse the registration, `rejection(…) != null` -/
 def Registration.pastBudget (r : Registration A I) (s : State κ A I) (max : Budgets) (held : Option (Entry A I)) :
     Bool :=
   let identity := (s.counted r.agent).getD r.identity
-  let freed := r.freed s held
+  let freed := r.givenBack s held
   s.full max identity (r.charge held) ((freed.filter fun f => f.1 = some identity).map (·.2)).sum
     (freed.map (·.2)).sum
 
@@ -765,12 +784,20 @@ def Registration.counts (r : Registration A I) (s : State κ A I) (noIdentity : 
   let heldDelta : Int := r.charge held - ((held.map (·.bytesOf r.agent)).getD 0 : Nat)
   released.count r.agent (if alreadyServes then 0 else 1) heldDelta (r.stored held).identity
 
+/-- The counts once `takeBack(path)`, which `keepWaiting` calls, has given back what the path was charged. The
+registration takes no agent off a path that was, so that it comes first here, not between the two parts of `counts`,
+changes nothing. -/
+def Registration.takeBack (r : Registration A I) (s : State κ A I) : State κ A I :=
+  match r.keptFree with
+  | some (i, bytes) => s.change i (-(bytes : Int))
+  | none => s
+
 /-- `addValidatedPath(…)` -/
 def register (max : Budgets) (noIdentity : I) (s : State κ A I) (path : κ) (r : Registration A I) : State κ A I :=
   let held := s.entries path
   if r.isRefused s max held then s
   else
-    let s := r.counts s noIdentity held
+    let s := r.counts (r.takeBack s) noIdentity held
     { s with entries := set s.entries path (some (r.stored held)) }
 
 /-- What `dropAgentFromPath(path, agentInfo, agentId)` stores -/
@@ -797,9 +824,10 @@ def servedBy (keys : List κ) (s : State κ A I) (agent : A) : List (κ × Entry
 def sweep (keys : List κ) (noIdentity : I) (s : State κ A I) (agent : A) : State κ A I :=
   let count := s.agentCounts agent
   let served := if count = 0 then [] else servedBy keys s agent
-  let s := served.foldl (fun s pe => { s with entries := set s.entries pe.1 (pe.2.without agent) }) s
-  if count > 0 then s.count agent (-count) (-(served.map fun pe => (pe.2.bytesOf agent : Int)).sum) noIdentity
-  else s
+  let s :=
+    if count > 0 then s.count agent (-count) (-(served.map fun pe => (pe.2.bytesOf agent : Int)).sum) noIdentity
+    else s
+  served.foldl (fun s pe => { s with entries := set s.entries pe.1 (pe.2.without agent) }) s
 
 /-- What changes the counts -/
 inductive Op (κ A I : Type) where
@@ -815,6 +843,16 @@ def step (keys : List κ) (max : Budgets) (noIdentity : I) (s : State κ A I) : 
   | .sweep agent => sweep keys noIdentity s agent
   | .other identity delta => s.change identity delta
 
+/-- What the registration's path is charged while free is charged to one of `ids`, and is part of `other`. -/
+def Registration.KeptIn (r : Registration A I) (ids : List I) (other : I → Int) : Prop :=
+  ∀ i bytes, r.keptFree = some (i, bytes) → i ∈ ids ∧ (bytes : Int) ≤ other i
+
+/-- `other`, once the registration has given back what its path was charged while free -/
+def Registration.leaves (r : Registration A I) (other : I → Int) : I → Int :=
+  match r.keptFree with
+  | some (i, bytes) => set other i (other i + -(bytes : Int))
+  | none => other
+
 /-- The proxy's path map and its counts, after any registrations, unregistrations, and disconnects, of the paths
 `keys` by the agents `agents` under the identities `ids`, and any changes to what the lists and series hold, `other` -/
 inductive Reach (keys : List κ) (agents : List A) (ids : List I) (max : Budgets) (noIdentity : I) :
@@ -822,7 +860,9 @@ inductive Reach (keys : List κ) (agents : List A) (ids : List I) (max : Budgets
   | empty : Reach keys agents ids max noIdentity State.empty (fun _ => 0)
   | register {s : State κ A I} {other : I → Int} (path : κ) (r : Registration A I) :
     Reach keys agents ids max noIdentity s other → path ∈ keys → r.agent ∈ agents → r.identity ∈ ids →
-      Reach keys agents ids max noIdentity (step keys max noIdentity s (.register path r)) other
+      r.KeptIn ids other →
+      Reach keys agents ids max noIdentity (step keys max noIdentity s (.register path r))
+        (if r.isRefused s max (s.entries path) then other else r.leaves other)
   | removePath {s : State κ A I} {other : I → Int} (path : κ) (agent : A) :
     Reach keys agents ids max noIdentity s other →
       Reach keys agents ids max noIdentity (step keys max noIdentity s (.removePath path agent)) other
@@ -836,9 +876,9 @@ inductive Reach (keys : List κ) (agents : List A) (ids : List I) (max : Budgets
 
 /-! Cases over paths, agents, and identities named by strings. -/
 
-private def reg (agent identity : String) (consolidated : Bool) (bytes : Nat) (older gone : List String := []) :
-    Registration String String :=
-  ⟨agent, identity, consolidated, fun _ => bytes, (gone.contains ·), (older.contains ·), false⟩
+private def reg (agent identity : String) (consolidated : Bool) (bytes : Nat) (older gone : List String := [])
+    (keptFree : Option (String × Nat) := none) : Registration String String :=
+  ⟨agent, identity, consolidated, fun _ => bytes, (gone.contains ·), (older.contains ·), false, keptFree⟩
 
 private def runs (max : Budgets) (ops : List (Op String String String)) : State String String String :=
   ops.foldl (step ["p", "q"] max "") State.empty
@@ -860,5 +900,12 @@ private def two := runs roomy [.register "p" (reg "1" "x" false 10), .register "
 -- A registration is checked on what it grows by: 60 in place of 50 fits a budget of 60, and 61 doesn't.
 #guard (runs ⟨60, 60⟩ [.register "p" (reg "1" "x" false 50), .register "p" (reg "1" "x" false 60)]).total == 60
 #guard (runs ⟨60, 60⟩ [.register "p" (reg "1" "x" false 50), .register "p" (reg "1" "x" false 61)]).total == 50
+-- An agent's path, charged 20 to its identity while free, fits again where it filled the budget, as the 20 goes back,
+-- which makes no room in the budget of another identity.
+private def freed (identity : String) : State String String String :=
+  runs ⟨60, 100⟩ [.register "q" (reg "2" "y" false 10), .other "x" 20,
+    .register "p" (reg "1" identity false 60 [] [] (some ("x", 20)))]
+#guard (freed "x").byIdentity "x" == 60 && (freed "x").total == 70
+#guard ((freed "y").entries "p").isNone && (freed "y").total == 30
 
 end PathLedger

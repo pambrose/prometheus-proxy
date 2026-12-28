@@ -264,7 +264,7 @@ quiet for its timeout. So each side also sends keepalives: messages with only `k
 Unless both agents are consolidated, a registration takes its path from the agent that serves it, which stays connected
 without the path. The proxy tells an agent that registered with `path_notices` on a stream of its own,
 `readPathNoticesFromProxy`. Each `PathNotice` names a path and who holds it now, in `held_by_agent_id` and
-`held_by_agent_name`, or nobody, once no agent serves the path.
+`held_by_agent_name`, or nobody, once the path is free for the agent: no other serves it, or only one it can join.
 
 - **Register a path another agent took with `reclaim` set, until the proxy accepts it, reconnects included.** The proxy
   then gives it back only if no other agent serves it, and otherwise refuses it as `HELD_BY_ANOTHER_AGENT`. Without
@@ -281,6 +281,8 @@ without the path. The proxy tells an agent that registered with `path_notices` o
 - Expect that notice at once only if the agent that left had this one's identity and its `consolidated` setting. The
   proxy tells any other once the path has been free for `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by
   default), and not at all if an agent has registered it by then, so that an agent that restarts gets its path back.
+  If that agent is consolidated, though, the proxy tells the waiting consolidated agents of its identity then, and
+  their reclaims join it.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.

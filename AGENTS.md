@@ -513,12 +513,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   the leaving agent's identity and mode right then, and the rest, which would serve other metrics there, once the path
   has stayed free for `proxy.internal.freedPathNoticeDelaySecs` (30), so an agent that restarts gets its path back.
   `FreedPaths` keeps those until `Proxy.run`'s loop calls `tellOfFreedPaths`, or a registration of the path puts them
-  back on its list (`keepWaiting`). An agent refused the path for the holder's identity or consolidation, reclaiming it
-  or not, waits too (`waitOn`), one of each other identity, and none in place of the holder's own (`PathWaiters.of`).
-  Told it's free, one that never had the path keeps it as a taken-over one (`AgentPathManager.keepFreed`, its
-  `PathEntry` with `hadIt` false), so the reclaim task asks for it at once, static or discovered, and only ever as a
-  reclaim: every agent waiting is told together, and with plain registrations each of one identity took the path from
-  the one before. Never tell it which agent holds the path (`tellHolder`).
+  back on its list (`keepWaiting`), but for those that can join it there: a consolidated agent that starts a path afresh
+  has the waiting consolidated ones of its identity told it's free (`PathWaiters.tellThoseThatJoin`), as a notice of who
+  holds a path is ignored by an agent that never had it. An agent refused the path for the holder's identity or
+  consolidation, reclaiming it or not, waits too (`waitOn`), one of each other identity, and none in place of the
+  holder's own (`PathWaiters.of`). Told it's free, one that never had the path keeps it as a taken-over one
+  (`AgentPathManager.keepFreed`, its `PathEntry` with `hadIt` false), so the reclaim task asks for it at once, static or
+  discovered, and only ever as a reclaim: every agent waiting is told together, and with plain registrations each of one
+  identity took the path from the one before. Never tell it which agent holds the path (`tellHolder`).
   The path map, `PathEntries`, indexes the lists by agent, so a disconnect visits only the paths it waits on, and the
   sweep scans the map only for an agent whose count (`PathCounts`) says it serves a path: every connection to the agent
   port, a port scanner's included, is swept as it closes. `PathEntries.store` is the only way to change an entry, and
@@ -541,13 +543,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   measured for each object. Each agent's registration of a path is charged in its `PathTarget.bytes` (`PathBudget`,
   which charges a consolidated joiner for the labels the path keeps), checked under the path map's lock, and added or
   given back through `countPaths` with every change to the counts; each path's waiting list is charged to the path's
-  identity in `PathEntries.store` (`PathFootprint.waiting`), which leaves off an agent the budgets have no room for, as
-  is what a freed path keeps of it in `FreedPaths` (`PathFootprint.freed`),
-  and a registration's entry is stored only once what it holds and gives back is counted (`recordRegistration`), so
-  the list is checked as the registration leaves the budgets; `ProxyMetrics` charges each per-path series as a scrape
-  first records it, refusing one past a budget. Re-measure `PathFootprint`'s allowances when a path's entry, waiting
-  list, ring, or series gains an object. Service discovery's response is rebuilt only once `PathEntries.version`
-  moves, which `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
+  identity in `PathEntries.store` (`PathFootprint.waiting`), which leaves off an agent the budgets have no room for, and
+  what a freed path keeps of it in `FreedPaths` is charged too (`PathFootprint.freed`), unchecked, since what the path
+  held goes back first and is more, and is what a registration of the path is checked as giving back
+  (`FreedPaths.chargeOf`), and a registration's entry is stored only once what it holds and gives back is counted
+  (`recordRegistration`), so the list is checked as the registration leaves the budgets; `ProxyMetrics` charges each
+  per-path series as a scrape first records it, refusing one past a budget. Re-measure `PathFootprint`'s allowances when
+  a path's entry, waiting list, ring, or series gains an object. Service discovery's response is rebuilt only once
+  `PathEntries.version` moves, which `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
 - **In-flight fairness**: `ScrapeRequestManager.admit` claims a scrape's global in-flight slot, then its identity's
   (the path's, `AgentContextInfo.identityName`, which `ScrapeDispatch.submitScrapeRequests` gives each
   `ScrapeRequestWrapper` as its `identity`, and the route records on each `ScrapeRecord`, never the agent's

@@ -163,7 +163,8 @@ agent.internal {
    agent then asks for it at once. An agent of another identity than the one that held it, or of the other mode,
    [consolidated](glossary.md#consolidated-mode) or not, is told only once the path has been free for
    `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by default), so an agent that restarts gets its path back. If
-   several agents were waiting, the first to ask gets it, and the others go on waiting, unless they're consolidated.
+   several agents were waiting, the first to ask gets it, and the others go on waiting, unless they're consolidated. A
+   consolidated agent waiting for a path is also told once another of its identity has registered it, and joins it.
 4. **Operation**: it serves the proxy's scrape requests and sends heartbeats.
 5. **Reconnection**: when its connection drops, it reconnects by itself, trying at most once every
    `agent.internal.reconnectPauseSecs` (3 seconds by default).

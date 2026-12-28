@@ -42,6 +42,22 @@ internal object PathWaiters {
   }
 
   /**
+   * Of [candidates], those that wait on [path], as [of] lists them, now that [holder] alone serves it. A consolidated
+   * path takes any agent of its identity that is consolidated too, so each of those is told the path is free instead,
+   * and its reclaim joins [holder] there. Told only who holds the path, which an agent ignores of one it never had, it
+   * joined at its next paced try, up to `rejectedPathRetryMaxSecs` later, and scrapes got only [holder]'s metrics.
+   */
+  fun tellThoseThatJoin(
+    path: String,
+    holder: AgentContext,
+    candidates: List<AgentContext>,
+  ): List<AgentContext> {
+    val (joining, waiting) = of(candidates, holder).partition { holder.consolidated && it.servesAs(holder) }
+    tellFree(path, joining)
+    return waiting
+  }
+
+  /**
    * Tells each of [contexts] of the holder's identity that [holder] holds [path]. An agent of another identity isn't
    * told which agent holds the path, as its refusal doesn't say either (December 4 audit, #30), only once no agent
    * does ([tellFree]).
@@ -64,7 +80,10 @@ internal object PathWaiters {
     told.forEach { it.queuePathNotice(notice) }
   }
 
-  /** Tells each of [waiting], a path's waiting agents, that no agent serves [path] any more. */
+  /**
+   * Tells each of [waiting], a path's waiting agents, that [path] is free: that no agent serves it any more, or only
+   * one it can join there ([tellThoseThatJoin]).
+   */
   fun tellFree(
     path: String,
     waiting: List<AgentContext>,
@@ -72,6 +91,12 @@ internal object PathWaiters {
     val notice = pathNotice { this.path = path }
     waiting.forEach { it.queuePathNotice(notice) }
   }
+
+  /**
+   * Whether this agent would serve the same metrics as [other] at a path: it has its identity and its mode,
+   * consolidated or not.
+   */
+  fun AgentContext.servesAs(other: AgentContext): Boolean = isOfIdentity(other) && consolidated == other.consolidated
 
   // Whether this agent can be sent notices of a path [holder] serves: a valid one that reads them. A context of the
   // holder's own launch is a stale copy of it, which needs no telling.

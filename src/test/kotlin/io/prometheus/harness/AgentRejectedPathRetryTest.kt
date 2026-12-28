@@ -150,6 +150,28 @@ class AgentRejectedPathRetryTest : StringSpec() {
       }
     }
 
+    // Two agents that share a path, set to consolidated one after the other. The first retries every 60s here, and
+    // never had the path, so joining it within seconds shows the proxy told it that it could.
+    "agents switched to consolidated one at a time should both serve their path as soon as the second restarts" {
+      PrometheusRegistry.defaultRegistry.clear()
+
+      withServices { stopAfter ->
+        val proxy = startRetryProxy().also(stopAfter)
+        val exclusive = startAgentWithToken(TOKEN_A).also(stopAfter)
+        eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe exclusive.agentId }
+        val first = startAgentWithToken(TOKEN_A, "--consolidated", *SLOW_RETRY_ARGS).also(stopAfter)
+        eventually(10.seconds) { proxy.waitersOf(SHARED_PATH) shouldBe [first.agentId] }
+
+        exclusive.stopSync(10.seconds)
+        val second = startAgentWithToken(TOKEN_A, "--consolidated").also(stopAfter)
+
+        eventually(10.seconds) {
+          val info = proxy.pathManager.getAgentContextInfo(SHARED_PATH).shouldNotBeNull()
+          info.agentContexts.map { it.agentId } shouldBe [second.agentId, first.agentId]
+        }
+      }
+    }
+
     "a discovered path the agent's identity may never register should reach the proxy once" {
       PrometheusRegistry.defaultRegistry.clear()
 

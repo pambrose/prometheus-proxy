@@ -103,7 +103,8 @@ All notable changes to this project are documented in this file.
   agents, held it. It told only agents waiting on one of their identity, so the path came back at the agent's next try,
   up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. It tells them once the path has been free for the
   new `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by default, 0 for at once), so an agent that restarts, or
-  loses its connection, still gets its path back; one of the identity and mode of the agent that left is told at once.
+  loses its connection, still gets its path back; one of the identity and mode of the agent that left is told at once,
+  and a consolidated one as soon as another of its identity registers the path, so that it joins it.
   One agent of each other identity waits at a time, and it isn't told which agent holds the path
 - The proxy tells an agent it refused a path it never had once the path is free, after the same delay, and the agent
   asks for it at once, static or discovered, as a reclaim, which the proxy refuses if another agent got it first. An

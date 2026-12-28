@@ -194,6 +194,10 @@ class ProxyPathManagerTest : StringSpec() {
     return ProxyPathManager(proxy, isTestMode = true, budgets = budgets, clock = clock)
   }
 
+  // Budgets that a registration of [path] with one agent waiting on it fills for its identity, to the byte.
+  private fun fullOf(path: String): Budgets =
+    Budgets(total = 1_000_000L, perIdentity = chargeOf(path) + PathFootprint.waiting(path, 1))
+
   // [context]'s registration of the path metrics, as its identity.
   private fun ProxyPathManager.register(context: AgentContext): PathRejection? =
     addPath("metrics", "{}", context, asIdentity(context.identityName))
@@ -2882,6 +2886,47 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(waiting) shouldBe [noticeOf("metrics", taker)]
     }
 
+    // Two agents set to consolidated, one after the other: the exclusive one had kept the first off the path until it
+    // restarted as the second. Told only who holds a path it never had, which an agent ignores, the first joined at its
+    // next paced try, up to 5 minutes later, and scrapes got only the second's metrics until then.
+    "a consolidated agent waiting on a freed path should be told to join one of its identity that registers it" {
+      val manager = delayingManager(TestTimeSource())
+      val exclusive = noticed("launch-exclusive", identity = "team-a")
+      val (waiting, other, taker) =
+        ["waiting" to "team-a", "other" to "team-b", "taker" to "team-a"].map { (name, identity) ->
+          launched("remote-$name", "launch-$name", consolidated = true, pathNotices = true, identity = identity)
+        }
+      manager.register(exclusive).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull().cause shouldBe PathRejectionCause.CONSOLIDATION_MISMATCH
+      manager.register(other).shouldNotBeNull()
+      manager.disconnect(exclusive)
+
+      manager.register(taker).shouldBeNull()
+
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+      waitingNotices(other).shouldBeEmpty()
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [other]
+      manager.addPath("metrics", "{}", waiting, PathMetadata(identityName = "team-a", reclaim = true)).shouldBeNull()
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().agentContexts shouldBe [taker, waiting]
+    }
+
+    // The path's agent is gone, but not yet swept, so the path is never freed.
+    "a consolidated agent another identity held off should be told to join one of its own that starts the path afresh" {
+      val manager = delayingManager(TestTimeSource())
+      val (gone, waiting, taker) =
+        ["gone" to "team-a", "waiting" to "team-b", "taker" to "team-b"].map { (name, identity) ->
+          launched("remote-$name", "launch-$name", consolidated = true, pathNotices = true, identity = identity)
+        }
+      manager.register(gone).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      gone.invalidate()
+
+      manager.register(taker).shouldBeNull()
+
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
+    }
+
     // It gave the path up, as one that unregisters a path others serve does.
     "an agent that unregisters a freed path within the delay should not be told it's free" {
       val clock = TestTimeSource()
@@ -2896,27 +2941,95 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(waiting[1]) shouldBe [noticeOf("metrics")]
     }
 
-    // Two agents of one launch, or of two identities, could otherwise free paths without end, each keeping its list.
-    "the agents a freed path keeps waiting should count against its identity's budget until they're told" {
+    // Two agents of one launch, or of two identities, could otherwise free paths without end, each keeping its list. In
+    // a budget with no room to spare, a freed path kept nobody, so the waiting agent was told nothing, and the path was
+    // down until its next paced try.
+    "the agents a freed path keeps waiting should count against its identity's budget, full or not, until told" {
       val clock = TestTimeSource()
-      val kept = PathFootprint.freed("metrics", 1)
-      // Room beside the holder's registration for the freed path, and then only for the waiting list it had
-      listOf(kept to 1, PathFootprint.waiting("metrics", 1) to 0).forEach { (room, told) ->
-        val budget = chargeOf("metrics") + room
-        val manager = delayingManager(clock, Budgets(total = 1_000_000L, perIdentity = budget))
-        val holder = noticed("launch-holder", identity = "team-a")
-        val waiting = noticed("launch-waiting", identity = "team-b")
-        manager.register(holder).shouldBeNull()
-        manager.register(waiting).shouldNotBeNull()
+      val manager = delayingManager(clock, fullOf("metrics"))
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = noticed("launch-waiting", identity = "team-b")
+      manager.register(holder).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull()
 
-        manager.disconnect(holder)
-        manager.pathBytes.held shouldBe told * kept
+      manager.disconnect(holder)
+      manager.pathBytes.heldBy("team-a") shouldBe PathFootprint.freed("metrics", 1)
 
-        clock += FREED_DELAY
-        manager.tellOfFreedPaths()
-        waitingNotices(waiting).size shouldBe told
-        manager.pathBytes.held shouldBe 0L
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+      manager.pathBytes.held shouldBe 0L
+    }
+
+    // What a freed path keeps goes back as it's registered, so an agent's path fits again wherever it did.
+    "a freed path registered again should fit the budget it filled, its waiting agents still on it" {
+      val budgets = fullOf("metrics")
+      val manager = delayingManager(TestTimeSource(), budgets)
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = noticed("launch-waiting", identity = "team-b")
+      manager.register(holder).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull()
+
+      fun registersAgain(context: AgentContext) {
+        manager.register(context).shouldBeNull()
+        manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [waiting]
+        manager.pathBytes.heldBy("team-a") shouldBe budgets.perIdentity
       }
+
+      manager.removePath("metrics", holder.agentId).valid.shouldBeTrue()
+      registersAgain(holder)
+      manager.disconnect(holder)
+      registersAgain(noticed("launch-restarted", identity = "team-a"))
+    }
+
+    // It goes back to every path's budget, but to the identity it was charged to, not the one that registers the path.
+    "what a freed path keeps should not make room in another identity's budget" {
+      val clock = TestTimeSource()
+      val budgets = Budgets(total = 1_000_000L, perIdentity = chargeOf("metrics") + chargeOf("other") - 1)
+      val manager = delayingManager(clock, budgets)
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = noticed("launch-waiting", identity = "team-b")
+      manager.register(holder).shouldBeNull()
+      manager.addPath("other", "{}", waiting, asIdentity("team-b")).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      manager.disconnect(holder)
+      val held = manager.pathBytes.held
+
+      manager.register(waiting).shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_BUDGET_FULL
+
+      // Refused, it leaves the path free, and itself waiting on it.
+      manager.pathBytes.held shouldBe held
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+    }
+
+    "an agent of another identity should register a freed path when that and its waiting list fill the total" {
+      val budgets = fullOf("metrics")
+      val manager = delayingManager(TestTimeSource(), Budgets(budgets.perIdentity, budgets.perIdentity))
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = noticed("launch-waiting", identity = "team-b")
+      manager.register(holder).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull()
+      manager.disconnect(holder)
+
+      manager.register(waiting).shouldBeNull()
+
+      manager.pathBytes.held shouldBe chargeOf("metrics")
+    }
+
+    // Charged for the freed path while still charged for the agent's registration, its identity neared a budget that
+    // the disconnect had just taken it further from.
+    "a disconnect that frees a path should not warn that its identity nears its budget" {
+      val held = chargeOf("metrics") + PathFootprint.waiting("metrics", 1)
+      // 80% of it, which is warned of, is more than the path held, and less than that and what a freed one adds
+      val budget = (held + PathFootprint.FREED / 2) * 5 / 4
+      val manager = delayingManager(TestTimeSource(), Budgets(total = 1_000_000L, perIdentity = budget))
+      val holder = noticed("launch-holder", identity = "team-a")
+      manager.register(holder).shouldBeNull()
+      manager.register(noticed("launch-waiting", identity = "team-b")).shouldNotBeNull()
+
+      captureLogs<ProxyPathManager>(Level.WARN) { manager.disconnect(holder) }.shouldBeEmpty()
     }
 
     // It has no other agent to wait out: its next try goes by the limit.

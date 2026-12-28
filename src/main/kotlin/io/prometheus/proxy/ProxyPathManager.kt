@@ -538,9 +538,9 @@ internal class ProxyPathManager(
         orphans += stale
     }
     // With none of its earlier agents left on it, the path starts afresh but for the agents waiting on it, as one an
-    // agent takes over does.
+    // agent takes over does, less those that can now join it.
     return join.kept?.joinedBy(agentContext, entry)
-      ?: entry.copy(waiting = PathWaiters.of(join.held.waiting, agentContext))
+      ?: entry.copy(waiting = PathWaiters.tellThoseThatJoin(path, agentContext, join.held.waiting))
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
@@ -570,7 +570,14 @@ internal class ProxyPathManager(
         else
           quotaRejection(path, agentContext, agentInfo, entry, join)
       )
-      ?: budget.rejection(path, agentContext.agentId, agentInfo, entry, join?.dropped.orEmpty())?.let {
+      ?: budget.rejection(
+        path = path,
+        agentId = agentContext.agentId,
+        held = agentInfo,
+        entry = entry,
+        dropped = join?.dropped.orEmpty(),
+        keptFree = freedPaths.chargeOf(path),
+      )?.let {
         rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
       }
   }
@@ -696,14 +703,14 @@ internal class ProxyPathManager(
 
   // [registered], the entry that [agentContext]'s registration of [path] makes, with the agents that still waited on
   // the path while no agent served it (see FreedPaths) waiting on [agentContext], and told so, as takeOverPath does
-  // those already waiting on a path. The entry of a path that was free has nobody else waiting on it. Callers MUST hold
-  // pathMap.
+  // those already waiting on a path, less those that can join it there. The entry of a path that was free has nobody
+  // else waiting on it. Callers MUST hold pathMap.
   private fun keepWaiting(
     path: String,
     agentContext: AgentContext,
     registered: AgentContextInfo,
   ): AgentContextInfo {
-    val waiting = PathWaiters.of(freedPaths.takeBack(path), agentContext)
+    val waiting = PathWaiters.tellThoseThatJoin(path, agentContext, freedPaths.takeBack(path))
     if (waiting.isEmpty())
       return registered
     PathWaiters.tellHolder(path, agentContext, waiting)
@@ -914,12 +921,14 @@ internal class ProxyPathManager(
         val count = pathCounts.of(agentId)
         // Snapshot the agent's entries first, since dropping it from a path changes pathMap.
         val served = if (count == 0) emptyMap() else pathMap.servedBy(agentId)
+        // The sweep takes every path the agent served, off its count and its identity's, and what each held. They go
+        // first, as removePath's do, since what a freed path keeps takes the place of what its agent held (see
+        // FreedPaths).
+        if (count > 0)
+          countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
         served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
         // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
         pathMap.forgetWaiter(agentId)
-        // The sweep took every path the agent served, off its count and its identity's, and what each held.
-        if (count > 0)
-          countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
         served.size to served.keys.count { it !in pathMap }
       }
 

@@ -1,5 +1,6 @@
 package io.prometheus.proxy
 
+import io.prometheus.proxy.PathWaiters.servesAs
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -17,8 +18,11 @@ import kotlin.time.TimeSource
  *
  * A path is here only until an agent serves it, when [ProxyPathManager] puts its agents back on its waiting list
  * ([takeBack]). What it keeps is charged to [pathBytes], as [PathFootprint.freed] estimates it, against the identity it
- * was served for, as its waiting list was. Past a budget it keeps none, and they ask for the path at their own pace. An
- * agent that disconnects meanwhile is told nothing, and isn't put back on the list.
+ * was served for, as its waiting list was. No budget is asked whether it fits, since it's less than the path held as an
+ * agent served it, which has gone back by then: asked while the agent's registration still counted, a budget nearly
+ * full had the waiting agents told nothing, and the path stayed down until their next paced try. The registration that
+ * takes the path off here is checked as giving it back ([chargeOf]). An agent that disconnects meanwhile is told
+ * nothing, and isn't put back on the list.
  *
  * Not thread-safe: [ProxyPathManager] uses it only while it holds the path map's lock.
  */
@@ -40,24 +44,28 @@ internal class FreedPaths(
 
   /**
    * Tells the agents waiting on [path] that no agent serves it any more, now that the last one has left [info], its
-   * entry: those that would serve the same metrics at once, and the others later, if it's still free then.
+   * entry: those that would serve the same metrics at once, and the others later, if it's still free then. Called once
+   * what the entry's agents and its waiting list were charged has gone back.
    */
   fun add(
     path: String,
     info: AgentContextInfo,
   ) {
     val left = info.agentContexts.first()
-    val (now, later) =
-      info.waiting.partition {
-        delay == Duration.ZERO || (it.identityName == left.identityName && it.consolidated == left.consolidated)
-      }
+    val (now, later) = info.waiting.partition { delay == Duration.ZERO || it.servesAs(left) }
     PathWaiters.tellFree(path, now)
-    val bytes = PathFootprint.freed(path, later.size)
-    if (later.isEmpty() || pathBytes.rejection(info.identityName, bytes) != null)
+    if (later.isEmpty())
       return
+    val bytes = PathFootprint.freed(path, later.size)
     pathBytes.add(info.identityName, bytes)
     freed[path] = Freed(later, info.identityName, bytes, clock.markNow())
   }
+
+  /**
+   * What [path] is charged while no agent serves it, after the identity it's charged to, or null for a path not kept
+   * here: what [takeBack] gives back as an agent registers it.
+   */
+  fun chargeOf(path: String): Pair<String, Long>? = freed[path]?.let { it.identity to it.bytes }
 
   /** Takes [path], which an agent serves again, off the freed paths, and returns the agents still waiting on it. */
   fun takeBack(path: String): List<AgentContext> {

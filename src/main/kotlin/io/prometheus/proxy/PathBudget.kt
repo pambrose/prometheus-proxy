@@ -67,7 +67,9 @@ internal class PathBudget(
    * null. An exclusive registration displaces every agent on the path, itself included when it registers again, and a
    * consolidated one gives back its own registration before and those of the agents it takes off the path, [dropped],
    * so a re-registration is checked on what it grows by: registering paths with no labels, and then again with many,
-   * can't get past the budgets.
+   * can't get past the budgets. A path no agent serves gives back what it's charged meanwhile, [keptFree], with the
+   * identity it's charged to ([FreedPaths.chargeOf]), or an agent whose identity's paths nearly filled its budget was
+   * refused its own path as it came back.
    */
   fun rejection(
     path: String,
@@ -75,6 +77,7 @@ internal class PathBudget(
     held: AgentContextInfo?,
     entry: AgentContextInfo,
     dropped: List<AgentContext>,
+    keptFree: Pair<String, Long>?,
   ): PathBytes.Refusal? {
     val identity = counts.identityOf(agentId) ?: entry.identityName
     val droppedIds = dropped.mapTo(HashSet()) { it.agentId }
@@ -84,7 +87,7 @@ internal class PathBudget(
           info.agentContexts
             .filter { !entry.isConsolidated || it.agentId == agentId || it.agentId in droppedIds }
             .map { counts.identityOf(it.agentId) to info.bytesOf(it.agentId) }
-        }.orEmpty()
+        }.orEmpty() + listOfNotNull(keptFree)
     val bytes = entry.bytesOf(agentId)
     return pathBytes
       .rejection(
