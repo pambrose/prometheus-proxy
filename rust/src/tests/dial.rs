@@ -80,6 +80,14 @@ fn no_proxy_is_read_as_the_jvm_agent_does() {
         (",, ,", "example.com", false),
         ("example.com:port,[fd00::1,10.0.0.0/99,10.0.0.0/x,junk/8", "10.0.0.1", false),
         ("example.com:port,b.net", "b.net", true),
+        ("example.com\n", "proxy.example.com", true),
+        ("example.com\r\n", "proxy.example.com", true),
+        ("*\n", "proxy.example.com", true),
+        ("a.net,\nexample.com", "proxy.example.com", true),
+        ("a.net\nexample.com\nb.net", "proxy.example.com", true),
+        ("10.0.0.0/8\n", "10.200.3.4", true),
+        ("example.com:50051\n", "example.com", true),
+        ("\n", "example.com", false),
     ] {
         assert_eq!(covers(list, host), want, "NO_PROXY={list:?}, {host}");
     }

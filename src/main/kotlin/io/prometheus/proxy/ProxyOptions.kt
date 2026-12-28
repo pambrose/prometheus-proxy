@@ -540,6 +540,10 @@ class ProxyOptions internal constructor(
       logger.info {
         "internal.streamKeepAliveSecs: ${if (streamKeepAliveSecs == 0) "off" else "${streamKeepAliveSecs}s"}"
       }
+      require(freedPathNoticeDelaySecs >= 0) {
+        "internal.freedPathNoticeDelaySecs must be >= 0 (0 = none): $freedPathNoticeDelaySecs"
+      }
+      logger.info { "internal.freedPathNoticeDelaySecs: ${freedPathNoticeDelaySecs}s" }
     }
   }
 

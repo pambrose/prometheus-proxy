@@ -47,6 +47,7 @@ import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.common.runEachOrThrow
+import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
 import io.prometheus.harness.support.AgentEndedException
 import io.prometheus.harness.support.AgentSettings
 import io.prometheus.harness.support.AgentUnderTest
@@ -348,7 +349,9 @@ class AgentConformanceTest : StringSpec() {
 
             holder.stop()
             scrapeEventually(SHARED) shouldBe "freed 1\n"
-            // Registered by the retry, on the connection that was refused it, which goes on
+            // Registered by the retry, on the connection that was refused it, which goes on. No other case sees an
+            // agent that reads notices ask again by itself, so the proxy keeps its default delay here, which is longer
+            // than the retry's.
             continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe agentId }
           }
         proxyLog.levelsOf("denied registration of path /$DENIED") shouldBe [Level.WARN]
@@ -390,10 +393,10 @@ class AgentConformanceTest : StringSpec() {
 
     // The proxy tells an agent when a path it was refused comes free, though the agent never had it. An agent that pays
     // no attention asks again 10 seconds after the refusal, at the default timings.
-    "a path the proxy refused an agent should be served as soon as the agent holding it leaves"
+    "a path the proxy refused an agent should be served as soon as the proxy says it's free"
       .config(enabled = !leavesOutNotices) {
         conformance {
-          val proxy = proxy(configArgs = ["--config", "config/test-configs/path-retry.conf"])
+          val proxy = proxy(FREED_AT_ONCE, configArgs = ["--config", "config/test-configs/path-retry.conf"])
           val holder =
             agent(AgentSettings(PROXY, name = "holder", bodies = mapOf(SHARED to "held 1\n"), token = "team-a-token"))
           scrapeEventually(SHARED) shouldBe "held 1\n"
@@ -405,12 +408,12 @@ class AgentConformanceTest : StringSpec() {
         }
       }
 
-    // Both are told at once that it's free, and both ask for it. Without reclaim, the second to ask would take it from
+    // Both are told together that it's free, and both ask for it. Without reclaim, the second to ask would take it from
     // the first, which had just got it.
     "a path the proxy refused two agents should go to one of them once it's free, which keeps it"
       .config(enabled = !leavesOutNotices) {
         conformance {
-          val proxy = proxy()
+          val proxy = proxy(FREED_AT_ONCE)
           val holder = agent(SERVING_SMALL.copy(name = "holder", consolidated = true))
           scrapeEventually(SMALL)
           val refused = ["one", "two"]

@@ -366,7 +366,9 @@ impl NoProxy {
             };
             Some((host.to_owned(), port))
         };
-        Self(list.to_lowercase().split([',', ' ', '\t']).filter_map(entry).collect())
+        // A value from a file or a YAML block ends in a line break
+        let separator = |c: char| c == ',' || c.is_ascii_whitespace();
+        Self(list.to_lowercase().split(separator).filter_map(entry).collect())
     }
 
     fn covers(&self, to: &Address) -> bool {

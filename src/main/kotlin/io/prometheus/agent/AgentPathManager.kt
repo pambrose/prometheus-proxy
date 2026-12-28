@@ -769,7 +769,8 @@ internal class AgentPathManager(
     // An edit is registered again as a reclaim, so it never takes the path from an agent that took it meanwhile. An
     // exclusive path is replaced in place, as every proxy replaces an agent's own registration of one: unregistering it
     // first let an agent waiting on it take it in between. A proxy keeps a consolidated path's labels, so that one is
-    // unregistered first, and no agent takes a consolidated path over.
+    // unregistered first. The agents waiting on it, of another identity or not consolidated, aren't told it's free
+    // until it has been for a while (the proxy's freedPathNoticeDelaySecs), so it's still free when this one asks.
     runCatchingNonFatal {
       if (isEdit && agent.options.consolidated)
         doUnregisterPath(path)

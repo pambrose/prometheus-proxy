@@ -480,9 +480,10 @@ Each of these needs both the proxy and the agent on the release named, or later:
   gets no tab there.
 - **Retrying a path the path budgets refused, 4.11.0.** An agent from 4.10.0 or earlier tries such a path again only
   when it reconnects.
-- **Notice that a refused path is free, the release after 4.11.0.** Without it, an agent the proxy refused a path that an agent of
-  another [identity](security/index.md#per-agent-identities-and-path-authorization) serves asks for it again by itself,
-  at most 5 minutes after the path is free, rather than at once.
+- **Notice that a refused path is free, the release after 4.11.0.** With it, an agent the proxy refused a path that an
+  agent of another [identity](security/index.md#per-agent-identities-and-path-authorization) serves has the path about
+  30 seconds after that agent leaves. Without it, the agent asks again by itself,
+  at most 5 minutes after the path is free.
 - **[Native histograms](configuration/agent.md#native-histograms), the release after 4.11.0.** With either side older,
   Prometheus gets classic histograms, whatever the scrape job asks for.
 

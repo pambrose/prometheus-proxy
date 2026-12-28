@@ -550,7 +550,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor
   the password of one with no host, which an embedded agent's settings show only as set
 - **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
-  and an entry's port, with `localhost` and the loopback addresses always covered and an unreadable entry never
+  and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the loopback addresses
+  always covered and an unreadable entry never
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
   endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the
   channel; and through a real `AgentGrpcService` with three endpoints, each attempt's channel bound to the endpoint the
@@ -628,11 +629,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `stuckSourceCount` counting such a source while its call is stuck, and not once it returns; and the docs site's
   worker, in Kotlin and in Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
-  Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
-  when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a
-  source of the default registry leaving out the agent metrics while an agent collects them, named or not, and serving
-  it all while none does (`AgentMetrics.isCollected` false), an app's family with an agent metric's name included, and a
-  source of another registry keeping a family with an agent metric's name; and the agent's own metrics, as
+  Java): written in the text format, OpenMetrics, or protobuf, as the scrape accepts, and in text for one that prefers
+  protobuf when the client's protobuf writer isn't on the classpath, a name outside the legacy character set kept when
+  the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a source
+  of the default registry leaving out the agent metrics while an agent collects them, named or not, and serving it all
+  while none does (`AgentMetrics.isCollected` false), an app's family with an agent metric's name included, and a source
+  of another registry keeping a family with an agent metric's name; and the agent's own metrics, as
   `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a gauge's, and a
   histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing once its metrics
   are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or not, with only its
@@ -935,42 +937,49 @@ Five support helpers also live here (not test classes themselves):
   escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't parse, or a body past
   `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats at DEBUG, and never at
   ERROR
-- **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access;
-  a live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not
-  a repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path
-  with more than one segment among them, and an unregistration; removing an agent returns how many paths it served;
-  a path whose last agent unregisters it or disconnects is recorded as departed, with the agent, identity, target, and
-  source its entry showed, a consolidated path only once its last agent goes, and a registration forgets it; a path
-  the scrape port serves itself is refused, the blitz path also when it was configured with leading slashes; a path
-  with more than `maxLabelsPerPath` labels is refused, and an accepted one keeps a single, parsed copy of its labels;
-  the agents of one identity are refused past `maxPathsPerIdentity` together, agents with no identity sharing one
-  limit, the count follows each way a path leaves, and a redeploy at the limit still takes over its own paths; and the
-  80% warnings of `maxPathsPerAgent` and `maxPathsPerIdentity` come once until the count falls below 70%, an agent
-  that leaves starting over; a consolidated registration takes the path's gone agents off it first, starting the path
-  afresh with its own labels when none is left, and its agent's stale connections, of its launch, which it orphans,
-  within `maxAgentsPerPath`, `maxPathsPerIdentity`, and the path budgets, though agents with no launch ID stay side by
-  side; a registration from an agent's old connection, handled after its new one registered the path, is refused as
+- **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access; a
+  live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not a
+  repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path with
+  more than one segment among them, and an unregistration; removing an agent returns how many paths it served; a path
+  whose last agent unregisters it or disconnects is recorded as departed, with the agent, identity, target, and source
+  its entry showed, a consolidated path only once its last agent goes, and a registration forgets it; a path the scrape
+  port serves itself is refused, the blitz path also when it was configured with leading slashes; a path with more than
+  `maxLabelsPerPath` labels is refused, and an accepted one keeps a single, parsed copy of its labels; the agents of one
+  identity are refused past `maxPathsPerIdentity` together, agents with no identity sharing one limit, the count follows
+  each way a path leaves, and a redeploy at the limit still takes over its own paths; and the 80% warnings of
+  `maxPathsPerAgent` and `maxPathsPerIdentity` come once until the count falls below 70%, an agent that leaves starting
+  over; a consolidated registration takes the path's gone agents off it first, starting the path afresh with its own
+  labels when none is left, and its agent's stale connections, of its launch, which it orphans, within
+  `maxAgentsPerPath`, `maxPathsPerIdentity`, and the path budgets, though agents with no launch ID stay side by side; a
+  registration from an agent's old connection, handled after its new one registered the path, is refused as
   `INVALID_AGENT`, exclusive or consolidated, and so is its reclaim, so the new one keeps the path and isn't orphaned;
   one of another identity is refused while the path's agent is live as it registers, though the agent goes as it's
-  checked; a registration that orphans a context of its own launch removes it, and only it,
-  once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the map; the
-  index of the paths each agent waits on agrees with the waiting lists, and the path counts and bytes with the map,
-  through random takeovers, reclaims, unregisters, and disconnects; a consolidated reclaim joins a path live agents of
-  other launches serve; and the snapshots the gauges read give each identity's paths, the busiest agent's, and each
-  consolidated path's agents as they leave, and stay whole, only growing, while agents register on many threads; an
-  identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as `PATH_BUDGET_FULL`,
-  a re-registration holding more than before refused past them and one holding as much accepted, a redeploy at its
-  budget still taking over its own paths, a consolidated joiner charged for the labels the path keeps, and refused past
-  the budgets for them, even when the path's last agent goes as it joins, a join giving back the bytes of the agents
-  that are gone with their counts, an agent's bytes following the identity its first path counted against, what a path
-  held given back by unregister, displacement, and disconnect, and its ring of recent scrapes charged with the dashboard
-  on; a path's waiting list charged to its identity and given back as agents leave it, an agent the budgets have no room
-  for left off it, one of each other identity on it, and none in place of its own identity's, a takeover's list checked
-  against the budgets as the takeover leaves them; an agent refused a path for the identity, whether it
-  ever had the path or not, or for consolidation, told once the path is free, and never who holds it, and one refused it
-  for a limit not; a consolidated path keeping its waiting agents as its only agent
-  reconnects; and, through random registrations, takeovers, reconnects, late registrations from connections agents have
-  left, unregisters, and disconnects by agents of two identities, each agent's and identity's path count, and what each
+  checked; a registration that orphans a context of its own launch removes it, and only it, once it lets go of the path
+  map; removing an agent that serves and waits on no path reads no entry of the map; the index of the paths each agent
+  waits on agrees with the waiting lists, and the path counts and bytes with the map, through random takeovers,
+  reclaims, unregisters, and disconnects; a consolidated reclaim joins a path live agents of other launches serve; and
+  the snapshots the gauges read give each identity's paths, the busiest agent's, and each consolidated path's agents as
+  they leave, and stay whole, only growing, while agents register on many threads; an identity's paths refused past
+  `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as `PATH_BUDGET_FULL`, a re-registration holding more
+  than before refused past them and one holding as much accepted, a redeploy at its budget still taking over its own
+  paths, a consolidated joiner charged for the labels the path keeps, and refused past the budgets for them, even when
+  the path's last agent goes as it joins, a join giving back the bytes of the agents that are gone with their counts, an
+  agent's bytes following the identity its first path counted against, what a path held given back by unregister,
+  displacement, and disconnect, and its ring of recent scrapes charged with the dashboard on; a path's waiting list
+  charged to its identity and given back as agents leave it, an agent the budgets have no room for left off it, one of
+  each other identity on it, and none in place of its own identity's, a takeover's list checked against the budgets as
+  the takeover leaves them; an agent refused a path for the identity, whether it ever had the path or not, or for
+  consolidation, told once the path is free, and never who holds it, and one refused it for a limit not; one of another
+  identity or mode than the agent that left told only once the path has been free for `freedPathNoticeDelaySecs`, on a
+  test's clock, and one of its identity and mode at once; the agents waiting on a freed path put back on its list, told
+  who holds it if they may be, when an agent registers it within the delay, the delay starting over when that one
+  leaves, one that gives the path up meanwhile told nothing, and a consolidated one told to join a consolidated one of
+  its identity that registers it, as when that one starts a gone agent's path afresh; what a freed path keeps charged to
+  its identity until they're told, however full its budget, with no warning that it nears it, and given back as the path
+  is registered, which then fits a budget it filled before, but makes no room in another identity's; a consolidated path
+  keeping its waiting agents as its only agent reconnects;
+  and, through random registrations, takeovers, reconnects, late registrations from connections agents have left,
+  unregisters, and disconnects by agents of two identities, each agent's and identity's path count, and what each
   identity's paths hold, always what the path map says, everything given back once every agent is swept, and each
   agent's newest connection keeping its consolidated paths and never orphaned; its mock agents live to every validity
   check, each of a launch of its own; an agent's registration moving the path map's version, for service discovery, only
@@ -1000,21 +1009,22 @@ Five support helpers also live here (not test classes themselves):
   and 0 giving a quarter of the max heap and, with two identities or more, half that for one
 - **PathFootprintTest** — the memory estimate the path budgets count: a path's entry, key, target, source, and each
   label, service discovery's copy only when it isn't the labels, the ring of recent scrapes with the dashboard on, two
-  bytes a character for text past Latin-1, a metric series by its buckets, and a waiting list by its agents, an empty
-  one nothing
+  bytes a character for text past Latin-1, a metric series by its buckets, a waiting list by its agents, nothing with
+  none, and a freed path by the agents it keeps waiting, always less than the path held while an agent served it
 - **ProxyPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): path registration, reclaims,
-  unregistration, and agent removal race on the real code the TLA+ `ProxyRegistry` spec models, among agents of
-  several launches, one of them reconnected and one predating path notices, and three consolidated agents of one
-  identity, each registering labels of its own, which join one another's paths up to `maxAgentsPerPath`, twice: once
-  with every path-map change under a lock of the spec's own, so no reclaim takes a path from a live agent of another
-  launch (`ReclaimNeverDisplaces`), or is refused as held without one, and once without it, so the path manager's calls
-  race one another on its own lock; in both, no path is left on a removed agent, `pathCountFor` and
-  `identityPathCountFor` match the path map and the limits (`maxPathsPerAgent`, `maxPathsPerIdentity`,
-  `maxAgentsPerPath`), what each identity's paths hold matches what their entries were charged, each registration for
-  the labels its path keeps, exclusive paths have one agent, modes never mix, a consolidated path never takes an agent
-  of another identity, and an invalidated agent holds no unread notices (`InvalidatedHasNoNotices`); each agent waiting
-  on a path reads notices, waits once, is of another launch than the path's agent, is still connected, and, while valid,
-  has a notice about the path, and no agent has a notice about a path it serves
+  unregistration, agent removal, and the late notices of freed paths race on the real code the TLA+ `ProxyRegistry` spec
+  models, among agents of several launches, one of them reconnected and one predating path notices, and three
+  consolidated agents of one identity, each registering labels of its own, which join one another's paths up to
+  `maxAgentsPerPath`, twice: once with every path-map change under a lock of the spec's own, so no reclaim takes a path
+  from a live agent of another launch (`ReclaimNeverDisplaces`), or is refused as held without one, and once without it,
+  so the path manager's calls race one another on its own lock; in both, no path is left on a removed agent,
+  `pathCountFor` and `identityPathCountFor` match the path map and the limits (`maxPathsPerAgent`,
+  `maxPathsPerIdentity`, `maxAgentsPerPath`), what each identity's paths hold matches what their entries were charged,
+  each registration for the labels its path keeps, exclusive paths have one agent, modes never mix, a consolidated path
+  never takes an agent of another identity, and an invalidated agent holds no unread notices
+  (`InvalidatedHasNoNotices`); each agent waiting on a path reads notices, waits once, is of another launch than the
+  path's agent, is still connected, and, while valid and of its identity and mode, has a notice about the path, and no
+  agent has a notice about a path it serves
 - **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last (as
   `ConsolidatedJoin` reads it), validity, path registration, ScrapeRequestWrapper queue, read in the order written; a
   scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost (`lateArrival`); a
@@ -1046,8 +1056,8 @@ Five support helpers also live here (not test classes themselves):
   the blitz path kept without its leading slashes, and one of slashes alone, blank, or of more than one segment failing
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
   service discovery is on, and one of several segments accepted; a `sdTargetPrefix` naming a host with an underscore
-  starting service discovery; the path budgets 0 by default and a negative one refused. The dashboard's options are
-  ProxyDashboardOptionsTest's
+  starting service discovery; the path budgets 0 by default and a negative one refused; and `freedPathNoticeDelaySecs`
+  30 by default, 0 accepted, and a negative one refused. The dashboard's options are ProxyDashboardOptionsTest's
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
@@ -2296,15 +2306,16 @@ mechanism that the standard suite cannot reach:
   chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
   for a consolidated path; protobuf bodies, byte for byte, unless `-PconformanceLeavesOut=protobuf` says the agent
   leaves them out; unless it lists `notices`, a path another agent took coming back once that agent leaves, and not
-  before, a path the proxy refused an agent served as soon as its holder leaves, sooner than a timed retry would, and
-  one it refused two agents going to one of them, which keeps it, the takeovers counted from the proxy's log; a slow
-  path timing out alone at its scrape's deadline, a failing one and one too large, with the agent still connected; a
-  proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an idle agent from eviction;
-  the token, refused and then taken; TLS, a certificate for another host refused, and mutual TLS; a held path retried on
-  the same connection and a denied one tried once; consolidated agents; a prompt stop, connected or not; the transport
-  filter disabled; a connection past the proxy's `maxConnectionAgeSecs` replaced with no call refused, by connecting
-  again, or with the filter disabled, under the same agent ID; and, through a reverse proxy (`ReverseProxyStandIn`),
-  streams kept open by keepalives, and a reconnect when any one of them ends
+  before, a path the proxy refused an agent served as soon as the proxy says it's free, sooner than a timed retry would,
+  and one it refused two agents going to one of them, which keeps it, both with the proxy's `freedPathNoticeDelaySecs`
+  at 0, the takeovers counted from the proxy's log; a slow path timing out alone at its scrape's deadline, a failing one
+  and one too large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over and back;
+  heartbeats alone keeping an idle agent from eviction; the token, refused and then taken; TLS, a certificate for
+  another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
+  consolidated agents; a prompt stop, connected or not; the transport filter disabled; a connection past the proxy's
+  `maxConnectionAgeSecs` replaced with no call refused, by connecting again, or with the filter disabled, under the same
+  agent ID; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, and a reconnect when
+  any one of them ends
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -2357,10 +2368,12 @@ mechanism that the standard suite cannot reach:
   TLS, and is scraped through it, its own scrapes of its target staying out of it; one whose login is refused logs the
   HTTP proxy's 407, and shows it on its dashboard, without the login. Netty only, as an in-process channel dials nothing
 - **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it registers
-  within seconds of that agent disconnecting, though the agent retries every 60s, with no reconnect, while a path the
-  agent's identity may never register reaches the proxy once rather than on every retry, whether static or discovered;
-  and a path taken from an agent, which went to one of another identity, comes back as soon; Netty, so each token
-  resolves to its own identity
+  within seconds of that agent disconnecting, with the proxy's `freedPathNoticeDelaySecs` at 1, though the agent retries
+  every 60s, with no reconnect, while a path the agent's identity may never register reaches the proxy once rather than
+  on every retry, whether static or discovered; a path taken from an agent, which went to one of another identity, comes
+  back as soon; and, at the default delay, a path whose agent restarts goes back to it, not to the agent of another
+  identity that waits on it, and two agents of one identity, switched to consolidated one after the other, both serve
+  their path within seconds; Netty, so each token resolves to its own identity
 - **EmbeddedAgentApiTest** — the public `startAsyncAgent()` handle connects from a config file, reports its
   identity, and disconnects on `shutdown()`; the `EmbeddedAgentConfig` builder's `start()` starts an agent from
   settings built in memory, whose path the proxy serves, and the overload of `startAsyncAgent()` that takes an

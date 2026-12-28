@@ -30,10 +30,12 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.PATH_TAKEOVER_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
+import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.waitersOf
 import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
@@ -154,11 +156,11 @@ class AgentPathTakeoverTest : StringSpec() {
       }
     }
 
-    // Refused the path because a consolidated agent held it, both are told at once that it's free. Each registered it
+    // Refused the path because a consolidated agent held it, both are told together that it's free. Each registered it
     // as before, so the second took it from the first, which had just got it. Asking for it as a reclaim, the second
     // leaves it to the first.
     "agents refused a path should not take it from each other once it's free" {
-      withProxyAndTarget { serverName, _, targetUrl ->
+      withProxyAndTarget([FREED_AT_ONCE]) { serverName, _, targetUrl ->
         withServices { stopAfter ->
           val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, holderArgs = CONSOLIDATED_ARGS)
 
@@ -180,7 +182,7 @@ class AgentPathTakeoverTest : StringSpec() {
 
     // The proxy refuses a reclaim while another agent has the path, but not a consolidated agent's, which joins it.
     "consolidated agents refused a path should all serve it once it's free" {
-      withProxyAndTarget { serverName, _, targetUrl ->
+      withProxyAndTarget([FREED_AT_ONCE]) { serverName, _, targetUrl ->
         withServices { stopAfter ->
           val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, refusedArgs = CONSOLIDATED_ARGS)
 
@@ -199,11 +201,14 @@ class AgentPathTakeoverTest : StringSpec() {
   private fun ownerOf(path: String): String? = proxy?.ownerOf(path)
 
   // The agentIds the proxy tells once [path] is free.
-  private fun waitersOf(path: String): List<String> =
-    proxy?.pathManager?.getAgentContextInfo(path)?.waiting.orEmpty().map { it.agentId }
+  private fun waitersOf(path: String): List<String> = proxy?.waitersOf(path).orEmpty()
 
-  // Runs [block] against a proxy, an HTTP client, and a target that answers every scrape, and stops them all after.
-  private suspend fun withProxyAndTarget(block: suspend (String, HttpClient, String) -> Unit) {
+  // Runs [block] against a proxy, given [proxyArgs], an HTTP client, and a target that answers every scrape, and stops
+  // them all after.
+  private suspend fun withProxyAndTarget(
+    proxyArgs: List<String> = [],
+    block: suspend (String, HttpClient, String) -> Unit,
+  ) {
     PrometheusRegistry.defaultRegistry.clear()
     val serverName = "path-takeover-${System.nanoTime()}"
     val target =
@@ -211,7 +216,8 @@ class AgentPathTakeoverTest : StringSpec() {
         routing { get("/metrics") { call.respondText("up 1\n") } }
       }
     val targetPort = target.startAndAwaitReady()
-    val started = startProxy(serverName, proxyPort = PATH_TAKEOVER_HTTP_PORT, configArgs = CONFIG_ARG)
+    val started =
+      startProxy(serverName, args = proxyArgs, proxyPort = PATH_TAKEOVER_HTTP_PORT, configArgs = CONFIG_ARG)
     proxy = started
     val client = HttpClient(CIO)
     withTeardown({

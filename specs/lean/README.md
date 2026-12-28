@@ -247,13 +247,15 @@ scanning it, which it has got wrong before (December 16 review, #1, #7, and #8).
   series, every count and charge is zero.
 - **`register_within`**: a registration the budgets let through leaves its identity, where one has a budget of its own,
   and every identity together, within them: what `PathBudget.rejection` was asked of is what is then charged, less what
-  the registration takes off the path.
+  the registration takes off the path, and what the path was charged while no agent served it.
 
 The model takes as any values the agents a registration finds gone or stale, what it holds, and the refusals other than
 the budgets' and those for a consolidation mismatch or a gone agent. The waiting lists, which `PathEntries` proves
-exact, and the metric series are changes to an identity's bytes between operations that never take back more than they
-added. So `register_within` leaves out the list the registration then stores, which `PathEntries` cuts to fit, and a
-series recorded between the budgets' check and the charge, since a series is recorded without the path map's lock.
+exact, what `FreedPaths` keeps of the paths no agent serves, and the metric series are changes to an identity's bytes
+between operations that never take back more than they added, but that a registration gives back what `FreedPaths` keeps
+of its path. So `register_within` leaves out the list the registration
+then stores, which `PathEntries` cuts to fit, and a series recorded between the budgets' check and the charge, since a
+series is recorded without the path map's lock.
 
 ## Files
 

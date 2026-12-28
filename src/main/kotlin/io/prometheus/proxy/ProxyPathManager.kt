@@ -21,6 +21,8 @@ import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.proxy.ProxyConstants.FAVICON_FILENAME
 import kotlinx.serialization.json.JsonObject
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Maps scrape URL paths to their registered [AgentContext] instances.
@@ -34,6 +36,7 @@ import kotlinx.serialization.json.JsonObject
  * @param isTestMode when true, suppresses verbose logging during tests
  * @param budgets the path budgets, in bytes, every path's and one identity's, as [PathBytes.budgets] works them out
  *   from the proxy's settings; given by tests, for budgets smaller than a MiB
+ * @param clock what times how long a path has been free; given by tests
  * @see AgentContext
  * @see AgentContextManager
  */
@@ -47,6 +50,7 @@ internal class ProxyPathManager(
       identityCount = proxy.agentAuthManager.identityCount,
       maxHeap = Runtime.getRuntime().maxMemory(),
     ),
+  clock: TimeSource = TimeSource.Monotonic,
 ) {
   data class AgentContextInfo(
     val isConsolidated: Boolean,
@@ -74,7 +78,7 @@ internal class ProxyPathManager(
     // service discovery serves, stay the first registrant's.
     val agentTargets: Map<String, PathTarget> = emptyMap(),
     // The agents of other launches this path was taken from, or that were refused it because others hold it, which are
-    // told once no agent serves it, so each can register it; see PathWaiters. Only agents that read path notices, at
+    // told once it's free for them, so each can register it; see PathWaiters. Only agents that read path notices, at
     // most PathWaiters.MAX_PER_PATH of them, and only as many as the path budgets have room for, which PathEntries
     // charges.
     val waiting: List<AgentContext> = [],
@@ -157,8 +161,11 @@ internal class ProxyPathManager(
     identity: String = "",
   ) = pathCounts.add(agentId, delta, identity, heldDelta)
 
+  // The paths no agent serves that agents still wait on without having been told so; guarded by pathMap.
+  private val freedPaths = FreedPaths(proxy.freedPathNoticeDelaySecs.seconds, pathBytes, clock)
+
   // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
-  private val budget = PathBudget(pathBytes, pathCounts, proxy.pathHistory?.historySize ?: 0)
+  private val budget = PathBudget(pathBytes, pathCounts, freedPaths, proxy.pathHistory?.historySize ?: 0)
 
   // What a registration won't serve as sent, warned of once a minute for the agent and path.
   private val registrationWarnings = RegistrationWarnings(proxy, logger)
@@ -494,11 +501,12 @@ internal class ProxyPathManager(
       val heldDelta = entry.bytesOf(agentContext.agentId) - (agentInfo?.bytesOf(agentContext.agentId) ?: 0L)
       val rejection = lockedRejection(path, agentContext, entry, reclaim, join)
       if (rejection == null) {
-        val stored =
+        val registered =
           if (entry.isConsolidated)
             joinPath(path, agentContext, entry, join, orphans)
           else
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
+        val stored = keepWaiting(path, agentContext, registered)
         recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
       } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
         waitOn(path, agentContext, agentInfo)
@@ -530,9 +538,9 @@ internal class ProxyPathManager(
         orphans += stale
     }
     // With none of its earlier agents left on it, the path starts afresh but for the agents waiting on it, as one an
-    // agent takes over does.
+    // agent takes over does, less those that can now join it.
     return join.kept?.joinedBy(agentContext, entry)
-      ?: entry.copy(waiting = PathWaiters.of(join.held.waiting, agentContext))
+      ?: entry.copy(waiting = PathWaiters.tellThoseThatJoin(path, agentContext, join.held.waiting))
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
@@ -686,6 +694,22 @@ internal class ProxyPathManager(
       pathMap.store(path, agentInfo.copy(waiting = waiting))
   }
 
+  // [registered], the entry that [agentContext]'s registration of [path] makes, with the agents that still waited on
+  // the path while no agent served it (see FreedPaths) waiting on [agentContext], and told so, as takeOverPath does
+  // those already waiting on a path, less those that can join it there. The entry of a path that was free has nobody
+  // else waiting on it. Callers MUST hold pathMap.
+  private fun keepWaiting(
+    path: String,
+    agentContext: AgentContext,
+    registered: AgentContextInfo,
+  ): AgentContextInfo {
+    val waiting = PathWaiters.tellThoseThatJoin(path, agentContext, freedPaths.takeBack(path))
+    if (waiting.isEmpty())
+      return registered
+    PathWaiters.tellHolder(path, agentContext, waiting)
+    return registered.copy(waiting = waiting)
+  }
+
   // This consolidated path's entry with [agentContext] among its agents, as [entry] registers it. The path takes the
   // agent's identity, which differs only when every earlier agent is gone, and the agent's target joins the others. An
   // agent re-registering a path it already backs (a path listed twice in its config) replaces its own context and
@@ -837,6 +861,7 @@ internal class ProxyPathManager(
         val agentContext = agentInfo?.agentContexts?.firstOrNull { it.agentId == agentId }
         when {
           agentInfo == null -> {
+            freedPaths.forgetWaiter(key, agentId)
             "Unable to remove path /$shown - path not found"
           }
 
@@ -848,7 +873,6 @@ internal class ProxyPathManager(
           }
 
           else -> {
-            countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
             dropAgentFromPath(key, agentInfo, agentId)
             proxy.activityLog?.record(ActivityKind.PATH_UNREGISTERED, agentContext, key)
             null
@@ -886,15 +910,11 @@ internal class ProxyPathManager(
     // The paths the agent served, and those no agent is left on.
     val (servedPathCount, removedPathCount) =
       synchronized(pathMap) {
-        val count = pathCounts.of(agentId)
         // Snapshot the agent's entries first, since dropping it from a path changes pathMap.
-        val served = if (count == 0) emptyMap() else pathMap.servedBy(agentId)
+        val served = if (pathCounts.of(agentId) == 0) emptyMap() else pathMap.servedBy(agentId)
         served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
         // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
         pathMap.forgetWaiter(agentId)
-        // The sweep took every path the agent served, off its count and its identity's, and what each held.
-        if (count > 0)
-          countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
         served.size to served.keys.count { it !in pathMap }
       }
 
@@ -905,19 +925,21 @@ internal class ProxyPathManager(
     return servedPathCount
   }
 
-  // Takes [agentId] off [path], whose entry is [agentInfo], removing the path once no agent is left on it. Leaves
-  // pathCounts to the caller. Callers MUST hold pathMap.
+  // Takes [agentId] off [path], whose entry is [agentInfo], and off the counts, removing the path once no agent is left
+  // on it. Callers MUST hold pathMap.
   private fun dropAgentFromPath(
     path: String,
     agentInfo: AgentContextInfo,
     agentId: String,
   ) {
+    // First, since what a freed path is charged takes the place of what its agent held; see FreedPaths
+    countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
     val remaining = agentInfo.agentContexts.filterNot { it.agentId == agentId }
     if (remaining.isEmpty()) {
       pathMap.store(path, null)
-      // No agent serves the path now, so the agents waiting on it are told, and each tries to register it. A waiter
-      // that has since disconnected refuses the notice.
-      PathWaiters.tellFree(path, agentInfo.waiting)
+      // No agent serves the path now, so the agents waiting on it are told, some only once this one has had time to
+      // come back, and each tries to register it. A waiter that has since disconnected refuses the notice.
+      freedPaths.add(path, agentInfo)
       // The dashboard keeps showing the path, marked gone, with what this entry showed: from its scrapes alone, a path
       // never scraped had no row, and none had a target. Recorded under the lock, as the activity feed is, since the
       // history's monitor is a leaf, so the departure is ordered with the path's next registration, which forgets it.
@@ -939,6 +961,10 @@ internal class ProxyPathManager(
     // would never be woken for it.
     proxy.eventBus.emit(ProxyEvent.PathUnregistered(path, agentId))
   }
+
+  // Tells the agents that wait on each path that has been free long enough that it is; see FreedPaths. The proxy's
+  // service loop calls it, twice a second.
+  fun tellOfFreedPaths(): Unit = synchronized(pathMap) { freedPaths.tellDue() }
 
   fun toPlainText(): String =
     synchronized(pathMap) {

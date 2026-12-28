@@ -20,14 +20,18 @@ import org.jetbrains.lincheck.datastructures.StressOptions
 import org.jetbrains.lincheck.datastructures.Validate
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.reflect.KClass
+import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
+import kotlin.time.DurationUnit
 
 // Lincheck races ProxyPathManager's path registration, takeovers, and reclaims against unregistering and against agent
 // removal, on the real code the TLA+ spec (specs/tla/ProxyRegistry.tla) models. Registration does what
 // ProxyServiceImpl.registerPath does -- look the agent's context up outside the path-map lock, then addPath -- and a
 // reclaim does the same with the reclaim flag, which an agent sends for a path it was told another agent took.
-// Removal does what Proxy.removeAgentContext does: remove and invalidate the context, then sweep its paths. Nine
+// Removal does what Proxy.removeAgentContext does: remove and invalidate the context, then sweep its paths. The proxy's
+// service loop, which tells the agents still waiting on a path once it has been free for a while, runs among them. Nine
 // agents share three paths, each agent serving at most two, the agents of each identity three together, and a
 // consolidated path at most two agents. Four are exclusive agents of team-a, which may take over each other's paths:
 // two launches that read path notices, a context of the first's launch (the same agent reconnected while the proxy
@@ -58,7 +62,8 @@ import kotlin.time.Duration
 //    queuePathNotice races invalidate();
 //  - the waiting lists, which the TLA+ spec leaves out: each agent waiting on a path reads notices, waits once, is of
 //    another launch than the agent serving it, is still connected (a removed agent is taken off every list), and, while
-//    valid, has an unread notice about the path; and no agent has an unread notice about a path it serves.
+//    valid and of that agent's identity and mode, has an unread notice about the path; and no agent has an unread
+//    notice about a path it serves.
 //
 // A waiting agent may be invalid: one orphaned by its own launch's takeover of another path stays on the list until its
 // connection is removed, which is harmless, since queuePathNotice refuses it and the path's next change drops it. An
@@ -120,6 +125,19 @@ class ProxyPathManagerOps : PathManagerOps(serialized = true)
 // The operations with no lock of the spec's own, so the path manager's calls race one another.
 class ProxyPathManagerRaceOps : PathManagerOps(serialized = false)
 
+// Time in seconds, which moves on past the proxy's freedPathNoticeDelaySecs at each step, from any thread.
+private class SteppedClock : AbstractLongTimeSource(DurationUnit.SECONDS) {
+  private val now = AtomicLong(0L)
+
+  fun step() {
+    now.addAndFetch(PROXY_DELAY_SECS + 1L)
+  }
+
+  override fun read(): Long = now.load()
+}
+
+private const val PROXY_DELAY_SECS = 30
+
 // The agents, the paths, and the operations of both ops classes, which Lincheck finds here, as it reads a test class's
 // superclasses. [serialized] says whether every path-map change is made under pathLock.
 @Param(name = "agent", gen = IntGen::class, conf = "0:8")
@@ -128,7 +146,8 @@ abstract class PathManagerOps(
   private val serialized: Boolean,
 ) {
   private val contextManager = AgentContextManager(isTestMode = true)
-  private val pathManager = ProxyPathManager(PROXY, isTestMode = true)
+  private val clock = SteppedClock()
+  private val pathManager = ProxyPathManager(PROXY, isTestMode = true, clock = clock)
 
   // Held around every path-map change while serialized, so a reclaim sees who serves the path as addPath decides; see
   // reclaim. Those calls do all their shared work under the path map's own lock, but this one keeps them from racing
@@ -170,6 +189,7 @@ abstract class PathManagerOps(
         this.consolidated = consolidated
         this.pathNotices = pathNotices
       },
+      identity,
     )
   }
 
@@ -240,9 +260,18 @@ abstract class PathManagerOps(
     }
   }
 
+  // The proxy's service loop, once every path now free has been for the delay.
+  @Operation
+  fun tellOfFreedPaths() {
+    clock.step()
+    pathChange { pathManager.tellOfFreedPaths() }
+  }
+
   @Validate
   fun validate() {
     check(violations.isEmpty()) { violations.joinToString("; ") }
+    // Leaves no freed path keeping its waiting agents, so all the paths hold is what the entries were charged.
+    tellOfFreedPaths()
     val paths = pathManager.allPathContextInfos()
     // Read once, since reading them takes them.
     val unread = agents.associate { it.agentId to unreadNotices(it) }
@@ -332,7 +361,9 @@ abstract class PathManagerOps(
         "Agent $id waits on /$path, which an agent of its own launch serves: ${info.agentContexts.ids()}"
       }
       check(contextManager.getAgentContext(id) != null) { "Agent $id waits on /$path after it was removed" }
-      check(!waiter.isValid() || unread.getValue(id).any { it.path == path }) {
+      // One of another identity, or of the other mode, is told nothing of the path until it's free.
+      val servesTheSame = waiter.identityName == info.identityName && waiter.consolidated == info.isConsolidated
+      check(!waiter.isValid() || !servesTheSame || unread.getValue(id).any { it.path == path }) {
         "Agent $id waits on /$path with no unread notice about it"
       }
     }
@@ -390,6 +421,7 @@ abstract class PathManagerOps(
               "-Dproxy.internal.maxPathsPerAgent=$MAX_PATHS_PER_AGENT",
               "-Dproxy.internal.maxPathsPerIdentity=$MAX_PATHS_PER_IDENTITY",
               "-Dproxy.internal.maxAgentsPerPath=$MAX_AGENTS_PER_PATH",
+              "-Dproxy.internal.freedPathNoticeDelaySecs=$PROXY_DELAY_SECS",
             ),
           ),
         inProcessServerName = "proxy-path-manager-lincheck",
