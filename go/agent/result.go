@@ -31,15 +31,19 @@ type result struct {
 	status      int
 	contentType string
 	reason      string
-	url         string
-	text        string
-	zipped      []byte
+	// What the handler wrote with an error, for the agent's log alone: its words may not be the proxy's to know
+	cause  string
+	url    string
+	text   string
+	zipped []byte
 }
 
 // newResult returns the result of a scrape whose handler answered. The proxy takes no body with an error.
 func newResult(status int, contentType string, body []byte) *result {
 	if status < 200 || status > 299 {
-		return failure(status, fmt.Sprintf("the path's handler answered %d %s", status, http.StatusText(status)))
+		r := failure(status, fmt.Sprintf("the path's handler answered %d %s", status, http.StatusText(status)))
+		r.cause = cut(string(bytes.TrimSpace(body)), maxCause)
+		return r
 	}
 	if strings.TrimSpace(contentType) == "" {
 		contentType = defaultContentType

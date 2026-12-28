@@ -84,7 +84,8 @@ func startAgent(ctx context.Context, config agent.Config) {
   moments, whatever a handler is doing, so a program can wait for it before it exits. For metrics that can be scraped
   until the last job is done, give `Run` a context of its own, cancelled after the work.
 - **`Connected()` and `ProxyEndpoint()`** give the agent's connection, for a health check that never fails the program.
-- **A handler that panics or hangs** fails only its scrape.
+- **A handler that panics or hangs** fails only its scrape. So does an answer cut short, whose body isn't as long as its
+  `Content-Length`.
 
 ## Settings
 
@@ -139,7 +140,7 @@ The program's log says `INFO The agent is connected proxy=localhost:50051`, then
 | `The agent isn't connected to its proxy, and tries again` | Read its `error`: `connection refused` or a timeout is the address or a firewall, `Unauthenticated` the token, `x509` the certificate or the name it's checked for |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself                                                                                  |
 | `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, and see [Replicas](#replicas) |
-| `A scrape failed`                                         | Its `status` and `reason` say what became of the handler                                                                                                      |
+| `A scrape failed`                                         | Its `status` and `reason` say what became of the handler, and its `cause` has the start of what one that answered with an error wrote                         |
 
 The same failure within 10 minutes is logged at DEBUG, but for a failed scrape and a path another agent took, which are
 always a WARN.

@@ -75,8 +75,9 @@ type Path struct {
 
 	// Handler answers each scrape of the path, called in this process, with no port. It's usually promhttp.Handler().
 	//
-	// A handler that panics fails its scrape, not the program. One still running when its scrape times out is left
-	// behind, its request's context done, and isn't called again until it returns.
+	// A handler that panics fails its scrape, not the program, and so does one whose body isn't as long as the
+	// Content-Length it set. One still running when its scrape times out is left behind, its request's context done, and
+	// isn't called again until it returns.
 	Handler http.Handler
 
 	// Labels are added to the path's target in the proxy's service discovery.
