@@ -252,12 +252,7 @@ internal class ProxyPathManager(
         agentTargets = mapOf(agentContext.agentId to PathTarget(bounded.targetUrl, bounded.pathSource, bytes)),
       )
     val orphans = mutableListOf<AgentContext>()
-    val outcome =
-      synchronized(pathMap) {
-        addValidatedPath(key, agentContext, entry, bounded.reclaim, orphans)
-          .also { rejection -> if (rejection == null) keepWaiting(key, agentContext) }
-      }
-    return outcome.also { rejection ->
+    return addValidatedPath(key, agentContext, entry, bounded.reclaim, orphans).also { rejection ->
       // Warned only once the path is stored, so an agent retrying a refused registration isn't warned about each time.
       if (rejection == null)
         registrationWarnings.warn(key, agentContext, pathLabels, cut)
@@ -506,11 +501,12 @@ internal class ProxyPathManager(
       val heldDelta = entry.bytesOf(agentContext.agentId) - (agentInfo?.bytesOf(agentContext.agentId) ?: 0L)
       val rejection = lockedRejection(path, agentContext, entry, reclaim, join)
       if (rejection == null) {
-        val stored =
+        val registered =
           if (entry.isConsolidated)
             joinPath(path, agentContext, entry, join, orphans)
           else
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
+        val stored = keepWaiting(path, agentContext, registered)
         recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
       } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
         waitOn(path, agentContext, agentInfo)
@@ -698,18 +694,20 @@ internal class ProxyPathManager(
       pathMap.store(path, agentInfo.copy(waiting = waiting))
   }
 
-  // Has the agents that still waited on [path] while no agent served it (see FreedPaths) wait on [agentContext], which
-  // serves it now, and tells them so, as takeOverPath does those already waiting on a path. The new entry of a path
-  // that was free has nobody else waiting on it. Callers MUST hold pathMap.
+  // [registered], the entry that [agentContext]'s registration of [path] makes, with the agents that still waited on
+  // the path while no agent served it (see FreedPaths) waiting on [agentContext], and told so, as takeOverPath does
+  // those already waiting on a path. The entry of a path that was free has nobody else waiting on it. Callers MUST hold
+  // pathMap.
   private fun keepWaiting(
     path: String,
     agentContext: AgentContext,
-  ) {
+    registered: AgentContextInfo,
+  ): AgentContextInfo {
     val waiting = PathWaiters.of(freedPaths.takeBack(path), agentContext)
     if (waiting.isEmpty())
-      return
+      return registered
     PathWaiters.tellHolder(path, agentContext, waiting)
-    pathMap[path]?.also { pathMap.store(path, it.copy(waiting = waiting)) }
+    return registered.copy(waiting = waiting)
   }
 
   // This consolidated path's entry with [agentContext] among its agents, as [entry] registers it. The path takes the

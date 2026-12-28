@@ -30,6 +30,7 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.PATH_TAKEOVER_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
+import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -159,7 +160,7 @@ class AgentPathTakeoverTest : StringSpec() {
     // as before, so the second took it from the first, which had just got it. Asking for it as a reclaim, the second
     // leaves it to the first.
     "agents refused a path should not take it from each other once it's free" {
-      withProxyAndTarget(SOON_FREED_ARGS) { serverName, _, targetUrl ->
+      withProxyAndTarget([FREED_AT_ONCE]) { serverName, _, targetUrl ->
         withServices { stopAfter ->
           val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, holderArgs = CONSOLIDATED_ARGS)
 
@@ -181,7 +182,7 @@ class AgentPathTakeoverTest : StringSpec() {
 
     // The proxy refuses a reclaim while another agent has the path, but not a consolidated agent's, which joins it.
     "consolidated agents refused a path should all serve it once it's free" {
-      withProxyAndTarget(SOON_FREED_ARGS) { serverName, _, targetUrl ->
+      withProxyAndTarget([FREED_AT_ONCE]) { serverName, _, targetUrl ->
         withServices { stopAfter ->
           val (holder, refused) = holderAndRefused(stopAfter, serverName, targetUrl, refusedArgs = CONSOLIDATED_ARGS)
 
@@ -267,8 +268,5 @@ class AgentPathTakeoverTest : StringSpec() {
     private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
     private val STATIC_CONFIG_ARG = ["--config", "config/test-configs/path-takeover-static.conf"]
     private val CONSOLIDATED_ARGS = ["-Dagent.consolidated=true"]
-
-    // A proxy that tells an agent of the other mode that a path is free after a second, not 30
-    private val SOON_FREED_ARGS = ["-Dproxy.internal.freedPathNoticeDelaySecs=1"]
   }
 }

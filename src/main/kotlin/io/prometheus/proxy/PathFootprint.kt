@@ -98,11 +98,11 @@ internal object PathFootprint {
     count: Int,
   ): Long = if (count == 0) 0L else WAITING + text(key) + count * WAITER
 
-  /** The path [key], which no agent serves, kept with the [count] agents still waiting on it; nothing for none. */
+  /** The path [key], which no agent serves, kept with the [count] agents still waiting on it. */
   fun freed(
     key: String,
     count: Int,
-  ): Long = if (count == 0) 0L else FREED + waiting(key, count)
+  ): Long = FREED + waiting(key, count)
 
   /** A metric series of a histogram with [buckets] buckets, its `+Inf` one included. */
   fun series(buckets: Int): Long = SERIES + buckets * SERIES_BUCKET

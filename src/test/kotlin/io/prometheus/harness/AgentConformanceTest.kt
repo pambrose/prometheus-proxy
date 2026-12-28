@@ -47,6 +47,7 @@ import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.common.runEachOrThrow
+import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
 import io.prometheus.harness.support.AgentEndedException
 import io.prometheus.harness.support.AgentSettings
 import io.prometheus.harness.support.AgentUnderTest
@@ -348,7 +349,9 @@ class AgentConformanceTest : StringSpec() {
 
             holder.stop()
             scrapeEventually(SHARED) shouldBe "freed 1\n"
-            // Registered by the retry, on the connection that was refused it, which goes on
+            // Registered by the retry, on the connection that was refused it, which goes on. No other case sees an
+            // agent that reads notices ask again by itself, so the proxy keeps its default delay here, which is longer
+            // than the retry's.
             continually(1.seconds) { proxy.ownerOf(SHARED) shouldBe agentId }
           }
         proxyLog.levelsOf("denied registration of path /$DENIED") shouldBe [Level.WARN]
@@ -655,10 +658,6 @@ class AgentConformanceTest : StringSpec() {
     private val STREAMS = ["readRequestsFromProxy"] + NOTICE_STREAMS + RESPONSE_STREAMS
 
     private val PROMPTLY = 5.seconds
-
-    // Has a proxy tell an agent of another identity, or of the other mode, that a path is free as soon as it is, not
-    // once the agent that left it has had time to come back, so a case sees how soon the agent acts on it
-    private const val FREED_AT_ONCE = "-Dproxy.internal.freedPathNoticeDelaySecs=0"
 
     // Long enough for an agent at its default timings to reconnect, or to retry a refused path three times
     private val UNLESS_ENDED =

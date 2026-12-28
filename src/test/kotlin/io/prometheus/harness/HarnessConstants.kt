@@ -46,6 +46,10 @@ object HarnessConstants {
     "-Dagent.internal.reconnectPauseSecs=1",
   ]
 
+  // Has a proxy tell an agent of another identity, or of the other mode, that a path is free as soon as it is, not once
+  // the agent that left it has had time to come back, so a spec sees how soon the agent acts on it.
+  const val FREED_AT_ONCE = "-Dproxy.internal.freedPathNoticeDelaySecs=0"
+
   private const val HARNESS_CONFIG_FILE = "config/test-configs/harness.conf"
   private const val JUNIT_FILE = "config/test-configs/junit-test.conf"
 

@@ -137,8 +137,7 @@ class PathFootprintTest : StringSpec() {
       PathFootprint.waiting("a\u8def", 1) - PathFootprint.waiting("ab", 1) shouldBe 2L
     }
 
-    "a freed path should count its waiting list and what keeps it, and one nobody waits on nothing" {
-      PathFootprint.freed("metrics", 0) shouldBe 0L
+    "a freed path should count its waiting list and what keeps it" {
       PathFootprint.freed("metrics", 2) shouldBe FREED + PathFootprint.waiting("metrics", 2)
     }
   }

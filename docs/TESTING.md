@@ -1006,8 +1006,8 @@ Five support helpers also live here (not test classes themselves):
   and 0 giving a quarter of the max heap and, with two identities or more, half that for one
 - **PathFootprintTest** — the memory estimate the path budgets count: a path's entry, key, target, source, and each
   label, service discovery's copy only when it isn't the labels, the ring of recent scrapes with the dashboard on, two
-  bytes a character for text past Latin-1, a metric series by its buckets, a waiting list by its agents, and a freed path
-  by the agents it keeps waiting, either nothing with none
+  bytes a character for text past Latin-1, a metric series by its buckets, a waiting list by its agents, nothing with
+  none, and a freed path by the agents it keeps waiting
 - **ProxyPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): path registration, reclaims,
   unregistration, agent removal, and the late notices of freed paths race on the real code the TLA+ `ProxyRegistry` spec
   models, among agents of several launches, one of them reconnected and one predating path notices, and three

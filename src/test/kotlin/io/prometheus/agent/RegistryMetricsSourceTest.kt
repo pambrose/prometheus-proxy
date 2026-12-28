@@ -10,6 +10,7 @@ import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.mockk.every
+import io.prometheus.common.NATIVE_HISTOGRAMS_ACCEPT
 import io.prometheus.common.mockAgentForMetrics
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
@@ -30,16 +31,6 @@ class RegistryMetricsSourceTest : StringSpec() {
     val agent = mockAgentForMetrics()
     every { agent.launchId } returns launchId
     return AgentMetrics(agent).also { openMetrics += it }
-  }
-
-  // What a source writes for a scrape: its content type and its body
-  private fun MetricsSource.written(
-    accept: String = TEXT,
-    names: Set<String> = [],
-  ): Pair<String, String> {
-    val out = ByteArrayOutputStream()
-    val contentType = write(accept = accept, names = names, out = out)
-    return contentType to out.toString(Charsets.UTF_8)
   }
 
   init {
@@ -112,7 +103,7 @@ class RegistryMetricsSourceTest : StringSpec() {
     }
 
     "writes protobuf when the scrape prefers it" {
-      source.written(accept = PROTOBUF).first shouldStartWith "application/vnd.google.protobuf"
+      source.written(accept = NATIVE_HISTOGRAMS_ACCEPT).first shouldStartWith "application/vnd.google.protobuf"
     }
 
     // The client's protobuf writer is in a module of its own, prometheus-metrics-exposition-formats, which an app may
@@ -132,7 +123,7 @@ class RegistryMetricsSourceTest : StringSpec() {
             as Function<String, List<String>>
 
         // Each source's content type, then its body
-        val written = writtenBySources.apply(PROTOBUF)
+        val written = writtenBySources.apply(NATIVE_HISTOGRAMS_ACCEPT)
         written[0] shouldStartWith "application/openmetrics-text"
         written[1] shouldContain """{"my.requests_total"} 1.0"""
         written[2] shouldStartWith "application/openmetrics-text"
@@ -259,7 +250,6 @@ class RegistryMetricsSourceTest : StringSpec() {
   }
 
   private companion object {
-    const val TEXT = "text/plain;version=0.0.4;q=0.5,*/*;q=0.1"
     const val OPEN_METRICS = "application/openmetrics-text;version=1.0.0;q=0.9,$TEXT"
 
     // What Prometheus 3 offers by default, and with its scrape_protocols set to the text format alone
@@ -267,12 +257,19 @@ class RegistryMetricsSourceTest : StringSpec() {
     const val UTF8_OPEN_METRICS =
       "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
         "application/openmetrics-text;version=0.0.1;q=0.4,$UTF8_TEXT"
-
-    // What Prometheus 3 asks for with scrape_native_histograms on
-    const val PROTOBUF =
-      "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited;" +
-        "escaping=allow-utf-8;q=0.6,$UTF8_OPEN_METRICS"
   }
+}
+
+private const val TEXT = "text/plain;version=0.0.4;q=0.5,*/*;q=0.1"
+
+// What a source writes for a scrape: its content type and its body
+private fun MetricsSource.written(
+  accept: String = TEXT,
+  names: Set<String> = [],
+): Pair<String, String> {
+  val out = ByteArrayOutputStream()
+  val contentType = write(accept = accept, names = names, out = out)
+  return contentType to out.toString(Charsets.UTF_8)
 }
 
 // The content type and body each of the agent's sources writes for the Accept header it's given: a registry's, then the
@@ -283,9 +280,6 @@ internal class WrittenBySources : Function<String, List<String>> {
     Counter.builder().name("my.requests").help("Requests").register(registry).inc()
     Counter.builder().name("app_jobs").help("Jobs run").register().inc()
     val sources = [MetricsSource.of(registry), AgentMetricsSource(standalone = { true }, launchId = { "launch" })]
-    return sources.flatMap { source ->
-      val out = ByteArrayOutputStream()
-      [source.write(accept = accept, names = [], out = out), out.toString(Charsets.UTF_8)]
-    }
+    return sources.flatMap { it.written(accept).toList() }
   }
 }

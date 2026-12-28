@@ -15,10 +15,11 @@ that disagrees with the path on consolidation, and one past the path budgets. Th
 after the join does, and an agent once invalid stays so. The counts and the charges are clamped as the Kotlin's are,
 `total` alone is not.
 
-The path budgets also count the waiting lists, which `PathEntries` proves exact, and the metric series; here they are
-a change of any identity's bytes at any time that doesn't take back more than those hold (`Op.other`). The model takes
-each operation whole, under the path map's lock. A metric series is counted without that lock, but a change of an
-identity's bytes in the midst of an operation adds to what the operation changes, whichever comes first.
+The path budgets also count the waiting lists, which `PathEntries` proves exact, what `FreedPaths` keeps of the paths
+no agent serves, and the metric series; here they are a change of any identity's bytes at any time that doesn't take
+back more than those hold (`Op.other`). The model takes each operation whole, under the path map's lock. A metric series
+is counted without that lock, but a change of an identity's bytes in the midst of an operation adds to what the
+operation changes, whichever comes first.
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/PathCounts.kt add
@@ -244,11 +245,12 @@ private fun addValidatedPath(
     val heldDelta = entry.bytesOf(agentContext.agentId) - (agentInfo?.bytesOf(agentContext.agentId) ?: 0L)
     val rejection = lockedRejection(path, agentContext, entry, reclaim, join)
     if (rejection == null) {
-      val stored =
+      val registered =
         if (entry.isConsolidated)
           joinPath(path, agentContext, entry, join, orphans)
         else
           takeOverPath(path, agentContext, agentInfo, entry, orphans)
+      val stored = keepWaiting(path, agentContext, registered)
       recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
     } else if (agentInfo != null && rejection.cause in PathWaiters.HELD_CAUSES) {
       waitOn(path, agentContext, agentInfo)

@@ -513,13 +513,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   the leaving agent's identity and mode right then, and the rest, which would serve other metrics there, once the path
   has stayed free for `proxy.internal.freedPathNoticeDelaySecs` (30), so an agent that restarts gets its path back.
   `FreedPaths` keeps those until `Proxy.run`'s loop calls `tellOfFreedPaths`, or a registration of the path puts them
-  back on its list (`keepWaiting`); told at once, one of them nearly always beat the agent that was coming back. An agent
-  refused the path for the holder's identity or consolidation, reclaiming it or not, waits too (`waitOn`), one of each
-  other identity, and none in place of the holder's own (`PathWaiters.of`). Told it's free, one that never had the path
-  keeps it as a taken-over one (`AgentPathManager.keepFreed`, its `PathEntry` with `hadIt` false), so the reclaim task
-  asks for it at once, static or discovered, and only ever as a reclaim: every agent waiting is told together, and with
-  plain registrations each of one identity took the path from the one before. Never tell it which agent holds the path
-  (`tellHolder`).
+  back on its list (`keepWaiting`). An agent refused the path for the holder's identity or consolidation, reclaiming it
+  or not, waits too (`waitOn`), one of each other identity, and none in place of the holder's own (`PathWaiters.of`).
+  Told it's free, one that never had the path keeps it as a taken-over one (`AgentPathManager.keepFreed`, its
+  `PathEntry` with `hadIt` false), so the reclaim task asks for it at once, static or discovered, and only ever as a
+  reclaim: every agent waiting is told together, and with plain registrations each of one identity took the path from
+  the one before. Never tell it which agent holds the path (`tellHolder`).
   The path map, `PathEntries`, indexes the lists by agent, so a disconnect visits only the paths it waits on, and the
   sweep scans the map only for an agent whose count (`PathCounts`) says it serves a path: every connection to the agent
   port, a port scanner's included, is swept as it closes. `PathEntries.store` is the only way to change an entry, and

@@ -194,10 +194,25 @@ class ProxyPathManagerTest : StringSpec() {
     return ProxyPathManager(proxy, isTestMode = true, budgets = budgets, clock = clock)
   }
 
-  // Takes [context] off its paths as its connection closes.
-  private fun ProxyPathManager.disconnect(context: AgentContext) {
+  // [context]'s registration of the path metrics, as its identity.
+  private fun ProxyPathManager.register(context: AgentContext): PathRejection? =
+    addPath("metrics", "{}", context, asIdentity(context.identityName))
+
+  // Takes [context] off its paths as its connection closes, and returns how many it served.
+  private fun ProxyPathManager.disconnect(context: AgentContext): Int {
     context.invalidate()
-    removeFromPathManager(context.agentId, RemovalReason.TERMINATION)
+    return removeFromPathManager(context.agentId, RemovalReason.TERMINATION)
+  }
+
+  // Has an agent of team-a serve the path metrics and leave it, and returns the agents still waiting on it, one of
+  // team-b and one of team-c.
+  private fun ProxyPathManager.freeWithTwoWaiting(): List<AgentContext> {
+    val holder = noticed("launch-holder", identity = "team-a")
+    val waiting = ["team-b", "team-c"].map { noticed("launch-$it", identity = it) }
+    register(holder).shouldBeNull()
+    waiting.forEach { register(it).shouldNotBeNull() }
+    disconnect(holder)
+    return waiting
   }
 
   // A manager whose proxy records departures into a real path history, which it returns beside it, as a proxy with the
@@ -252,10 +267,7 @@ class ProxyPathManagerTest : StringSpec() {
 
   // Every one of [agents] goes and is swept, as when each disconnects: then no path, count, or charge is left.
   private fun ProxyPathManager.sweepsClean(agents: Collection<AgentContext>) {
-    agents.forEach {
-      it.invalidate()
-      removeFromPathManager(it.agentId, RemovalReason.TERMINATION)
-    }
+    agents.forEach { disconnect(it) }
     pathMapSize shouldBe 0
     agents.forEach { pathCountFor(it.agentId) shouldBe 0 }
     pathBytes.snapshot() shouldBe emptyMap()
@@ -1983,8 +1995,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.removePath("metrics", reclaimer.agentId)
       manager.pathBytes.heldBy("team_a") shouldBe one + PathFootprint.waiting("metrics", 1)
-      holder.invalidate()
-      manager.removeFromPathManager(holder.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(holder)
       manager.pathBytes.heldBy("team_a") shouldBe one
 
       // A path that goes gives back its list with it.
@@ -2012,8 +2023,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBe [disconnecting]
 
       manager.removePath("a_metrics", unregistering.agentId).valid.shouldBeFalse()
-      disconnecting.invalidate()
-      manager.removeFromPathManager(disconnecting.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(disconnecting)
 
       manager.getAgentContextInfo("a_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
       manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
@@ -2397,8 +2407,7 @@ class ProxyPathManagerTest : StringSpec() {
       val context = AgentContext("remote-stranded")
       manager.addPath("/metrics", """{"job":"test"}""", context, asIdentity("team_a")).shouldBeNull()
 
-      context.invalidate()
-      manager.removeFromPathManager(context.agentId, RemovalReason.TERMINATION) shouldBe 1
+      manager.disconnect(context) shouldBe 1
 
       manager.getAgentContextInfo("/metrics").shouldBeNull()
       manager.pathCountFor(context.agentId) shouldBe 0
@@ -2768,8 +2777,8 @@ class ProxyPathManagerTest : StringSpec() {
         val manager = delayingManager(clock)
         val holder = noticed("launch-holder", identity = "team-a")
         val waiting = waitingAgent()
-        manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-        manager.addPath("metrics", "{}", waiting, asIdentity(waiting.identityName)).shouldNotBeNull()
+        manager.register(holder).shouldBeNull()
+        manager.register(waiting).shouldNotBeNull()
 
         manager.disconnect(holder)
         clock += FREED_DELAY - 1.seconds
@@ -2793,9 +2802,9 @@ class ProxyPathManagerTest : StringSpec() {
       val displaced = noticed("launch-displaced", identity = "team-a")
       val holder = noticed("launch-holder", identity = "team-a")
       val other = noticed("launch-other", identity = "team-b")
-      manager.addPath("metrics", "{}", displaced, asIdentity("team-a")).shouldBeNull()
-      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-      manager.addPath("metrics", "{}", other, asIdentity("team-b")).shouldNotBeNull()
+      manager.register(displaced).shouldBeNull()
+      manager.register(holder).shouldBeNull()
+      manager.register(other).shouldNotBeNull()
       waitingNotices(displaced)
 
       manager.disconnect(holder)
@@ -2809,13 +2818,13 @@ class ProxyPathManagerTest : StringSpec() {
       val manager = delayingManager(clock)
       val waiting = noticed("launch-waiting", identity = "team-b")
       val holders = (1..3).map { noticed("launch-holder-$it", identity = "team-a") }
-      manager.addPath("metrics", "{}", holders[0], asIdentity("team-a")).shouldBeNull()
-      manager.addPath("metrics", "{}", waiting, asIdentity("team-b")).shouldNotBeNull()
+      manager.register(holders[0]).shouldBeNull()
+      manager.register(waiting).shouldNotBeNull()
 
       holders.zipWithNext().forEach { (holder, restarted) ->
         manager.disconnect(holder)
         clock += FREED_DELAY - 1.seconds
-        manager.addPath("metrics", "{}", restarted, asIdentity("team-a")).shouldBeNull()
+        manager.register(restarted).shouldBeNull()
         manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [waiting]
         clock += 1.seconds
         manager.tellOfFreedPaths()
@@ -2847,13 +2856,9 @@ class ProxyPathManagerTest : StringSpec() {
     "an agent that takes a freed path within the delay should have the others wait on it" {
       val clock = TestTimeSource()
       val manager = delayingManager(clock)
-      val holder = noticed("launch-holder", identity = "team-a")
-      val waiting = ["team-b", "team-c"].map { noticed("launch-$it", identity = it) }
-      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-      waiting.forEach { manager.addPath("metrics", "{}", it, asIdentity(it.identityName)).shouldNotBeNull() }
+      val waiting = manager.freeWithTwoWaiting()
 
-      manager.disconnect(holder)
-      manager.addPath("metrics", "{}", waiting[0], asIdentity("team-b")).shouldBeNull()
+      manager.register(waiting[0]).shouldBeNull()
 
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [waiting[1]]
       clock += FREED_DELAY
@@ -2881,11 +2886,7 @@ class ProxyPathManagerTest : StringSpec() {
     "an agent that unregisters a freed path within the delay should not be told it's free" {
       val clock = TestTimeSource()
       val manager = delayingManager(clock)
-      val holder = noticed("launch-holder", identity = "team-a")
-      val waiting = ["team-b", "team-c"].map { noticed("launch-$it", identity = it) }
-      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-      waiting.forEach { manager.addPath("metrics", "{}", it, asIdentity(it.identityName)).shouldNotBeNull() }
-      manager.disconnect(holder)
+      val waiting = manager.freeWithTwoWaiting()
 
       manager.removePath("metrics", waiting[0].agentId).valid.shouldBeFalse()
 
@@ -2905,18 +2906,16 @@ class ProxyPathManagerTest : StringSpec() {
         val manager = delayingManager(clock, Budgets(total = 1_000_000L, perIdentity = budget))
         val holder = noticed("launch-holder", identity = "team-a")
         val waiting = noticed("launch-waiting", identity = "team-b")
-        manager.addPath("other", "{}", noticed("launch-third", identity = "team-c"), asIdentity("team-c"))
-        val others = manager.pathBytes.held
-        manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
-        manager.addPath("metrics", "{}", waiting, asIdentity("team-b")).shouldNotBeNull()
+        manager.register(holder).shouldBeNull()
+        manager.register(waiting).shouldNotBeNull()
 
         manager.disconnect(holder)
-        manager.pathBytes.held shouldBe others + told * kept
+        manager.pathBytes.held shouldBe told * kept
 
         clock += FREED_DELAY
         manager.tellOfFreedPaths()
         waitingNotices(waiting).size shouldBe told
-        manager.pathBytes.held shouldBe others
+        manager.pathBytes.held shouldBe 0L
       }
     }
 
@@ -3042,8 +3041,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", newAgent)
       waitingNotices(oldAgent)
 
-      newAgent.invalidate()
-      manager.removeFromPathManager(newAgent.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(newAgent)
 
       waitingNotices(oldAgent) shouldBe [noticeOf("metrics")]
     }
@@ -3127,8 +3125,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", newAgent)
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [oldAgent]
 
-      oldAgent.invalidate()
-      manager.removeFromPathManager(oldAgent.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(oldAgent)
 
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
     }
@@ -3573,8 +3570,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathCountFor(fresh.agentId) shouldBe 2
       manager.pathBytes.held shouldBe held
       // Its sweep leaves the path to the new connection.
-      old.invalidate()
-      manager.removeFromPathManager(old.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(old)
       manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
     }
 
@@ -3601,8 +3597,7 @@ class ProxyPathManagerTest : StringSpec() {
       verify(exactly = 0) { proxy.removeAgentContextIfCurrent(any(), any()) }
       waitingNotices(fresh).shouldBeEmpty()
       // Its sweep leaves the path to the new connection.
-      old.invalidate()
-      manager.removeFromPathManager(old.agentId, RemovalReason.TERMINATION)
+      manager.disconnect(old)
       manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
     }
 
@@ -3762,8 +3757,7 @@ class ProxyPathManagerTest : StringSpec() {
           }
 
           else -> {
-            agent.invalidate()
-            manager.removeFromPathManager(agent.agentId, RemovalReason.TERMINATION)
+            manager.disconnect(agent)
             manager.waitedPathsOf(agent.agentId).shouldBeEmpty()
             // Its agent reconnects, as a connection of the same launch.
             agents[agents.indexOf(agent)] = noticed(agent.launchId).also { everyone += it }

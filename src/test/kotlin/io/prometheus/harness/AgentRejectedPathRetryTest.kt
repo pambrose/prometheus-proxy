@@ -16,19 +16,23 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.Agent
+import io.prometheus.Proxy
 import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
 import io.prometheus.grpc.pathNotice
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
+import io.prometheus.harness.HarnessConstants.FREED_AT_ONCE
 import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.TestUtils.waitersOf
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyServiceImpl
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 // How an agent handles the proxy rejecting its paths, with two per-agent identities. A static path rejected because a
@@ -43,7 +47,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
     "a rejected static path should register as soon as the agent of another identity that held it disconnects" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      val proxy = startProxy(args = SOON_FREED_ARGS, proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+      val proxy = startRetryProxy(FREED_SOON)
       val agents = mutableListOf<Agent>()
       // One capture of the proxy's loggers: the denial comes from ProxyServiceImpl and the takeover rejection
       // from ProxyPathManager.
@@ -86,7 +90,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
     "an agent whose path went to another identity's agent should take it back as soon as that agent leaves" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      val proxy = startProxy(args = SOON_FREED_ARGS, proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+      val proxy = startRetryProxy(FREED_AT_ONCE)
       val agents = mutableListOf<Agent>()
       withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
         val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also { agents += it }
@@ -104,7 +108,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
 
         // Refused, agent B waits on the path, and is told that another identity serves it, not which agent.
         eventually(5.seconds) {
-          proxy.pathManager.getAgentContextInfo(SHARED_PATH).shouldNotBeNull().waiting shouldBe [contextB]
+          proxy.waitersOf(SHARED_PATH) shouldBe [agentBId]
           agentB.pathManager.pathFailures.getValue(SHARED_PATH).reason.message.also {
             it shouldContain "another identity"
             it shouldNotContain AGENT_A_NAME
@@ -126,19 +130,18 @@ class AgentRejectedPathRetryTest : StringSpec() {
     "a path whose agent restarts should go back to it, not to a waiting agent of another identity" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      val proxy = startProxy(args = ["--agent_port", "$AGENT_PORT"], proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
-      val agents = mutableListOf<Agent>()
-      withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
-        val agentA = startAgentWithToken(TOKEN_A).also { agents += it }
+      withServices { stopAfter ->
+        val proxy = startRetryProxy().also(stopAfter)
+        val agentA = startAgentWithToken(TOKEN_A).also(stopAfter)
         eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId }
-        val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also { agents += it }
+        val agentB = startAgentWithToken(TOKEN_B, *SLOW_RETRY_ARGS).also(stopAfter)
         eventually(10.seconds) { proxy.waitersOf(SHARED_PATH) shouldBe [agentB.agentId] }
 
         agentA.stopSync(10.seconds)
         eventually(5.seconds) { proxy.ownerOf(A_PATH).shouldBeNull() }
-        // As long as a quick restart takes
-        continually(2.seconds) { proxy.ownerOf(SHARED_PATH).shouldBeNull() }
-        val restarted = startAgentWithToken(TOKEN_A).also { agents += it }
+        // Told at once, agent B has the path within milliseconds
+        continually(500.milliseconds) { proxy.ownerOf(SHARED_PATH).shouldBeNull() }
+        val restarted = startAgentWithToken(TOKEN_A).also(stopAfter)
 
         eventually(10.seconds) {
           proxy.ownerOf(SHARED_PATH) shouldBe restarted.agentId
@@ -153,7 +156,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
       val discoveryFile = File.createTempFile("discovery", ".conf").apply { deleteOnExit() }
       discoveryFile.writeText(discoveryPathsHocon(DISCOVERED_DENIED_PATH to TARGET_URL))
 
-      val proxy = startProxy(args = ["--agent_port", "$AGENT_PORT"], proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+      val proxy = startRetryProxy()
       val agents = mutableListOf<Agent>()
       val proxyWarnings =
         captureLogs<ProxyServiceImpl>(Level.WARN) {
@@ -186,6 +189,9 @@ class AgentRejectedPathRetryTest : StringSpec() {
     path: String,
   ): Int = count { "identity '$identity' denied registration of path /$path" in it.formattedMessage }
 
+  private fun startRetryProxy(vararg extraArgs: String): Proxy =
+    startProxy(args = ["--agent_port", "$AGENT_PORT"] + extraArgs, proxyPort = HTTP_PORT, configArgs = CONFIG_ARG)
+
   private fun startAgentWithToken(
     token: String,
     vararg extraArgs: String,
@@ -209,9 +215,8 @@ class AgentRejectedPathRetryTest : StringSpec() {
     private val SLOW_RETRY_ARGS =
       arrayOf("-Dagent.internal.rejectedPathRetrySecs=60", "-Dagent.internal.rejectedPathRetryMaxSecs=60")
 
-    // A proxy that tells an agent of another identity that a path is free after a second, not 30
-    private val SOON_FREED_ARGS =
-      ["--agent_port", "$AGENT_PORT", "-Dproxy.internal.freedPathNoticeDelaySecs=1"]
+    // Has the proxy tell an agent of another identity that a path is free after a second, not 30
+    private const val FREED_SOON = "-Dproxy.internal.freedPathNoticeDelaySecs=1"
 
     private const val PROXY_LOGGERS = "io.prometheus.proxy"
 

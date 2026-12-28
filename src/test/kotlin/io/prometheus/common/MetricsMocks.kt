@@ -27,6 +27,13 @@ import io.prometheus.proxy.relay.relayLimits
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.atomics.AtomicInt
 
+// The Accept header Prometheus 3 sends with scrape_native_histograms on
+internal const val NATIVE_HISTOGRAMS_ACCEPT =
+  "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited;escaping=allow-utf-8;" +
+    "q=0.6,application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
+    "application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.3," +
+    "text/plain;version=0.0.4;q=0.2,*/*;q=0.1"
+
 // Mocks that stub just what ProxyMetrics and AgentMetrics read when they are built and scraped: the members behind
 // their sampled gauges, and the agent's launch ID. A mocked member is the child mock MockK makes for its property,
 // stubbed through a chain, so a spec's own chained every { agent.pathManager.x } adds to these stubs; had a builder

@@ -19,6 +19,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.common.Exposition
+import io.prometheus.common.NATIVE_HISTOGRAMS_ACCEPT
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.gunzip
@@ -314,10 +315,7 @@ class MetricsSourceTest : StringSpec() {
     // written afresh from what the agent knows, and reads the same to all of them.
     "a filtered path's source should be asked for names only as they are or with underscores, and only in UTF-8" {
       val agent = agent()
-      val prometheus =
-        "$PROTOBUF;escaping=allow-utf-8;q=0.6,application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
-          "application/openmetrics-text;version=0.0.1;q=0.4,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.3," +
-          "text/plain;version=0.0.4;q=0.2,*/*;q=0.1"
+      val prometheus = NATIVE_HISTOGRAMS_ACCEPT
       [
         prometheus to prometheus,
         prometheus.replace("allow-utf-8", "dots") to prometheus.replace("allow-utf-8", "underscores"),
