@@ -390,10 +390,10 @@ class AgentConformanceTest : StringSpec() {
 
     // The proxy tells an agent when a path it was refused comes free, though the agent never had it. An agent that pays
     // no attention asks again 10 seconds after the refusal, at the default timings.
-    "a path the proxy refused an agent should be served as soon as the agent holding it leaves"
+    "a path the proxy refused an agent should be served as soon as the proxy says it's free"
       .config(enabled = !leavesOutNotices) {
         conformance {
-          val proxy = proxy(configArgs = ["--config", "config/test-configs/path-retry.conf"])
+          val proxy = proxy(FREED_AT_ONCE, configArgs = ["--config", "config/test-configs/path-retry.conf"])
           val holder =
             agent(AgentSettings(PROXY, name = "holder", bodies = mapOf(SHARED to "held 1\n"), token = "team-a-token"))
           scrapeEventually(SHARED) shouldBe "held 1\n"
@@ -405,12 +405,12 @@ class AgentConformanceTest : StringSpec() {
         }
       }
 
-    // Both are told at once that it's free, and both ask for it. Without reclaim, the second to ask would take it from
+    // Both are told together that it's free, and both ask for it. Without reclaim, the second to ask would take it from
     // the first, which had just got it.
     "a path the proxy refused two agents should go to one of them once it's free, which keeps it"
       .config(enabled = !leavesOutNotices) {
         conformance {
-          val proxy = proxy()
+          val proxy = proxy(FREED_AT_ONCE)
           val holder = agent(SERVING_SMALL.copy(name = "holder", consolidated = true))
           scrapeEventually(SMALL)
           val refused = ["one", "two"]
@@ -655,6 +655,10 @@ class AgentConformanceTest : StringSpec() {
     private val STREAMS = ["readRequestsFromProxy"] + NOTICE_STREAMS + RESPONSE_STREAMS
 
     private val PROMPTLY = 5.seconds
+
+    // Has a proxy tell an agent of another identity, or of the other mode, that a path is free as soon as it is, not
+    // once the agent that left it has had time to come back, so a case sees how soon the agent acts on it
+    private const val FREED_AT_ONCE = "-Dproxy.internal.freedPathNoticeDelaySecs=0"
 
     // Long enough for an agent at its default timings to reconnect, or to retry a refused path three times
     private val UNLESS_ENDED =

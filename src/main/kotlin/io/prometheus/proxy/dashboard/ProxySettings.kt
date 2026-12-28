@@ -164,6 +164,10 @@ internal object ProxySettings {
         Setting("Paths per agent", limit(internal.maxPathsPerAgent)),
         Setting("Paths per identity", limit(internal.maxPathsPerIdentity)),
         Setting("Agents per path", limit(internal.maxAgentsPerPath)),
+        Setting(
+          "Freed path notice",
+          if (internal.freedPathNoticeDelaySecs == 0) "at once" else "after ${secs(internal.freedPathNoticeDelaySecs)}",
+        ),
         Setting("Path length", limit(internal.maxPathLength, "characters")),
         Setting("Labels size", limit(internal.maxLabelsSizeBytes, "bytes")),
         Setting("Labels per path", limit(internal.maxLabelsPerPath)),

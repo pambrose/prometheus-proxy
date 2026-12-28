@@ -276,8 +276,11 @@ without the path. The proxy tells an agent that registered with `path_notices` o
 - Otherwise, reclaim it at the pace of a refused path's retries, since the proxy tells only so many waiting agents.
 - **Do the same for a path the proxy refused the agent, though the agent never had it.** The proxy says nobody holds it
   once the agents that did have left, if it refused the path as `HELD_BY_ANOTHER_IDENTITY`, `HELD_BY_ANOTHER_AGENT`, or
-  `CONSOLIDATION_MISMATCH`. It tells all the waiting agents together, so without `reclaim` one would take the path from
+  `CONSOLIDATION_MISMATCH`. It tells several waiting agents together, so without `reclaim` one would take the path from
   another that had just got it. A consolidated agent's reclaim joins the others on the path.
+- Expect that notice at once only if the agent that left had this one's identity and its `consolidated` setting. The
+  proxy tells any other once the path has been free for `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by
+  default), and not at all if an agent has registered it by then, so that an agent that restarts gets its path back.
 - **Take a notice that comes while a registration of its path is being answered as the later word.** They come on
   different streams, so the agent can read that it lost a path again before it reads that it got it back. A reclaim of
   a path the agent already has is accepted, so when in doubt, send one.

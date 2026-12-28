@@ -134,6 +134,10 @@ object TestUtils {
   fun Proxy.ownerOf(path: String): String? =
     pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
 
+  /** The agentIds of the agents that wait on [path], which the proxy tells once it's free. */
+  fun Proxy.waitersOf(path: String): List<String> =
+    pathManager.getAgentContextInfo(path)?.waiting.orEmpty().map { it.agentId }
+
   /**
    * Runs [block] with `stopAfter`, which [block] gives each service as soon as it's built (`startAgent(...)
    * .also(stopAfter)`), and stops them all once [block] ends, however it ends, as [withTeardown] stops them. A service

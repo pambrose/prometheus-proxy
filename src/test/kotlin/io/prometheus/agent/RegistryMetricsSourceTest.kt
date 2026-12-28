@@ -15,6 +15,9 @@ import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URLClassLoader
+import java.util.function.Function
 
 // A registry served in-process, as MetricsSource.of and the builder's source(path, registry) serve it, and the agent's
 // own metrics, as agent.metrics.proxyPath (agentMetricsAt) serves them: each series served once, at one path.
@@ -105,6 +108,35 @@ class RegistryMetricsSourceTest : StringSpec() {
       MetricsSource.of(dotted).written().second.also {
         it shouldContain "my_requests_total 1.0"
         it shouldNotContain "my.requests"
+      }
+    }
+
+    "writes protobuf when the scrape prefers it" {
+      source.written(accept = PROTOBUF).first shouldStartWith "application/vnd.google.protobuf"
+    }
+
+    // The client's protobuf writer is in a module of its own, prometheus-metrics-exposition-formats, which an app may
+    // leave out. The client picks that writer by the header alone, and it then throws, so every scrape of a job with
+    // scrape_native_histograms failed with a 503.
+    "writes the text format, names as the scrape asks, when the client's protobuf writer isn't on the classpath" {
+      val classpath = System.getProperty("java.class.path").split(File.pathSeparator)
+      val without = classpath.filterNot { File(it).name.startsWith("prometheus-metrics-exposition-formats-") }
+      without.size shouldBe classpath.size - 1
+
+      // The platform's loader is the parent, so every class but the JDK's is loaded again, without the module's
+      val urls = without.map { File(it).toURI().toURL() }.toTypedArray()
+      URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use {
+        @Suppress("UNCHECKED_CAST")
+        val writtenBySources =
+          it.loadClass(WrittenBySources::class.java.name).getDeclaredConstructor().newInstance()
+            as Function<String, List<String>>
+
+        // Each source's content type, then its body
+        val written = writtenBySources.apply(PROTOBUF)
+        written[0] shouldStartWith "application/openmetrics-text"
+        written[1] shouldContain """{"my.requests_total"} 1.0"""
+        written[2] shouldStartWith "application/openmetrics-text"
+        written[3] shouldContain "app_jobs_total 1.0"
       }
     }
 
@@ -235,5 +267,25 @@ class RegistryMetricsSourceTest : StringSpec() {
     const val UTF8_OPEN_METRICS =
       "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
         "application/openmetrics-text;version=0.0.1;q=0.4,$UTF8_TEXT"
+
+    // What Prometheus 3 asks for with scrape_native_histograms on
+    const val PROTOBUF =
+      "application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited;" +
+        "escaping=allow-utf-8;q=0.6,$UTF8_OPEN_METRICS"
+  }
+}
+
+// The content type and body each of the agent's sources writes for the Accept header it's given: a registry's, then the
+// agent's own. Its types are the JDK's, so a spec can call it as another class loader loaded it.
+internal class WrittenBySources : Function<String, List<String>> {
+  override fun apply(accept: String): List<String> {
+    val registry = PrometheusRegistry()
+    Counter.builder().name("my.requests").help("Requests").register(registry).inc()
+    Counter.builder().name("app_jobs").help("Jobs run").register().inc()
+    val sources = [MetricsSource.of(registry), AgentMetricsSource(standalone = { true }, launchId = { "launch" })]
+    return sources.flatMap { source ->
+      val out = ByteArrayOutputStream()
+      [source.write(accept = accept, names = [], out = out), out.toString(Charsets.UTF_8)]
+    }
   }
 }

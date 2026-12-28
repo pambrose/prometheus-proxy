@@ -54,6 +54,9 @@ import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import io.kotest.matchers.maps.shouldHaveSize as mapShouldHaveSize
 
 @Suppress("LargeClass")
@@ -178,6 +181,24 @@ class ProxyPathManagerTest : StringSpec() {
     }
 
   private val reclaim = PathMetadata(reclaim = true)
+
+  // A manager that waits FREED_DELAY, by [clock], before it tells an agent of another identity, or of the other mode,
+  // that a path is free.
+  private fun delayingManager(
+    clock: TimeSource,
+    budgets: Budgets = Budgets(total = 1_000_000L, perIdentity = 1_000_000L),
+  ): ProxyPathManager {
+    val proxy = createMockProxy().also {
+      every { it.freedPathNoticeDelaySecs } returns FREED_DELAY.inWholeSeconds.toInt()
+    }
+    return ProxyPathManager(proxy, isTestMode = true, budgets = budgets, clock = clock)
+  }
+
+  // Takes [context] off its paths as its connection closes.
+  private fun ProxyPathManager.disconnect(context: AgentContext) {
+    context.invalidate()
+    removeFromPathManager(context.agentId, RemovalReason.TERMINATION)
+  }
 
   // A manager whose proxy records departures into a real path history, which it returns beside it, as a proxy with the
   // dashboard on does.
@@ -2733,6 +2754,172 @@ class ProxyPathManagerTest : StringSpec() {
       waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
     }
 
+    // The holder's connection closes when its agent restarts, or a gateway retires it, and the agent is back within
+    // seconds. Told at once, an agent the path had been refused registered it first, and scrapes got that agent's
+    // metrics, with a 200, for as long as it stayed (December 27 review, #1).
+    listOf(
+      "another identity" to { noticed("launch-waiting", identity = "team-b") },
+      "the other mode" to {
+        launched("remote-waiting", "launch-waiting", consolidated = true, pathNotices = true, identity = "team-a")
+      },
+    ).forEach { (kind, waitingAgent) ->
+      "an agent of $kind should be told a path is free once it has stayed free for the delay" {
+        val clock = TestTimeSource()
+        val manager = delayingManager(clock)
+        val holder = noticed("launch-holder", identity = "team-a")
+        val waiting = waitingAgent()
+        manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+        manager.addPath("metrics", "{}", waiting, asIdentity(waiting.identityName)).shouldNotBeNull()
+
+        manager.disconnect(holder)
+        clock += FREED_DELAY - 1.seconds
+        manager.tellOfFreedPaths()
+        waitingNotices(waiting).shouldBeEmpty()
+
+        clock += 1.seconds
+        manager.tellOfFreedPaths()
+        waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+        // Told once
+        clock += FREED_DELAY
+        manager.tellOfFreedPaths()
+        waitingNotices(waiting).shouldBeEmpty()
+      }
+    }
+
+    // It serves the same metrics as the agent that left, as an old version does once the new one stops, so a delay
+    // would only leave the path down.
+    "an agent of the holder's identity and mode should be told a path is free at once, others waiting or not" {
+      val manager = delayingManager(TestTimeSource())
+      val displaced = noticed("launch-displaced", identity = "team-a")
+      val holder = noticed("launch-holder", identity = "team-a")
+      val other = noticed("launch-other", identity = "team-b")
+      manager.addPath("metrics", "{}", displaced, asIdentity("team-a")).shouldBeNull()
+      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+      manager.addPath("metrics", "{}", other, asIdentity("team-b")).shouldNotBeNull()
+      waitingNotices(displaced)
+
+      manager.disconnect(holder)
+
+      waitingNotices(displaced) shouldBe [noticeOf("metrics")]
+      waitingNotices(other).shouldBeEmpty()
+    }
+
+    "a path whose agent comes back within the delay should keep its waiting agents, untold, and delay afresh" {
+      val clock = TestTimeSource()
+      val manager = delayingManager(clock)
+      val waiting = noticed("launch-waiting", identity = "team-b")
+      val holders = (1..3).map { noticed("launch-holder-$it", identity = "team-a") }
+      manager.addPath("metrics", "{}", holders[0], asIdentity("team-a")).shouldBeNull()
+      manager.addPath("metrics", "{}", waiting, asIdentity("team-b")).shouldNotBeNull()
+
+      holders.zipWithNext().forEach { (holder, restarted) ->
+        manager.disconnect(holder)
+        clock += FREED_DELAY - 1.seconds
+        manager.addPath("metrics", "{}", restarted, asIdentity("team-a")).shouldBeNull()
+        manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [waiting]
+        clock += 1.seconds
+        manager.tellOfFreedPaths()
+      }
+      waitingNotices(waiting).shouldBeEmpty()
+
+      manager.disconnect(holders.last())
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
+    }
+
+    // An older agent unregisters a consolidated path to change its labels, and registers it again a round trip later.
+    "a consolidated path its agent unregisters and registers again should not go to an agent the mode kept off" {
+      val manager = delayingManager(TestTimeSource())
+      val holder = launched("remote-holder", "launch-holder", consolidated = true, pathNotices = true)
+      val exclusive = noticed("launch-exclusive")
+      manager.addPath("metrics", "{}", holder).shouldBeNull()
+      manager.addPath("metrics", "{}", exclusive).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.CONSOLIDATION_MISMATCH
+
+      manager.removePath("metrics", holder.agentId)
+      waitingNotices(exclusive).shouldBeEmpty()
+      manager.addPath("metrics", """{"rev":"2"}""", holder, reclaim).shouldBeNull()
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [exclusive]
+    }
+
+    "an agent that takes a freed path within the delay should have the others wait on it" {
+      val clock = TestTimeSource()
+      val manager = delayingManager(clock)
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = ["team-b", "team-c"].map { noticed("launch-$it", identity = it) }
+      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+      waiting.forEach { manager.addPath("metrics", "{}", it, asIdentity(it.identityName)).shouldNotBeNull() }
+
+      manager.disconnect(holder)
+      manager.addPath("metrics", "{}", waiting[0], asIdentity("team-b")).shouldBeNull()
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [waiting[1]]
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+      waitingNotices(waiting[1]).shouldBeEmpty()
+    }
+
+    // Kept off by the mode, it may have had the path before, so its dashboard names the agent that has it, as it does
+    // when a path that others wait on is taken over.
+    "an agent still waiting on a freed path that one of its identity takes should be told who holds it" {
+      val manager = delayingManager(TestTimeSource())
+      val consolidated = launched("remote-consolidated", "launch-consolidated", consolidated = true)
+      val waiting = noticed("launch-waiting")
+      val taker = noticed("launch-taker")
+      manager.addPath("metrics", "{}", consolidated).shouldBeNull()
+      manager.addPath("metrics", "{}", waiting, reclaim).shouldNotBeNull()
+      manager.disconnect(consolidated)
+
+      manager.addPath("metrics", "{}", taker).shouldBeNull()
+
+      waitingNotices(waiting) shouldBe [noticeOf("metrics", taker)]
+    }
+
+    // It gave the path up, as one that unregisters a path others serve does.
+    "an agent that unregisters a freed path within the delay should not be told it's free" {
+      val clock = TestTimeSource()
+      val manager = delayingManager(clock)
+      val holder = noticed("launch-holder", identity = "team-a")
+      val waiting = ["team-b", "team-c"].map { noticed("launch-$it", identity = it) }
+      manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+      waiting.forEach { manager.addPath("metrics", "{}", it, asIdentity(it.identityName)).shouldNotBeNull() }
+      manager.disconnect(holder)
+
+      manager.removePath("metrics", waiting[0].agentId).valid.shouldBeFalse()
+
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+      waitingNotices(waiting[0]).shouldBeEmpty()
+      waitingNotices(waiting[1]) shouldBe [noticeOf("metrics")]
+    }
+
+    // Two agents of one launch, or of two identities, could otherwise free paths without end, each keeping its list.
+    "the agents a freed path keeps waiting should count against its identity's budget until they're told" {
+      val clock = TestTimeSource()
+      val kept = PathFootprint.freed("metrics", 1)
+      // Room beside the holder's registration for the freed path, and then only for the waiting list it had
+      listOf(kept to 1, PathFootprint.waiting("metrics", 1) to 0).forEach { (room, told) ->
+        val budget = chargeOf("metrics") + room
+        val manager = delayingManager(clock, Budgets(total = 1_000_000L, perIdentity = budget))
+        val holder = noticed("launch-holder", identity = "team-a")
+        val waiting = noticed("launch-waiting", identity = "team-b")
+        manager.addPath("other", "{}", noticed("launch-third", identity = "team-c"), asIdentity("team-c"))
+        val others = manager.pathBytes.held
+        manager.addPath("metrics", "{}", holder, asIdentity("team-a")).shouldBeNull()
+        manager.addPath("metrics", "{}", waiting, asIdentity("team-b")).shouldNotBeNull()
+
+        manager.disconnect(holder)
+        manager.pathBytes.held shouldBe others + told * kept
+
+        clock += FREED_DELAY
+        manager.tellOfFreedPaths()
+        waitingNotices(waiting).size shouldBe told
+        manager.pathBytes.held shouldBe others
+      }
+    }
+
     // It has no other agent to wait out: its next try goes by the limit.
     "an agent refused a path for a limit should not wait on the path" {
       val manager = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 1), isTestMode = true)
@@ -3720,5 +3907,8 @@ class ProxyPathManagerTest : StringSpec() {
   private companion object {
     // How many paths each agent registers in the concurrent snapshot test.
     const val PATHS_EACH = 40
+
+    // How long a delayingManager waits before it says a freed path is free.
+    val FREED_DELAY = 30.seconds
   }
 }

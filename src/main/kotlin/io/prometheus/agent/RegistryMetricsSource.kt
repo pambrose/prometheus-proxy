@@ -90,12 +90,18 @@ internal class AgentMetricsSource(
 // underscore escaping, the name came out http_server_duration, so moving an app's registry from a URL target to
 // source() renamed its series (December 16 review, #39). EscapingScheme.fromAcceptHeader and the three-argument write
 // are in the oldest client the agent runs on, 1.7.0 (RuntimeLibraries.MIN_PROMETHEUS_CLIENT).
+//
+// An app may leave out prometheus-metrics-exposition-formats, the client's module that writes protobuf. findWriter
+// picks protobuf's writer by the header alone, and it then throws, so [accept] is read again without protobuf, for the
+// text format it takes next.
 private fun ExpositionFormats.write(
   accept: String,
   out: OutputStream,
   snapshots: MetricSnapshots,
 ): String {
   val writer = findWriter(accept)
+  if (!writer.isAvailable)
+    return write(AgentHttpService.textOnlyAccept(accept), out, snapshots)
   writer.write(out, snapshots, EscapingScheme.fromAcceptHeader(accept))
   return writer.contentType
 }

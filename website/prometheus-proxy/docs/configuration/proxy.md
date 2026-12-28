@@ -307,6 +307,7 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 | `proxy.internal.maxPathsPerAgent`                     | 20000   | Max paths one agent connection may register; more are refused (0 = unlimited)                                          |
 | `proxy.internal.maxPathsPerIdentity`                  | 100000  | Max paths the agents of one auth identity may register together; more are refused (0 = unlimited)                      |
 | `proxy.internal.maxAgentsPerPath`                     | 100     | Max agents on one consolidated path; more are refused until one leaves (0 = unlimited)                                 |
+| `proxy.internal.freedPathNoticeDelaySecs`             | 30      | Seconds a path is free before agents waiting on it, of another identity or mode, are told so (0 = at once)             |
 | `proxy.internal.maxPathMBytes`                        | 0       | Max estimated memory, in MiB, every path may hold together (0 = half the JVM's max heap)                               |
 | `proxy.internal.maxPathMBytesPerIdentity`             | 0       | Max estimated memory, in MiB, one identity's paths may hold (0 = half the total with 2+ identities)                    |
 | `proxy.internal.maxPathLength`                        | 512     | Max characters in a registered path (0 = unlimited)                                                                    |
@@ -375,6 +376,15 @@ A scrape of a [consolidated](../advanced.md#consolidated-mode) path goes to each
 each, so `maxAgentsPerPath` bounds how many may serve one: an agent that would join a path that many live agents serve
 is refused as `PATH_FULL`, and the agent retries, as it does a path another identity holds, registering it once one of
 them leaves.
+
+When the last agent serving a path leaves, the proxy tells the agents waiting for that path, and each asks for it at
+once. Agents with the [identity](#per-agent-identities) and mode, consolidated or not, of the one that left are told
+right away. The others would put other metrics at the path, so they're told only once it has been free for
+`freedPathNoticeDelaySecs`, 30 seconds by default. An agent that restarts, or loses its connection, then finds its path
+still free. If your agents take longer than that to restart, raise it. To pass paths to another identity's agents
+sooner, as when you move agents to a new identity, lower it. The setting holds back only the notice: a waiting agent
+also asks by itself, every `agent.internal.rejectedPathRetrySecs` at first and then less often, and gets a path that's
+free then.
 
 The agent limits bound what an agent reports about itself and its targets. The proxy only displays these values, in
 its logs, service discovery labels, dashboard, and `/debug` page, but it keeps them, and repeats some of them for

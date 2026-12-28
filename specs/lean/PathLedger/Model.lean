@@ -501,6 +501,7 @@ fun removePath(
       val agentContext = agentInfo?.agentContexts?.firstOrNull { it.agentId == agentId }
       when {
         agentInfo == null -> {
+          freedPaths.forgetWaiter(key, agentId)
           "Unable to remove path /$shown - path not found"
         }
 
@@ -585,9 +586,9 @@ private fun dropAgentFromPath(
   val remaining = agentInfo.agentContexts.filterNot { it.agentId == agentId }
   if (remaining.isEmpty()) {
     pathMap.store(path, null)
-    // No agent serves the path now, so the agents waiting on it are told, and each tries to register it. A waiter
-    // that has since disconnected refuses the notice.
-    PathWaiters.tellFree(path, agentInfo.waiting)
+    // No agent serves the path now, so the agents waiting on it are told, some only once this one has had time to
+    // come back, and each tries to register it. A waiter that has since disconnected refuses the notice.
+    freedPaths.add(path, agentInfo)
     // The dashboard keeps showing the path, marked gone, with what this entry showed: from its scrapes alone, a path
     // never scraped had no row, and none had a target. Recorded under the lock, as the activity feed is, since the
     // history's monitor is a leaf, so the departure is ordered with the path's next registration, which forgets it.

@@ -6,6 +6,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.prometheus.proxy.PathFootprint.ENTRY
+import io.prometheus.proxy.PathFootprint.FREED
 import io.prometheus.proxy.PathFootprint.LABEL
 import io.prometheus.proxy.PathFootprint.LABELS
 import io.prometheus.proxy.PathFootprint.RECORD
@@ -134,6 +135,11 @@ class PathFootprintTest : StringSpec() {
       PathFootprint.waiting("metrics", PathWaiters.MAX_PER_PATH) shouldBe
         WAITING + text("metrics") + PathWaiters.MAX_PER_PATH * WAITER
       PathFootprint.waiting("a\u8def", 1) - PathFootprint.waiting("ab", 1) shouldBe 2L
+    }
+
+    "a freed path should count its waiting list and what keeps it, and one nobody waits on nothing" {
+      PathFootprint.freed("metrics", 0) shouldBe 0L
+      PathFootprint.freed("metrics", 2) shouldBe FREED + PathFootprint.waiting("metrics", 2)
     }
   }
 }

@@ -5,7 +5,7 @@
 named for, or behavior no test asserts.
 
 **Progress:** fixed #59 and #61 in #765, step 1 of the plan; #2, #21, #60, and #62, and part of #70, in #789, step 2;
-#11 in #774, step 8 of the December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same
+#11 in #774, step 8 of the December 16 code review (`docs/archive/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same
 defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #26, #27, and #64 in #790, step 4; #1,
 #12, #20, #23, #24, #30, and #63 in #791, step 3; #4, #7, #28, #34, #35, #36, #58, and #67 in #792, step 6, #58 and #67
 with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
@@ -230,7 +230,7 @@ first: jsdom through Node, which CI's `build` job already has for `make js-check
 
 ### Revised December 16: The Code Review's Fixes
 
-The December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`) started its own fixes as this plan's wave 2 did,
+The December 16 code review (`docs/archive/CODE_REVIEW_DECEMBER_16_2026.md`) started its own fixes as this plan's wave 2 did,
 and its Wave A rewrites some of the code these tests cover. A test that only shares a file with its fixes goes ahead.
 A test of code it's rewriting waits for that step to merge, so the test is written against the fixed code:
 

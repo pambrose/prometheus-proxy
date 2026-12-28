@@ -344,6 +344,10 @@ class Proxy(
   // ProxyPathManager.addPath.
   internal val maxAgentsPerPath: Int get() = proxyConfigVals.internal.maxAgentsPerPath
 
+  // How many seconds a path stays free before an agent waiting on it, of another identity or mode than the one that
+  // left it, is told so; 0 for at once. See FreedPaths.
+  internal val freedPathNoticeDelaySecs: Int get() = proxyConfigVals.internal.freedPathNoticeDelaySecs
+
   // The path budgets, in MiB of estimated memory, 0 to derive each from the heap. See PathBytes.budgets.
   internal val maxPathMBytes: Int get() = proxyConfigVals.internal.maxPathMBytes
   internal val maxPathMBytesPerIdentity: Int get() = proxyConfigVals.internal.maxPathMBytesPerIdentity
@@ -506,6 +510,7 @@ class Proxy(
     runBlocking {
       while (isRunning) {
         delay(RUN_LOOP_PAUSE)
+        pathManager.tellOfFreedPaths()
       }
     }
   }

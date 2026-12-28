@@ -92,6 +92,19 @@ class NoProxyTest : StringSpec() {
         covers("example.com:port,b.net", "b.net") shouldBe true
       }
     }
+
+    // A value from a file or a YAML block ends in a line break, or has one between its entries
+    "a line break should separate entries as a space does" {
+      assertSoftly {
+        val lists = ["example.com\n", "example.com\r\n", "*\n", "a.net,\nexample.com", "a.net\nexample.com\nb.net"]
+        lists.forEach { list ->
+          withClue(list) { covers(list, "proxy.example.com") shouldBe true }
+        }
+        covers("10.0.0.0/8\n", "10.200.3.4") shouldBe true
+        covers("example.com:50051\n", "example.com") shouldBe true
+        covers("\n", "example.com") shouldBe false
+      }
+    }
   }
 
   companion object {

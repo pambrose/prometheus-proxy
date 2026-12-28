@@ -101,12 +101,14 @@ All notable changes to this project are documented in this file.
   agent held the path, up to `rejectedPathRetryMaxSecs` (5 minutes)
 - The proxy also tells an agent that a path it's waiting for is free when an agent of another identity, or consolidated
   agents, held it. It told only agents waiting on one of their identity, so the path came back at the agent's next try,
-  up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. One agent of each other identity waits at a time,
-  and it isn't told which agent holds the path
-- The proxy tells an agent it refused a path it never had once the path is free, as it does one taking a path back, and
-  the agent asks for it at once, static or discovered, as a reclaim, which the proxy refuses if another agent got it
-  first. An agent moved to another identity, its old one still running, is refused so, and registered its paths only at
-  its next try, up to 5 minutes after the old one left. An agent from before this release still does
+  up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. It tells them once the path has been free for the
+  new `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by default, 0 for at once), so an agent that restarts, or
+  loses its connection, still gets its path back; one of the identity and mode of the agent that left is told at once.
+  One agent of each other identity waits at a time, and it isn't told which agent holds the path
+- The proxy tells an agent it refused a path it never had once the path is free, after the same delay, and the agent
+  asks for it at once, static or discovered, as a reclaim, which the proxy refuses if another agent got it first. An
+  agent moved to another identity, its old one still running, is refused so, and registered its paths only at its next
+  try, up to 5 minutes after the old one left. An agent from before this release still does
 - The proxy lets go of an unfinished chunked result as its scrape ends. An agent that stopped sending partway through
   its results, and kept its stream open, left up to 50 of them a stream in the proxy's memory, outside the in-flight
   result budgets
@@ -132,6 +134,12 @@ All notable changes to this project are documented in this file.
   change from one connect to the next. **Behind an nginx whose `keepalive_requests` is below 16**, not the default
   1,000, an agent with many paths can no longer connect: raise it. The JVM agent also takes paths back from an agent
   that left, and unregisters those gone from its discovery file, 16 at a time. Only the agent needs the upgrade
+
+### Documentation
+
+- Add the December 27, 2026 code review of the changes since 4.11.0 (`docs/CODE_REVIEW_DECEMBER_27_2026.md`): 33
+  findings (1 high, 12 medium, 20 low), each with a status, and an 11-step fix plan in waves. The December 16 code
+  review moves to `docs/archive/`, since each of its findings is resolved
 
 ### Build & Tooling
 
@@ -501,9 +509,9 @@ All notable changes to this project are documented in this file.
   fails startup beside a configured proxy, the starter refusing a blank dashboard username, and a login's `next` with
   `%2e%2e` segments
 - Add the December 16, 2026 code review, for correctness and idiomatic Kotlin
-  (`docs/CODE_REVIEW_DECEMBER_16_2026.md`): 78 findings (13 medium, 65 low, none high), each with a status, and an
-  18-step fix plan in waves. The December 4 security audit moves to `docs/archive/`, since each of its findings is
-  resolved, won't be fixed, or waits on the agent's HTTP client
+  (`docs/archive/CODE_REVIEW_DECEMBER_16_2026.md`, archived once each of its findings was resolved): 78 findings (13
+  medium, 65 low, none high), each with a status, and an 18-step fix plan in waves. The December 4 security audit moves
+  to `docs/archive/`, since each of its findings is resolved, won't be fixed, or waits on the agent's HTTP client
 - The network demo's `filter` step says the old connection's row stays for about 10 seconds, as it does, not 20, and
   no longer says Recent scrapes shows the inventory's gzipped size
 

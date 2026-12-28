@@ -10,18 +10,18 @@ import java.net.InetAddress
  * The hosts `NO_PROXY` lists, which the agent dials directly rather than through `HTTPS_PROXY`'s proxy, read as Go's
  * programs read it, so one value means the same to the agent and to the tools beside it.
  *
- * Its entries are separated by commas or spaces: `example.com` covers that host and its subdomains, `.example.com` and
- * `*.example.com` its subdomains alone, an IP address or a CIDR range the addresses it holds, and `*` everything. One
- * that ends in a port covers that port alone, and one that can't be read covers nothing. No name is looked up, so a
- * range covers only a host given as an address. This machine, `localhost` and the loopback addresses, is always
- * covered.
+ * Its entries are separated by commas, spaces, or line breaks, since a value from a file or a YAML block ends in one:
+ * `example.com` covers that host and its subdomains, `.example.com` and `*.example.com` its subdomains alone, an IP
+ * address or a CIDR range the addresses it holds, and `*` everything. One that ends in a port covers that port alone,
+ * and one that can't be read covers nothing. No name is looked up, so a range covers only a host given as an address.
+ * This machine, `localhost` and the loopback addresses, is always covered.
  */
 internal class NoProxy(
   list: String,
 ) {
   private val entries =
     list
-      .split(',', ' ', '\t')
+      .split(SEPARATOR)
       .mapNotNull { runCatching { parseHostPort(it.lowercase(), ANY_PORT) }.getOrNull() }
 
   /** Whether [endpoint] is dialed directly. */
@@ -67,6 +67,8 @@ internal class NoProxy(
 
   private companion object {
     private const val LOCALHOST = "localhost"
+
+    private val SEPARATOR = Regex("""[,\s]""")
 
     // What parseHostPort gives an entry with no port; no endpoint is dialed on it.
     private const val ANY_PORT = 0

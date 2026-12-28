@@ -124,7 +124,7 @@ prometheus_resolved="$(resolved '^io[.]prometheus$')"
 indented <<< "$prometheus_resolved"
 [ -n "$prometheus_resolved" ] || fail "Prometheus Java client: no module is resolved"
 # The registry the agent's API takes, and the formats it writes one served in-process in: text, and the protobuf that
-# carries native histograms, whose module common-utils brings, and without which the client's writer falls back to text
+# carries native histograms, whose module common-utils brings, and without which the agent writes text instead
 for module in prometheus-metrics-model prometheus-metrics-exposition-textformats prometheus-metrics-exposition-formats; do
   echo "$prometheus_resolved" | awk -F: -v m="$module" '$2 == m { found = 1 } END { exit !found }' \
     || fail "Prometheus Java client: $module isn't resolved"

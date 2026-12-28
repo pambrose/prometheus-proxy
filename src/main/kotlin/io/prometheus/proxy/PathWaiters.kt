@@ -8,8 +8,8 @@ import io.prometheus.grpc.pathNotice
 
 /**
  * The agents that wait on a path another agent holds, and what they're told of it: those the path was taken from, and
- * those refused it. Each is told once no agent serves the path, so it can register it at once, whatever kept it from
- * the path meanwhile: another agent of its identity, one of another identity, or consolidated agents.
+ * those refused it. Each is told once no agent serves the path, so it can register it, whatever kept it from the path
+ * meanwhile: another agent of its identity, one of another identity, or consolidated agents. [FreedPaths] says when.
  *
  * [ProxyPathManager] calls these under its path map's lock.
  */

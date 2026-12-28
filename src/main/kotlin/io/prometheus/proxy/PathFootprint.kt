@@ -69,6 +69,9 @@ internal object PathFootprint {
   /** An agent on a path's waiting list: its slot in the list, and its node and slot in the index, 49 bytes measured. */
   const val WAITER = 52L
 
+  /** A path no agent serves, kept in `FreedPaths`, but for its waiting list: its map node, its entry, and its time. */
+  const val FREED = 128L
+
   /**
    * A registration of the path [key], whose entry keeps [labels], of which service discovery serves [served], and
    * [targetUrl] and [pathSource] as they were bounded; with the dashboard on, [historySize] is the scrapes each path's
@@ -94,6 +97,12 @@ internal object PathFootprint {
     key: String,
     count: Int,
   ): Long = if (count == 0) 0L else WAITING + text(key) + count * WAITER
+
+  /** The path [key], which no agent serves, kept with the [count] agents still waiting on it; nothing for none. */
+  fun freed(
+    key: String,
+    count: Int,
+  ): Long = if (count == 0) 0L else FREED + waiting(key, count)
 
   /** A metric series of a histogram with [buckets] buckets, its `+Inf` one included. */
   fun series(buckets: Int): Long = SERIES + buckets * SERIES_BUCKET

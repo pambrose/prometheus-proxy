@@ -251,9 +251,9 @@ agent {
   403. Serve the agent port on 443 (`--agent_port 443` on the proxy), or have the HTTP proxy allow 50051.
 - **`HTTPS_PROXY`** is read in capitals or lower case, for plaintext and TLS connections alike. `HTTP_PROXY` and
   `ALL_PROXY` aren't read.
-- **`NO_PROXY`** lists what to reach directly, separated by commas: `example.com` with its subdomains, `.example.com`
-  for the subdomains alone, an IP address, a CIDR range, or `*`, each with a `:port` or without. `localhost` and the
-  loopback addresses are always reached directly.
+- **`NO_PROXY`** lists what to reach directly, separated by commas, spaces, or line breaks: `example.com` with its
+  subdomains, `.example.com` for the subdomains alone, an IP address, a CIDR range, or `*`, each with a `:port` or
+  without. `localhost` and the loopback addresses are always reached directly.
 - **Only the agent's connection to the proxy** goes through it. The agent scrapes its targets directly.
 - **It must be an `http://` URL.** The agent can't reach an HTTP proxy over TLS, or use a SOCKS one: it refuses to start
   with one in `httpProxy`, and ignores one in `HTTPS_PROXY`, with a warning.

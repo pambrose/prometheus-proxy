@@ -822,6 +822,16 @@ class ProxyOptionsTest : StringSpec() {
       exception.message shouldContain "maxAgentsPerPath"
     }
 
+    // 0 tells the agents waiting on a path the moment it's free.
+    "the freed path notice delay should default to 30 seconds, accept 0 for none, and reject a negative value" {
+      proxyOptions([]).configVals.proxy.internal.freedPathNoticeDelaySecs shouldBe 30
+      proxyOptions(["-Dproxy.internal.freedPathNoticeDelaySecs=0"])
+        .configVals.proxy.internal.freedPathNoticeDelaySecs shouldBe 0
+      val exception =
+        shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.internal.freedPathNoticeDelaySecs=-1"]) }
+      exception.message shouldContain "internal.freedPathNoticeDelaySecs must be >= 0"
+    }
+
     // A blank bind address would fail only when the scrape server starts, with an opaque Ktor error.
     "a blank proxy.http.host should be rejected" {
       val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.http.host="]) }

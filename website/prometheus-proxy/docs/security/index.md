@@ -161,6 +161,12 @@ with a reason, logged at WARN, until the serving agent is gone. With no agent au
 the legacy shared token, every agent has the same identity, so takeovers behave as they always have. The
 legacy token and a `proxy.auth` identity cannot take over each other's live paths.
 
+Both protect a path only while its agent is connected. When that agent restarts, the path is free until it's back, and
+any identity whose patterns match may register it. The proxy waits 30 seconds before it tells another identity's
+waiting agents that the path is free
+([`proxy.internal.freedPathNoticeDelaySecs`](../configuration/proxy.md#internal-settings)), but one that asks by itself
+in that time gets it. To keep a path for one identity, let only that identity's patterns match it.
+
 !!! note "Config-file only"
 
     `proxy.auth` is a list of objects, so it can only be set in a config file: it has no CLI flag or
