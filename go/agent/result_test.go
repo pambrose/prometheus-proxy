@@ -128,17 +128,10 @@ func TestChunks(t *testing.T) {
 }
 
 func TestAFailureHasNoBody(t *testing.T) {
-	for name, r := range map[string]*result{
-		"the handler's error": newResult(500, textFormat, []byte("stack trace")),
-		"the agent's":         failure(408, "too slow"),
-	} {
-		response := r.response("7", 42)
-		if response.GetValidResponse() || response.GetZipped() || response.GetContentAsText() != "" {
-			t.Errorf("%s: got %v", name, response)
-		}
-		if response.GetFailureReason() == "" {
-			t.Errorf("%s: got no reason", name)
-		}
+	response := failure(408, "too slow").response("7", 42)
+	if response.GetValidResponse() || response.GetZipped() || response.GetContentAsText() != "" ||
+		response.GetFailureReason() != "too slow" {
+		t.Errorf("got %v", response)
 	}
 }
 

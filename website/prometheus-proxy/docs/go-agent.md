@@ -165,14 +165,15 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
 
 - **A handler that panics fails only its scrape.** The agent recovers the panic, logs it with its stack, and answers
   with a 503.
+- **An answer cut short fails its scrape** with a 503 too, so Prometheus never takes part of the metrics for all of them.
+  That's one whose body isn't as long as its `Content-Length`, or whose handler panics with `http.ErrAbortHandler`, as
+  an `httputil.ReverseProxy` does when its target goes away partway through. That panic is logged only as a failed
+  scrape.
 - **A handler that hangs holds up only its scrape.** At the timeout, the agent answers with a 408 and leaves the handler
   behind, its request's context done. Until that call returns, the path's scrapes get a 503, so calls don't pile up.
 - **A handler sees the scrape's request.** It has Prometheus's query string, such as its `name[]` parameters, and its
   `Accept` and `Authorization` headers, so a handler that checks a login goes on working. Its
   `X-Prometheus-Scrape-Timeout-Seconds` header gives the time it has, less any wait for its turn.
-- **An answer cut short fails its scrape,** with a 503, so Prometheus never takes part of the metrics for all of them.
-  That's one whose body isn't as long as its `Content-Length`, or whose handler panics with `http.ErrAbortHandler`, as
-  an `httputil.ReverseProxy` does when its target goes away partway through.
 - **A body can be up to 10 MiB,** past which the scrape fails with a 413.
 - **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
   `scrape_native_histograms`, for a path that isn't consolidated.

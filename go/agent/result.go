@@ -3,9 +3,7 @@ package agent
 import (
 	"bytes"
 	"compress/gzip"
-	"fmt"
 	"hash/crc32"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -31,20 +29,15 @@ type result struct {
 	status      int
 	contentType string
 	reason      string
-	// What the handler wrote with an error, for the agent's log alone: its words may not be the proxy's to know
+	// What the handler wrote with an error, or "", for the agent's log alone: its words may not be the proxy's to know
 	cause  string
 	url    string
 	text   string
 	zipped []byte
 }
 
-// newResult returns the result of a scrape whose handler answered. The proxy takes no body with an error.
+// newResult returns the result of a scrape that got its path's metrics, body.
 func newResult(status int, contentType string, body []byte) *result {
-	if status < 200 || status > 299 {
-		r := failure(status, fmt.Sprintf("the path's handler answered %d %s", status, http.StatusText(status)))
-		r.cause = cut(string(bytes.TrimSpace(body)), maxCause)
-		return r
-	}
 	if strings.TrimSpace(contentType) == "" {
 		contentType = defaultContentType
 	}
@@ -64,7 +57,8 @@ func fitsString(contentType string, body []byte) bool {
 	return mediaType(contentType) != protobufMediaType && utf8.Valid(body)
 }
 
-// failure returns the result of a scrape that got no body. The proxy logs reason, and shows it on its dashboard.
+// failure returns the result of a scrape that got no metrics, which goes with no body. The proxy logs reason, and shows
+// it on its dashboard.
 func failure(status int, reason string) *result {
 	return &result{status: status, reason: reason}
 }

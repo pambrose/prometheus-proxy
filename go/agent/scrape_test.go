@@ -74,35 +74,30 @@ func TestAHandlerSeesTheScrape(t *testing.T) {
 		"for one that can't":                  {false, text},
 	} {
 		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				var seen *http.Request
-				a, _ := serving(t, func(_ http.ResponseWriter, r *http.Request) { seen = r })
-				request := scrapeOf("metrics")
-				request.EncodedQueryParams = "name%5B%5D=up&name%5B%5D=a%26b"
-				request.Accept = protobuf + "," + text
-				request.AuthHeader = "Basic secret"
-				request.ScrapeTimeoutMillis = 2500
-				request.Protobuf = c.protobuf
-				a.scrape(t.Context(), request, time.Now())
+			var seen *http.Request
+			a, _ := serving(t, func(_ http.ResponseWriter, r *http.Request) { seen = r })
+			request := scrapeOf("metrics")
+			request.EncodedQueryParams = "name%5B%5D=up&name%5B%5D=a%26b"
+			request.Accept = protobuf + "," + text
+			request.AuthHeader = "Basic secret"
+			request.Protobuf = c.protobuf
+			a.scrape(t.Context(), request, time.Now())
 
-				if seen == nil {
-					t.Fatal("the handler wasn't called")
+			if seen == nil {
+				t.Fatal("the handler wasn't called")
+			}
+			if got := seen.URL.Query()["name[]"]; !slices.Equal(got, []string{"up", "a&b"}) {
+				t.Errorf("got the names %q", got)
+			}
+			if seen.Method != http.MethodGet || seen.URL.Path != "/metrics" || seen.Host == "" || seen.Body == nil ||
+				seen.RequestURI != "/metrics?name%5B%5D=up&name%5B%5D=a%26b" {
+				t.Errorf("got %s %s for %q, as %s", seen.Method, seen.URL, seen.Host, seen.RequestURI)
+			}
+			for header, want := range map[string]string{"Accept": c.wantAccept, "Authorization": "Basic secret"} {
+				if got := seen.Header.Get(header); got != want {
+					t.Errorf("got %s %q, want %q", header, got, want)
 				}
-				if got := seen.URL.Query()["name[]"]; !slices.Equal(got, []string{"up", "a&b"}) {
-					t.Errorf("got the names %q", got)
-				}
-				if seen.Method != http.MethodGet || seen.URL.Path != "/metrics" || seen.Host == "" || seen.Body == nil ||
-					seen.RequestURI != "/metrics?name%5B%5D=up&name%5B%5D=a%26b" {
-					t.Errorf("got %s %s for %q, as %s", seen.Method, seen.URL, seen.Host, seen.RequestURI)
-				}
-				for header, want := range map[string]string{
-					"Accept": c.wantAccept, "Authorization": "Basic secret", timeoutHeader: "2.5",
-				} {
-					if got := seen.Header.Get(header); got != want {
-						t.Errorf("got %s %q, want %q", header, got, want)
-					}
-				}
-			})
+			}
 		})
 	}
 }
@@ -113,12 +108,12 @@ func TestAHandlerIsToldTheTimeItHasLeft(t *testing.T) {
 		var told string
 		a, _ := serving(t, func(_ http.ResponseWriter, r *http.Request) { told = r.Header.Get(timeoutHeader) })
 		request := scrapeOf("metrics")
-		request.ScrapeTimeoutMillis = 10_000
+		request.ScrapeTimeoutMillis = 10_500
 		arrived := time.Now()
 		time.Sleep(4 * time.Second) // Waiting for its turn
 		a.scrape(t.Context(), request, arrived)
-		if told != "6" {
-			t.Errorf("told %q seconds, want 6", told)
+		if told != "6.5" {
+			t.Errorf("told %q seconds, want 6.5", told)
 		}
 	})
 }
@@ -196,28 +191,26 @@ func TestTheLogHasWhatAHandlerWroteWithAnError(t *testing.T) {
 		wrote string
 		want  string
 	}{
-		"nothing": {"", ""},
+		"nothing": {"", `cause=""`},
 		"a few lines": {
 			"An error has occurred while serving metrics:\n\ncollected before\n",
 			`cause="An error has occurred while serving metrics:\n\ncollected before"`,
 		},
-		"a page": {strings.Repeat("x", 5000), "cause=" + strings.Repeat("x", maxCause) + "...\n"},
+		"a page": {strings.Repeat("x", 5000), "cause=" + strings.Repeat("x", maxCause) + "..."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, logged := serving(t, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = io.WriteString(w, c.wrote)
+				http.Error(w, c.wrote, http.StatusInternalServerError)
 			})
 			a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
-			if got := logged.String(); !strings.Contains(got, c.want) || strings.Count(got, "\n") != 1 ||
-				strings.Contains(got, "cause=") != (c.want != "") {
+			if got := logged.String(); !strings.HasSuffix(got, " "+c.want+"\n") || strings.Count(got, "\n") != 1 {
 				t.Errorf("got %s", got)
 			}
 		})
 	}
 }
 
-// As a client of net/http's server would see one, rather than take part of the metrics for all of them.
+// Or Prometheus could take part of the metrics for all of them.
 func TestAnAnswerCutShortFailsItsScrape(t *testing.T) {
 	relay := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Host = "sidecar" },
@@ -241,7 +234,7 @@ func TestAnAnswerCutShortFailsItsScrape(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, logged := serving(t, handler)
 			r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
-			if r.status != http.StatusServiceUnavailable || r.succeeded() || r.text != "" || r.zipped != nil {
+			if r.status != http.StatusServiceUnavailable || r.text != "" {
 				t.Errorf("got %d %q %q", r.status, r.reason, r.text)
 			}
 			// It's no fault of the handler's, and the failed scrape is logged

@@ -71,11 +71,8 @@ func (a *Agent) scrape(ctx context.Context, request *pb.ScrapeRequest, arrived t
 	}
 	// One the connection's end stopped is answered to nobody
 	if !r.succeeded() && ctx.Err() == nil {
-		said := []any{"path", shown(request.GetPath()), "status", r.status, "reason", r.reason}
-		if r.cause != "" {
-			said = append(said, "cause", r.cause)
-		}
-		a.config.Logger.Warn("A scrape failed", said...)
+		a.config.Logger.Warn("A scrape failed",
+			"path", shown(request.GetPath()), "status", r.status, "reason", r.reason, "cause", r.cause)
 	}
 	return r
 }
@@ -100,7 +97,7 @@ func (a *Agent) runScrape(
 	ctx, cancel := context.WithDeadline(ctx, arrived.Add(timeout))
 	defer cancel()
 
-	answer := &answerWriter{ctx: ctx, header: http.Header{}, length: -1}
+	answer := &answerWriter{ctx: ctx, header: http.Header{}}
 	lastSize := int(path.lastSize.Load())
 	answer.body.Grow(lastSize + lastSize/8)
 	err := path.call(answer, handlerRequest(ctx, path, request), a.config.Logger)
@@ -206,7 +203,7 @@ type answerWriter struct {
 	header      http.Header
 	status      int
 	contentType string
-	length      int64 // Its Content-Length, or -1 for none
+	length      string // Its Content-Length, as the handler set it
 	body        bytes.Buffer
 	tooLarge    bool
 }
@@ -220,9 +217,7 @@ func (w *answerWriter) WriteHeader(status int) {
 	if w.status == 0 && !informational {
 		w.status = status
 		w.contentType = w.header.Get("Content-Type")
-		if length, err := strconv.ParseInt(w.header.Get("Content-Length"), 10, 64); err == nil && length >= 0 {
-			w.length = length
-		}
+		w.length = w.header.Get("Content-Length")
 	}
 }
 
@@ -241,21 +236,27 @@ func (w *answerWriter) Write(data []byte) (int, error) {
 // Flush does nothing, since the answer goes whole: a handler may expect any http.ResponseWriter to have it.
 func (w *answerWriter) Flush() {}
 
-// result returns the result of a scrape whose handler has returned. A body that isn't as long as its Content-Length
-// fails it, as it does for a client of net/http's server: a handler that relays an answer may have got only part of it,
-// which Prometheus could read as the whole.
+// result returns the result of a scrape whose handler has returned.
 func (w *answerWriter) result() *result {
 	w.WriteHeader(http.StatusOK)
-	r := newResult(w.status, w.contentType, w.body.Bytes())
-	if r.succeeded() && !w.isWhole() {
-		return failure(http.StatusServiceUnavailable, fmt.Sprintf(
-			"the path's handler wrote %d bytes, where its Content-Length is %d", w.body.Len(), w.length))
+	if w.status < 200 || w.status > 299 {
+		r := failure(w.status, fmt.Sprintf("the path's handler answered %d %s", w.status, http.StatusText(w.status)))
+		r.cause = cut(string(bytes.TrimSpace(w.body.Bytes())), maxCause)
+		return r
 	}
-	return r
+	if !w.isWhole() {
+		return failure(http.StatusServiceUnavailable, fmt.Sprintf(
+			"the path's handler wrote %d bytes, where its Content-Length is %s", w.body.Len(), w.length))
+	}
+	return newResult(w.status, w.contentType, w.body.Bytes())
 }
 
-// isWhole says whether the body is as long as its Content-Length, if it has one.
-func (w *answerWriter) isWhole() bool { return w.length < 0 || w.length == int64(w.body.Len()) }
+// isWhole says whether the body is as long as its Content-Length, if it has one that's a length. A handler that relays
+// an answer may have got only the start of it, which Prometheus could read as the whole.
+func (w *answerWriter) isWhole() bool {
+	length, err := strconv.ParseUint(w.length, 10, 64)
+	return err != nil || length == uint64(w.body.Len())
+}
 
 // textOnlyAccept returns the entries of accept, a scrape's Accept header, that a handler answers in text, for a scrape
 // whose body has to be: those for the text formats, and for any type. Any client writes the header, so the ones to keep
