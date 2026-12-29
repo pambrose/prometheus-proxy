@@ -1,11 +1,12 @@
 //! How the agent reaches a proxy: at its address, or through the network's HTTP proxy.
 
 use std::{
+    collections::{HashMap, HashSet},
     fmt, io,
     net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs},
     str::FromStr,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering::SeqCst},
     },
     thread,
@@ -42,7 +43,7 @@ impl fmt::Display for TakesNoCalls {
 impl std::error::Error for TakesNoCalls {}
 
 /// Where something listens: a proxy, or the network's HTTP proxy.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Address {
     /// A name or an IP address, an IPv6 one without its brackets.
     pub(crate) host: String,
@@ -113,6 +114,10 @@ pub(crate) type Dialing = BoxFuture<'static, Result<Box<dyn Io>, BoxError>>;
 /// What the agent connects with.
 pub(crate) trait Dial: Send + Sync {
     fn dial(&self, to: &Address) -> Dialing;
+
+    /// Notes whether the agent registered over its last connection to `to`, or attempt at one, so that after one that
+    /// failed the next can be to another of the name's addresses.
+    fn note(&self, _to: &Address, _has_registered: bool) {}
 }
 
 /// Whether a channel may dial again, which it may not until it's told to.
@@ -161,6 +166,17 @@ pub(crate) struct Tcp {
     /// The most a connection may take, which a name's addresses share, so that one that doesn't answer leaves time for the
     /// next. Less than the agent gives an attempt.
     pub(crate) limit: Duration,
+    pub(crate) tried: Arc<Mutex<HashMap<Address, Tried>>>,
+}
+
+/// What came of connecting to a name's addresses. TCP goes on to the next only from one it can't connect to, but one may
+/// take the connection and then be no proxy, as a load balancer with nothing behind it does, or have the wrong certificate.
+#[derive(Default)]
+pub(crate) struct Tried {
+    /// The one connected to last.
+    last: Option<IpAddr>,
+    /// Those connected to since the agent last registered, to no end.
+    failed: HashSet<IpAddr>,
 }
 
 /// Looks up a name's addresses, whose ports are ignored.
@@ -168,7 +184,11 @@ type Lookup = dyn Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync;
 
 impl Default for Tcp {
     fn default() -> Self {
-        Self { lookup: Arc::new(|name| Ok((name, 0).to_socket_addrs()?.collect())), limit: Duration::from_secs(20) }
+        Self {
+            lookup: Arc::new(|name| Ok((name, 0).to_socket_addrs()?.collect())),
+            limit: Duration::from_secs(20),
+            tried: Arc::default(),
+        }
     }
 }
 
@@ -232,21 +252,50 @@ impl Dial for Network {
             Ok(Box::new(tcp) as Box<dyn Io>)
         })
     }
+
+    fn note(&self, to: &Address, has_registered: bool) {
+        let dialed = self.http_proxy_for(to).map_or(to, |http_proxy| &http_proxy.address);
+        self.tcp.with_tried(dialed, |tried| match tried.last.take() {
+            Some(address) if !has_registered => _ = tried.failed.insert(address),
+            // It worked, or none of those left could be connected to
+            _ => tried.failed.clear(),
+        });
+    }
 }
 
 impl Tcp {
     async fn connect(&self, to: &Address) -> Result<TcpStream, BoxError> {
-        let lookup = self.lookup.clone();
         // Each name on a thread of its own, since a DNS server may not answer
+        let (this, named) = (self.clone(), to.clone());
         let resolver = service_fn(move |name: Name| {
-            let lookup = lookup.clone();
+            let (this, named, lookup) = (this.clone(), named.clone(), this.lookup.clone());
             let resolved = on_own_thread("proxy-lookup", move || lookup(name.as_str()));
-            async move { Ok::<_, io::Error>(resolved?.await.map_err(io::Error::other)??.into_iter()) }
+            async move {
+                let addresses = resolved?.await.map_err(io::Error::other)??;
+                Ok::<_, io::Error>(this.worth_trying(&named, addresses).into_iter())
+            }
         });
         let mut connector = HttpConnector::new_with_resolver(resolver);
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(self.limit));
-        Ok(connector.call(to.uri("http")).await?.into_inner())
+        let tcp = connector.call(to.uri("http")).await?.into_inner();
+        self.with_tried(to, |tried| tried.last = tcp.peer_addr().ok().map(|address| address.ip()));
+        Ok(tcp)
+    }
+
+    /// `addresses`, which are `of`'s, but for those that failed, unless that's all of them.
+    fn worth_trying(&self, of: &Address, mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+        self.with_tried(of, |Tried { failed, .. }| {
+            if addresses.iter().all(|address| failed.contains(&address.ip())) {
+                failed.clear();
+            }
+            addresses.retain(|address| !failed.contains(&address.ip()));
+        });
+        addresses
+    }
+
+    fn with_tried(&self, address: &Address, change: impl FnOnce(&mut Tried)) {
+        change(self.tried.lock().unwrap_or_else(PoisonError::into_inner).entry(address.clone()).or_default());
     }
 
     /// Connects to the HTTP proxy at `through`, and asks it, with HTTP CONNECT, for a tunnel to `to`, whose name it looks

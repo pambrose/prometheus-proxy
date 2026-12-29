@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     io,
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
@@ -12,7 +12,7 @@ use tokio::{
     net::TcpListener,
     runtime,
     task::JoinHandle,
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use super::log::Log;
@@ -201,8 +201,16 @@ async fn an_http_proxys_endless_answer_is_given_up_on() {
 
 /// A network on which every name has these addresses.
 fn network_of(limit: Duration, lookup: impl Fn() -> Vec<IpAddr> + Send + Sync + 'static) -> Network {
+    network_with(&[], limit, lookup)
+}
+
+fn network_with(
+    vars: &[(&str, &str)],
+    limit: Duration,
+    lookup: impl Fn() -> Vec<IpAddr> + Send + Sync + 'static,
+) -> Network {
     let lookup = Arc::new(move |_: &str| Ok(lookup().into_iter().map(|address| (address, 0).into()).collect()));
-    network(&[], &[]).over(Tcp { lookup, limit })
+    network(vars, &[]).over(Tcp { lookup, limit, ..Default::default() })
 }
 
 // One that drops packets, as a firewall has it, mustn't use up the time to try the next
@@ -214,6 +222,55 @@ async fn an_address_that_does_not_answer_leaves_time_for_the_next() {
     let network = network_of(Duration::from_millis(500), addresses);
     let to = address("proxy.example.com", listener.local_addr().unwrap().port());
     timeout(Duration::from_secs(10), network.dial(&to)).await.expect("it still dials the first").unwrap();
+}
+
+/// This machine's two addresses, each listening on one port, which is the third.
+async fn both_addresses() -> (TcpListener, TcpListener, u16) {
+    loop {
+        let v4 = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = v4.local_addr().unwrap().port();
+        if let Ok(v6) = TcpListener::bind(("::1", port)).await {
+            return (v6, v4, port);
+        }
+    }
+}
+
+const BOTH: fn() -> Vec<IpAddr> = || vec![Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()];
+
+// TCP's part can work where TLS's or gRPC's then fails, as at a load balancer with nothing behind it
+#[tokio::test]
+async fn an_address_the_agent_cannot_register_at_is_passed_over() {
+    let (v6, v4, port) = both_addresses().await;
+    // The second is the HTTP proxy's name, whose addresses are as good or bad
+    let proxied = format!("http://squid:{port}");
+    for (case, vars) in [("directly", vec![]), ("through an HTTP proxy", vec![("HTTPS_PROXY", proxied.as_str())])] {
+        let network = network_with(&vars, Duration::from_secs(20), BOTH);
+        let to = address("proxy.example.com", port);
+        let mut dialed = Vec::new();
+        for has_registered in [false, false, false, true, true] {
+            let dialing = tokio::spawn(network.dial(&to));
+            dialed.push(tokio::select! {
+                accepted = v6.accept() => accepted.map(|_| "first").unwrap(),
+                accepted = v4.accept() => accepted.map(|_| "second").unwrap(),
+                () = sleep(Duration::from_secs(5)) => "neither",
+            });
+            let _ = dialing.await.unwrap();
+            network.note(&to, has_registered);
+        }
+        // With none left it starts over, and one that works leaves none passed over
+        assert_eq!(dialed, ["first", "second", "first", "second", "first"], "{case}");
+    }
+}
+
+#[tokio::test]
+async fn an_address_is_passed_over_only_while_another_answers() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let network = network_with(&[], Duration::from_secs(20), BOTH);
+    let to = address("proxy.example.com", listener.local_addr().unwrap().port());
+    for is_connected in [true, false, true] {
+        assert_eq!(network.dial(&to).await.is_ok(), is_connected);
+        network.note(&to, false);
+    }
 }
 
 // tokio waits for its blocking tasks as a runtime ends, so a lookup mustn't be one

@@ -135,6 +135,10 @@ All notable changes to this project are documented in this file.
   change from one connect to the next. **Behind an nginx whose `keepalive_requests` is below 16**, not the default
   1,000, an agent with many paths can no longer connect: raise it. The JVM agent also takes paths back from an agent
   that left, and unregisters those gone from its discovery file, 16 at a time. Only the agent needs the upgrade
+- An agent keeps its connection while a slow link still takes a scrape's result. Heartbeats wait behind the result, and
+  three that got no answer in time had the agent drop the connection, and fail the scrape, though chunks of it still
+  went out. A result of 2.3 MB gzipped now gets through at 100 KB/s. Below about 50 KB/s, a result of over 1 MiB gzipped
+  can still end the connection
 
 ### Documentation
 

@@ -3,10 +3,14 @@
 package io.prometheus.harness
 
 import io.grpc.Metadata
+import io.grpc.Status
+import io.grpc.StatusException
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.mockk.coEvery
@@ -17,6 +21,8 @@ import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
 import io.prometheus.harness.support.HarnessSetup
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 // The heartbeat loop's teardown (findings 1 & 2): when a heartbeat reports the agent evicted, the loop
@@ -76,6 +82,32 @@ class InProcessHeartbeatEvictionTest : StringSpec() {
       (agent.grpcService.grpcStub !== evictingStub).shouldBeTrue()
       eventually(10.seconds) {
         proxy.pathManager.getAgentContextInfo("agent1_metrics").shouldNotBeNull()
+      }
+    }
+
+    // A heartbeat waits behind a result that a slow link is still taking, and shows nothing by failing.
+    "heartbeats that fail should end the connection only once nothing else is going out" {
+      val originalAgentId = agent.agentId
+      val isSendingResult = AtomicBoolean(true)
+      val failures = AtomicInteger()
+      val grpcService = agent.grpcService
+      val failingStub = spyk(grpcService.grpcStub)
+      coEvery { failingStub.sendHeartBeat(any(), any<Metadata>()) } answers {
+        if (isSendingResult.get()) agent.markMsgSent()
+        failures.incrementAndGet()
+        throw StatusException(Status.DEADLINE_EXCEEDED)
+      }
+      grpcService.unaryDeadlineSecs = 0
+      grpcService.grpcStub = failingStub
+
+      // Twice as many as end a connection
+      eventually(30.seconds) { failures.get() shouldBeGreaterThanOrEqual 6 }
+      agent.agentId shouldBe originalAgentId
+
+      isSendingResult.set(false)
+      eventually(30.seconds) {
+        agent.agentId.shouldNotBeEmpty()
+        agent.agentId shouldNotBe originalAgentId
       }
     }
   }

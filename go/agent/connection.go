@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -69,6 +70,7 @@ type connection struct {
 	responses chan []proto.Message // Results to send whole, each one message
 	chunked   chan []proto.Message // Results to send in chunks
 	heartbeat *time.Timer          // Fires once the agent has sent nothing the proxy counts as word from it for a while
+	sent      atomic.Int64         // How many such messages it has sent
 }
 
 type scrape struct {
@@ -355,16 +357,26 @@ func errUnknownAgent(reason string) error {
 	return errors.New("the proxy no longer knows the agent: " + reason)
 }
 
+// sendHeartbeat takes one that fails for answered if the agent sent something else meanwhile: a heartbeat waits behind a
+// result, and a slow link that is still taking one isn't gone.
 func (c *connection) sendHeartbeat(ctx context.Context) (*pb.HeartBeatResponse, error) {
 	c.noteSent()
+	sent := c.sent.Load()
 	ctx, cancel := context.WithTimeout(ctx, heartbeatInterval)
 	defer cancel()
-	return c.client.SendHeartBeat(ctx, &pb.HeartBeatRequest{AgentId: c.agentID})
+	answer, err := c.client.SendHeartBeat(ctx, &pb.HeartBeatRequest{AgentId: c.agentID})
+	if err != nil && c.sent.Load() != sent {
+		return &pb.HeartBeatResponse{Valid: true}, nil
+	}
+	return answer, err
 }
 
 // noteSent puts off the next heartbeat, for a message the proxy counts as word from the agent. A stream's keepalive
 // isn't one.
-func (c *connection) noteSent() { c.heartbeat.Reset(heartbeatInterval) }
+func (c *connection) noteSent() {
+	c.sent.Add(1)
+	c.heartbeat.Reset(heartbeatInterval)
+}
 
 // agentIDProblem returns why the agent can't take id as its ID, or "" when it can. The ID goes in the agent's log, and
 // in every message.

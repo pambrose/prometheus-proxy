@@ -121,6 +121,11 @@
   back from an agent that has left takes 3 seconds too, where it took 45, and renaming 1,000 in the discovery file takes
   6, where it took 87. Only the agent needs the upgrade. If yours connects through nginx, and you set
   `keepalive_requests` below 16, raise it first, or an agent with many paths can't connect; the default, 1,000, is fine.
+- **An agent on a slow link no longer drops its connection while it sends a large result.** On a link of about 100 KB/s
+  or less, a scrape's result of a few megabytes, gzipped, could fail with a 503 and have the agent reconnect. The agent
+  now stays connected while the link takes the result, down to about 50 KB/s. Such a scrape takes longer than
+  Prometheus's default timeout of 10 seconds, so its job needs a longer `scrape_timeout`. Only the agent needs the
+  upgrade.
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.

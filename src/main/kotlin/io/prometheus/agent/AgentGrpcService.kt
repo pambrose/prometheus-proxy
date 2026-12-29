@@ -991,7 +991,8 @@ internal class AgentGrpcService(
 
   // The messages of [channel], for one of the response streams, and [keepalive] after streamKeepalive with none.
   // Consumes [channel] as consumeAsFlow does: once the flow ends, by its end or a failure, what's left in it is
-  // dropped. A message that comes as a wait ends isn't lost (see receiveCatchingWithin).
+  // dropped. A message that comes as a wait ends isn't lost (see receiveCatchingWithin). Each is marked sent once gRPC
+  // has room for another, which a slow link takes a while to make, so that its heartbeats' failures don't count.
   private fun <T> streamOf(
     channel: ReceiveChannel<Outgoing<T>>,
     agent: Agent,
@@ -1004,7 +1005,7 @@ internal class AgentGrpcService(
           when {
             next == null -> emit(keepalive)
             next.isClosed -> next.exceptionOrNull()?.let { throw it } ?: break
-            else -> emit(next.getOrThrow().sent(agent))
+            else -> emit(next.getOrThrow().sent(agent)).also { agent.markMsgSent() }
           }
         }
       }

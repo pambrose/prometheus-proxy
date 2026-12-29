@@ -533,6 +533,26 @@ func TestHeartbeatsThatFail(t *testing.T) {
 	}
 }
 
+// A heartbeat waits behind a result that a slow link is still taking, and shows nothing by failing.
+func TestAHeartbeatThatFailsWhileResultsGoOutDoesNotCount(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		proxy.heartBeat = func(ctx context.Context) (*pb.HeartBeatResponse, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		a := start(t, network, nil)
+		defer a.stop()
+		// Each during a heartbeat
+		for id := range int64(10) {
+			elapse(7 * second)
+			proxy.requests <- &pb.ScrapeRequest{ScrapeId: id + 1, Path: "metrics"}
+		}
+		// The last goes out during the heartbeat of 68 seconds, so the three after that are the ones in a row
+		elapse(21 * second)
+		wantTimes(t, "registrations", proxy.seen(registerAgent), 0, 90*second)
+	})
+}
+
 func TestTheEndOfAnyStreamEndsTheConnection(t *testing.T) {
 	for _, stream := range []string{readRequests, readPathNotices, writeResponses, writeChunks} {
 		for how, err := range map[string]error{"done": nil, "failed": status.Error(codes.Unavailable, "going away")} {

@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 11 resolved, 22 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 16 resolved, 17 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 on the branch `go-agent-connection-log`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 on the branch `rust-agent-connection`, not yet merged.
 
 **Date:** 2026-12-27
 
@@ -24,10 +24,10 @@
 | 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ✅ |
 | 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ✅ |
 | 8  | A handler that waited for its turn is told too long a timeout | Go Agent | correctness | low | ✅ |
-| 9  | Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever | Rust Agent | correctness | medium | ⬜ |
-| 10 | An address that accepts and then fails is the only one ever tried | Rust Agent | correctness | low | ⬜ |
-| 11 | A certificate the agent trusts is refused when the proxy also sends an expired issuer | Rust Agent | correctness | low | ⬜ |
-| 12 | A first call refused with `REFUSED_STREAM` is never sent again | Rust Agent | correctness | low | ⬜ |
+| 9  | Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever | Rust Agent | correctness | medium | ✅ |
+| 10 | An address that accepts and then fails is the only one ever tried | Rust Agent | correctness | low | ✅ |
+| 11 | A certificate the agent trusts is refused when the proxy also sends an expired issuer | Rust Agent | correctness | low | ✅ |
+| 12 | A first call refused with `REFUSED_STREAM` is never sent again | Rust Agent | correctness | low | ✅ |
 | 13 | The Go demo's Squid config leaves out two things the packaged one has | Docker Examples & Demos | correctness | medium | ⬜ |
 | 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ⬜ |
 | 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ⬜ |
@@ -38,7 +38,7 @@
 | 20 | A new reason for a failed connect stays at DEBUG for up to 10 minutes | Go Agent | correctness | low | ✅ |
 | 21 | A certificate mismatch is logged without the name that was checked | Go Agent | correctness | low | ✅ |
 | 22 | A JSON log shows a refusal's cause as a number | Go Agent | correctness | low | ✅ |
-| 23 | Heartbeats behind a large result on a slow link end the connection | Rust Agent | correctness | low | ⬜ |
+| 23 | Heartbeats behind a large result on a slow link end the connection | Rust Agent | correctness | low | ✅ |
 | 24 | A refused edit of a discovered path stays on its page after the edit is undone | Proxy & JVM Agent | correctness | low | ⬜ |
 | 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ⬜ |
 | 26 | Two docs overstate which waiting agents are told that a path is free | Proxy & JVM Agent | docs | low | ⬜ |
@@ -75,7 +75,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 1 | #1, #2, #3 | The notice of a freed path, protobuf without its module, and `NO_PROXY` | `ProxyPathManager.kt`, `FreedPaths.kt` (new), `RegistryMetricsSource.kt`, `NoProxy.kt`, `dial.rs` | A | ✅ |
 | 2 | #6, #8, #16 | How the Go agent runs a handler | `go/agent/scrape.go`, `result.go` | A | ✅ |
 | 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ✅ |
-| 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `paths.rs` | B, after 1 | ⬜ |
+| 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `agent.rs`; for #23 also `go/agent/connection.go`, `Agent.kt`, `AgentGrpcService.kt`, and `docs/AGENT_PROTOCOL.md` | B, after 1 | ✅ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ⬜ |
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, `PathWaiters.kt`, the Architecture page, `RELEASE_NOTES.md` | B, after 1 | ⬜ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ⬜ |
@@ -269,7 +269,7 @@ The review changed nothing in the repository.
 
 **Fix:** Check the variable in `New`. For a URL that isn't `http://`, warn and add `grpc.WithNoProxy()`, as the other two agents do. Take a missing port as 80, and either read `NO_PROXY` as they do or say on the page what gRPC leaves out.
 
-**Resolution:** Fixed on the branch `go-agent-connection-log`. The agent reads `HTTPS_PROXY` and `NO_PROXY` itself (`go/agent/dial.go`), as the Rust agent does, and asks the HTTP proxy for the tunnel, since gRPC has no way to change its default port or how it reads either. A URL that isn't `http://`, or that has a login it can't send, is ignored with a warning that names the variable and never quotes the URL, and the agent connects directly. A missing port is 80, and `NO_PROXY` means what it does to the other two agents, a range or `*` with a port included. A failed connect names the HTTP proxy and what it answered, and one that never answers is given up on.
+**Resolution:** Fixed in #892. The agent reads `HTTPS_PROXY` and `NO_PROXY` itself (`go/agent/dial.go`), as the Rust agent does, and asks the HTTP proxy for the tunnel, since gRPC has no way to change its default port or how it reads either. A URL that isn't `http://`, or that has a login it can't send, is ignored with a warning that names the variable and never quotes the URL, and the agent connects directly. A missing port is 80, and `NO_PROXY` means what it does to the other two agents, a range or `*` with a port included. A failed connect names the HTTP proxy and what it answered, and one that never answers is given up on.
 
 ### 8. ✅ A handler that waited for its turn is told too long a timeout
 
@@ -315,7 +315,7 @@ The review changed nothing in the repository.
 
 **Fix:** Escape the zone as the target is built, or refuse one in `New`.
 
-**Resolution:** Fixed on the branch `go-agent-connection-log`. The endpoint is escaped as the target is built, so the form the JVM agent takes works in the Go agent too. The Rust agent still refuses a zone as it's built. `New` now refuses a host with a colon that isn't an IPv6 address, such as `host:50051:50051`, which couldn't be dialed either.
+**Resolution:** Fixed in #892. The endpoint is escaped as the target is built, so the form the JVM agent takes works in the Go agent too. The Rust agent still refuses a zone as it's built. `New` now refuses a host with a colon that isn't an IPv6 address, such as `host:50051:50051`, which couldn't be dialed either.
 
 ### 20. ✅ A new reason for a failed connect stays at DEBUG for up to 10 minutes
 
@@ -330,7 +330,7 @@ The review changed nothing in the repository.
 
 **Fix:** Add the error's last cause to the key, without the parts that differ at each try, such as a local port.
 
-**Resolution:** Fixed on the branch `go-agent-connection-log`. The error's text, without its digits, is what tells failures apart, so neither a local port nor the time in an expired certificate's makes it new. As in the other two agents, five causes at most are warned of in 10 minutes, for a text that is new each time.
+**Resolution:** Fixed in #892. The error's text, without its digits, is what tells failures apart, so neither a local port nor the time in an expired certificate's makes it new. As in the other two agents, five causes at most are warned of in 10 minutes, for a text that is new each time.
 
 ### 21. ✅ A certificate mismatch is logged without the name that was checked
 
@@ -345,7 +345,7 @@ The review changed nothing in the repository.
 
 **Fix:** Allow more for the agent's own errors, as the JVM agent's 512 does, or drop gRPC's wrapping first.
 
-**Resolution:** Fixed on the branch `go-agent-connection-log`. The error is cut at 1,024 bytes, as a handler's is.
+**Resolution:** Fixed in #892. The error is cut at 1,024 bytes, as a handler's is.
 
 ### 22. ✅ A JSON log shows a refusal's cause as a number
 
@@ -362,13 +362,13 @@ The review changed nothing in the repository.
 
 **Fix:** Log `cause.String()`.
 
-**Resolution:** Fixed on the branch `go-agent-connection-log`. All three lines log `cause.String()`.
+**Resolution:** Fixed in #892. All three lines log `cause.String()`.
 
 ---
 
 ## 🦀 Rust Agent
 
-### 9. ⬜ Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever
+### 9. ✅ Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -382,7 +382,9 @@ The review changed nothing in the repository.
 
 **Fix:** In `without_details`, empty the body of an answer that isn't a 200 and has no `grpc-status`, so tonic maps the 404 to `UNIMPLEMENTED`. With that change in a scratch copy, the agent connected once and answered every scrape.
 
-### 10. ⬜ An address that accepts and then fails is the only one ever tried
+**Resolution:** Fixed on the branch `rust-agent-connection`. The agent empties the body of every answer whose HTTP status isn't 200, so tonic goes by the status: the 404 is `UNIMPLEMENTED`, and the agent carries on without notices. A gateway's other pages are named by their status too, such as `Unavailable` for a 502, where the log line spoke of an invalid compression flag. Behind the same nginx, the agent before the fix connected 10 times in 25 s, and the fixed one once, with its scrape answered.
+
+### 10. ✅ An address that accepts and then fails is the only one ever tried
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -395,7 +397,9 @@ The review changed nothing in the repository.
 
 **Fix:** Take each address through the whole handshake before giving up on it, or start each attempt at the address after the one that failed.
 
-### 11. ⬜ A certificate the agent trusts is refused when the proxy also sends an expired issuer
+**Resolution:** Fixed on the branch `rust-agent-connection`. The agent notes the address it connected to, and once an attempt ends without registering, the next leaves that address out. When none is left, or one works, it starts over with all of them. The HTTP proxy's addresses get the same. With a name whose first address takes the connection and closes it, the agent before the fix never got to the second, and the fixed one connected there at its second attempt, 3 seconds later. The Go agent got there within its first, since gRPC goes on to the next address itself.
+
+### 11. ✅ A certificate the agent trusts is refused when the proxy also sends an expired issuer
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -408,7 +412,9 @@ The review changed nothing in the repository.
 
 **Fix:** When the certificate is itself trusted, verify it without the intermediates. In a scratch copy that still refused an expired one, a wrong name, and a stranger's.
 
-### 12. ⬜ A first call refused with `REFUSED_STREAM` is never sent again
+**Resolution:** Fixed on the branch `rust-agent-connection`. A certificate that is itself trusted is verified without what the proxy sends after it. An expired issuer, one not yet valid, and one for clients alone no longer matter. The certificate's name and dates still count, and an agent that doesn't trust it still refuses it.
+
+### 12. ✅ A first call refused with `REFUSED_STREAM` is never sent again
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -422,7 +428,9 @@ The review changed nothing in the repository.
 
 **Fix:** Have `was_not_taken` accept a remote `REFUSED_STREAM`, and have `ask_for_id` make such a call again.
 
-### 23. ⬜ Heartbeats behind a large result on a slow link end the connection
+**Resolution:** Fixed on the branch `rust-agent-connection`. The first call goes through the same resend as the others, which now also takes a remote `REFUSED_STREAM` for a call that wasn't handled. Behind an nginx with a 32k preread and 10 ms each way, the agent before the fix never connected, and the fixed one did at once. A call that's refused every time is made 3 times, and then the attempt fails with that reason.
+
+### 23. ✅ Heartbeats behind a large result on a slow link end the connection
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -434,6 +442,8 @@ The review changed nothing in the repository.
 **Impact:** At 100 KB/s, a result of 2.3 MB gzipped got a 503 after 21.6 s and the agent reconnected. It takes a scrape timeout well past Prometheus's default 10 s to wait that long. The Go agent gets that one through, and fails at 50 KB/s.
 
 **Fix:** Decide whether to add the setting, or to count a result's progress as a sign of life in all three agents and the protocol document.
+
+**Resolution:** Fixed on the branch `rust-agent-connection`. A result's progress counts, in all three agents and `docs/AGENT_PROTOCOL.md`: a heartbeat that fails while messages of a result still go out starts the count of failures over. A setting would have left each user to find out that they need it. With a result of 2.3 MB gzipped, all three agents failed at 100 KB/s and at 50 KB/s before the change. Now all three get it through at 100 KB/s, the Go and Rust agents at 50 KB/s too, and the JVM agent at 55 KB/s but not at 50. **A limit stays:** up to 1 MiB is still on its way once the last chunk is handed over, and three failed heartbeats take 20 seconds, so below about 50 KB/s a larger result can still end the connection. The JVM agent's `heartbeatMaxInactivitySecs` sets how long that takes.
 
 ---
 

@@ -762,8 +762,10 @@ class Agent(
     // Evaluated per heartbeat so a change to the unary deadline takes effect on the next one.
     val deadlineSecs =
       heartbeatDeadlineSecs(agentConfigVals.internal.heartbeatMaxInactivitySecs, grpcService.unaryDeadlineSecs)
+    val lastMsgBefore = lastMsgSentMark
     val result = grpcService.sendHeartBeat(deadlineSecs)
-    val nextCount = nextHeartbeatFailureCount(result, consecutiveFailures, MAX_HEARTBEAT_FAILURES)
+    val hasSentMore = lastMsgSentMark != lastMsgBefore
+    val nextCount = nextHeartbeatFailureCount(result, consecutiveFailures, MAX_HEARTBEAT_FAILURES, hasSentMore)
     // EVICTED, or MAX_HEARTBEAT_FAILURES consecutive failures on a half-open transport. Ending the heartbeat task
     // ends the connection (findings 1 & 2): launchConnectionTask cancels the sibling tasks, including the
     // idle readRequestsFromProxy collect, and the next attempt replaces the channel.
@@ -792,16 +794,19 @@ class Agent(
   // Given the latest heartbeat [result] and the running [consecutiveFailures] count, returns the updated
   // count, or null to signal the connection should be torn down: immediately on EVICTED, or once transient
   // failures reach [maxFailures] in a row (a half-open transport fails every heartbeat -- finding 2). A
-  // SUCCESS resets the count to 0. Pure and side-effect-free so the threshold logic is unit-testable.
+  // SUCCESS resets the count to 0, and so does a failure while the agent [hasSentMore]: a heartbeat waits behind a
+  // result, and a slow link that is still taking one isn't gone (December 27 #23).
+  // Pure and side-effect-free so the threshold logic is unit-testable.
   internal fun nextHeartbeatFailureCount(
     result: HeartBeatResult,
     consecutiveFailures: Int,
     maxFailures: Int,
+    hasSentMore: Boolean = false,
   ): Int? =
     when (result) {
       HeartBeatResult.SUCCESS -> 0
       HeartBeatResult.EVICTED -> null
-      HeartBeatResult.TRANSIENT_FAILURE -> (consecutiveFailures + 1).takeIf { it < maxFailures }
+      HeartBeatResult.TRANSIENT_FAILURE -> if (hasSentMore) 0 else (consecutiveFailures + 1).takeIf { it < maxFailures }
     }
 
   /**

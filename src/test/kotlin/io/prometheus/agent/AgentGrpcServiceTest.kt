@@ -34,6 +34,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -115,6 +116,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.thread
@@ -1790,6 +1792,46 @@ class AgentGrpcServiceTest : StringSpec() {
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_GZIPPED) }
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_CHUNKED) }
         verify(exactly = 3) { agent.countScrapeResult(any()) }
+      }
+    }
+
+    // A slow link takes a large result a message at a time, and each it takes shows the connection is alive. A
+    // keepalive isn't word from the agent, since the proxy evicts one that sends only those.
+    "each message of a result should be noted as sent as gRPC takes it, and a keepalive not" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val agent = service.agent
+        registerWithKeepalive(service, mockStub, millis = 50)
+        val options = agent.options
+        every { options.chunkContentSizeBytes } returns 100
+        val noted = AtomicInteger()
+        every { agent.markMsgSent() } answers { noted.incrementAndGet() }
+        val keepalives = AtomicInteger()
+        coEvery { mockStub.writeResponsesToProxy(any(), any()) } coAnswers {
+          arg<Flow<ScrapeResponse>>(0).collect()
+          EMPTY_INSTANCE
+        }
+        coEvery { mockStub.writeChunkedResponsesToProxy(any(), any()) } coAnswers {
+          arg<Flow<ChunkedScrapeResponse>>(0).collect { if (it.keepalive) keepalives.incrementAndGet() }
+          EMPTY_INSTANCE
+        }
+        val connectionContext = AgentConnectionContext(128)
+        connectionContext.sendScrapeResults(
+          ScrapeResults(
+            srAgentId = "test-agent-123",
+            srScrapeId = 1L,
+            srZipped = true,
+            srContentAsZipped = ByteArray(1000),
+          ),
+        ).shouldBeTrue()
+
+        coroutineScope {
+          launch { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
+          eventually(10.seconds) { keepalives.get() shouldBeGreaterThan 2 }
+          connectionContext.close()
+        }
+
+        // Its header, ten chunks, and summary, and then the result as a whole
+        noted.get() shouldBe 13
       }
     }
 

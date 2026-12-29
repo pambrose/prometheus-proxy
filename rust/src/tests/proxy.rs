@@ -8,6 +8,7 @@
 
 use std::{
     collections::HashMap,
+    error, fmt,
     future::{pending, ready},
     io,
     sync::{
@@ -18,6 +19,7 @@ use std::{
     time::{self, Duration},
 };
 
+use http_body_util::{BodyExt, Full};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, duplex, split},
     sync::{mpsc, oneshot, watch},
@@ -25,12 +27,15 @@ use tokio::{
     time::{Instant, sleep},
 };
 use tokio_stream::wrappers::UnboundedReceiverStream;
-use tonic::{Code, Request, Response, Status, Streaming, transport::Server};
+use tonic::{
+    Code, Request, Response, Status, Streaming, body::Body, codegen::http, service::Routes, transport::Server,
+};
+use tower::{Service, layer::layer_fn, service_fn};
 
 use super::{Agent, Metrics, Path, Scrape, SourceError, log::Log};
 use crate::{
     Builder,
-    dial::{Address, Dial, Dialing, Io},
+    dial::{Address, BoxError, Dial, Dialing, Io},
     pb::{
         proxy_service_server::{ProxyService, ProxyServiceServer},
         *,
@@ -188,6 +193,33 @@ async fn read_frame(from: &mut ReadHalf<impl AsyncRead>) -> io::Result<(u8, u32,
     Ok((kind, stream, frame))
 }
 
+/// What a gateway answers a call with itself.
+type Answer = Result<http::Response<Body>, BoxError>;
+
+/// An error page, as nginx answers a call it has no place for.
+pub(super) fn page(status: u16) -> Answer {
+    let page = http::Response::builder().status(status).header("content-type", "text/html");
+    Ok(page.body(Body::new(Full::new("<html>No</html>".into()).map_err(|never| match never {}))).unwrap())
+}
+
+/// A call's stream reset, which with `REFUSED_STREAM` says that nothing was done for it.
+pub(super) fn reset(reason: h2::Reason) -> Answer {
+    #[derive(Debug)]
+    struct Reset(h2::Error);
+    impl fmt::Display for Reset {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("reset")
+        }
+    }
+    // As its cause, or tonic's server makes a gRPC status of it
+    impl error::Error for Reset {
+        fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+    Err(Reset(reason.into()).into())
+}
+
 /// An agent under test.
 pub(super) struct Running {
     pub(super) status: crate::Status,
@@ -250,6 +282,7 @@ pub(super) enum Beat {
 }
 
 type Causes = Box<dyn FnMut(&str) -> PathRejectionCause + Send>;
+type Gateway = Box<dyn FnMut(&str) -> Option<Answer> + Send>;
 
 /// A stream's end, as the proxy ends it: with an error, or as one that is done.
 type End = Result<(), Status>;
@@ -275,6 +308,8 @@ pub(super) struct State {
     pub(super) stalled: bool,
     /// Whether it's too old to have path notices
     pub(super) no_notices: bool,
+    /// How a gateway before it answers a call, by the call's name, when it doesn't let the proxy
+    pub(super) gateway: Gateway,
 
     /// The host the last call asked for
     pub(super) authority: Option<String>,
@@ -325,6 +360,7 @@ impl FakeProxy {
             beat: Box::new(|_| Beat::Valid),
             stalled: false,
             no_notices: false,
+            gateway: Box::new(|_| None),
             authority: None,
             calls: Vec::new(),
             agents: Vec::new(),
@@ -341,10 +377,26 @@ impl FakeProxy {
         let (listener, connections) = mpsc::unbounded_channel();
         network.0.listeners.lock().unwrap().insert(address.to_owned(), listener);
         let seen = proxy.clone();
-        let mut server = change(Server::builder()).trace_fn(move |request| {
+        let before = proxy.clone();
+        let gateway = layer_fn(move |proxy: Routes| {
+            let before = before.clone();
+            service_fn(move |request: http::Request<Body>| {
+                let call = request.uri().path().rsplit('/').next().unwrap_or_default();
+                let answer = (before.state().gateway)(call);
+                let mut proxy = proxy.clone();
+                async move {
+                    match answer {
+                        Some(answer) => answer,
+                        None => proxy.call(request).await.map_err(BoxError::from),
+                    }
+                }
+            })
+        });
+        let server = change(Server::builder()).trace_fn(move |request| {
             seen.state().authority = request.uri().authority().map(|authority| authority.to_string());
             tracing::Span::none()
         });
+        let mut server = server.layer(gateway);
         let server = server.add_service(ProxyServiceServer::new(proxy.clone()));
         tokio::spawn(server.serve_with_incoming(UnboundedReceiverStream::new(connections)));
         proxy

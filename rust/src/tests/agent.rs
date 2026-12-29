@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     future::{pending, ready},
     pin::pin,
     sync::{
@@ -11,6 +12,7 @@ use std::{
 };
 
 use futures_util::FutureExt;
+use h2::Reason;
 use tokio::{
     io::{AsyncReadExt, copy_bidirectional, duplex},
     runtime,
@@ -29,7 +31,7 @@ use super::{
     log::Log,
     proxy::{
         Beat, CHUNKS, FIRST, FakeProxy, NOTICES, Network, REQUESTS, RESPONSES, Running, SECOND, THIRD, at, connected,
-        elapse, nginx, one_proxy, run_agent, run_dialing, secs, serving_metrics, until, up, with_paths,
+        elapse, nginx, one_proxy, page, reset, run_agent, run_dialing, secs, serving_metrics, until, up, with_paths,
     },
     result::{body_of, random_bytes, unzipped},
     tls::{CA, SERVER},
@@ -329,6 +331,23 @@ async fn three_heartbeats_that_fail_in_a_row_end_the_connection() {
     }
 }
 
+// A heartbeat waits behind a result that a slow link is still taking, and shows nothing by failing
+#[tokio::test(start_paused = true)]
+async fn a_heartbeat_that_fails_while_results_go_out_does_not_count() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().beat = Box::new(|_| Beat::Unanswered);
+    let _agent = network.run(settings).await;
+    // Each during a heartbeat
+    for id in 1..=10 {
+        elapse(secs(7)).await;
+        proxy.scrape(scrape(id, "metrics"));
+        until(|| proxy.state().responses.len() == id as usize).await;
+    }
+    // The last goes out during the heartbeat of 68 seconds, so the three after that are the ones in a row
+    elapse(secs(21)).await;
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 90]));
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_end_of_any_stream_ends_the_connection() {
     for stream in [REQUESTS, NOTICES, RESPONSES, CHUNKS] {
@@ -551,6 +570,81 @@ async fn a_connection_closed_at_once_says_so() {
     });
     let log = agent.await.log;
     assert_eq!(log.count("the connection was closed as soon as it was made"), 1, "{}", log.text());
+}
+
+// nginx refuses a call that comes before the agent has answered its settings, if it's set to read little of a call's body
+#[tokio::test(start_paused = true)]
+async fn a_call_refused_unhandled_is_made_again() {
+    let (network, proxy, settings) = one_proxy();
+    let mut refused = HashSet::new();
+    proxy.state().gateway =
+        Box::new(move |call| refused.insert(call.to_owned()).then(|| reset(Reason::REFUSED_STREAM)));
+    let agent = network.run(settings).await;
+    agent.assert_connected_to(FIRST);
+    elapse(secs(10)).await;
+    assert_eq!((network.dials(), agent.log.count("WARN")), (1, 0), "{}", agent.log.text());
+    assert_eq!([REQUESTS, NOTICES, RESPONSES, CHUNKS].map(|call| proxy.times_of(call).len()), [1; 4]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_is_made_again_only_if_it_was_refused_and_not_for_ever() {
+    for (call, reason, times) in [
+        ("connectAgent", Reason::REFUSED_STREAM, 3),
+        ("registerAgent", Reason::REFUSED_STREAM, 3),
+        // The proxy may have done something for it
+        ("connectAgent", Reason::INTERNAL_ERROR, 1),
+        ("registerAgent", Reason::CANCEL, 1),
+    ] {
+        let (network, proxy, settings) = one_proxy();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let made = calls.clone();
+        proxy.state().gateway = Box::new(move |called| {
+            (called == call).then(|| {
+                made.fetch_add(1, SeqCst);
+                reset(reason)
+            })
+        });
+        let agent = network.run(settings).await;
+        assert_eq!((calls.load(SeqCst), network.dials()), (times, 1), "{call} {reason}");
+        assert_eq!(agent.log.count(&reason.to_string()), 1, "{call}: {}", agent.log.text());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_in_place_of_an_answer_is_logged_as_its_status() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().gateway = Box::new(|_| Some(page(502)));
+    let log = network.run(settings).await.log;
+    assert_eq!((log.count("Unavailable"), log.count("502")), (1, 1), "{}", log.text());
+}
+
+// So that the next attempt after one that failed is at another of its name's addresses
+#[tokio::test(start_paused = true)]
+async fn the_agent_notes_whether_it_registered_over_each_connection() {
+    struct Noting(Network, Arc<Mutex<Vec<(String, bool)>>>);
+    impl Dial for Noting {
+        fn dial(&self, to: &Address) -> Dialing {
+            self.0.dial(to)
+        }
+
+        fn note(&self, to: &Address, has_registered: bool) {
+            self.1.lock().unwrap().push((to.to_string(), has_registered));
+        }
+    }
+    let network = Network::new();
+    let proxy = FakeProxy::start(&network, SECOND);
+    let noted = Arc::<Mutex<Vec<_>>>::default();
+    let agent = serving_metrics().proxy(FIRST).proxy(SECOND).build().unwrap();
+    let _agent = run_agent(agent.dialing(Noting(network, noted.clone())), Log::capture()).await;
+    let expect = |want: &[(&str, bool)]| {
+        let noted = noted.lock().unwrap();
+        assert_eq!(noted.iter().map(|(to, how)| (to.as_str(), *how)).collect::<Vec<_>>(), want);
+    };
+    elapse(secs(60)).await;
+    expect(&[(FIRST, false)]); // The second one's connection goes on
+    proxy.end(REQUESTS, Ok(()));
+    elapse(Duration::ZERO).await;
+    expect(&[(FIRST, false), (SECOND, true), (FIRST, false)]);
 }
 
 /// An agent whose results wait for a proxy that doesn't read them.

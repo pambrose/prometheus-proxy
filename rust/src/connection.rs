@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use bytes::Bytes;
 use futures_util::{Stream, StreamExt, TryFutureExt, TryStreamExt, stream::FuturesUnordered};
 use http_body_util::BodyExt;
 use tokio::{
@@ -46,7 +47,7 @@ const DEADLINE: Duration = Duration::from_secs(30);
 /// The most the channel may take to make a connection. It makes some by itself, which no deadline of the agent's covers.
 /// More than [`DEADLINE`], so that what the agent logs of the others is that.
 const DIAL_LIMIT: Duration = Duration::from_secs(31);
-/// How many times a call that no connection took is made again.
+/// How many times a call that the proxy never had is made again.
 const MAX_RESENDS: u32 = 2;
 /// How long the agent sends nothing before a heartbeat, and the most one may take. The JVM agent's default
 /// (docs/AGENT_PROTOCOL.md).
@@ -71,11 +72,15 @@ const DETAILS_HEADER: &str = "grpc-status-details-bin";
 type Answer = http::Response<Body>;
 type Client = ProxyServiceClient<InterceptedService<MapResponse<Channel, fn(Answer) -> Answer>, WithToken>>;
 
-/// `answer` without its error's details. The agent has no use for them, and tonic panics on any that aren't base64.
-fn without_details(mut answer: Answer) -> Answer {
+/// `answer` without what tonic can't read. It panics on an error's details that aren't base64, which the agent has no use
+/// for. And it takes the page that a gateway, such as nginx, answers a call with for a message, where without one it goes
+/// by the HTTP status: a 404 is a call the gateway doesn't know.
+fn readable(mut answer: Answer) -> Answer {
     answer.headers_mut().remove(DETAILS_HEADER);
+    let is_page = answer.status() != http::StatusCode::OK;
     answer.map(|body| {
-        Body::new(body.map_frame(|mut frame| {
+        Body::new(body.map_frame(move |frame| {
+            let mut frame = if is_page { frame.map_data(|_| Bytes::new()) } else { frame };
             if let Some(trailers) = frame.trailers_mut() {
                 trailers.remove(DETAILS_HEADER);
             }
@@ -158,6 +163,30 @@ fn was_not_taken(status: &Status) -> bool {
                 error.is_remote() && error.is_go_away() && error.reason() == Some(h2::Reason::NO_ERROR)
             })
     })
+}
+
+/// Whether a call was refused before anything was done for it, though its connection takes others. nginx refuses one that
+/// comes before the agent has acknowledged its settings, when it's set to read less of a call ahead than it does by default.
+fn was_refused(status: &Status) -> bool {
+    causes_of(status)
+        .filter_map(|cause| cause.downcast_ref::<h2::Error>())
+        .any(|error| error.is_remote() && error.reason() == Some(h2::Reason::REFUSED_STREAM))
+}
+
+/// Makes a call, and makes it again if the proxy never had it. If its connection takes no more, as nginx has one take
+/// 1,000, it goes out over another, or if the agent may not have one, that ends this.
+async fn send<R: Clone, T, F: Future<Output = Result<Response<T>, Status>>>(
+    client: &Client,
+    request: R,
+    call: impl Fn(Client, R) -> F,
+) -> Result<Response<T>, Status> {
+    let mut resends = 0;
+    loop {
+        match call(client.clone(), request.clone()).await {
+            Err(status) if resends < MAX_RESENDS && (was_not_taken(&status) || was_refused(&status)) => resends += 1,
+            answer => return answer,
+        }
+    }
 }
 
 impl fmt::Display for Reason {
@@ -280,7 +309,7 @@ impl<'a> Connection<'a> {
     ) -> Result<(Self, Vec<Standing>), Ended> {
         let redials = Arc::<Redials>::default();
         let client = connect(agent, proxy, redials.clone()).await?;
-        let agent_id = agent_id(client.clone(), proxy, known).await?;
+        let agent_id = agent_id(&client, proxy, known).await?;
         // Its ID goes in each call, and otherwise belongs to the connection it came on
         if known.filter_off[proxy] {
             redials.allow();
@@ -316,20 +345,13 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    /// Makes a call, and makes it again if its connection had stopped taking calls: nginx, for one, has a connection take
-    /// 1,000, and then no more. It goes out over another connection, or if the agent may not have one, that ends this.
+    /// Makes a call as [`send`] does.
     pub(crate) async fn call<R: Clone, T, F: Future<Output = Result<Response<T>, Status>>>(
         &self,
         request: R,
         call: impl Fn(Client, R) -> F,
     ) -> Result<Response<T>, Status> {
-        let mut resends = 0;
-        loop {
-            match call(self.client.clone(), request.clone()).await {
-                Err(status) if resends < MAX_RESENDS && was_not_taken(&status) => resends += 1,
-                answer => return answer,
-            }
-        }
+        send(&self.client, request, call).await
     }
 
     /// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come
@@ -451,7 +473,6 @@ impl<'a> Connection<'a> {
         let mut failures = 0;
         loop {
             self.until_quiet().await;
-            self.note_sent();
             match self.send_heartbeat().await {
                 Ok(()) => failures = 0,
                 Err(reason @ Reason::AgentUnknown(_)) => return Err(Ended { step, reason }),
@@ -465,22 +486,34 @@ impl<'a> Connection<'a> {
         }
     }
 
+    /// Takes one that fails for answered if the agent sent something else meanwhile: a heartbeat waits behind a result, and
+    /// a slow link that is still taking one isn't gone.
     async fn send_heartbeat(&self) -> Result<(), Reason> {
+        self.note_sent();
+        let started = self.last_sent();
         let request = HeartBeatRequest { agent_id: self.agent_id.clone() };
         let call = self.call(request, |mut client, request| async move { client.send_heart_beat(request).await });
-        let answer = within(HEARTBEAT_INTERVAL, call, Reason::from).await?.into_inner();
-        if answer.valid { Ok(()) } else { Err(Reason::AgentUnknown(answer.reason)) }
+        match within(HEARTBEAT_INTERVAL, call, Reason::from).await.map(Response::into_inner) {
+            Ok(answer) if answer.valid => Ok(()),
+            Ok(answer) => Err(Reason::AgentUnknown(answer.reason)),
+            Err(_) if self.last_sent() > started => Ok(()),
+            Err(reason) => Err(reason),
+        }
     }
 
     /// Waits until the agent has sent nothing for a while.
     async fn until_quiet(&self) {
         loop {
-            let due = *self.last_sent.lock().unwrap_or_else(PoisonError::into_inner) + HEARTBEAT_INTERVAL;
+            let due = self.last_sent() + HEARTBEAT_INTERVAL;
             if Instant::now() >= due {
                 return;
             }
             sleep_until(due).await;
         }
+    }
+
+    fn last_sent(&self) -> Instant {
+        *self.last_sent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Puts off the next heartbeat, for a message the proxy counts as word from the agent. A stream's keepalive isn't one.
@@ -500,20 +533,20 @@ async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<C
     let channel = within(DEADLINE, endpoint.connect_with_connector(dialer), Reason::Connecting)
         .await
         .map_err(|reason| Ended { step: "connecting", reason })?;
-    let channel = channel.map_response(without_details as fn(Answer) -> Answer);
+    let channel = channel.map_response(readable as fn(Answer) -> Answer);
     Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
 }
 
 /// The agent's ID, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the proxy
 /// refuses the other, which is how the agent finds out.
-async fn agent_id(mut client: Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
+async fn agent_id(client: &Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
     let is_filter_off = &mut known.filter_off[proxy];
-    let id = match ask_for_id(&mut client, *is_filter_off).await {
+    let id = match ask_for_id(client, *is_filter_off).await {
         // The connection's first call
         Err(Ended { step, reason: Reason::TakesNoCalls }) => Err(Ended { step, reason: Reason::ClosedAtOnce }),
         Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition => {
             *is_filter_off = !*is_filter_off;
-            ask_for_id(&mut client, *is_filter_off).await
+            ask_for_id(client, *is_filter_off).await
         }
         answer => answer,
     }?;
@@ -523,12 +556,14 @@ async fn agent_id(mut client: Client, proxy: usize, known: &mut Known) -> Result
     }
 }
 
-async fn ask_for_id(client: &mut Client, is_filter_off: bool) -> Result<String, Ended> {
+async fn ask_for_id(client: &Client, is_filter_off: bool) -> Result<String, Ended> {
     if is_filter_off {
-        let call = client.connect_agent_with_transport_filter_disabled(());
-        return Ok(answer_to("connectAgentWithTransportFilterDisabled", call).await?.into_inner().agent_id);
+        let ask = |mut client: Client, ()| async move { client.connect_agent_with_transport_filter_disabled(()).await };
+        let answer = answer_to("connectAgentWithTransportFilterDisabled", send(client, (), ask)).await?;
+        return Ok(answer.into_inner().agent_id);
     }
-    let answer = answer_to("connectAgent", client.connect_agent(())).await?;
+    let ask = |mut client: Client, ()| async move { client.connect_agent(()).await };
+    let answer = answer_to("connectAgent", send(client, (), ask)).await?;
     let id = answer.metadata().get(ID_HEADER).and_then(|id| id.to_str().ok());
     Ok(id.unwrap_or_default().to_owned())
 }

@@ -2,7 +2,9 @@
 
 use std::{env, process::Command};
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, SanType, date_time_ymd};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType, date_time_ymd,
+};
 use tonic::transport::{Certificate, Identity, ServerTlsConfig};
 
 use super::{
@@ -119,6 +121,73 @@ async fn a_proxys_certificate_can_be_trusted_itself() {
         let (_proxy, agent) = connect_as((&certificate, &key), settings, FIRST, false).await;
         assert_eq!(agent.status.is_connected(), is_connected, "{case}: {}", agent.log.text());
     }
+}
+
+// Such as one a proxy goes on sending after it has expired, or one that is another kind of certificate's
+#[tokio::test(start_paused = true)]
+async fn what_comes_with_a_trusted_certificate_need_not_be_good() {
+    let expired = |params: &mut CertificateParams| params.not_after = date_time_ymd(2020, 1, 1);
+    let not_yet = |params: &mut CertificateParams| params.not_before = date_time_ymd(2200, 1, 1);
+    let for_clients =
+        |params: &mut CertificateParams| params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    type Change = fn(&mut CertificateParams);
+    for (case, issuer, own, name, is_connected) in [
+        ("an expired issuer", expired as Change, (|_| ()) as Change, "prometheus-proxy", true),
+        ("one not yet valid", not_yet, |_| (), "prometheus-proxy", true),
+        ("one for clients", for_clients, |_| (), "prometheus-proxy", true),
+        ("another name", expired, |_| (), "other.example.com", false),
+        ("expired itself", |_| (), expired, "prometheus-proxy", false),
+    ] {
+        let (chain, key) = issued(issuer, own);
+        let trusted = chain.split_inclusive("-----END CERTIFICATE-----\n").next().unwrap();
+        let settings = serving_metrics().tls(Tls::new().ca_certificate(trusted).server_name(name));
+        let (_proxy, agent) = connect_as((&chain, &key), settings, FIRST, false).await;
+        assert_eq!(agent.status.is_connected(), is_connected, "{case}: {}", agent.log.text());
+
+        // What it's worth to an agent that doesn't trust it itself
+        let stranger = serving_metrics().tls(Tls::new().ca_certificate(CA).server_name(name));
+        let (_proxy, agent) = connect_as((&chain, &key), stranger, FIRST, false).await;
+        assert!(!agent.status.is_connected(), "{case}");
+    }
+}
+
+// One the agent doesn't trust itself needs what comes with it, up to an issuer the agent does trust
+#[tokio::test(start_paused = true)]
+async fn a_certificate_can_be_an_intermediate_issuers() {
+    let issuer = |name: &str| {
+        let mut params = CertificateParams::new([]).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.distinguished_name.push(DnType::CommonName, name);
+        params
+    };
+    let [root_key, middle_key, key] = [(); 3].map(|()| KeyPair::generate().unwrap());
+    let root = issuer("The root");
+    let trusted = root.self_signed(&root_key).unwrap().pem();
+    let middle = issuer("Between");
+    let sent_with = middle.signed_by(&middle_key, &Issuer::new(root, root_key)).unwrap().pem();
+    let own = CertificateParams::new(["prometheus-proxy".to_owned()]).unwrap();
+    let own = own.signed_by(&key, &Issuer::new(middle, middle_key)).unwrap().pem();
+    for (chain, is_connected) in [(own.clone() + &sent_with, true), (own, false)] {
+        let settings =
+            serving_metrics().tls(Tls::new().ca_certificate(trusted.as_str()).server_name("prometheus-proxy"));
+        let (_proxy, agent) = connect_as((&chain, &key.serialize_pem()), settings, FIRST, false).await;
+        assert_eq!(agent.status.is_connected(), is_connected, "{}", agent.log.text());
+    }
+}
+
+/// A certificate for "prometheus-proxy" with its issuer's after it, each made with a change, and its key.
+fn issued(issuer: fn(&mut CertificateParams), own: fn(&mut CertificateParams)) -> (String, String) {
+    let mut ca = CertificateParams::new([]).unwrap();
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca.distinguished_name.push(DnType::CommonName, "An issuer");
+    issuer(&mut ca);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca_pem = ca.self_signed(&ca_key).unwrap().pem();
+    let mut params = CertificateParams::new(["prometheus-proxy".to_owned()]).unwrap();
+    own(&mut params);
+    let key = KeyPair::generate().unwrap();
+    let certificate = params.signed_by(&key, &Issuer::new(ca, ca_key)).unwrap();
+    (certificate.pem() + &ca_pem, key.serialize_pem())
 }
 
 // The address has brackets where a call goes, but not in the certificate
