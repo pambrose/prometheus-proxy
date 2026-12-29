@@ -2,7 +2,6 @@ package io.prometheus.agent
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.HttpConnectProxiedSocketAddress
-import io.grpc.ManagedChannelBuilder
 import io.grpc.netty.NettyChannelBuilder
 import io.netty.channel.ChannelOption
 import io.prometheus.agent.HttpProxyVariable.HTTPS_PROXY
@@ -24,34 +23,35 @@ import kotlin.time.Duration.Companion.seconds
  * with HTTP CONNECT, for a tunnel to the endpoint, which carries the gRPC connection, and its TLS, as they are. It logs
  * in with the user name and password in the proxy's URL, when it has them.
  *
- * The HTTP proxy's own name is looked up, with [lookUp], as the agent connects ([HttpProxyNameResolver]), and the
- * endpoint's never is: the HTTP proxy resolves it. `toString()` gives its address and [source], what named it, and
- * never its login.
+ * The HTTP proxy's own name is looked up as the agent connects ([HttpProxyNameResolver]), and the endpoint's never is:
+ * the HTTP proxy resolves it. `toString()` gives its address and [source], what named it, and never its login.
  */
 internal class HttpConnectProxy private constructor(
   private val address: HostPort,
   private val credentials: Pair<String, String>?,
   private val source: String,
-  private val lookUp: (String) -> Array<InetAddress>,
 ) {
   /**
-   * Has [builder]'s channel, to [endpoint], go through this HTTP proxy, by each address of its name in turn until one
-   * gets there. An in-process channel, which dials nothing, is left as it is.
+   * Has [builder]'s channel, to [endpoint], go through this HTTP proxy, by each address [lookUp] gives its name, in
+   * turn until one gets there.
    */
-  @Suppress("DEPRECATION") // nameResolverFactory
+  @Suppress("DEPRECATION")
   fun routeTo(
     endpoint: HostPort,
-    builder: ManagedChannelBuilder<*>,
+    builder: NettyChannelBuilder,
+    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
   ) {
-    // The factory is deprecated in favor of one registered for the whole JVM, which an embedded agent's host would get
-    if (builder is NettyChannelBuilder)
-      builder
-        .withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT.inWholeMilliseconds.toInt())
-        .nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint) })
+    // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
+    builder
+      .withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT.inWholeMilliseconds.toInt())
+      .nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
   }
 
   /** What to dial for a tunnel to [endpoint]: each address of the HTTP proxy's name, looked up now, with its login. */
-  internal fun addressesFor(endpoint: HostPort): List<HttpConnectProxiedSocketAddress> =
+  internal fun addressesFor(
+    endpoint: HostPort,
+    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
+  ): List<HttpConnectProxiedSocketAddress> =
     lookUp(address.host).map { ip ->
       HttpConnectProxiedSocketAddress
         .newBuilder()
@@ -90,17 +90,16 @@ internal class HttpConnectProxy private constructor(
       endpoints: List<HostPort>,
       setting: String,
       env: (String) -> String?,
-      lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
       jvmRoutes: (HostPort) -> Boolean = ::jvmRoutes,
     ): Map<HostPort, HttpConnectProxy> =
       if (setting.isNotBlank()) {
-        val httpProxy = parse(setting, SETTING, lookUp)
+        val httpProxy = parse(setting, SETTING)
         endpoints.associateWith { httpProxy }
       } else {
         HTTPS_PROXY.valueIn(env)?.let { (variable, value) ->
           val noProxy = NoProxy(NO_PROXY.valueIn(env)?.second.orEmpty())
           val proxied = endpoints.filterNot { noProxy.covers(it) || jvmRoutes(it) }
-          val httpProxy = if (proxied.isEmpty()) null else parseOrIgnore(value, variable, lookUp)
+          val httpProxy = if (proxied.isEmpty()) null else parseOrIgnore(value, variable)
           httpProxy?.let { proxied.associateWith { httpProxy } }
         }.orEmpty()
       }
@@ -109,10 +108,9 @@ internal class HttpConnectProxy private constructor(
     private fun parseOrIgnore(
       value: String,
       variable: String,
-      lookUp: (String) -> Array<InetAddress>,
     ): HttpConnectProxy? =
       try {
-        parse(value, variable, lookUp)
+        parse(value, variable)
       } catch (e: IllegalArgumentException) {
         logger.warn { "Ignoring $variable, so the agent connects to its proxy directly: ${e.message}" }
         null
@@ -148,7 +146,6 @@ internal class HttpConnectProxy private constructor(
     private fun parse(
       value: String,
       source: String,
-      lookUp: (String) -> Array<InetAddress>,
     ): HttpConnectProxy {
       val url = value.trim()
       val scheme = SCHEME.find(url)?.value.orEmpty()
@@ -160,7 +157,7 @@ internal class HttpConnectProxy private constructor(
       require(address != null) {
         "$source isn't a URL such as ${HTTP_PREFIX}host:port or ${HTTP_PREFIX}user:password@host:port"
       }
-      return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source, lookUp)
+      return HttpConnectProxy(address, credentialsOf(authority.substringBeforeLast('@', ""), source), source)
     }
 
     // The host and port in [url], a proxy's, or null when it has none the agent can use. A host holds a colon only as

@@ -67,10 +67,9 @@
 - **Reach the proxy through an HTTP proxy.** An agent on a network whose only way out is an HTTP proxy, such as Squid,
   asks it for a tunnel (HTTP `CONNECT`) that carries its connection, TLS included. It follows `HTTPS_PROXY` and
   `NO_PROXY`, as other programs do, or `agent.proxy.httpProxy` names the HTTP proxy for the agent alone, with a login in
-  the URL if it takes one. If the HTTP proxy's name has several addresses, one that's down doesn't cut the agent off, as
-  it tries each. The agent logs the HTTP proxy it goes through as it starts, and when it can't connect, why: a 407 for a
-  missing login, or a 403 for a port the HTTP proxy doesn't tunnel to. Only the connection to the Prometheus Proxy goes
-  through it; the agent scrapes its targets directly.
+  the URL if it takes one. It tries each address of the HTTP proxy's name. The agent logs the HTTP proxy it goes through
+  as it starts, and when it can't connect, why: a 407 for a missing login, or a 403 for a port the HTTP proxy doesn't
+  tunnel to. Only the connection to the Prometheus Proxy goes through it; the agent scrapes its targets directly.
 - **Limit the query a scrape sends to a target.** Some targets take a query parameter that changes the format or
   names of their metrics, such as Netdata's `prefix`, and any client of the scrape port can add one to get around a
   metric filter. Set the filter's new `allowedQueryParams` to the only parameters a scrape may send, or to an empty list

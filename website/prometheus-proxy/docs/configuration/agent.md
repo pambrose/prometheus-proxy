@@ -274,8 +274,9 @@ As it starts, the agent logs the HTTP proxy it uses and which setting named it, 
       -jar prometheus-agent.jar --proxy proxy-host.example.com:443 --config agent.conf
     ```
 
-    They can't give a login. With them set, the agent leaves `HTTPS_PROXY` alone, and `httpProxy` still takes
-    precedence. The agent doesn't log them. gRPC no longer reads `GRPC_PROXY_EXP`, which older agents took.
+    They can't give a login, and only the first address of the HTTP proxy's name is tried. With them set, the agent
+    leaves `HTTPS_PROXY` alone, and `httpProxy` still takes precedence. The agent doesn't log them. gRPC no longer reads
+    `GRPC_PROXY_EXP`, which older agents took.
 
 ### Proxy Failover
 

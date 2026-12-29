@@ -7,14 +7,13 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
-// Runs [block] with an HTTP proxy that takes [login], or anyone when it's null, and with its host and port. It listens
-// on 127.0.0.1 alone, so an agent told that its name has other addresses too finds nothing at them.
-suspend fun <T> withConnectProxy(
+// Runs [block] with a [ConnectProxy] that takes [login], and with its host and port.
+suspend fun withConnectProxy(
   login: String? = null,
-  block: suspend (httpProxy: ConnectProxy, address: String) -> T,
-): T {
+  block: suspend (httpProxy: ConnectProxy, address: String) -> Unit,
+) {
   val httpProxy = ConnectProxy(login)
-  return rawServer(httpProxy::serve) { port -> block(httpProxy, "$LOOPBACK_HOST:$port") }
+  rawServer(httpProxy::serve) { port -> block(httpProxy, "$LOOPBACK_HOST:$port") }
 }
 
 /**

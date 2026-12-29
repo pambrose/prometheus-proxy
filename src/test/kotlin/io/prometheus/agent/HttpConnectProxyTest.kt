@@ -3,12 +3,11 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
-import com.pambrose.common.dsl.GrpcDsl.channel
+import com.pambrose.common.dsl.GrpcDsl.server
 import io.grpc.ManagedChannel
 import io.grpc.Status.Code
 import io.grpc.StatusException
 import io.grpc.netty.NettyChannelBuilder
-import io.grpc.netty.NettyServerBuilder
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -60,28 +59,27 @@ class HttpConnectProxyTest : StringSpec() {
     setting: String = "",
     env: Map<String, String> = emptyMap(),
     jvmRoutes: (HostPort) -> Boolean = { false },
-    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
-  ) = HttpConnectProxy.byEndpoint(endpoints, setting, env::get, lookUp, jvmRoutes)
+  ) = HttpConnectProxy.byEndpoint(endpoints, setting, env::get, jvmRoutes)
 
   private fun dialed(proxy: HttpConnectProxy?) = proxy.shouldNotBeNull().addressesFor(REMOTE).single()
 
-  // How a call to [endpoint] fails, through an HTTP proxy at [address], whose name [lookUp] looks up. No server here
-  // has the method, so one that reached a server is UNIMPLEMENTED. [block] can call again, or act on the channel.
-  private suspend fun <T> withChannel(
+  // Runs [block] with a channel to [endpoint] through an HTTP proxy at [address], whose name [lookUp] looks up, and
+  // with a call on it, which gives how it failed: UNIMPLEMENTED once it reached a server, as none here has the method.
+  private suspend fun withChannel(
     endpoint: HostPort,
     address: String,
     lookUp: (String) -> Array<InetAddress>,
-    block: suspend (channel: ManagedChannel, call: suspend () -> StatusException) -> T,
-  ): T {
-    val httpProxy = select([endpoint], setting = "http://$address", lookUp = lookUp).getValue(endpoint)
+    block: suspend (channel: ManagedChannel, call: suspend () -> StatusException) -> Unit,
+  ) {
+    val httpProxy = select([endpoint], setting = "http://$address").getValue(endpoint)
     val channel =
       NettyChannelBuilder
         .forAddress(endpoint.host, endpoint.port)
         .usePlaintext()
-        .also { httpProxy.routeTo(endpoint, it) }
+        .also { httpProxy.routeTo(endpoint, it, lookUp) }
         .build()
     try {
-      return block(channel) {
+      block(channel) {
         shouldThrow<StatusException> {
           ProxyServiceCoroutineStub(channel).withDeadlineAfter(CALL_SECS, SECONDS).connectAgent(EMPTY_INSTANCE)
         }
@@ -92,10 +90,10 @@ class HttpConnectProxyTest : StringSpec() {
   }
 
   // Runs [block] with the endpoint of a gRPC server that has no services.
-  private suspend fun <T> withServer(block: suspend (endpoint: HostPort) -> T): T {
-    val server = NettyServerBuilder.forAddress(InetSocketAddress(LOOPBACK_HOST, 0)).build().start()
+  private suspend fun withServer(block: suspend (endpoint: HostPort) -> Unit) {
+    val server = server(port = 0, bindAddress = LOOPBACK_HOST) {}.start()
     try {
-      return block(HostPort(LOOPBACK_HOST, server.port))
+      block(HostPort(LOOPBACK_HOST, server.port))
     } finally {
       server.shutdownNow()
     }
@@ -115,7 +113,7 @@ class HttpConnectProxyTest : StringSpec() {
       assertSoftly {
         address.proxyAddress shouldBe InetSocketAddress("127.0.0.1", 3128)
         // Unresolved, since the proxy resolves it: the agent's network often can't
-        address.targetAddress shouldBe TARGET
+        address.targetAddress shouldBe InetSocketAddress.createUnresolved(REMOTE.host, REMOTE.port)
         address.username shouldBe "agent"
         address.password shouldBe "s@c+ret+:%"
       }
@@ -243,14 +241,13 @@ class HttpConnectProxyTest : StringSpec() {
     // ==================== The HTTP Proxy's Addresses ====================
 
     "every address of the HTTP proxy's name should be dialed, in the order the lookup gives them" {
-      val httpProxy = select(setting = "http://u:p@corp:3128", lookUp = { [DOWN, UP] })[REMOTE].shouldNotBeNull()
+      val addresses = select(setting = "http://u:p@corp:3128").getValue(REMOTE).addressesFor(REMOTE) { [DOWN, UP] }
 
-      httpProxy.addressesFor(REMOTE).map { it.proxyAddress } shouldBe
-        [InetSocketAddress(DOWN, 3128), InetSocketAddress(UP, 3128)]
-      httpProxy.addressesFor(REMOTE).map { "${it.username}:${it.password}" }.distinct() shouldBe ["u:p"]
+      addresses.map { it.proxyAddress } shouldBe [InetSocketAddress(DOWN, 3128), InetSocketAddress(UP, 3128)]
+      addresses.map { "${it.username}:${it.password}" }.distinct() shouldBe ["u:p"]
     }
 
-    // As with a server's own addresses, and as the Go and Rust agents do. gRPC's ProxyDetector gives it only one.
+    // As with a server's own addresses, and as the Go and Rust agents do
     "a call should go through the HTTP proxy's next address when nothing listens at the first" {
       withServer { endpoint ->
         withConnectProxy { httpProxy, address ->
@@ -309,7 +306,7 @@ class HttpConnectProxyTest : StringSpec() {
     // An address that never answers would otherwise take Netty's 30 seconds, the connect call's whole deadline
     "an address should be given up on in time for the next one to be tried within the connect call" {
       val builder = mockk<NettyChannelBuilder>(relaxed = true)
-      select(setting = "http://corp:3128")[REMOTE].shouldNotBeNull().routeTo(REMOTE, builder)
+      select(setting = "http://corp:3128").getValue(REMOTE).routeTo(REMOTE, builder)
 
       val millis = slot<Int>()
       verify { builder.withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, capture(millis)) }
@@ -324,11 +321,6 @@ class HttpConnectProxyTest : StringSpec() {
         }
         httpProxy.refused.distinct() shouldBe ["[fd00::1]:$PROXY_AGENT_PORT"]
       }
-    }
-
-    "an in-process server's channel, which dials nothing, should be left as it is" {
-      val httpProxy = select(setting = "http://corp:3128")[REMOTE].shouldNotBeNull()
-      channel(inProcessServerName = "dials-nothing") { httpProxy.routeTo(REMOTE, this) }.shutdownNow()
     }
 
     // ==================== The Options ====================
@@ -393,7 +385,6 @@ class HttpConnectProxyTest : StringSpec() {
     private const val HTTP_PROXY_URL = "http://corp:3128"
     private const val SECRET = "hunter2"
     private val REMOTE = HostPort("proxy.example.com", PROXY_AGENT_PORT)
-    private val TARGET = InetSocketAddress.createUnresolved("proxy.example.com", PROXY_AGENT_PORT)
 
     // withConnectProxy listens on 127.0.0.1 alone, so its port at the IPv6 loopback address refuses a connection
     private val DOWN = InetAddress.getByName("::1")

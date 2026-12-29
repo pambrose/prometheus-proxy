@@ -10,7 +10,8 @@ import java.net.URI
 
 /**
  * Has a gRPC channel dial every address [lookUp] gives, in turn until one gets there, in place of its target's own,
- * which it never looks up. gRPC's own resolver, given a `ProxyDetector`, takes one address from it.
+ * which it never looks up. gRPC's own resolver, given a `ProxyDetector`, takes one address from it, and can't look the
+ * HTTP proxy's name up instead: it refuses one with an underscore, as a Compose service's can have.
  *
  * [lookUp] may block. It runs as the channel first connects, and again each time gRPC asks, as it does once every
  * address has failed, and when the agent tries again. What it throws fails the calls waiting for the channel.
