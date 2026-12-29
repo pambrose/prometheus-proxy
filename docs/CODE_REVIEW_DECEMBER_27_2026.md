@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 6 resolved, 27 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 11 resolved, 22 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 on the branch `go-agent-handler-answers`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 on the branch `go-agent-connection-log`, not yet merged.
 
 **Date:** 2026-12-27
 
@@ -22,7 +22,7 @@
 | 4  | Only the first address of an HTTP proxy's name is ever tried | Proxy & JVM Agent | correctness | medium | ⬜ |
 | 5  | The compose example and the Docker commands send the agent through Docker's HTTP proxy | Docker Examples & Demos | correctness | medium | ⬜ |
 | 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ✅ |
-| 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ⬜ |
+| 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ✅ |
 | 8  | A handler that waited for its turn is told too long a timeout | Go Agent | correctness | low | ✅ |
 | 9  | Behind a gateway without `readPathNoticesFromProxy`, the agent reconnects forever | Rust Agent | correctness | medium | ⬜ |
 | 10 | An address that accepts and then fails is the only one ever tried | Rust Agent | correctness | low | ⬜ |
@@ -32,12 +32,12 @@
 | 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ⬜ |
 | 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ⬜ |
 | 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ✅ |
-| 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ⬜ |
+| 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ✅ |
 | 18 | The steps for the Rust agent's next version leave the demo's lock file behind | CI & Releases | correctness | medium | ⬜ |
 | 19 | `make release-check` passes when the Rust agent changed since its published version | CI & Releases | correctness | low | ⬜ |
-| 20 | A new reason for a failed connect stays at DEBUG for up to 10 minutes | Go Agent | correctness | low | ⬜ |
-| 21 | A certificate mismatch is logged without the name that was checked | Go Agent | correctness | low | ⬜ |
-| 22 | A JSON log shows a refusal's cause as a number | Go Agent | correctness | low | ⬜ |
+| 20 | A new reason for a failed connect stays at DEBUG for up to 10 minutes | Go Agent | correctness | low | ✅ |
+| 21 | A certificate mismatch is logged without the name that was checked | Go Agent | correctness | low | ✅ |
+| 22 | A JSON log shows a refusal's cause as a number | Go Agent | correctness | low | ✅ |
 | 23 | Heartbeats behind a large result on a slow link end the connection | Rust Agent | correctness | low | ⬜ |
 | 24 | A refused edit of a discovered path stays on its page after the edit is undone | Proxy & JVM Agent | correctness | low | ⬜ |
 | 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ⬜ |
@@ -74,7 +74,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 |------|----------|-------|---------|------|--------|
 | 1 | #1, #2, #3 | The notice of a freed path, protobuf without its module, and `NO_PROXY` | `ProxyPathManager.kt`, `FreedPaths.kt` (new), `RegistryMetricsSource.kt`, `NoProxy.kt`, `dial.rs` | A | ✅ |
 | 2 | #6, #8, #16 | How the Go agent runs a handler | `go/agent/scrape.go`, `result.go` | A | ✅ |
-| 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ⬜ |
+| 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ✅ |
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `paths.rs` | B, after 1 | ⬜ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ⬜ |
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, `PathWaiters.kt`, the Architecture page, `RELEASE_NOTES.md` | B, after 1 | ⬜ |
@@ -253,9 +253,9 @@ The review changed nothing in the repository.
 
 **Fix:** Put an `*http.Server` under `http.ServerContextKey` in the handler's context, and fail a scrape whose body is shorter than its `Content-Length`.
 
-**Resolution:** Fixed on the branch `go-agent-handler-answers`. A handler's context holds an `http.Server`, so a reverse proxy whose upstream dies mid-body panics with `http.ErrAbortHandler`, which fails the scrape and, as in `net/http`, isn't logged as a panic. A body that isn't as long as its `Content-Length`, shorter or longer, fails its scrape with a 503 that gives both numbers.
+**Resolution:** Fixed in #891. A handler's context holds an `http.Server`, so a reverse proxy whose upstream dies mid-body panics with `http.ErrAbortHandler`, which fails the scrape and, as in `net/http`, isn't logged as a panic. A body that isn't as long as its `Content-Length`, shorter or longer, fails its scrape with a 503 that gives both numbers.
 
-### 7. ⬜ An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted
+### 7. ✅ An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted
 
 **Severity:** medium · **Kind:** security · **Confidence:** confirmed
 
@@ -268,6 +268,8 @@ The review changed nothing in the repository.
 **Impact:** With an `https://` or `socks5://` URL the agent never connects, and `https://user:password@…` sends its `Proxy-Authorization` header in the clear at each try, every 3 seconds. The JVM and Rust agents log a warning and connect directly.
 
 **Fix:** Check the variable in `New`. For a URL that isn't `http://`, warn and add `grpc.WithNoProxy()`, as the other two agents do. Take a missing port as 80, and either read `NO_PROXY` as they do or say on the page what gRPC leaves out.
+
+**Resolution:** Fixed on the branch `go-agent-connection-log`. The agent reads `HTTPS_PROXY` and `NO_PROXY` itself (`go/agent/dial.go`), as the Rust agent does, and asks the HTTP proxy for the tunnel, since gRPC has no way to change its default port or how it reads either. A URL that isn't `http://`, or that has a login it can't send, is ignored with a warning that names the variable and never quotes the URL, and the agent connects directly. A missing port is 80, and `NO_PROXY` means what it does to the other two agents, a range or `*` with a port included. A failed connect names the HTTP proxy and what it answered, and one that never answers is given up on.
 
 ### 8. ✅ A handler that waited for its turn is told too long a timeout
 
@@ -282,7 +284,7 @@ The review changed nothing in the repository.
 
 **Fix:** Set the header from the time left until the context's deadline.
 
-**Resolution:** Fixed on the branch `go-agent-handler-answers`. The header gives the time left until the context's deadline.
+**Resolution:** Fixed in #891. The header gives the time left until the context's deadline.
 
 ### 16. ✅ A handler's error body is dropped and logged nowhere
 
@@ -298,9 +300,9 @@ The review changed nothing in the repository.
 
 **Fix:** Log the start of the body as `cause`, cut and escaped, beside the status.
 
-**Resolution:** Fixed on the branch `go-agent-handler-answers`. The WARN has the start of the body as `cause`, up to 1,024 bytes, since a metrics library's error gives the metric at fault with its labels. The proxy still isn't told it.
+**Resolution:** Fixed in #891. The WARN has the start of the body as `cause`, up to 1,024 bytes, since a metrics library's error gives the metric at fault with its labels. The proxy still isn't told it.
 
-### 17. ⬜ A proxy given as an IPv6 address with a zone passes `New` and can't be dialed
+### 17. ✅ A proxy given as an IPv6 address with a zone passes `New` and can't be dialed
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -313,7 +315,9 @@ The review changed nothing in the repository.
 
 **Fix:** Escape the zone as the target is built, or refuse one in `New`.
 
-### 20. ⬜ A new reason for a failed connect stays at DEBUG for up to 10 minutes
+**Resolution:** Fixed on the branch `go-agent-connection-log`. The endpoint is escaped as the target is built, so the form the JVM agent takes works in the Go agent too. The Rust agent still refuses a zone as it's built. `New` now refuses a host with a colon that isn't an IPv6 address, such as `host:50051:50051`, which couldn't be dialed either.
+
+### 20. ✅ A new reason for a failed connect stays at DEBUG for up to 10 minutes
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -326,7 +330,9 @@ The review changed nothing in the repository.
 
 **Fix:** Add the error's last cause to the key, without the parts that differ at each try, such as a local port.
 
-### 21. ⬜ A certificate mismatch is logged without the name that was checked
+**Resolution:** Fixed on the branch `go-agent-connection-log`. The error's text, without its digits, is what tells failures apart, so neither a local port nor the time in an expired certificate's makes it new. As in the other two agents, five causes at most are warned of in 10 minutes, for a text that is new each time.
+
+### 21. ✅ A certificate mismatch is logged without the name that was checked
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -339,7 +345,9 @@ The review changed nothing in the repository.
 
 **Fix:** Allow more for the agent's own errors, as the JVM agent's 512 does, or drop gRPC's wrapping first.
 
-### 22. ⬜ A JSON log shows a refusal's cause as a number
+**Resolution:** Fixed on the branch `go-agent-connection-log`. The error is cut at 1,024 bytes, as a handler's is.
+
+### 22. ✅ A JSON log shows a refusal's cause as a number
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -353,6 +361,8 @@ The review changed nothing in the repository.
 **Impact:** The line reads `"cause":1`, so a search for `HELD_BY_ANOTHER_IDENTITY` finds nothing. The WARN lines also carry the proxy's `reason` in words.
 
 **Fix:** Log `cause.String()`.
+
+**Resolution:** Fixed on the branch `go-agent-connection-log`. All three lines log `cause.String()`.
 
 ---
 

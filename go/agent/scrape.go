@@ -285,8 +285,9 @@ func mediaType(contentType string) string {
 // The most of a string from the proxy that goes in a log line.
 const maxShown = 256
 
-// The most of what a handler wrote with an error that goes in a log line. A metrics library's error names the metric at
-// fault, with its labels.
+// The most of why something failed that goes in a log line: what a handler wrote with an error, as a metrics library's
+// names the metric at fault, with its labels, or why the agent isn't connected, which gRPC puts some 200 characters
+// before, and which for a certificate ends with the name it isn't for.
 const maxCause = 1024
 
 // shown returns text, which came from the proxy, cut to what a log line needs. slog escapes it.

@@ -36,6 +36,8 @@ func TestNewTakesEndpointsAsTheJVMAgentDoes(t *testing.T) {
 		"[::1]:50052":                     "[::1]:50052",
 		"[::1]":                           "[::1]:50051",
 		"::1":                             "[::1]:50051",
+		"[fe80::1%eth0]:50052":            "[fe80::1%eth0]:50052",
+		"fe80::1%eth0":                    "[fe80::1%eth0]:50051",
 	} {
 		config := validConfig()
 		config.Proxies = []string{given}
@@ -60,6 +62,7 @@ func TestNewRefusesASettingThatCannotWork(t *testing.T) {
 		"port not a number":    {func(c *Config) { c.Proxies = []string{"host:http"} }, `port "http"`},
 		"port out of range":    {func(c *Config) { c.Proxies = []string{"host:65536"} }, `port "65536"`},
 		"no host":              {func(c *Config) { c.Proxies = []string{":50051"} }, "no host"},
+		"two ports":            {func(c *Config) { c.Proxies = []string{"host:50051:50051"} }, `"host:50051:50051" isn't`},
 		"address after a host": {func(c *Config) { c.Proxies = []string{"host/path:50051"} }, `"host/path:50051"`},
 		"host not UTF-8":       {func(c *Config) { c.Proxies = []string{"host", "h\xffst"} }, `"h\xffst"`},
 		"second proxy":         {func(c *Config) { c.Proxies = []string{"host", "host:"} }, `"host:"`},
