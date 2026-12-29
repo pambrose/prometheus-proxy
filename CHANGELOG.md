@@ -136,8 +136,7 @@ All notable changes to this project are documented in this file.
   `proxy.internal.streamKeepAliveSecs`: 90 seconds by default, and never with keepalives off or a proxy from 4.6.0 or
   earlier. Only the agent needs the upgrade
 - An agent forgets the proxy's refusal of a discovery edit once the edit is undone. Its dashboard went on showing the
-  path as refused, with no next try until a reconnect, though the path still answered scrapes, and the same edit made
-  again wasn't tried
+  path as refused, though the path still answered scrapes, and the same edit made again wasn't tried
 - An agent whose proxy is given with `https://` warns when it has no TLS settings, since the scheme is dropped and the
   agent connects in plaintext
 - An agent with many paths connects sooner over a slow link, since it registers up to 16 at once, static or discovered,

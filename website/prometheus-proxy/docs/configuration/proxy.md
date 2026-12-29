@@ -380,13 +380,13 @@ them leaves.
 When the last agent serving a path leaves, the proxy tells the agents waiting for that path, and each asks for it at
 once. Agents with the [identity](#per-agent-identities) and mode, consolidated or not, of the one that left are told
 right away. The others would put other metrics at the path, so they're told only once it has been free for
-`freedPathNoticeDelaySecs`, 30 seconds by default. An agent that restarts, or loses its connection, then finds its path
-still free. If a consolidated agent registers the path in that time, the consolidated agents of its identity that wait
-for it are told right away, and join it. If your agents take longer than that to restart, raise it. To pass paths to
-another identity's agents sooner, as when you move agents to a new identity, lower it. The setting holds back only the
-notice: a waiting agent also asks by itself, every `agent.internal.rejectedPathRetrySecs` at first and then less often,
-and gets a path that's free then. That's also how a second agent of another identity gets it, or joins the first there,
-since the proxy tells only one agent of each.
+`freedPathNoticeDelaySecs`, 30 seconds by default, and of each other identity, only one agent is
+([Connection Lifecycle](../architecture.md#connection-lifecycle)). An agent that restarts, or loses its connection, then
+finds its path still free. If a consolidated agent registers the path in that time, the consolidated agents of its
+identity that wait for it are told right away, and join it. If your agents take longer than that to restart, raise it.
+To pass paths to another identity's agents sooner, as when you move agents to a new identity, lower it. The setting
+holds back only the notice: a waiting agent also asks by itself, every `agent.internal.rejectedPathRetrySecs` at first
+and then less often, and gets a path that's free then.
 
 The agent limits bound what an agent reports about itself and its targets. The proxy only displays these values, in
 its logs, service discovery labels, dashboard, and `/debug` page, but it keeps them, and repeats some of them for

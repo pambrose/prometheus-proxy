@@ -77,7 +77,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ✅ |
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `agent.rs`; for #23 also `go/agent/connection.go`, `Agent.kt`, `AgentGrpcService.kt`, and `docs/AGENT_PROTOCOL.md` | B, after 1 | ✅ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpProxyNameResolver.kt` (new), `AgentGrpcService.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ✅ |
-| 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, the Architecture, proxy configuration, and upgrade pages, `RELEASE_NOTES.md` | B, after 1 | ✅ |
+| 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, the Architecture, proxy configuration, upgrade, and Troubleshooting pages, `docs/AGENT_PROTOCOL.md`, `RELEASE_NOTES.md` | B, after 1 | ✅ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `container-tests.yml`, `cache-cleanup.yml`, `ci.yml`, `CiHygieneTest.kt` | A | ⬜ |
@@ -245,7 +245,7 @@ The review changed nothing in the repository.
 
 **Fix:** Say so in both places. Keeping the latest refused agent, rather than the first, would also cover one whose discovery file has since dropped the path.
 
-**Resolution:** Fixed in #897, in the docs alone, on the proxy configuration and upgrade pages too. The proxy still keeps the first refused agent.
+**Resolution:** Fixed in #897, in the docs alone: the two named, the proxy configuration, upgrade, and Troubleshooting pages, and `docs/AGENT_PROTOCOL.md`. The proxy still keeps the first refused agent.
 
 ---
 

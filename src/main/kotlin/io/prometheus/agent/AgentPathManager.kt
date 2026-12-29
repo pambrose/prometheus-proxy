@@ -123,7 +123,8 @@ internal class AgentPathManager(
   private val reportedConflicts = EnumMap<DiscoveryConflict, Set<String>>(DiscoveryConflict::class.java)
 
   // Each path's last failure to register, by normalized path, until it registers, is unregistered, leaves the
-  // discovered set, or the agent reconnects, for the agent's dashboard: the proxy shows none of a path it refused.
+  // discovered set, has its refused edit undone, or the agent reconnects, for the agent's dashboard: the proxy shows
+  // none of a path it refused.
   private val registrationFailures = ConcurrentHashMap<String, RegistrationFailure>()
 
   // Every registration, with the record of what came of it, runs in noticeGate.holding, under pathMutex.
@@ -284,8 +285,8 @@ internal class AgentPathManager(
    * idle on a proxy that serves none of its paths.
    */
   val servesNothing: Boolean
-    // The rejected paths are read first: a notice can move one from there to paths at any moment (see keepFreed), and
-    // read in the other order, it could be in neither.
+    // The rejected paths are read first: a notice can move one from them to paths at any moment (see keepFreed), and if
+    // paths were read first, both reads could miss it. Nothing moves one back while the connection lasts.
     get() = !hasRejectedStaticPaths && servesNoStaticPath() && !agentConfigVals.discovery.enabled
 
   // Registers a static path, keeping rejectedStaticPaths in step. Only a rejection whose cause is in RETRYABLE_CAUSES
@@ -471,8 +472,7 @@ internal class AgentPathManager(
     if (context == null)
       return null
     val entry = PathEntry(context, takenOverBy(Holder.Nobody, null), hadIt = false)
-    // Kept before its rejection goes, so servesNothing, which reads them in the other order, never finds a static path
-    // in neither.
+    // Kept before its rejection goes, so servesNothing never finds a static path in neither.
     paths[path] = entry
     config?.let { rejectedStaticPaths -= it }
     discoveredRejections -= path
