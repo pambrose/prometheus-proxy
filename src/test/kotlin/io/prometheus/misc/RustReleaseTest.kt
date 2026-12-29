@@ -8,6 +8,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.misc.MakeRecipes.recipe
 import java.io.File
@@ -139,6 +140,63 @@ class RustReleaseTest : StringSpec() {
       }
       recipe(File("Makefile").readText(), "release-check") shouldContain "$(MAKE) --no-print-directory $CRATE_CHECK\n"
     }
+
+    // The docs and release notes a release publishes describe this checkout's agent, which cargo add gives a user only
+    // if it's the published version's (December 27 #19). The crate's tests and dev dependencies aren't a user's.
+    "release-check should refuse a release whose Rust agent changed since the version it's published at" {
+      withCheckout { checkout ->
+        checkout.stubProgram("curl", CURL_STUB)
+        File(checkout.stub, "index").writeText(indexLine("0.1.0"))
+        checkout.commitFile("rust/src/lib.rs", "pub fn run() {}\n")
+        // The release's machine may not have the tag that another pushed
+        checkout.git("push", "-q", "origin", "HEAD:refs/tags/$TAG")
+
+        checkout.commitFile("rust/src/tests/lib.rs", "// A test\n")
+        checkout.commitFile("rust/README.md", "# The agent\n")
+        checkout.commitFile(MANIFEST, "$CRATE_MANIFEST\n[dev-dependencies]\nrcgen = \"0.14\"\n")
+        checkout.make(CRATE_CHECK).apply { withClue(errors) { exitCode shouldBe 0 } }
+
+        [
+          "rust/src/lib.rs" to "pub fn run() {}\npub fn stop() {}\n",
+          MANIFEST to CRATE_MANIFEST.replace("version = \"0.1\"", "version = \"0.2\""),
+        ].forEach { (path, text) ->
+          val published = File(checkout.dir, path).readText()
+          checkout.commitFile(path, text)
+          val changed = checkout.make(CRATE_CHECK)
+          withClue(path) { changed.exitCode.shouldNotBeZero() }
+          changed.errors shouldContain "the Rust agent has changed since $TAG"
+          changed.errors shouldContain "Change $path"
+          checkout.commitFile(path, published)
+          checkout.make(CRATE_CHECK).exitCode shouldBe 0
+        }
+      }
+    }
+
+    // cargo's --locked, which the checks, the demo's image build, and the release use, fails on a lock file that gives
+    // the crate another version, and CI's rust job, which skips the repository owner's own pull requests, would find it
+    // only on develop (December 27 #18). docs/RELEASE.md's steps for the crate's next version change both.
+    "each lock file with the crate in it should give the version its Cargo.toml does" {
+      val version = CRATE_VERSION.find(File(MANIFEST).readText())?.groupValues?.get(1)
+      version shouldNotBe null
+      val steps = File("docs/RELEASE.md").readText().substringAfter("- For the next version, ").substringBefore("\n- ")
+
+      ["rust", "demos/rust/app"].forEach { dir ->
+        withClue(dir) {
+          LOCKED_VERSION.find(File(dir, "Cargo.lock").readText())?.groupValues?.get(1) shouldBe version
+          steps shouldContain "`$dir`"
+        }
+      }
+    }
+  }
+
+  // Commits this text as the file at [path], under the message "Change <path>".
+  private fun ReleaseCheckout.commitFile(
+    path: String,
+    text: String,
+  ) {
+    File(dir, path).apply { parentFile.mkdirs() }.writeText(text)
+    git("add", path)
+    commit("Change $path")
   }
 
   // Runs the make command that [errors] give, which tags the commit and pushes the tag.
@@ -164,6 +222,10 @@ class RustReleaseTest : StringSpec() {
     private const val PUBLISH = "publish -p $CRATE --locked --all-features --target-dir target"
 
     private const val CRATE_CHECK = "_check-rust-crate"
+
+    // The crate's version, the first in its Cargo.toml, and in a Cargo.lock
+    private val CRATE_VERSION = Regex("""(?m)^version = "([^"]+)"$""")
+    private val LOCKED_VERSION = Regex("""name = "$CRATE"\nversion = "([^"]+)"""")
 
     // A version's line of the crate's file in crates.io's index
     private fun indexLine(

@@ -792,14 +792,14 @@ can fast-forward to, on which every check, and each CI job `RELEASE_REQUIRED_JOB
 sections for the version dated the day it runs (`_check-changelogs`), so the last change before `make release` dates
 them; the version, and not the previous one, in every bumped file (`_check-version-files`); every demo's
 `NEEDS_RELEASE_AFTER` below the version (`_check-demos-pull-release`); the Rust agent's version, which the docs have
-users add, on crates.io and tagged (`_check-rust-crate`); not already published). `RELEASE_VERSION_FILES`
-in the `Makefile` mirrors step 2's list of hard-coded version literals, as the publishing-release skill's list does;
-keep the three in step (`ReleaseCheckTest` compares the files they name, and fails on a file off the list, but the
-changelogs' and the reviews' history, that gives the release where a bump changes it). A demo's `NEEDS_RELEASE_AFTER` isn't
-one: it's the newest release that lacks what the demo shows, and `make up` runs the release the docs give only once it's
-later and its images are on Docker Hub (`published`, in `bin/demo-lib.sh`, for every demo but the Kubernetes one, whose
-clusters pull the images, so its `cmd_up` asks Docker Hub alone), building from the checkout until then, so neither a
-bump nor a release changes it (`DemoReleaseGateTest`).
+users add, on crates.io and tagged, and the agent unchanged since (`_check-rust-crate`); not already published).
+`RELEASE_VERSION_FILES` in the `Makefile` mirrors step 2's list of hard-coded version literals, as the
+publishing-release skill's list does; keep the three in step (`ReleaseCheckTest` compares the files they name, and fails
+on a file off the list, but the changelogs' and the reviews' history, that gives the release where a bump changes it). A
+demo's `NEEDS_RELEASE_AFTER` isn't one: it's the newest release that lacks what the demo shows, and `make up` runs the
+release the docs give only once it's later and its images are on Docker Hub (`published`, in `bin/demo-lib.sh`, for
+every demo but the Kubernetes one, whose clusters pull the images, so its `cmd_up` asks Docker Hub alone), building from
+the checkout until then, so neither a bump nor a release changes it (`DemoReleaseGateTest`).
 
 `make release` ends by pushing the release tag (`make release-tag`), which the docs' `git clone --branch` commands check
 out, creating the GitHub release on it with the JARs the Quick Start downloads, the images' digests, a `SHA256SUMS` of

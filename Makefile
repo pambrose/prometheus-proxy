@@ -1036,14 +1036,22 @@ _check-release-tag:
 # Fails unless make rust-release has published the version of the Rust agent that its Cargo.toml gives, which the docs a
 # release deploys have users add: crates.io's index has the version, not yanked, and origin has its tag, the last thing
 # rust-release does. Without the tag, the crate there could be another's, as its name is anyone's until it's published.
+# The tag's agent also has to be this checkout's, which the docs and the release notes describe: its sources but the
+# tests, and its Cargo.toml up to the dev dependencies, past which nothing changes what a user gets.
 _check-rust-crate:
 	@version=$$(awk -F'"' '/^version = / { print $$2; exit }' $(RUST_DIR)/Cargo.toml); \
 	curl -fsS $(CRATES_INDEX_URL)/pr/om/$(RUST_CRATE) | grep -F "\"vers\":\"$$version\"" | grep -qF '"yanked":false' \
 		|| { echo "ERROR: crates.io doesn't give $(RUST_CRATE) $$version, which the docs have users add; publish it first" \
 			"with make rust-release RUST_VERSION=v$$version" >&2; exit 1; }; \
-	git ls-remote --exit-code origin "refs/tags/rust/v$$version" >/dev/null \
+	git fetch -q --no-tags origin "refs/tags/rust/v$$version" \
 		|| { echo "ERROR: crates.io has $(RUST_CRATE) $$version, but origin has no tag rust/v$$version, which make" \
-			"rust-release pushes; check that the crate is ours, then tag the commit it was published from" >&2; exit 1; }
+			"rust-release pushes; check that the crate is ours, then tag the commit it was published from" >&2; exit 1; }; \
+	manifest() { git show "$$1:$(RUST_DIR)/Cargo.toml" | sed '/^\[dev-dependencies\]/,$$d'; }; \
+	git diff --quiet FETCH_HEAD HEAD -- $(RUST_DIR)/src ':!$(RUST_DIR)/src/tests' \
+		&& [ "$$(manifest FETCH_HEAD)" = "$$(manifest HEAD)" ] \
+		|| { echo "ERROR: the Rust agent has changed since rust/v$$version, which the docs have users add; give it a new" \
+			"version (docs/RELEASE.md's The Rust Agent), and publish that first. The changes:" >&2; \
+			git log --format='  %h %s' FETCH_HEAD..HEAD -- $(RUST_DIR)/src $(RUST_DIR)/Cargo.toml >&2; exit 1; }
 
 # Fails unless each of REQUIRED_JOBS, a list as RELEASE_REQUIRED_JOBS is, has run for HEAD and passed.
 _check-ci-jobs:
