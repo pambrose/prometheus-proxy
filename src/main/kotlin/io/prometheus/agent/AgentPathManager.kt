@@ -123,7 +123,8 @@ internal class AgentPathManager(
   private val reportedConflicts = EnumMap<DiscoveryConflict, Set<String>>(DiscoveryConflict::class.java)
 
   // Each path's last failure to register, by normalized path, until it registers, is unregistered, leaves the
-  // discovered set, or the agent reconnects, for the agent's dashboard: the proxy shows none of a path it refused.
+  // discovered set, has its refused edit undone, or the agent reconnects, for the agent's dashboard: the proxy shows
+  // none of a path it refused.
   private val registrationFailures = ConcurrentHashMap<String, RegistrationFailure>()
 
   // Every registration, with the record of what came of it, runs in noticeGate.holding, under pathMutex.
@@ -284,7 +285,9 @@ internal class AgentPathManager(
    * idle on a proxy that serves none of its paths.
    */
   val servesNothing: Boolean
-    get() = servesNoStaticPath() && !hasRejectedStaticPaths && !agentConfigVals.discovery.enabled
+    // The rejected paths are read first: a notice can move one from them to paths at any moment (see keepFreed), and if
+    // paths were read first, both reads could miss it. Nothing moves one back while the connection lasts.
+    get() = !hasRejectedStaticPaths && servesNoStaticPath() && !agentConfigVals.discovery.enabled
 
   // Registers a static path, keeping rejectedStaticPaths in step. Only a rejection whose cause is in RETRYABLE_CAUSES
   // stays for retrying; any other can't clear before a reconnect. repeat says whether this is a retry of a retryable
@@ -665,9 +668,13 @@ internal class AgentPathManager(
   ) {
     val current = paths[path]
     val context = contextOf(path, entry.url, entry.labels, PathSource.DISCOVERED)
-    // Unchanged discovered path.
-    if (current?.context?.pointsWhere(context) == true)
+    // Unchanged, or put back after an edit the proxy refused: the refusal goes with the edit, which is tried at once if
+    // it's made again.
+    if (current?.context?.pointsWhere(context) == true) {
+      discoveredRejections -= path
+      registrationFailures -= path
       return
+    }
     if (current?.takenOver != null)
       paths[path] = current.copy(context = context)
     else

@@ -27,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.prometheus.Agent
 import io.prometheus.agent.discovery.DiscoveredPath
 import io.prometheus.common.testConfigVals
@@ -719,6 +720,7 @@ class AgentPathManagerTest : StringSpec() {
     }
 
     val dMetrics: List<DiscoveredPath> = [DiscoveredPath("d", "d_metrics", "http://d/m", "{}")]
+    val editedDMetrics: List<DiscoveredPath> = [DiscoveredPath("d", "d_metrics", "http://d/v2", "{}")]
 
     // Retrying a rejection that can't clear would only repeat it on the proxy every reconcile.
     "reconcile should not retry a discovered path the proxy rejects for a cause that can't clear" {
@@ -875,7 +877,7 @@ class AgentPathManagerTest : StringSpec() {
       val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.NOT_AUTHORIZED)
 
       repeat(2) { manager.reconcileDiscoveredPaths(dMetrics) }
-      manager.reconcileDiscoveredPaths([DiscoveredPath("d", "d_metrics", "http://d/v2", "{}")])
+      manager.reconcileDiscoveredPaths(editedDMetrics)
 
       coVerify(exactly = 2) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
     }
@@ -893,11 +895,30 @@ class AgentPathManagerTest : StringSpec() {
       manager.reconcileDiscoveredPaths(dMetrics)
       coVerify(exactly = 3) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
 
-      manager.reconcileDiscoveredPaths([DiscoveredPath("d", "d_metrics", "http://d/v2", "{}")])
+      manager.reconcileDiscoveredPaths(editedDMetrics)
       coVerify(exactly = 4) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
 
       manager.reconcileDiscoveredPaths([DiscoveredPath("d", "d_metrics", "http://d/v2", """{"env":"prod"}""")])
       coVerify(exactly = 5) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+    }
+
+    // The path answered scrapes all along, while its page went on saying the proxy had refused it, and the same edit
+    // made again wasn't tried until the agent reconnected (December 27 #24).
+    "a discovery edit the proxy refused should leave no failure once it's undone, and be tried when it's made again" {
+      val agent = createMockAgent()
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+      manager.pathFailures.keys shouldBe setOf("d_metrics")
+
+      manager.reconcileDiscoveredPaths(dMetrics)
+      manager.pathFailures.shouldBeEmpty()
+      manager.registeredPaths.single().url shouldBe "http://d/m"
+
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy("d_metrics", any(), any(), any()) }
     }
 
     // Leaving the file and returning, or reconnecting -- which clears the path manager first -- starts afresh.
@@ -3481,6 +3502,20 @@ class AgentPathManagerTest : StringSpec() {
       withTimeout(5.seconds) { manager.reclaimTakenOverPathsWhile { true } }
 
       manager.servesNothing.shouldBeTrue()
+    }
+
+    // The proxy's notice doesn't wait for pathMutex, so it can come between servesNothing's two reads, as it does here.
+    // With paths read first, both missed the freed path, and the connection ended (December 27 #25).
+    "a path freed while servesNothing looks for one should keep the connection" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      rejectPath(grpc, "metrics", PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      val manager = spyk(AgentPathManager(agent))
+      manager.registerPaths()
+      every { manager.servesNoStaticPath() } answers {
+        callOriginal().also { manager.notePathNotice(freeNotice("metrics")) }
+      }
+
+      manager.servesNothing.shouldBeFalse()
     }
 
     "the reclaim loop should keep the connection while another static path is registered" {

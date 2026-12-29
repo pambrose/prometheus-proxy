@@ -113,8 +113,9 @@
 - **Moving an agent to another identity takes effect sooner.** While the old agent still ran, the proxy refused the new
   one its paths, and it could take up to 5 minutes to register them after the old one stopped. The proxy now tells it
   that they're free 30 seconds after the old one stops, and it registers them then, unless another agent got there
-  first. To shorten that wait, lower the new `proxy.internal.freedPathNoticeDelaySecs`. This needs the upgrade on both
-  the proxy and the agent.
+  first. If you move several consolidated agents that share a path, the proxy tells only the first, and each of the
+  others joins it at its next try, up to 5 minutes later. To shorten the 30 seconds, lower the new
+  `proxy.internal.freedPathNoticeDelaySecs`. This needs the upgrade on both the proxy and the agent.
 - **A limit on connection age no longer sets off a security alert.** If you set `proxy.grpc.maxConnectionAgeSecs`, each
   agent whose connection reached that age was counted in `proxy_binding_mismatches_total`, as one agent posing as
   another, and the `ProxyBindingMismatches` alert fired. The agent now connects again without causing it. Only the agent
