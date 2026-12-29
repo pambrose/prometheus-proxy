@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 24 resolved, 9 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 26 resolved, 7 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898; #18 and #19 in #899.
 
 **Date:** 2026-12-27
 
@@ -33,8 +33,8 @@
 | 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ✅ |
 | 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ✅ |
 | 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ✅ |
-| 18 | The steps for the Rust agent's next version leave the demo's lock file behind | CI & Releases | correctness | medium | ⬜ |
-| 19 | `make release-check` passes when the Rust agent changed since its published version | CI & Releases | correctness | low | ⬜ |
+| 18 | The steps for the Rust agent's next version leave the demo's lock file behind | CI & Releases | correctness | medium | ✅ |
+| 19 | `make release-check` passes when the Rust agent changed since its published version | CI & Releases | correctness | low | ✅ |
 | 20 | A new reason for a failed connect stays at DEBUG for up to 10 minutes | Go Agent | correctness | low | ✅ |
 | 21 | A certificate mismatch is logged without the name that was checked | Go Agent | correctness | low | ✅ |
 | 22 | A JSON log shows a refusal's cause as a number | Go Agent | correctness | low | ✅ |
@@ -81,7 +81,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `cache-cleanup.yml`, `ci.yml`, `container-tests.yml`, `security.yml`, `zizmor.yml`, `docs.yml`, `CiHygieneTest.kt` | A | ✅ |
-| 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ⬜ |
+| 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ✅ |
 | 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `specs/lean/` | A | ⬜ |
 
 Step 1 went first because it holds the only High and the regressions with the smallest fixes. Of the rest, steps 2 and 7 are worth having before the next release: step 2 before `go/v0.1.0` is tagged, since a Go version can't be taken back, and step 7 because the release is what sets #5 off. The same goes for step 4 and the Rust agent's first version. In step 9, #27's fix works as soon as it's merged, while #15's, in `cache-cleanup.yml`, waits for `master`, where scheduled workflows run from.
@@ -570,7 +570,7 @@ The review changed nothing in the repository.
 
 **Resolution:** Fixed in #898, in the cleanup: it no longer deletes a run for having been skipped. That rule was for the Claude Code workflow, most of whose runs were skipped, and which #757 removed. Since then it could delete only these runs. The cleanup runs from `master`, so the fix takes effect with the next release. Until then, closing the pull request and opening it again brings its checks back.
 
-### 18. ⬜ The steps for the Rust agent's next version leave the demo's lock file behind
+### 18. ✅ The steps for the Rust agent's next version leave the demo's lock file behind
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -584,7 +584,9 @@ The review changed nothing in the repository.
 
 **Fix:** Add `cargo update -w` in `demos/rust/app` to the step.
 
-### 19. ⬜ `make release-check` passes when the Rust agent changed since its published version
+**Resolution:** Fixed in #899. `RustReleaseTest`, which runs before each commit, also fails when either lock file gives the crate another version than its `Cargo.toml`.
+
+### 19. ✅ `make release-check` passes when the Rust agent changed since its published version
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -597,6 +599,8 @@ The review changed nothing in the repository.
 **Impact:** A proxy release could deploy docs for a method that the crate on crates.io doesn't have. It can't happen until 0.1.0 is published and `rust/` changes after that.
 
 **Fix:** Fail when `rust/`'s sources differ from the tag's, or give the Rust step the Go step's warning.
+
+**Resolution:** Fixed in #899: the check fails, and lists the commits, when the agent's sources or its `Cargo.toml` differ from the tag's, leaving out its tests and dev dependencies, which no user of the crate gets.
 
 ### 27. ✅ A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it
 
