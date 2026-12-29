@@ -12,10 +12,12 @@ permissions:
 
 # Pull requests go to develop, and master moves only when make release fast-forwards it to a release (see AGENTS.md's
 # Branches), so a push to either runs the jobs on its commits. A newer push to the same pull request supersedes a run
-# still in progress. Runs on develop and master are never cancelled, so every merged commit keeps its own result.
+# still in progress. Any other run has a group of its own, by its ID, so every merged commit keeps its own result: in a
+# group that develop's runs shared, GitHub would cancel one still waiting when a newer one joined, whatever
+# cancel-in-progress says.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 # `make ci` runs these jobs locally (CI_JOBS and the ci-build target in the Makefile); keep it in step with them.
 #

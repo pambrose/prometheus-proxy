@@ -17,10 +17,11 @@ on:
 permissions:
   contents: read
 
-# One run at a time per event, never cancelled. Pushes and deploys queue apart, so a push's build can't take the place
-# of a deploy waiting in the queue, which a pending run in the same group would.
+# One deploy at a time, which nothing cancels once it runs; a newer one takes the place of one still waiting, as both
+# deploy master. Each push's build has a group of its own, by its run's ID, so it neither waits nor is cancelled, and
+# can't take a waiting deploy's place.
 concurrency:
-  group: pages-${{ github.event_name }}
+  group: pages-${{ github.event_name == 'workflow_dispatch' && 'deploy' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

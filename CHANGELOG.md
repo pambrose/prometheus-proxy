@@ -164,6 +164,11 @@ All notable changes to this project are documented in this file.
   `container-tests`, and `helm-smoke`, whose checks run locally before each commit instead (`AGENTS.md`), and the scan
   of the images for vulnerabilities. They run on every push to `develop`, which a release requires, and on everyone
   else's pull requests, Dependabot's included
+- The daily Actions Cleanup workflow leaves skipped runs alone. Since the Claude Code workflow went, the only ones left
+  were `Container Tests`' on the repository owner's own pull requests, whose required checks went with them, so a pull
+  request left open overnight couldn't merge until something was pushed to it
+- Every push to `develop` or `master` has its CI, container tests, scans, and docs build run to the end. GitHub
+  cancelled a run still waiting when a newer push came, and a TLA+ change in it missed the full check
 - `make pre-merge` runs, on demand, every job those pull requests skip, on the working tree: `make ci`,
   `make container-tests`, and the new `make helm-smoke`, which installs the charts into a kind cluster of its own and
   scrapes through them

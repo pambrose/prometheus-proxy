@@ -1967,21 +1967,23 @@ These support helpers also live here (not test classes themselves):
   runs is the `Makefile`'s, as is every image the Kubernetes demo's manifests and kind configs (`demos/kubernetes/k8s`
   and `demos/kubernetes/kind`) name, the kind node image among them, every `astral-sh/setup-uv` step installs a pinned
   uv, the same one in each, the Kubernetes and CRD schemas `helm-lint` validates against come from fixed commits, and
-  the `helm` job keeps them for its next run, `docs.yml`
-  uploads and deploys the site only from the `workflow_dispatch` `make release` starts with `make gh-docs`, every
-  job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the name `make release-check` reads (a matrix job's
-  per value), `docs.yml`'s `build` among them, every workflow a push or pull request runs runs on `develop` and
-  `master`, only the slow jobs, none of them a matrix, skip the repository owner's own pull requests into `develop`, and
-  a release requires, and `make pre-merge` runs, each of those, the image scan, a matrix, leaves out the same pull
-  requests in every one of its steps, so that its required checks still report, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency
-  outright, the Gradle wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes, `make release` is cut from `develop`,
-  which `master` must be able to fast-forward to, and fast-forwards `master` to it, never forced, between the GitHub release and the docs
-  deploy, and the `Base Branch` check's script, run with each pair of branches, passes a pull request into `master`
-  only from a `hotfix/` branch, so a hung job gives its check back, what CI runs changes only with a diff here, a
-  push leaves the live site alone, a release waits for the build its deploy repeats, and `master` shows visitors only
-  the last release. It reads the `Makefile`'s assignments whatever operator makes them (`=`, `:=`, `?=`, …); `make
-  zizmor` (`ZIZMOR_IMAGE`) runs the zizmor the zizmor workflow's every step does; and the nginx demo's `agent-legacy`
-  runs release 4.6.0's agent, pinned by digest, which its Dependabot entry ignores
+  the `helm` job keeps them for its next run, `docs.yml` uploads and deploys the site only from the `workflow_dispatch`
+  `make release` starts with `make gh-docs`, every job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the
+  name `make release-check` reads (a matrix job's per value), `docs.yml`'s `build` among them, every workflow a push or
+  pull request runs runs on `develop` and `master`, only the slow jobs, none of them a matrix, skip the repository
+  owner's own pull requests into `develop`, and a release requires, and `make pre-merge` runs, each of those, the image
+  scan, a matrix, leaves out the same pull requests in every one of its steps, so that its required checks still report,
+  no run of a push shares its concurrency group with another, in which a newer one would cancel it while it waits, the
+  daily cleanup's script, run against a stub `gh`, deletes only the finished runs past the log retention, never one for
+  having been skipped, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency outright, the
+  Gradle wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes, `make release` is cut from
+  `develop`, which `master` must be able to fast-forward to, and fast-forwards `master` to it, never forced, between the
+  GitHub release and the docs deploy, and the `Base Branch` check's script, run with each pair of branches, passes a
+  pull request into `master` only from a `hotfix/` branch, so a hung job gives its check back, what CI runs changes only
+  with a diff here, a push leaves the live site alone, a release waits for the build its deploy repeats, and `master`
+  shows visitors only the last release. It reads the `Makefile`'s assignments whatever operator makes them (`=`, `:=`,
+  `?=`, …); `make zizmor` (`ZIZMOR_IMAGE`) runs the zizmor the zizmor workflow's every step does; and the nginx demo's
+  `agent-legacy` runs release 4.6.0's agent, pinned by digest, which its Dependabot entry ignores
 - **CliReferenceTest** — the CLI Reference's tables against the code: each row's options are all the names of one
   JCommander `@Parameter` of its role's options or `BaseOptions`, and every option has a row; each row's variable is
   one its role's options read (an `EnvVars` entry they import), every one they read has a row, and every `EnvVars`

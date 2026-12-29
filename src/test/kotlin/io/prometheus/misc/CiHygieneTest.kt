@@ -26,7 +26,11 @@ import io.prometheus.containers.support.ContainerTestSupport
 import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.createTempDirectory
 
 // What CI runs should change only with a diff in the repo, and a hung job should give its check back (October #38).
 class CiHygieneTest : StringSpec() {
@@ -378,6 +382,51 @@ class CiHygieneTest : StringSpec() {
       conditions.filterNot { it == IF_SCANNING || it.startsWith("always() && $IF_IMAGE_BUILT") }.shouldBeEmpty()
     }
 
+    // GitHub cancels a run that waits in its concurrency group when a newer one joins, whatever cancel-in-progress
+    // says, so with one group for develop, the second of three quick merges lost its run, and its TLA+ change the full
+    // check, which the next run's own commit didn't call for (December 27 #27). Only the site's deploys share one,
+    // since two must not run at once, and the newest is the one to keep.
+    "no run of a push should share its concurrency group with another" {
+      val pushed = workflows.filterValues { it.get<YamlMap>("on")?.has(PUSH) == true }
+      pushed.keys shouldContainAll ["ci.yml", "container-tests.yml", "security.yml", "zizmor.yml", DOCS_WORKFLOW]
+
+      pushed.forEach { (file, root) ->
+        withClue(file) {
+          root.get<YamlMap>("concurrency")?.get<YamlScalar>("group")?.content shouldBe
+            if (file == DOCS_WORKFLOW) DEPLOYS_QUEUE else NEWEST_OF_PULL_REQUEST
+        }
+      }
+    }
+
+    // A run holds its jobs' checks, and the branch protection takes a skipped one for passed, so the cleanup's deletion
+    // of a skipped run, as container-tests.yml's is on the repository owner's own pull request, left the pull request
+    // waiting for them (December 27 #15). The step's script runs here as the workflow runs it, against a gh that lists
+    // these runs.
+    "the cleanup should delete only the finished runs past the log retention" {
+      val job = jobs.toMap().getValue("cache-cleanup.yml/cleanup")
+      val retention = job.get<YamlMap>("env")?.get<YamlScalar>("LOG_RETENTION_DAYS")?.content.orEmpty()
+      val script =
+        job
+          .get<YamlList>("steps")
+          ?.items
+          .orEmpty()
+          .map { (it as YamlMap).get<YamlScalar>("run")?.content.orEmpty() }
+          .single { "actions/runs" in it }
+
+      val expired = Instant.now().minus(Duration.ofDays(retention.toLong() + 1))
+      val recent = Instant.now().minus(Duration.ofDays(1))
+      val runs =
+        [
+          WorkflowRun(1, expired, "completed", "success"),
+          WorkflowRun(2, expired, "completed", "skipped"),
+          WorkflowRun(3, expired, "in_progress", null),
+          WorkflowRun(4, recent, "completed", "success"),
+          WorkflowRun(5, recent, "completed", "skipped"),
+          WorkflowRun(6, recent, "completed", "cancelled"),
+        ]
+      deletedRuns(script, retention, runs) shouldBe [1L, 2L]
+    }
+
     // A Gradle dependency Dependabot ignores outright gets no update, a security fix's included, unless someone tracks
     // it by hand, as netty-tcnative's were (December 4 audit, #29). Each Gradle ignore names the update types or
     // versions it skips, so the others still come.
@@ -522,19 +571,61 @@ class CiHygieneTest : StringSpec() {
     script: String,
     base: String,
     head: String,
-  ): Boolean {
-    val process =
-      ProcessBuilder(["bash", "-c", script])
-        .redirectErrorStream(true)
-        .apply {
-          environment()["BASE_REF"] = base
-          environment()["HEAD_REF"] = head
-        }.start()
-    process.inputStream.bufferedReader().use { it.readText() }
-    withClue("the Base Branch script for $head into $base") {
-      process.waitFor(SCRIPT_TIMEOUT_SECS, TimeUnit.SECONDS) shouldBe true
+  ) = runScript(script, ["BASE_REF" to base, "HEAD_REF" to head]).first == 0
+
+  // The runs the cleanup's script deletes, of those a stub gh lists.
+  private fun deletedRuns(
+    script: String,
+    retention: String,
+    runs: List<WorkflowRun>,
+  ): List<Long> {
+    val stub = createTempDirectory("actions-cleanup").toFile()
+    try {
+      File(stub, "gh").apply {
+        writeText(GH_STUB)
+        setExecutable(true) shouldBe true
+      }
+      File(stub, "runs.json").writeText(runs.joinToString(",", """{"workflow_runs": [""", "]}") { it.json() })
+      val environment =
+        [
+          "PATH" to "${stub.path}${File.pathSeparator}${System.getenv("PATH")}",
+          "STUB_DIR" to stub.path,
+          "GH_REPO" to "owner/repo",
+          "LOG_RETENTION_DAYS" to retention,
+        ]
+      val (exitCode, output) = runScript(script, environment)
+      withClue(output) { exitCode shouldBe 0 }
+      return File(stub, "deleted").takeIf { it.exists() }?.readLines().orEmpty().map { it.toLong() }
+    } finally {
+      stub.deleteRecursively()
     }
-    return process.exitValue() == 0
+  }
+
+  // Runs a step's script as GitHub runs one whose shell is bash, and gives its exit code and what it printed.
+  private fun runScript(
+    script: String,
+    environment: List<Pair<String, String>>,
+  ): Pair<Int, String> {
+    val process =
+      ProcessBuilder(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script])
+        .redirectErrorStream(true)
+        .apply { environment().putAll(environment) }
+        .start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    withClue(output) { process.waitFor(SCRIPT_TIMEOUT_SECS, TimeUnit.SECONDS) shouldBe true }
+    return process.exitValue() to output
+  }
+
+  // A workflow run, as the Actions API lists it.
+  private class WorkflowRun(
+    val id: Long,
+    val created: Instant,
+    val status: String,
+    val conclusion: String?,
+  ) {
+    fun json() =
+      """{"id": $id, "created_at": "${created.truncatedTo(ChronoUnit.SECONDS)}", "status": "$status", """ +
+        """"conclusion": ${conclusion?.let { "\"$it\"" }}, "name": "CI"}"""
   }
 
   private fun YamlNode.has(key: String) = (this as YamlMap).get<YamlNode>(key) != null
@@ -567,6 +658,26 @@ class CiHygieneTest : StringSpec() {
       "github.event_name != 'pull_request' || github.base_ref != 'develop' || " +
         "github.event.pull_request.user.login != github.repository_owner"
     private const val IMAGE_SCAN_JOB = "security.yml/image-scan"
+
+    // The concurrency groups of the workflows a push runs: a pull request's runs share one, in which a newer push to it
+    // cancels them, and a push's run, or a manual or scheduled one, has its own.
+    private const val NEWEST_OF_PULL_REQUEST =
+      "\${{ github.workflow }}-\${{ github.event.pull_request.number || github.run_id }}"
+    private const val DEPLOYS_QUEUE =
+      "pages-\${{ github.event_name == 'workflow_dispatch' && 'deploy' || github.run_id }}"
+
+    // The gh calls the cleanup makes on runs: it lists $STUB_DIR/runs.json through jq, which gh has built in, and
+    // writes each run it's told to delete to $STUB_DIR/deleted.
+    private val GH_STUB =
+      $$"""
+      #!/bin/sh
+      command -v jq >/dev/null || { echo "the stub gh needs jq" >&2; exit 2; }
+      case "$*" in
+      "api --paginate repos/owner/repo/actions/runs?per_page=100 --jq "*) jq -r "$5" "$STUB_DIR/runs.json" ;;
+      "api -X DELETE repos/owner/repo/actions/runs/"*) echo "${4##*/}" >> "$STUB_DIR/deleted" ;;
+      *) echo "stub gh: $*" >&2; exit 2 ;;
+      esac
+      """.trimIndent() + "\n"
     private const val IF_SCANNING = "env.SCAN == 'true'"
     private const val IF_IMAGE_BUILT = "steps.image.outcome == 'success'"
     private const val DEPENDABOT = ".github/dependabot.yml"
