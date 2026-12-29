@@ -49,10 +49,11 @@ All notable changes to this project are documented in this file.
   hosts `NO_PROXY` lists and this machine. **An agent with `HTTPS_PROXY` in its environment that connects directly today
   goes through that HTTP proxy after an upgrade**: add the Prometheus Proxy's host to `NO_PROXY` to keep it direct. That
   includes a container whose `HTTPS_PROXY` Docker set from its own config, so `etc/compose/proxy.yml`,
-  `bin/docker-agent.sh`, and the docs' Docker examples now set `NO_PROXY` to the proxy's name. One
-  the agent can't use, such as a SOCKS proxy's, is ignored with a warning. The JVM's `-Dhttps.proxyHost`, the only way
-  before, now documented, still works and takes precedence over `HTTPS_PROXY`. The agent's log says which HTTP proxy it
-  goes through, and why one refused the tunnel; its dashboard shows both
+  `bin/docker-agent.sh`, and the docs' Docker examples now set `NO_PROXY` to the proxy's name. One the agent can't use,
+  such as a SOCKS proxy's, is ignored with a warning. The JVM's `-Dhttps.proxyHost`, the only way before, now
+  documented, still works and takes precedence over `HTTPS_PROXY`. When the HTTP proxy's name has several addresses, the
+  agent tries each in turn. Its log says which HTTP proxy it goes through, and why one refused the tunnel; its dashboard
+  shows both
 
 ### Bug Fixes
 

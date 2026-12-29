@@ -470,7 +470,7 @@ internal class AgentGrpcService(
             intercept(tracingInterceptor)
 
           // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
-          options.httpProxies[endpoint]?.also { proxyDetector(it) }
+          options.httpProxies[endpoint]?.routeTo(endpoint, this)
 
           addTransportFilter(binding)
 
