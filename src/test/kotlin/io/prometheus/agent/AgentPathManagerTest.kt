@@ -3437,15 +3437,15 @@ class AgentPathManagerTest : StringSpec() {
       return manager to grpc
     }
 
-    // Runs the reclaim loop until the proxy has refused metrics' reclaim, and says whether the loop is still running a
-    // moment after: it parks waiting for a notice while nothing is taken over.
-    suspend fun reclaimLoopKeepsRunning(
-      manager: AgentPathManager,
-      grpc: AgentGrpcService,
-    ): Boolean =
+    // Runs the reclaim loop until the proxy has refused metrics' reclaim, which drops the path, and says whether the
+    // loop is still running a moment after: it parks waiting for a notice while nothing is taken over. It polls the
+    // manager, not the mock: coVerify runs what this thread's event loop has waiting, which could be the loop, and
+    // would take the loop's calls for calls to verify.
+    suspend fun reclaimLoopKeepsRunning(manager: AgentPathManager): Boolean =
       coroutineScope {
+        manager.takenOverContexts shouldHaveSize 1
         val loop = launch { manager.reclaimTakenOverPathsWhile { true } }
-        eventually(5.seconds) { coVerify(exactly = 1) { grpc.reclaimPathOnProxy("metrics", any(), any(), any()) } }
+        eventually(5.seconds) { manager.takenOverContexts.shouldBeEmpty() }
         delay(100.milliseconds)
         loop.isActive.also { loop.cancelAndJoin() }
       }
@@ -3484,27 +3484,27 @@ class AgentPathManagerTest : StringSpec() {
     }
 
     "the reclaim loop should keep the connection while another static path is registered" {
-      val (manager, grpc) = reconnectedWithMetricsTakenOver("other")
+      val (manager, _) = reconnectedWithMetricsTakenOver("other")
 
-      reclaimLoopKeepsRunning(manager, grpc).shouldBeTrue()
+      reclaimLoopKeepsRunning(manager).shouldBeTrue()
       manager.registeredPaths.map { it.path } shouldBe ["other"]
       manager.servesNothing.shouldBeFalse()
     }
 
     // The retry task registers that path once its rejection clears, or ends the connection itself once it can't.
     "the reclaim loop should keep the connection while another static path waits to be retried" {
-      val (manager, grpc) = reconnectedWithMetricsTakenOver("other", rejected = ["other"])
+      val (manager, _) = reconnectedWithMetricsTakenOver("other", rejected = ["other"])
 
-      reclaimLoopKeepsRunning(manager, grpc).shouldBeTrue()
+      reclaimLoopKeepsRunning(manager).shouldBeTrue()
       manager.hasRejectedStaticPaths.shouldBeTrue()
       manager.servesNothing.shouldBeFalse()
     }
 
     // Discovery can register a path on this connection at any reconcile.
     "the reclaim loop should keep the connection with discovery on" {
-      val (manager, grpc) = reconnectedWithMetricsTakenOver(agentHocon = "discovery.enabled = true")
+      val (manager, _) = reconnectedWithMetricsTakenOver(agentHocon = "discovery.enabled = true")
 
-      reclaimLoopKeepsRunning(manager, grpc).shouldBeTrue()
+      reclaimLoopKeepsRunning(manager).shouldBeTrue()
       manager.servesNoStaticPath().shouldBeTrue()
       manager.servesNothing.shouldBeFalse()
     }
