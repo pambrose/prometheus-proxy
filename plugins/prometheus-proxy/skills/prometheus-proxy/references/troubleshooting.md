@@ -28,6 +28,8 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   open in the firewall.
 - **`through the HTTP proxy at …` with a 407 or 403:** the HTTP proxy the agent goes out through, `HTTPS_PROXY`'s or
   `agent.proxy.httpProxy`'s, wants a login in its URL (407), or doesn't tunnel to that port (403), often any but 443.
+  With a 503, it can't reach the proxy, as when Docker set `HTTPS_PROXY` and the proxy's host is a container's or a
+  compose service's name: set the agent's `NO_PROXY` to that name.
 - **A TLS handshake fails:** the agent needs the CA that signed the proxy's certificate
   (`unable to find valid certification path`), and the certificate must carry the host name the agent dials
   (`No subject alternative … matching <host> found`), or the agent sets `tls.overrideAuthority`, as an embedded agent's

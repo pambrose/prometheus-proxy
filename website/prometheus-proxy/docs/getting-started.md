@@ -390,6 +390,9 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
       pambrose/prometheus-agent:4.11.0
     ```
 
+    If Docker's config names an HTTP proxy, the agent goes out through it. For a proxy on the same machine, add
+    `--env NO_PROXY=host.docker.internal`; see [Docker's HTTP Proxy](docker.md#dockers-http-proxy).
+
     ??? info "Keep it running"
 
         `--detach` starts the container and returns, and `--restart unless-stopped` starts it again if it exits or

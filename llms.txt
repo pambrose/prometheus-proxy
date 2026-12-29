@@ -145,9 +145,11 @@ docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
   pambrose/prometheus-proxy:4.11.0
 
 # Start agent, in another terminal (in a real deployment, on another host, with PROXY_HOSTNAME the proxy's address,
-# and the proxy publishing 50051 with TLS and a token: https://prometheus-proxy.com/docker/#production-setup)
+# and the proxy publishing 50051 with TLS and a token: https://prometheus-proxy.com/docker/#production-setup). NO_PROXY
+# keeps it off an HTTP proxy that Docker's own config names for its containers, which can't find one by its name
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
+  --env NO_PROXY=prometheus-proxy \
   --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/simple.conf' \
   pambrose/prometheus-agent:4.11.0
 

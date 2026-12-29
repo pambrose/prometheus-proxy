@@ -10,6 +10,7 @@ import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
+import io.kotest.matchers.string.shouldNotContain
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
@@ -98,12 +99,7 @@ class SiteVersionTest : StringSpec() {
     // #25). The scripts run with a docker on the PATH that answers as Docker Hub would.
     "bin/docker-agent.sh and bin/docker-proxy.sh should say when Docker Hub has no image of the site's version" {
       val version = siteVersion().output
-      val dir = createTempDirectory("docker-stub").toFile()
-      try {
-        File(dir, "docker").apply {
-          writeText(DOCKER_STUB)
-          setExecutable(true).shouldBeTrue()
-        }
+      withDockerStub { dir ->
         DOCKER_SCRIPTS.forEach { script ->
           val image = "pambrose/prometheus-" + script.removePrefix("bin/docker-").removeSuffix(".sh")
           runScript(script, dir, hub = "missing").apply {
@@ -117,8 +113,22 @@ class SiteVersionTest : StringSpec() {
             output shouldContain "$image:$version"
           }
         }
-      } finally {
-        dir.deleteRecursively()
+      }
+    }
+
+    // Docker gives the agent the HTTP proxy its own config names, if any, which can't find the proxy's container by its
+    // name, so the agent reaches that directly. A proxy the user names is reached as Docker's config says, whose
+    // NO_PROXY one of the script's would replace (December 27 review, #5).
+    "bin/docker-agent.sh should have the agent reach the proxy's container without Docker's HTTP proxy" {
+      withDockerStub { dir ->
+        runScript(AGENT_SCRIPT, dir, hub = "published").output.apply {
+          shouldContain("--env PROXY_HOSTNAME=prometheus-proxy ")
+          shouldContain("--env NO_PROXY=prometheus-proxy ")
+        }
+        runScript(AGENT_SCRIPT, dir, hub = "published", proxyHostname = "proxy.corp.example").output.apply {
+          shouldContain("--env PROXY_HOSTNAME=proxy.corp.example ")
+          shouldNotContain("NO_PROXY")
+        }
       }
     }
 
@@ -157,11 +167,26 @@ class SiteVersionTest : StringSpec() {
     }
   }
 
+  // Gives [block] a directory that holds the stub docker, and nothing else.
+  private fun withDockerStub(block: (File) -> Unit) {
+    val dir = createTempDirectory("docker-stub").toFile()
+    try {
+      File(dir, "docker").apply {
+        writeText(DOCKER_STUB)
+        setExecutable(true).shouldBeTrue()
+      }
+      block(dir)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
   // Runs a bin/docker-*.sh script with the stub docker in dir first on the PATH.
   private fun runScript(
     script: String,
     dir: File,
     hub: String,
+    proxyHostname: String? = null,
   ): MakeResult {
     val process =
       ProcessBuilder("bash", script)
@@ -169,6 +194,7 @@ class SiteVersionTest : StringSpec() {
           environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["PATH"] = "${dir.path}${File.pathSeparator}${System.getenv("PATH")}"
           environment()["STUB_HUB"] = hub
+          proxyHostname?.let { environment()["PROXY_HOSTNAME"] = it }
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val errors = process.errorStream.bufferedReader().use { it.readText() }
@@ -206,7 +232,8 @@ class SiteVersionTest : StringSpec() {
     private const val DOCKER_EXAMPLES = "src/test/kotlin/website/DockerExamples.txt"
     private const val SNAPSHOT = "0.0.0-SNAPSHOT"
     private const val MAKE_TIMEOUT_SECS = 60L
-    private val DOCKER_SCRIPTS = ["bin/docker-agent.sh", "bin/docker-proxy.sh"]
+    private const val AGENT_SCRIPT = "bin/docker-agent.sh"
+    private val DOCKER_SCRIPTS = [AGENT_SCRIPT, "bin/docker-proxy.sh"]
     private val DOCKER_TAG = Regex("""pambrose/prometheus-proxy:(\S+)""")
     private val RELEASE_VERSION = Regex("""[0-9]+\.[0-9]+\.[0-9]+""")
     private const val SITE_DIR = "website/prometheus-proxy"

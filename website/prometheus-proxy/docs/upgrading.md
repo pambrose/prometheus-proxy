@@ -73,6 +73,10 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to port 443 alone, not 50051. Check each agent's
       environment before you upgrade it, and to keep an agent direct, add the Prometheus Proxy's host to its `NO_PROXY`.
       An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+    - Follow, in a container, an `HTTPS_PROXY` you may not have set: Docker adds it when its own config names an HTTP
+      proxy, which can't find a container or a compose service by its name. An agent that reaches its proxy by such a
+      name needs `NO_PROXY` set to it, as the Docker page's examples now have
+      ([Docker's HTTP Proxy](docker.md#dockers-http-proxy)).
     - End the line they log when they can't connect, `Cannot connect to proxy at …`, with why, such as
       `ConnectException: Connection refused`, where most ended with `StatusException: UNAVAILABLE: io exception`. Change
       a log alert that matches `UNAVAILABLE` there to match the start of the line.

@@ -105,7 +105,9 @@ java -jar prometheus-agent.jar \
   proxy's empty discovery list would make Prometheus delete the targets.
 - **An HTTP proxy** as the only way out: the agent follows `HTTPS_PROXY` and `NO_PROXY`, or
   `agent.proxy.httpProxy = "http://user:password@host:port"`. Many tunnel only to port 443, so serve the agent port
-  there.
+  there. Docker sets `HTTPS_PROXY` in a container when its own config names an HTTP proxy, which can't find a container
+  by its name, so give an agent on the proxy's Docker network `NO_PROXY` too, with the host in its `PROXY_HOSTNAME`
+  ([Docker's HTTP Proxy](https://prometheus-proxy.com/docker/#dockers-http-proxy)).
 - **Its own metrics** through the proxy, with no port: `agent.metrics.proxyPath` (`--metrics_proxy_path`).
 - **Targets that change at runtime:** `agent.discovery` watches a file of paths, with no restart.
 - **Metric filtering:** a path's `agent.filters` drop whole metric families at the agent, before they cross the network.
