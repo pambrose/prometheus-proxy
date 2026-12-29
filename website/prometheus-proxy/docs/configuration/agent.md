@@ -369,7 +369,8 @@ and [gRPC Keepalive Tuning](../advanced.md#grpc-keepalive-tuning)).
 
 `unaryDeadlineSecs` also sets how long the agent waits for a proxy whose host is gone, rather than refusing connections,
 before it tries again, or tries its next endpoint ([Proxy Failover](#proxy-failover)): a third of it for each address of
-the host's name, 10 seconds at most and 1 at least. A heartbeat's deadline is the shorter of it and
+the host's name, 10 seconds at most and 1 at least. A host that takes the connection and then says nothing holds a
+plaintext agent for all of it. A heartbeat's deadline is the shorter of it and
 `agent.internal.heartbeatMaxInactivitySecs` ([Internal Settings](#internal-settings)).
 
 ## Transport Filter

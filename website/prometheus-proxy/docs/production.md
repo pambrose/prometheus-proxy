@@ -191,10 +191,11 @@ its admin and metrics ports, so no restart policy ever fired. See
     things can slow a switch:
 
     - An endpoint whose host is gone, rather than refusing connections, isn't known to be down until the
-      connection attempt times out. Each address of the host's name has a third of
-      `agent.grpc.unaryDeadlineSecs` (`--unary_deadline_secs`, 30 seconds by default), the deadline on
-      every unary call, and at most 10 seconds. Lowering it shortens the wait, at the cost of patience
-      with a slow proxy. An agent through 4.11.0 waits out the whole deadline.
+      connection attempt times out: after 10 seconds for each address of the host's name, or a third of
+      `agent.grpc.unaryDeadlineSecs` (`--unary_deadline_secs`, 30 seconds by default) if that's less. A
+      host that takes the connection and then says nothing, as a hung proxy's does, holds a plaintext
+      agent for the whole deadline. Lowering it shortens both waits, at the cost of patience with a slow
+      proxy. An agent through 4.11.0 waits out the whole deadline for either.
     - The JVM remembers a failed name lookup for 10 seconds (`networkaddress.cache.negative.ttl`, set in
       the JDK's `java.security`). Where a proxy's name stops resolving while it is down, as a stopped
       container's does on a Docker network, an agent that looked the primary up during the outage skips

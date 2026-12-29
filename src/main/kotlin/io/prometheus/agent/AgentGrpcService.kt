@@ -475,7 +475,7 @@ internal class AgentGrpcService(
           if (this is NettyChannelBuilder) {
             withOption(CONNECT_TIMEOUT_MILLIS, connectTimeout(unaryDeadlineSecs).inWholeMilliseconds.toInt())
 
-            // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
+            // With no HTTP proxy here, gRPC's own detector follows the JVM's settings, such as -Dhttps.proxyHost
             options.httpProxies[endpoint]?.routeTo(endpoint, this)
           }
 
@@ -1137,7 +1137,7 @@ internal class AgentGrpcService(
       else
         MAX_CONNECT_TIMEOUT
 
-    // How many addresses that never answer fit in a connect call
+    // How many addresses a connect call has time to try, so it gets past two that never answer
     private const val ADDRESSES_AN_ATTEMPT = 3
 
     // As long as Netty gives an HTTP proxy to answer, and a TLS handshake

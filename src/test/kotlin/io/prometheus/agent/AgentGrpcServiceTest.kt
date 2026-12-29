@@ -144,7 +144,6 @@ class AgentGrpcServiceTest : StringSpec() {
     transportFilterDisabled: Boolean = false,
     activityLog: AgentActivityLog? = null,
     agentToken: String = "",
-    unaryDeadlineSecs: Int = 30,
   ): Agent {
     val mockOptions = mockk<AgentOptions>(relaxed = true)
 
@@ -158,7 +157,7 @@ class AgentGrpcServiceTest : StringSpec() {
     every { mockOptions.keepAliveTimeSecs } returns keepAliveTimeSecs
     every { mockOptions.keepAliveTimeoutSecs } returns keepAliveTimeoutSecs
     every { mockOptions.keepAliveWithoutCalls } returns keepAliveWithoutCalls
-    every { mockOptions.unaryDeadlineSecs } returns unaryDeadlineSecs
+    every { mockOptions.unaryDeadlineSecs } returns 30
     every { mockOptions.overrideAuthority } returns ""
     every { mockOptions.agentToken } returns agentToken
 
@@ -187,7 +186,6 @@ class AgentGrpcServiceTest : StringSpec() {
     activityLog: AgentActivityLog? = null,
     inProcessServerName: String = "test-server",
     agentToken: String = "",
-    unaryDeadlineSecs: Int = 30,
     block: suspend (AgentGrpcService) -> Unit,
   ) {
     val agent =
@@ -196,7 +194,6 @@ class AgentGrpcServiceTest : StringSpec() {
         transportFilterDisabled = transportFilterDisabled,
         activityLog = activityLog,
         agentToken = agentToken,
-        unaryDeadlineSecs = unaryDeadlineSecs,
       )
     val service = AgentGrpcService(agent, agent.options, inProcessServerName, timeSource)
     try {
@@ -382,7 +379,6 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // Netty waited 30 seconds for a connect, the call's whole deadline, so a name's next address was never tried
     "an address should have a third of the connect call's deadline to take a connection, 10 seconds at most" {
       assertSoftly {
         // 0 or less is no deadline
@@ -394,7 +390,9 @@ class AgentGrpcServiceTest : StringSpec() {
 
     "a proxy that never answers should be given up on before the connect call's deadline" {
       withSilentPort { port ->
-        withService("$LOOPBACK_HOST:$port", inProcessServerName = "", unaryDeadlineSecs = 3) { service ->
+        withService("$LOOPBACK_HOST:$port", inProcessServerName = "") { service ->
+          service.unaryDeadlineSecs = 3
+          service.resetGrpcStubs()
           service.connectAgent().shouldBeFalse()
           service.connectFailuresByEndpoint.values.single().message shouldContain "timed out after 1000 ms"
         }

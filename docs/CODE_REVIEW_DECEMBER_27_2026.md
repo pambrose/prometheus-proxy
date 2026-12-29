@@ -197,7 +197,7 @@ The review changed nothing in the repository.
 
 **Also fixed,** in #896: an agent that dials its proxy directly, with a failover list, never got past a first address that never answers, in 4.11.0 either. The 30 seconds ended the call, and each attempt started at the first address again, on a new channel. Now each address of any name has a third of `agent.grpc.unaryDeadlineSecs`, 10 seconds at most. The agent connects in 14 s, and fails over from a proxy whose host is gone in 11 s, not 31.
 
-**Left as it is:** an HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says.
+**Left as it is:** an HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says. An address that takes the connection and then says nothing still holds a plaintext agent for the whole 30 seconds, and the name's next address isn't tried.
 
 ### 24. ⬜ A refused edit of a discovered path stays on its page after the edit is undone
 
