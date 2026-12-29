@@ -225,6 +225,7 @@ docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
 # Start agent, in another terminal
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
+  --env NO_PROXY=prometheus-proxy \
   --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/simple.conf' \
   pambrose/prometheus-agent:4.11.0
 
@@ -233,8 +234,9 @@ curl http://localhost:8080/proxy_metrics
 curl http://localhost:8080/agent_metrics
 ```
 
-The agent reaches the proxy by its container name on the network they share, and its config,
-[simple.conf](examples/simple.conf), fetches the proxy's metrics too, which is why the proxy sets `METRICS_ENABLED`.
+The agent reaches the proxy by its container name on the network they share, directly (`NO_PROXY`) even if Docker's own
+config names an HTTP proxy for its containers. Its config, [simple.conf](examples/simple.conf), fetches the proxy's
+metrics too, which is why the proxy sets `METRICS_ENABLED`.
 In a real deployment the agent runs on another host, and the proxy publishes the agents' port, 50051, and requires TLS
 and a token, as the docs site's [Production Setup](https://prometheus-proxy.com/docker/#production-setup) shows. The
 images run on amd64, arm64, s390x, and ppc64le.

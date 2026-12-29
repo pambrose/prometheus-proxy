@@ -14,6 +14,7 @@ docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
 # Start an agent with a remote config, connecting to the proxy by its container name:
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
+  --env NO_PROXY=prometheus-proxy \
   --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.11.0/examples/simple.conf' \
   pambrose/prometheus-agent:4.11.0
 
@@ -33,6 +34,7 @@ docker run --detach --name prometheus-agent --restart unless-stopped --network p
   --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
   --env AGENT_CONFIG=agent.conf \
   --env PROXY_HOSTNAME=prometheus-proxy \
+  --env NO_PROXY=prometheus-proxy \
   pambrose/prometheus-agent:4.11.0
 ; --8<-- [end:docker-background]
 
@@ -105,6 +107,7 @@ services:
       - "127.0.0.1:8093:8093"  # Admin port
     environment:
       - PROXY_HOSTNAME=proxy
+      - NO_PROXY=proxy  # Connect directly, not through an HTTP proxy Docker's config names
       - ADMIN_ENABLED=true
       - METRICS_ENABLED=true
       - AGENT_CONFIG=agent.conf

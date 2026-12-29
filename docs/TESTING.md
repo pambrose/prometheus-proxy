@@ -2093,7 +2093,9 @@ These support helpers also live here (not test classes themselves):
   with `--restart`, which Docker refuses, or publishes an admin or metrics port beyond `127.0.0.1`; and every port a
   compose file publishes (`etc/compose`, each demo's `docker/compose.yml`, and the compose snippets in those docs),
   and every port `bin/docker-agent.sh` and `bin/docker-proxy.sh` publish, is on `127.0.0.1`, since Docker publishes
-  past the host's firewall. The docs' `docker run` commands may publish the scrape and agents' ports on every interface, as
+  past the host's firewall. Every agent those commands and stacks run on its proxy's Docker network connects to it
+  directly where Docker's own config names an HTTP proxy, which sets `HTTPS_PROXY` in each container and can't find one by
+  its name. The docs' `docker run` commands may publish the scrape and agents' ports on every interface, as
   the Quick Start and the Production Setup do for a Prometheus or an agent on another host. The cloud-proxy example,
   which publishes the agents' port with a token and TLS, isn't read
 - **DocsTabLabelsTest** — every tab label on the docs site's pages (`=== "…"`) is one the spec lists, since the site
@@ -2230,7 +2232,9 @@ These support helpers also live here (not test classes themselves):
   after a tag, and fails when the site gives two versions or none, the Spring Boot starter's coordinate counted. Every
   file a page includes with `--8<--` is under the directories it reads, or names no version. `bin/docker-*.sh` read
   their version from it, not from `gradle.properties`, whose `-SNAPSHOT` between releases has no image, and, run with a
-  stubbed `docker`, say so when Docker Hub has no image of it rather than leave it to `docker run`
+  stubbed `docker`, say so when Docker Hub has no image of it rather than leave it to `docker run`. `docker-agent.sh`
+  has the agent reach the proxy's container without the HTTP proxy Docker's config may name, but not a `PROXY_HOSTNAME`
+  that's set
 - **TestingGuideTest** — every `*Test.kt` under `src/test/kotlin` is named in its package's section of this
   document, every spec of a subproject that `settings.gradle.kts` includes (`ktor-plugin`, `spring-boot-starter`) in
   its subproject's section, and every support file under `src/test`, the subprojects' included, somewhere in it.

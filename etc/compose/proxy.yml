@@ -30,6 +30,9 @@ services:
     environment:
       AGENT_CONFIG: /app/agent.conf
       PROXY_HOSTNAME: proxy
+      # Docker gives each container the HTTP proxy its own config names (~/.docker/config.json), if any, and that one
+      # can't find a service by its name, so the agent connects to the proxy directly.
+      NO_PROXY: proxy
       ADMIN_ENABLED: "true"
     volumes:
       - ./agent.conf:/app/agent.conf:ro

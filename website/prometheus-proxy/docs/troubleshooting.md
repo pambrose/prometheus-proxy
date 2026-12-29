@@ -183,7 +183,7 @@ which ends with why:
 |:--|:--|
 | `status: 407 Proxy Authentication Required` | The HTTP proxy wants a login, or refused the one it got. Put it in the URL, percent-encoded. One that takes only NTLM or Kerberos won't take the agent's Basic auth |
 | `status: 403 Forbidden` | It doesn't tunnel to that host or port. Many allow only 443: serve the agent port there, or have it allow 50051 |
-| `status: 503`, or another 5xx | It couldn't reach the Prometheus Proxy |
+| `status: 503`, or another 5xx | It couldn't reach the Prometheus Proxy, or find its name, as with a container's: see [Docker's HTTP Proxy](docker.md#dockers-http-proxy) |
 | `UnknownHostException`, or `Connection refused` | The agent can't reach the HTTP proxy itself |
 
 If the line names no HTTP proxy where you expect one, look for the `httpProxy:` line the agent logs as it starts.
@@ -191,7 +191,8 @@ If the line names no HTTP proxy where you expect one, look for the `httpProxy:` 
 or that the JVM's `-Dhttps.proxyHost` is set, which the agent leaves in charge.
 
 An agent that used to connect directly, and stops after an upgrade from 4.11.0 or earlier, may have an `HTTPS_PROXY` it
-didn't read before. Add the Prometheus Proxy's host to `NO_PROXY`.
+didn't read before, which [Docker sets in a container](docker.md#dockers-http-proxy) when its own config names an HTTP
+proxy. Add the Prometheus Proxy's host to `NO_PROXY`.
 
 ### `UNAUTHENTICATED: Missing or invalid agent token`
 

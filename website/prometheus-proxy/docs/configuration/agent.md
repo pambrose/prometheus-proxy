@@ -250,7 +250,7 @@ agent {
 - **The proxy's port.** Many HTTP proxies tunnel to port 443 alone, as Squid's own config does, and refuse 50051 with a
   403. Serve the agent port on 443 (`--agent_port 443` on the proxy), or have the HTTP proxy allow 50051.
 - **`HTTPS_PROXY`** is read in capitals or lower case, for plaintext and TLS connections alike. `HTTP_PROXY` and
-  `ALL_PROXY` aren't read.
+  `ALL_PROXY` aren't read. In a container, [Docker may set it](../docker.md#dockers-http-proxy).
 - **`NO_PROXY`** lists what to reach directly, separated by commas, spaces, or line breaks: `example.com` with its
   subdomains, `.example.com` for the subdomains alone, an IP address, a CIDR range, or `*`, each with a `:port` or
   without. `localhost` and the loopback addresses are always reached directly.

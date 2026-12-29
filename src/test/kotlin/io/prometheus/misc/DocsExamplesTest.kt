@@ -2,24 +2,34 @@
 
 package io.prometheus.misc
 
+import com.charleskorn.kaml.YamlList
+import com.charleskorn.kaml.YamlMap
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigResolveOptions
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.prometheus.agent.HttpConnectProxy
 import io.prometheus.agent.discovery.FileDiscoverySource
 import io.prometheus.common.AgentValues.labelsProblem
 import io.prometheus.common.TestPorts.AGENT_ADMIN_PORT
 import io.prometheus.common.TestPorts.AGENT_METRICS_PORT
 import io.prometheus.common.TestPorts.PROXY_ADMIN_PORT
+import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_METRICS_PORT
+import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.agentOptions
 import io.prometheus.common.proxyOptions
+import io.prometheus.evals.resolved
+import io.prometheus.evals.resolvedEntries
+import io.prometheus.evals.scalarContent
+import io.prometheus.evals.yamlDocuments
 import java.io.File
 
 // What a new user runs first: the example configs, which the Docker quick start fetches at the release's tag, the
-// docker run commands the docs give (November #27 and #28), and the ports the compose stacks publish.
+// docker run commands the docs give (November #27 and #28), and the compose stacks: the ports they publish, and how
+// their agents reach the proxy.
 class DocsExamplesTest : StringSpec() {
   private val exampleConfigs by lazy {
     File(EXAMPLES_DIR).listFiles { file -> file.extension == "conf" }.orEmpty().sortedBy { it.name }
@@ -34,6 +44,21 @@ class DocsExamplesTest : StringSpec() {
   // in the docs.
   private val composePorts by lazy {
     (composeFiles() + docFiles()).flatMap { file -> publishedPorts(file).map { file.path to it } }
+  }
+
+  // The environment of each agent the docs run on its proxy's Docker network, which names the proxy by its container or
+  // its service, with the file it's in.
+  private val networkAgents by lazy {
+    val run =
+      dockerRunCommands
+        .filter { (_, command) -> command.hasFlag("--network") }
+        .map { (path, command) -> path to command.environment() }
+    val composed =
+      mapOf(
+        QUICK_START_COMPOSE to File(QUICK_START_COMPOSE).readText(),
+        DOCKER_SNIPPETS to snippetSection(DOCKER_SNIPPETS, "docker-compose-full"),
+      ).flatMap { (path, compose) -> serviceEnvironments(compose).map { path to it } }
+    (run + composed).filter { (_, environment) -> PROXY_HOSTNAME in environment }
   }
 
   init {
@@ -102,6 +127,18 @@ class DocsExamplesTest : StringSpec() {
         .map { (path, entry) -> "$path: $entry" } shouldBe []
     }
 
+    // Docker gives each container the HTTP proxy its own config names (~/.docker/config.json), and the agent goes out
+    // through it, but it can't find a container or a service by its name, so the agent never connects (December 27
+    // review, #5).
+    "every agent the docs run on its proxy's Docker network should reach it without Docker's HTTP proxy" {
+      networkAgents.map { (path, _) -> path } shouldContainAll
+        [README, LLMS_TXT, DOCKER_SNIPPETS, QUICK_START_COMPOSE]
+
+      networkAgents
+        .filterNot { (_, environment) -> connectsDirectly(environment) }
+        .map { (path, environment) -> "$path: $environment" } shouldBe []
+    }
+
     // The scripts run a proxy and an agent on this machine to try them, as the compose stacks do, with no token or
     // login.
     "bin/docker-agent.sh and bin/docker-proxy.sh should publish every port on 127.0.0.1" {
@@ -135,6 +172,25 @@ class DocsExamplesTest : StringSpec() {
       .lines()
       .filter { DOCKER_RUN.containsMatchIn(it) }
       .map { it.trim().replace(WHITESPACE, " ") }
+
+  // Whether an agent whose container is given [environment] dials its proxy directly, on a host whose Docker config
+  // names an HTTP proxy and what to reach without it. Docker sets each variable the container doesn't, in either case.
+  private fun connectsDirectly(environment: Map<String, String>): Boolean {
+    val proxy = parseHostPort(environment.getValue(PROXY_HOSTNAME), PROXY_AGENT_PORT)
+    return HttpConnectProxy.byEndpoint([proxy], "", (DOCKER_HTTP_PROXY + environment)::get) { false }.isEmpty()
+  }
+
+  // The environment of each service of the compose file [text], from a list or a map of it.
+  private fun serviceEnvironments(text: String): List<Map<String, String>> {
+    val services = (yamlDocuments(text).single() as YamlMap).resolved("services") as YamlMap
+    return services.resolvedEntries().values.map { service ->
+      when (val environment = (service as YamlMap).resolved("environment")) {
+        is YamlList -> environment.items.associate { it.scalarContent().orEmpty().variable() }
+        is YamlMap -> environment.resolvedEntries().mapValues { (_, value) -> value.scalarContent().orEmpty() }
+        else -> emptyMap()
+      }
+    }
+  }
 
   // [config]'s proxy_metrics url, with [env] standing in for the environment.
   private fun proxyMetricsUrl(
@@ -197,17 +253,29 @@ class DocsExamplesTest : StringSpec() {
 
   private fun String.hasFlag(flag: String) = split(WHITESPACE).any { it == flag || it.startsWith("$flag=") }
 
-  // The value of each -p or --publish in a docker run command, "[address:][host:]container[/protocol]", unquoted.
-  private fun String.publishedPorts(): List<String> =
+  // The value of each -p or --publish in a docker run command, "[address:][host:]container[/protocol]".
+  private fun String.publishedPorts(): List<String> = flagValues("-p", "--publish")
+
+  // The variables a docker run command gives its container.
+  private fun String.environment(): Map<String, String> = flagValues("-e", "--env").associate { it.variable() }
+
+  // The value of each [short] or [long] flag in a command, unquoted.
+  private fun String.flagValues(
+    short: String,
+    long: String,
+  ): List<String> =
     split(WHITESPACE)
       .zipWithNext()
       .mapNotNull { (flag, value) ->
         when {
-          flag == "-p" || flag == "--publish" -> value
-          flag.startsWith("--publish=") -> flag.removePrefix("--publish=")
+          flag == short || flag == long -> value
+          flag.startsWith("$long=") -> flag.removePrefix("$long=")
           else -> null
         }
       }.map { it.removeSurrounding("\"").removeSurrounding("'") }
+
+  // NAME=value, as a pair.
+  private fun String.variable() = substringBefore("=") to substringAfter("=", "")
 
   private fun String.containerPort() = substringAfterLast(":").substringBefore("/").toInt()
 
@@ -223,6 +291,13 @@ class DocsExamplesTest : StringSpec() {
     private val DOCKER_SCRIPTS = ["bin/docker-agent.sh", "bin/docker-proxy.sh"]
     private val HOST_ONLY_PORTS =
       [PROXY_METRICS_PORT, PROXY_ADMIN_PORT, AGENT_METRICS_PORT, AGENT_ADMIN_PORT]
+    private const val PROXY_HOSTNAME = "PROXY_HOSTNAME"
+
+    // What Docker gives a container, in either case, for the proxies of its config.
+    private val DOCKER_HTTP_PROXY =
+      mapOf("HTTPS_PROXY" to "http://squid.corp.example:3128", "NO_PROXY" to "corp.example")
+        .flatMap { (name, value) -> [name to value, name.lowercase() to value] }
+        .toMap()
     private const val DISCOVERY_PATHS_KEY = "paths"
     private const val README = "README.md"
     private const val LLMS_TXT = "llms.txt"

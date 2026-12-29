@@ -28,6 +28,11 @@
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
   Prometheus Proxy: many tunnel to port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host
   to `NO_PROXY` before you upgrade it. An agent whose JVM is given `-Dhttps.proxyHost` keeps the route it has.
+- **In Docker, check for an `HTTPS_PROXY` you didn't set.** Docker adds it to each container when its own config,
+  `~/.docker/config.json`, names an HTTP proxy, and that one can't find a container or a compose service by its name. An
+  agent that reaches its proxy by such a name needs `NO_PROXY` set to it, as `NO_PROXY: proxy`, or it can't connect once
+  it's upgraded. If you started from `etc/compose/proxy.yml` or the docs' Docker commands, add it: they now have it. See
+  [Docker's HTTP Proxy](https://prometheus-proxy.com/docker/#dockers-http-proxy).
 - **The agent's `Cannot connect to proxy` line ends differently.** It gives the cause, such as
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start

@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 16 resolved, 17 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 17 resolved, 16 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 on the branch `rust-agent-connection`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 on the branch `docker-http-proxy`, not yet merged.
 
 **Date:** 2026-12-27
 
@@ -20,7 +20,7 @@
 | 2  | In-process metrics answer 503 to a protobuf scrape when the app leaves out the client's protobuf module | Proxy & JVM Agent | correctness | medium | ✅ |
 | 3  | A `NO_PROXY` that ends in a line break doesn't cover its last entry | Proxy & JVM Agent | correctness | medium | ✅ |
 | 4  | Only the first address of an HTTP proxy's name is ever tried | Proxy & JVM Agent | correctness | medium | ⬜ |
-| 5  | The compose example and the Docker commands send the agent through Docker's HTTP proxy | Docker Examples & Demos | correctness | medium | ⬜ |
+| 5  | The compose example and the Docker commands send the agent through Docker's HTTP proxy | Docker Examples & Demos | correctness | medium | ✅ |
 | 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ✅ |
 | 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ✅ |
 | 8  | A handler that waited for its turn is told too long a timeout | Go Agent | correctness | low | ✅ |
@@ -78,7 +78,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `agent.rs`; for #23 also `go/agent/connection.go`, `Agent.kt`, `AgentGrpcService.kt`, and `docs/AGENT_PROTOCOL.md` | B, after 1 | ✅ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ⬜ |
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, `PathWaiters.kt`, the Architecture page, `RELEASE_NOTES.md` | B, after 1 | ⬜ |
-| 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ⬜ |
+| 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `container-tests.yml`, `cache-cleanup.yml`, `ci.yml`, `CiHygieneTest.kt` | A | ⬜ |
 | 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ⬜ |
@@ -382,7 +382,7 @@ The review changed nothing in the repository.
 
 **Fix:** In `without_details`, empty the body of an answer that isn't a 200 and has no `grpc-status`, so tonic maps the 404 to `UNIMPLEMENTED`. With that change in a scratch copy, the agent connected once and answered every scrape.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. The agent empties the body of every answer whose HTTP status isn't 200, so tonic goes by the status: the 404 is `UNIMPLEMENTED`, and the agent carries on without notices. A gateway's other pages are named by their status too, such as `Unavailable` for a 502, where the log line spoke of an invalid compression flag. Behind the same nginx, the agent before the fix connected 10 times in 25 s, and the fixed one once, with its scrape answered.
+**Resolution:** Fixed in #893. The agent empties the body of every answer whose HTTP status isn't 200, so tonic goes by the status: the 404 is `UNIMPLEMENTED`, and the agent carries on without notices. A gateway's other pages are named by their status too, such as `Unavailable` for a 502, where the log line spoke of an invalid compression flag. Behind the same nginx, the agent before the fix connected 10 times in 25 s, and the fixed one once, with its scrape answered.
 
 ### 10. ✅ An address that accepts and then fails is the only one ever tried
 
@@ -397,7 +397,7 @@ The review changed nothing in the repository.
 
 **Fix:** Take each address through the whole handshake before giving up on it, or start each attempt at the address after the one that failed.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. An attempt goes on to the name's next address when nothing at the last one answers as a proxy does: the connection closes, TLS fails, or no answer comes. An answer, even an error, ends the attempt. The HTTP proxy's addresses get the same, up to its answer. The log names the first address's failure. With a name whose first address takes the connection and closes it, the agent before the fix never got to the second, and the fixed one connects there within its first attempt, as the Go agent does. The first fix, which left such an address out of the next attempt, was replaced before the merge: behind an HTTP proxy with a dead address, a primary proxy that was down had the agent leave out the HTTP proxy's good one, so it never got to the standby.
+**Resolution:** Fixed in #893. An attempt goes on to the name's next address when nothing at the last one answers as a proxy does: the connection closes, TLS fails, or no answer comes. An answer, even an error, ends the attempt. The HTTP proxy's addresses get the same, up to its answer. The log names the first address's failure. With a name whose first address takes the connection and closes it, the agent before the fix never got to the second, and the fixed one connects there within its first attempt, as the Go agent does. The first fix, which left such an address out of the next attempt, was replaced before the merge: behind an HTTP proxy with a dead address, a primary proxy that was down had the agent leave out the HTTP proxy's good one, so it never got to the standby.
 
 ### 11. ✅ A certificate the agent trusts is refused when the proxy also sends an expired issuer
 
@@ -412,7 +412,7 @@ The review changed nothing in the repository.
 
 **Fix:** When the certificate is itself trusted, verify it without the intermediates. In a scratch copy that still refused an expired one, a wrong name, and a stranger's.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. A certificate that is itself trusted is checked with no issuers at all. One the proxy sends that has expired, isn't valid yet, or is for clients alone no longer matters, nor does another the agent trusts that has the issuer's name and a newer key. The certificate's name and dates still count, and an agent that doesn't trust it still refuses it.
+**Resolution:** Fixed in #893. A certificate that is itself trusted is checked with no issuers at all. One the proxy sends that has expired, isn't valid yet, or is for clients alone no longer matters, nor does another the agent trusts that has the issuer's name and a newer key. The certificate's name and dates still count, and an agent that doesn't trust it still refuses it.
 
 ### 12. ✅ A first call refused with `REFUSED_STREAM` is never sent again
 
@@ -428,7 +428,7 @@ The review changed nothing in the repository.
 
 **Fix:** Have `was_not_taken` accept a remote `REFUSED_STREAM`, and have `ask_for_id` make such a call again.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. The first call goes through the same resend as the others, which now also takes a remote `REFUSED_STREAM` for a call that wasn't handled. Behind an nginx with a 32k preread and 10 ms each way, the agent before the fix never connected, and the fixed one did at once. A call that's refused every time is made 3 times, and then the attempt fails with that reason.
+**Resolution:** Fixed in #893. The first call goes through the same resend as the others, which now also takes a remote `REFUSED_STREAM` for a call that wasn't handled. Behind an nginx with a 32k preread and 10 ms each way, the agent before the fix never connected, and the fixed one did at once. A call that's refused every time is made 3 times, and then the attempt fails with that reason.
 
 ### 23. ✅ Heartbeats behind a large result on a slow link end the connection
 
@@ -443,13 +443,13 @@ The review changed nothing in the repository.
 
 **Fix:** Decide whether to add the setting, or to count a result's progress as a sign of life in all three agents and the protocol document.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. A result's progress counts, in all three agents and `docs/AGENT_PROTOCOL.md`: a heartbeat that fails while messages of a result still go out starts the count of failures over. A setting would have left each user to find out that they need it. With a result of 2.3 MB gzipped, all three agents failed at 100 KB/s and at 50 KB/s before the change. Now all three get it through at 100 KB/s, the Go and Rust agents at 50 KB/s too, and the JVM agent at 55 KB/s but not at 50. **A limit stays:** up to 1 MiB is still on its way once the last chunk is handed over, and three failed heartbeats take 20 seconds, so below about 50 KB/s a larger result can still end the connection. The JVM agent's `heartbeatMaxInactivitySecs` sets how long that takes.
+**Resolution:** Fixed in #893. A result's progress counts, in all three agents and `docs/AGENT_PROTOCOL.md`: a heartbeat that fails while messages of a result still go out starts the count of failures over. A setting would have left each user to find out that they need it. With a result of 2.3 MB gzipped, all three agents failed at 100 KB/s and at 50 KB/s before the change. Now all three get it through at 100 KB/s, the Go and Rust agents at 50 KB/s too, and the JVM agent at 55 KB/s but not at 50. **A limit stays:** up to 1 MiB is still on its way once the last chunk is handed over, and three failed heartbeats take 20 seconds, so below about 50 KB/s a larger result can still end the connection. The JVM agent's `heartbeatMaxInactivitySecs` sets how long that takes.
 
 ---
 
 ## 🐳 Docker Examples & Demos
 
-### 5. ⬜ The compose example and the Docker commands send the agent through Docker's HTTP proxy
+### 5. ✅ The compose example and the Docker commands send the agent through Docker's HTTP proxy
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -465,6 +465,8 @@ The review changed nothing in the repository.
 **Impact:** From the next release, someone on a network with an HTTP proxy follows the compose example and the agent never connects. With those variables set, the agent at this commit got no connection and both paths answered 404, while 4.11.0 connected. `bin/docker-agent.sh`, the README, and Basic Usage break newly only where the config URL can also be fetched directly.
 
 **Fix:** Blank the four variables for the agent in each example, as that file does, or set `NO_PROXY` to the proxy's name. With `docker run`, blank both cases, since Docker fills in whichever is missing. Say on the Docker page that Docker sets the variable.
+
+**Resolution:** Fixed on the branch `docker-http-proxy`. Each example whose agent shares a Docker network with its proxy sets `NO_PROXY` to the proxy's name: `etc/compose/proxy.yml`, `bin/docker-agent.sh`, the README, `llms.txt`, and the Docker page's Basic Usage, background, and compose examples. One variable is enough, since the agent reads the capitals first, where blanking `HTTPS_PROXY` takes both cases. The script leaves a `PROXY_HOSTNAME` that's set to Docker's config, and an example whose proxy is on another host sets nothing, since the HTTP proxy may be its only way there. The Docker page's new section, Docker's HTTP Proxy, says what Docker sets and when to add `NO_PROXY`, and the Quick Start, Troubleshooting, the upgrade notes, and the coding-agent skill link to it. With an HTTP proxy in Docker's config, the compose example's agent never connected before, and connects at once now.
 
 ### 13. ⬜ The Go demo's Squid config leaves out two things the packaged one has
 

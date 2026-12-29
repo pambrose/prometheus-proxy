@@ -16,9 +16,10 @@ docker pull pambrose/prometheus-agent:4.11.0
 In a container, `localhost` is the container itself, so these put the proxy and the agent on a network they share,
 and the agent reaches the proxy by its container name, given in `PROXY_HOSTNAME`. The agent connects over that
 network, so the proxy doesn't publish the agents' port, 50051, and publishes its scrape port on the host's `127.0.0.1`
-only, for `curl` on the same host. In a real deployment the agent runs on another host, inside the firewall, with
-`PROXY_HOSTNAME` set to the proxy's address and no shared network, and the proxy publishes 50051 and requires TLS and
-a token, as in [Production Setup](#production-setup).
+only, for `curl` on the same host. `NO_PROXY` matters only where Docker's own config names an HTTP proxy
+([Docker's HTTP Proxy](#dockers-http-proxy)). In a real deployment the agent runs on another host, inside the firewall,
+with `PROXY_HOSTNAME` set to the proxy's address and no shared network, and the proxy publishes 50051 and requires TLS
+and a token, as in [Production Setup](#production-setup).
 
 ### Proxy
 
@@ -122,6 +123,28 @@ each service's `restart: unless-stopped` starts it again if it exits or Docker r
 docker compose -f etc/compose/proxy.yml up --detach
 docker compose -f etc/compose/proxy.yml logs --follow   # follow the stack's logs
 docker compose -f etc/compose/proxy.yml down            # stop and remove the stack
+```
+
+## Docker's HTTP Proxy
+
+Docker gives each container the HTTP proxy its own config names, if any (`proxies` in `~/.docker/config.json`), in
+`HTTPS_PROXY` and the variables like it, and the agent
+[goes out through it](configuration/agent.md#going-out-through-an-http-proxy). That suits an agent whose proxy is on
+another host, beyond that HTTP proxy. But the HTTP proxy can't find a container, a compose service, or
+`host.docker.internal` by its name, so the agent never connects to a proxy named that way.
+
+So give an agent on the proxy's Docker network, or on its host, a `NO_PROXY` with the name in `PROXY_HOSTNAME`, as the
+examples above do:
+
+```bash
+--env PROXY_HOSTNAME=prometheus-proxy --env NO_PROXY=prometheus-proxy
+```
+
+For that container, it replaces the `noProxy` list in Docker's config. The agent logs the HTTP proxy it uses as it
+starts, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or `(none)`. To see what Docker gave a container:
+
+```bash
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' prometheus-agent | grep -i _proxy
 ```
 
 ## TLS with Docker

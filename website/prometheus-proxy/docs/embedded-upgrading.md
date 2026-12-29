@@ -32,8 +32,9 @@ your app's agent connects to, and the standalone agents beside it, see
 - The agent goes out through the HTTP proxy that `HTTPS_PROXY` names in the app's environment, in capitals or lower
   case, where it ignored the variable and connected directly. An app that sets it for its own requests changes the
   agent's route too, and the agent can't connect if the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to
-  port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host to the app's `NO_PROXY`. The
-  JVM's own proxy settings, `-Dhttps.proxyHost` or the app's default `ProxySelector`, take precedence over the variable.
+  port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host to the app's `NO_PROXY`. In a
+  container, [Docker may have set `HTTPS_PROXY`](docker.md#dockers-http-proxy). The JVM's own proxy settings,
+  `-Dhttps.proxyHost` or the app's default `ProxySelector`, take precedence over the variable.
 - `agent.proxy.httpProxy` names an HTTP proxy for the agent alone, with a login in its URL if it takes one
   ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)). A Spring Boot app whose
   Actuator endpoints show values has to mask that login itself
