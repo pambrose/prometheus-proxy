@@ -23,9 +23,9 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   `fromEnvironment()`; an `AGENT_TOKEN` in the app's environment takes precedence over it.
 - **`Cannot connect to proxy at <host:port>`:** the line ends with why, one of the next three. Through 4.11.0 it often
   ends with `UNAVAILABLE: io exception` instead, and the last `Caused by:` under it says why.
-- **`Connection refused`, `UnknownHostException`, or a timeout, `DEADLINE_EXCEEDED`:** the agent can't reach the proxy's
-  agent port, 50051 unless `--agent_port` set another. Check the host the agent dials, and that the port is published or
-  open in the firewall.
+- **`Connection refused`, `UnknownHostException`, or a timeout, `connection timed out` or `DEADLINE_EXCEEDED`:** the
+  agent can't reach the proxy's agent port, 50051 unless `--agent_port` set another. Check the host the agent dials, and
+  that the port is published or open in the firewall.
 - **`through the HTTP proxy at …` with a 407 or 403:** the HTTP proxy the agent goes out through, `HTTPS_PROXY`'s or
   `agent.proxy.httpProxy`'s, wants a login in its URL (407), or doesn't tunnel to that port (403), often any but 443.
   With a 503, it can't reach the proxy, as when Docker set `HTTPS_PROXY` and the proxy's host is a container's or a

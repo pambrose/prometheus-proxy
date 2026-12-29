@@ -342,7 +342,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   in-process proxy, whose interceptor records it, with the transport filter disabled or not, and no token header
   without one; the registration's agent name, consolidation, endpoint list, and the endpoint in use after a failover;
   a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
-  its last cause in the log, the dashboard, and the activity feed; each endpoint advance and
+  its last cause in the log, the dashboard, and the activity feed; an address that never answers given up on within a
+  third of the connect call's deadline; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
   message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
@@ -547,10 +548,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentTokenClientInterceptorTest** — gRPC client interceptor that attaches the agent token header to outbound calls
 - **HttpConnectProxyTest** — the HTTP proxy each endpoint is reached through: `agent.proxy.httpProxy` for every
   endpoint, before `HTTPS_PROXY`, read in either case, which skips this machine, what `NO_PROXY` covers, and what the
-  JVM's own settings route; the addresses and login gRPC is told to dial, every address of its name tried in turn, with
-  time for the next when one never answers, and the name looked up again at the next attempt; its URL's forms, and one
-  it can't use refused without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or
-  `toString()`, nor the password of one with no host, which an embedded agent's settings show only as set
+  JVM's own settings route; the addresses and login gRPC is told to dial, every address of its name tried in turn, and
+  the name looked up again at the next attempt; its URL's forms, and one it can't use refused without quoting it, or for
+  `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor the password of one with no
+  host, which an embedded agent's settings show only as set
 - **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
   and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the loopback addresses
   always covered and an unreadable entry never
@@ -1907,6 +1908,8 @@ These support helpers also live here (not test classes themselves):
 - **ConnectProxy** — `withConnectProxy(login) { httpProxy, address -> … }`, an HTTP proxy that only tunnels, on a
   loopback port for the length of a block, to anyone or to whoever sends its login, and lists the tunnels it opened and
   refused, shared by `HttpConnectProxyTest` and `AgentHttpProxyTest`
+- **SilentPort** — `withSilentPort { port -> … }`, a loopback port that never answers a connect, as a gone host's
+  doesn't, by a listening socket whose backlog is full, for `AgentGrpcServiceTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
   at a lower level, restoring the logger's appenders and level afterward, `watchLogs`, which gives the block the events
   as they're logged, to wait for a line another thread logs, `levelsOf(text)`, the levels of the captured lines holding

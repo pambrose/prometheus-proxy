@@ -2,7 +2,7 @@
 
 **Status:** 33 issues — 19 resolved, 14 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 on the branch `http-proxy-addresses`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895.
 
 **Date:** 2026-12-27
 
@@ -193,9 +193,11 @@ The review changed nothing in the repository.
 
 **Fix:** Use `getAllByName`, and start each call at the next address.
 
-**Resolution:** Fixed on the branch `http-proxy-addresses`. The agent gives gRPC every address of the HTTP proxy's name, through a name resolver of its own, and gRPC tries each in turn within one attempt, as it does a server's. The suggested fix, one address an attempt, would have waited out gRPC's 30-second cache of a lookup, and with a failover list the turns could fall in step with the endpoints', so that one endpoint always went through the dead address. An address also has 10 seconds to take the connection, not Netty's 30, which are the connect call's whole deadline. Where the agent before the fix never connected in 60 s, the fixed one does in 1 s when the first address refuses, and in 11 s when it never answers; with a failover list whose first proxy is down too, in 4 s and 21 s. One whose HTTP proxy goes down at the address in use comes back through the other in 3 s.
+**Resolution:** Fixed in #895. The agent gives gRPC every address of the HTTP proxy's name, through a name resolver of its own, and gRPC tries each in turn within one attempt, as it does a server's. The suggested fix, one address an attempt, would have waited out gRPC's 30-second cache of a lookup, and with a failover list the turns could fall in step with the endpoints', so that one endpoint always went through the dead address. An address also has 10 seconds to take the connection, not Netty's 30, which are the connect call's whole deadline. Where the agent before the fix never connected in 60 s, the fixed one does in 1 s when the first address refuses, and in 11 s when it never answers; with a failover list whose first proxy is down too, in 4 s and 21 s. One whose HTTP proxy goes down at the address in use comes back through the other in 3 s.
 
-**Left as it is:** an agent that dials its proxy directly, with a failover list, never gets past a first address that never answers, in 4.11.0 either: the 30 seconds end the call, and each attempt starts at the first address again, on a new channel. With one endpoint it connects after 31 s. An HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says.
+**Also fixed,** on the branch `connect-timeout`: an agent that dials its proxy directly, with a failover list, never got past a first address that never answers, in 4.11.0 either. The 30 seconds ended the call, and each attempt started at the first address again, on a new channel. Now each address of any name has a third of `agent.grpc.unaryDeadlineSecs`, 10 seconds at most. The agent connects in 14 s, and fails over from a proxy whose host is gone in 11 s, not 31.
+
+**Left as it is:** an HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says.
 
 ### 24. ⬜ A refused edit of a discovered path stays on its page after the edit is undone
 
@@ -651,7 +653,7 @@ The review changed nothing in the repository.
 
 **Fix:** Import the constant.
 
-**Resolution:** Fixed on the branch `http-proxy-addresses`.
+**Resolution:** Fixed in #895.
 
 ---
 

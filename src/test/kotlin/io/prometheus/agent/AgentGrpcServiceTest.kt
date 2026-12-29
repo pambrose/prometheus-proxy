@@ -26,6 +26,7 @@ import io.grpc.ServerInterceptors.intercept
 import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.nondeterministic.eventually
@@ -54,6 +55,7 @@ import io.prometheus.Agent
 import io.prometheus.common.CountingAgentMetrics
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.GrpcConstants.META_AGENT_TOKEN_KEY
+import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
@@ -66,6 +68,7 @@ import io.prometheus.common.collectInto
 import io.prometheus.common.levelsOf
 import io.prometheus.common.deadlineExceeded
 import io.prometheus.common.scrapeTracingHolder
+import io.prometheus.common.withSilentPort
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.HeartBeatRequest
@@ -141,6 +144,7 @@ class AgentGrpcServiceTest : StringSpec() {
     transportFilterDisabled: Boolean = false,
     activityLog: AgentActivityLog? = null,
     agentToken: String = "",
+    unaryDeadlineSecs: Int = 30,
   ): Agent {
     val mockOptions = mockk<AgentOptions>(relaxed = true)
 
@@ -154,7 +158,7 @@ class AgentGrpcServiceTest : StringSpec() {
     every { mockOptions.keepAliveTimeSecs } returns keepAliveTimeSecs
     every { mockOptions.keepAliveTimeoutSecs } returns keepAliveTimeoutSecs
     every { mockOptions.keepAliveWithoutCalls } returns keepAliveWithoutCalls
-    every { mockOptions.unaryDeadlineSecs } returns 30
+    every { mockOptions.unaryDeadlineSecs } returns unaryDeadlineSecs
     every { mockOptions.overrideAuthority } returns ""
     every { mockOptions.agentToken } returns agentToken
 
@@ -183,6 +187,7 @@ class AgentGrpcServiceTest : StringSpec() {
     activityLog: AgentActivityLog? = null,
     inProcessServerName: String = "test-server",
     agentToken: String = "",
+    unaryDeadlineSecs: Int = 30,
     block: suspend (AgentGrpcService) -> Unit,
   ) {
     val agent =
@@ -191,6 +196,7 @@ class AgentGrpcServiceTest : StringSpec() {
         transportFilterDisabled = transportFilterDisabled,
         activityLog = activityLog,
         agentToken = agentToken,
+        unaryDeadlineSecs = unaryDeadlineSecs,
       )
     val service = AgentGrpcService(agent, agent.options, inProcessServerName, timeSource)
     try {
@@ -373,6 +379,25 @@ class AgentGrpcServiceTest : StringSpec() {
         val result = service.connectAgent()
 
         result.shouldBeFalse()
+      }
+    }
+
+    // Netty waited 30 seconds for a connect, the call's whole deadline, so a name's next address was never tried
+    "an address should have a third of the connect call's deadline to take a connection, 10 seconds at most" {
+      assertSoftly {
+        // 0 or less is no deadline
+        for ((deadlineSecs, timeoutSecs) in mapOf(30L to 10, 120L to 10, 9L to 3, 2L to 1, 0L to 10, -1L to 10)) {
+          withClue("$deadlineSecs") { AgentGrpcService.connectTimeout(deadlineSecs) shouldBe timeoutSecs.seconds }
+        }
+      }
+    }
+
+    "a proxy that never answers should be given up on before the connect call's deadline" {
+      withSilentPort { port ->
+        withService("$LOOPBACK_HOST:$port", inProcessServerName = "", unaryDeadlineSecs = 3) { service ->
+          service.connectAgent().shouldBeFalse()
+          service.connectFailuresByEndpoint.values.single().message shouldContain "timed out after 1000 ms"
+        }
       }
     }
 

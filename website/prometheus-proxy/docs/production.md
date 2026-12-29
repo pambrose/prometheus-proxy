@@ -191,15 +191,16 @@ its admin and metrics ports, so no restart policy ever fired. See
     things can slow a switch:
 
     - An endpoint whose host is gone, rather than refusing connections, isn't known to be down until the
-      connection attempt times out. That takes `agent.grpc.unaryDeadlineSecs` (`--unary_deadline_secs`,
-      30 seconds by default), the deadline on every unary call, the connection's first among them.
-      Lowering it shortens the wait, at the cost of patience with a slow proxy.
+      connection attempt times out. Each address of the host's name has a third of
+      `agent.grpc.unaryDeadlineSecs` (`--unary_deadline_secs`, 30 seconds by default), the deadline on
+      every unary call, and at most 10 seconds. Lowering it shortens the wait, at the cost of patience
+      with a slow proxy. An agent through 4.11.0 waits out the whole deadline.
     - The JVM remembers a failed name lookup for 10 seconds (`networkaddress.cache.negative.ttl`, set in
       the JDK's `java.security`). Where a proxy's name stops resolving while it is down, as a stopped
       container's does on a Docker network, an agent that looked the primary up during the outage skips
       it for up to 10 seconds after it returns. If the agent's connection to the standby drops in that
       window, as when the standby is taken down moments after the primary comes back, it skips the
-      primary, waits out the deadline above on the departed standby, and only then reaches the primary.
+      primary, waits out the time above on the departed standby, and only then reaches the primary.
       Give a recovered primary a few seconds before stopping the standby.
 
     All endpoints share one TLS configuration. The agent builds one TLS context and one authority

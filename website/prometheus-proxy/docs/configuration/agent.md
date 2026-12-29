@@ -250,7 +250,7 @@ agent {
 - **The proxy's port.** Many HTTP proxies tunnel to port 443 alone, as Squid's own config does, and refuse 50051 with a
   403. Serve the agent port on 443 (`--agent_port 443` on the proxy), or have the HTTP proxy allow 50051.
 - **Several addresses.** When the HTTP proxy's name has more than one, the agent tries each in turn until one gets it
-  through, giving an address 10 seconds to answer.
+  through, as it does the addresses of a proxy it dials directly.
 - **`HTTPS_PROXY`** is read in capitals or lower case, for plaintext and TLS connections alike. `HTTP_PROXY` and
   `ALL_PROXY` aren't read. In a container, [Docker may set it](../docker.md#dockers-http-proxy).
 - **`NO_PROXY`** lists what to reach directly, separated by commas, spaces, or line breaks: `example.com` with its
@@ -367,9 +367,10 @@ gives. `INT_MAX` means the agent sends no PINGs. The proxy closes a connection w
 `proxy.grpc.permitKeepAliveWithoutCalls` is on, so set the agent's to match (see [gRPC Service](proxy.md#grpc-service)
 and [gRPC Keepalive Tuning](../advanced.md#grpc-keepalive-tuning)).
 
-`unaryDeadlineSecs` is also how long a connect to a proxy whose host is gone, rather than refusing connections, takes to
-fail, before the agent tries again, or tries its next endpoint ([Proxy Failover](#proxy-failover)). A heartbeat's
-deadline is the shorter of it and `agent.internal.heartbeatMaxInactivitySecs` ([Internal Settings](#internal-settings)).
+`unaryDeadlineSecs` also sets how long the agent waits for a proxy whose host is gone, rather than refusing connections,
+before it tries again, or tries its next endpoint ([Proxy Failover](#proxy-failover)): a third of it for each address of
+the host's name, 10 seconds at most and 1 at least. A heartbeat's deadline is the shorter of it and
+`agent.internal.heartbeatMaxInactivitySecs` ([Internal Settings](#internal-settings)).
 
 ## Transport Filter
 

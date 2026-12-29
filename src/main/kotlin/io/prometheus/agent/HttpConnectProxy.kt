@@ -3,7 +3,6 @@ package io.prometheus.agent
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.HttpConnectProxiedSocketAddress
 import io.grpc.netty.NettyChannelBuilder
-import io.netty.channel.ChannelOption
 import io.prometheus.agent.HttpProxyVariable.HTTPS_PROXY
 import io.prometheus.agent.HttpProxyVariable.NO_PROXY
 import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
@@ -16,7 +15,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.URI
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * An HTTP proxy the agent reaches a proxy endpoint through, for a network whose only way out is one: the agent asks it,
@@ -42,9 +40,7 @@ internal class HttpConnectProxy private constructor(
     lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
   ) {
     // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
-    builder
-      .withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT.inWholeMilliseconds.toInt())
-      .nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
+    builder.nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
   }
 
   /** What to dial for a tunnel to [endpoint]: each address of the HTTP proxy's name, looked up now, with its login. */
@@ -71,10 +67,6 @@ internal class HttpConnectProxy private constructor(
 
     // The port of an http:// URL that gives none
     private const val DEFAULT_PORT = 80
-
-    // How long each address has to take a connection, as long as Netty then gives the HTTP proxy to answer. Netty's own
-    // 30 seconds are the connect call's whole deadline, so an address that never answers would leave none for the next.
-    private val CONNECT_TIMEOUT = 10.seconds
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 

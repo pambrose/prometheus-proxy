@@ -16,7 +16,6 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.extensions.system.OverrideMode
 import io.kotest.extensions.system.withSystemProperty
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -24,10 +23,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
-import io.netty.channel.ChannelOption
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
@@ -45,7 +40,6 @@ import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -301,17 +295,6 @@ class HttpConnectProxyTest : StringSpec() {
       } finally {
         release.countDown()
       }
-    }
-
-    // An address that never answers would otherwise take Netty's 30 seconds, the connect call's whole deadline
-    "an address should be given up on in time for the next one to be tried within the connect call" {
-      val builder = mockk<NettyChannelBuilder>(relaxed = true)
-      select(setting = "http://corp:3128").getValue(REMOTE).routeTo(REMOTE, builder)
-
-      val millis = slot<Int>()
-      verify { builder.withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, capture(millis)) }
-      millis.captured.milliseconds shouldBeLessThan agentOptions([], exitOnMissingConfig = false)
-        .unaryDeadlineSecs.seconds / 2
     }
 
     "an IPv6 endpoint should be asked for in brackets" {
