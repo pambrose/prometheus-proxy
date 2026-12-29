@@ -18,10 +18,10 @@ on:
 permissions:
   contents: read
 
-# As in ci.yml: a newer push to a pull request supersedes a run still in progress; other runs are never cancelled.
+# As in ci.yml: a newer push to a pull request supersedes a run still in progress; no other run is ever cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # Annotation output exits non-zero on a finding, failing the check. It needs no write token, so fork and Dependabot

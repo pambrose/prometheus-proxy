@@ -6,13 +6,14 @@ name: Actions Cleanup
 # cache-trivy-YYYY-MM-DD key each day it scans, and a scan never reads an older date), and the caches of closed pull
 # requests (a pull request's cache is visible only to that pull request). The branches' Gradle caches are left to
 # setup-gradle and GitHub's 7-day eviction, since deleting them would make the next builds start cold. Runs daily, after
-# Monday's scheduled Security scan on a Monday: a scan saves a new database on each day it runs, so a week of them,
-# kept until a weekly cleanup, reached the 10 GB limit, and its eviction reached master's Gradle caches. A schedule rather than a pull request's closed event: pull_request gives
-# Dependabot pull requests a read-only token, and pull_request_target is a trigger zizmor flags. It also deletes the
-# workflow runs older than the repository's log retention (LOG_RETENTION_DAYS, below), which leaves them listed with no
-# logs, and the runs that were skipped, which ran no job. The
-# file keeps its cache-cleanup.yml name, since GitHub identifies a workflow by its path. No untrusted event payloads are
-# referenced.
+# Monday's scheduled Security scan on a Monday: a scan saves a new database on each day it runs, so a week of them, kept
+# until a weekly cleanup, reached the 10 GB limit, and its eviction reached master's Gradle caches. A schedule rather
+# than a pull request's closed event: pull_request gives Dependabot pull requests a read-only token, and
+# pull_request_target is a trigger zizmor flags. It also deletes the workflow runs older than the repository's log
+# retention (LOG_RETENTION_DAYS, below), which leaves them listed with no logs. A newer run is left alone even if it was
+# skipped, as container-tests.yml's is on the repository owner's own pull requests: its checks go with it, and the
+# branch protection requires them. The file keeps its cache-cleanup.yml name, since GitHub identifies a workflow by its
+# path. No untrusted event payloads are referenced.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -81,14 +82,13 @@ jobs:
       # the newest, which left out the oldest runs, the ones to delete, once the repository had more. The whole list
       # is read before the first delete, since deleting while paging would shift later runs onto pages already read. A
       # run's name can come from a fork's workflow file, so it is read from the same kind of @tsv record, after its id.
-      - name: Delete the runs past the log retention and the skipped runs
+      - name: Delete the runs past the log retention
         run: |
           # shellcheck disable=SC2016 # $cutoff is a jq variable inside the --jq program, not a shell one
           runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?per_page=100" --jq '
             (now - (env.LOG_RETENTION_DAYS | tonumber) * 86400 | todate) as $cutoff
             | .workflow_runs[]
-            | select(.status == "completed")
-            | select(.created_at < $cutoff or .conclusion == "skipped")
+            | select(.status == "completed" and .created_at < $cutoff)
             | [.id, .created_at, .conclusion, .name] | @tsv')
           echo "Deleting $(grep -c . <<< "$runs") runs"
           while IFS=$'\t' read -r id created conclusion name; do

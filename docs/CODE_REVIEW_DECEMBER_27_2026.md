@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 22 resolved, 11 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 24 resolved, 9 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898.
 
 **Date:** 2026-12-27
 
@@ -30,7 +30,7 @@
 | 12 | A first call refused with `REFUSED_STREAM` is never sent again | Rust Agent | correctness | low | ✅ |
 | 13 | The Go demo's Squid config leaves out two things the packaged one has | Docker Examples & Demos | correctness | medium | ⬜ |
 | 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ⬜ |
-| 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ⬜ |
+| 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ✅ |
 | 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ✅ |
 | 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ✅ |
 | 18 | The steps for the Rust agent's next version leave the demo's lock file behind | CI & Releases | correctness | medium | ⬜ |
@@ -42,7 +42,7 @@
 | 24 | A refused edit of a discovered path stays on its page after the edit is undone | Proxy & JVM Agent | correctness | low | ✅ |
 | 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ✅ |
 | 26 | Two docs overstate which waiting agents are told that a path is free | Proxy & JVM Agent | docs | low | ✅ |
-| 27 | A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it | CI & Releases | correctness | low | ⬜ |
+| 27 | A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it | CI & Releases | correctness | low | ✅ |
 | 28 | The Go tour has the reader select a path in a view that has no selection | Docker Examples & Demos | docs | low | ⬜ |
 | 29 | Two demos give sizes in characters where the dashboard shows KB | Docker Examples & Demos | docs | low | ⬜ |
 | 30 | The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release | Docker Examples & Demos | correctness | low | ⬜ |
@@ -80,11 +80,11 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, the Architecture, proxy configuration, upgrade, and Troubleshooting pages, `docs/AGENT_PROTOCOL.md`, `RELEASE_NOTES.md` | B, after 1 | ✅ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
-| 9 | #15, #27 | Skipped and cancelled CI runs | `container-tests.yml`, `cache-cleanup.yml`, `ci.yml`, `CiHygieneTest.kt` | A | ⬜ |
+| 9 | #15, #27 | Skipped and cancelled CI runs | `cache-cleanup.yml`, `ci.yml`, `container-tests.yml`, `security.yml`, `zizmor.yml`, `docs.yml`, `CiHygieneTest.kt` | A | ✅ |
 | 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ⬜ |
 | 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `specs/lean/` | A | ⬜ |
 
-Step 1 went first because it holds the only High and the regressions with the smallest fixes. Of the rest, steps 2 and 7 are worth having before the next release: step 2 before `go/v0.1.0` is tagged, since a Go version can't be taken back, and step 7 because the release is what sets #5 off. The same goes for step 4 and the Rust agent's first version. In step 9, the change to `container-tests.yml` works as soon as it's merged, while one to `cache-cleanup.yml` waits for `master`.
+Step 1 went first because it holds the only High and the regressions with the smallest fixes. Of the rest, steps 2 and 7 are worth having before the next release: step 2 before `go/v0.1.0` is tagged, since a Go version can't be taken back, and step 7 because the release is what sets #5 off. The same goes for step 4 and the Rust agent's first version. In step 9, #27's fix works as soon as it's merged, while #15's, in `cache-cleanup.yml`, waits for `master`, where scheduled workflows run from.
 
 ### Parallel Waves
 
@@ -553,7 +553,7 @@ The review changed nothing in the repository.
 
 ## ⚙️ CI & Releases
 
-### 15. ⬜ The daily cleanup deletes required checks of the owner's open pull requests
+### 15. ✅ The daily cleanup deletes required checks of the owner's open pull requests
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -567,6 +567,8 @@ The review changed nothing in the repository.
 **Impact:** A pull request left open past the daily cleanup waits for `container-tests` and `helm-smoke`, which `develop`'s protection requires, until something is pushed to it or an admin bypasses it. Cleanup run 51795688089 deleted run 51751048510 of #859 while that was open. #859 merged only after a later commit brought the checks back.
 
 **Fix:** Skip in the jobs' steps, as `security.yml`'s image scan does, which works as soon as it's merged. Or leave `pull_request` runs out of the cleanup, which runs from `master`.
+
+**Resolution:** Fixed in #898, in the cleanup: it no longer deletes a run for having been skipped. That rule was for the Claude Code workflow, most of whose runs were skipped, and which #757 removed. Since then it could delete only these runs. The cleanup runs from `master`, so the fix takes effect with the next release. Until then, closing the pull request and opening it again brings its checks back.
 
 ### 18. ⬜ The steps for the Rust agent's next version leave the demo's lock file behind
 
@@ -596,7 +598,7 @@ The review changed nothing in the repository.
 
 **Fix:** Fail when `rust/`'s sources differ from the tag's, or give the Rust step the Go step's warning.
 
-### 27. ⬜ A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it
+### 27. ✅ A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -609,6 +611,8 @@ The review changed nothing in the repository.
 **Impact:** With three merges within one run, the middle one's TLA+ change gets only the quick check. It happened to run 50372299565 (#796), before the owner's pull requests skipped the job. `make release` runs the full check, so a broken spec is found late, not released.
 
 **Fix:** Give each push a concurrency group of its own, or set `queue: max` for pushes, and correct the comment.
+
+**Resolution:** Fixed in #898: every run but a pull request's has a concurrency group of its own, by its run ID, in `ci.yml` and in the four other workflows a push runs, which said or did the same.
 
 ---
 
