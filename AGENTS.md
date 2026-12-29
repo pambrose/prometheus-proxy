@@ -238,7 +238,7 @@ document lets an agent leave out. Its rules:
   transport filter is off, and `Run` connects again.
 - The agent reads `HTTPS_PROXY` and `NO_PROXY` itself, and asks the HTTP proxy for the tunnel (`dial.go`), and every other
   connection has `grpc.WithNoProxy()`: gRPC takes an `https://` or a SOCKS URL for an `http://` one, and sends its login
-  in the clear. A value means what it does to the other two agents, whose tests have the same table (`NoProxyTest`). No
+  in the clear. A value means what it does to the other two agents, whose tests share most of a table (`NoProxyTest`). No
   error or log line quotes the URL.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
   one whose scrape has just timed out gets to return before its path counts as stuck.
@@ -250,7 +250,7 @@ document lets an agent leave out. Its rules:
   for a JVM farm.
 - A failure that every connection can repeat is logged with `Agent.warn`, at DEBUG for 10 minutes after a warning of its
   cause, or of five others, since an agent that can't connect, or is refused its paths, tries every 3 seconds. gRPC gives
-  most failed connects one code and only text for why, so their cause is that text, less its digits (`withoutDigits`).
+  most failed connects one code and only text for why, so their cause is that text, less its digits.
 
 `make go-check` runs its checks and tests, which run the agent at its real timings on a fake clock (`testing/synctest`),
 and `make go-conformance` runs `AgentConformanceTest` with it; CI's `go` job runs both, and a release waits for it.
@@ -470,7 +470,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   follows. `HttpProxyVariable` holds the two shared variables, not `EnvVars`: they rank below the config, are read in
   either case, and an unusable `HTTPS_PROXY` is ignored with a WARN, since it's set for the whole machine, where a bad
   setting fails startup. Each proxy is a gRPC `ProxyDetector` set on the endpoint's channel, whose login goes in no log
-  line, message, or `toString()`. A target's scrapes never go through it.
+  line, message, or `toString()`. A target's scrapes never go through it. The Go and Rust agents read the two variables
+  the same way (`go/agent/dial.go`, `rust/src/dial.rs`), so a change to what either takes changes all three.
 - **Failed connects**: the agent's log line, its dashboard's Connection view, and its activity feed name a failed
   connect by its last cause (`rootCause`, `shownRootCause`), with an HTTP proxy or without, since gRPC's own message for
   most of them is only `io exception`; the WARN's stack trace has the whole chain. A failure is news, logged at WARN

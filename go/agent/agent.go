@@ -24,11 +24,11 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -282,20 +282,14 @@ func (a *Agent) warnOfFailure(err error) {
 		call = step.step
 	}
 	text := cut(err.Error(), maxCause)
-	a.warn(call, withoutDigits(text), "The agent isn't connected to its proxy, and tries again", "error", text)
+	// gRPC gives most failures to connect the same code, and only text for why
+	cause := digit.ReplaceAllString(text, "")
+	a.warn(call, cause, "The agent isn't connected to its proxy, and tries again", "error", text)
 }
 
-// withoutDigits returns what tells one failure to connect from another. gRPC gives most the same code, and only text for
-// why. What differs in that each time a failure repeats is numbers, such as the port the agent dialed from, or the time
+// What differs in an error's text each time the same failure repeats, as in the port the agent dialed from, or the time
 // at which a certificate had expired.
-func withoutDigits(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) {
-			return -1
-		}
-		return r
-	}, text)
-}
+var digit = regexp.MustCompile(`\d`)
 
 // warn logs that a call failed, or that the proxy refused a path. An agent that can't connect tries every 3 seconds and
 // can fail the same way each time, so what isn't news it logs at DEBUG.

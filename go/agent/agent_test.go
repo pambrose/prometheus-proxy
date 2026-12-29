@@ -956,22 +956,20 @@ func TestAnotherCauseOfTheSameCodeIsAWarningAtOnce(t *testing.T) {
 }
 
 func TestAFailureWhoseTextDiffersEachTimeIsStillOneWarning(t *testing.T) {
-	for name, text := range map[string]func(try int) string{
-		"a local port": func(try int) string {
-			return fmt.Sprintf("read tcp 10.0.0.9:%d->%s: read: connection reset by peer", 50000+try, firstProxy)
+	for name, failure := range map[string]func() error{
+		"a local port": func() error {
+			port := 50000 + time.Now().Second()
+			return fmt.Errorf("read tcp 10.0.0.9:%d->%s: read: connection reset by peer", port, firstProxy)
 		},
-		"the time": func(try int) string {
-			now := time.Now().Add(time.Duration(try) * second).Format(time.RFC3339)
-			return "x509: certificate has expired or is not yet valid: current time " + now + " is after 1999-01-01T00:00:00Z"
+		"the time": func() error {
+			return errors.New("x509: certificate has expired or is not yet valid: current time " +
+				time.Now().Format(time.RFC3339) + " is after 1999-01-01T00:00:00Z")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				network, try := newFakeNet(), 0
-				network.fail(func() error {
-					try++
-					return errors.New(text(try))
-				})
+				network := newFakeNet()
+				network.fail(failure)
 				a := start(t, network, nil)
 				elapse(9 * time.Minute)
 				a.stop()

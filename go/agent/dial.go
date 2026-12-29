@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
 
 	"google.golang.org/grpc"
 )
@@ -40,17 +38,16 @@ func networkFrom(getenv func(string) string, endpoints []string, log *slog.Logge
 	_, list := firstSet(getenv, "NO_PROXY", "no_proxy")
 	n := network{noProxy: parseNoProxy(list)}
 	name, value := firstSet(getenv, "HTTPS_PROXY", "https_proxy")
-	isProxied := func(endpoint string) bool { return !n.noProxy.covers(endpoint) }
-	if name == "" || !slices.ContainsFunc(endpoints, isProxied) {
+	if name == "" {
 		return n
 	}
-	httpProxy, err := parseHTTPProxy(value)
-	if err != nil {
+	var err error
+	n.httpProxy, err = parseHTTPProxy(value)
+	isProxied := func(endpoint string) bool { return !n.noProxy.covers(endpoint) }
+	if err != nil && slices.ContainsFunc(endpoints, isProxied) {
 		log.Warn("Ignoring the HTTP proxy in the environment, so the agent connects to its proxy directly",
 			"variable", name, "error", err)
-		return n
 	}
-	n.httpProxy = httpProxy
 	return n
 }
 
@@ -137,7 +134,7 @@ func (p *httpProxy) tunnel(ctx context.Context, endpoint string) (net.Conn, erro
 	}
 	// The HTTP proxy may never answer
 	release := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	early, err := p.ask(conn, endpoint)
+	err = p.ask(conn, endpoint)
 	if !release() {
 		err = ctx.Err()
 	}
@@ -145,37 +142,33 @@ func (p *httpProxy) tunnel(ctx context.Context, endpoint string) (net.Conn, erro
 		_ = conn.Close()
 		return nil, err
 	}
-	return &tunnel{Conn: conn, reader: io.MultiReader(bytes.NewReader(early), conn)}, nil
+	return conn, nil
 }
 
-// ask asks the HTTP proxy, with HTTP CONNECT, for a tunnel to endpoint, whose name it looks up, and returns what came
-// right behind its answer. That can be the start of what the agent's proxy says, since without TLS that one speaks as
-// soon as it's connected.
-func (p *httpProxy) ask(conn net.Conn, endpoint string) (early []byte, err error) {
+// ask asks the HTTP proxy, with HTTP CONNECT, for a tunnel to endpoint, whose name it looks up.
+func (p *httpProxy) ask(conn net.Conn, endpoint string) error {
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %[1]s\r\n%s\r\n", endpoint, p.login); err != nil {
-		return nil, err
+		return err
 	}
-	limited := &io.LimitedReader{R: conn, N: maxHTTPProxyAnswer}
-	reader := bufio.NewReader(limited)
-	answer, err := http.ReadResponse(reader, &http.Request{Method: http.MethodConnect})
+	limited := &io.LimitedReader{R: byteReader{conn}, N: maxHTTPProxyAnswer}
+	answer, err := http.ReadResponse(bufio.NewReader(limited), &http.Request{Method: http.MethodConnect})
 	switch {
 	case err != nil && limited.N == 0:
-		return nil, errors.New("its answer is too long")
+		return errors.New("its answer is too long")
 	case err != nil:
-		return nil, fmt.Errorf("its answer: %w", err)
+		return fmt.Errorf("its answer: %w", err)
 	case answer.StatusCode/100 != 2:
-		return nil, fmt.Errorf("it answered %q", answer.Status)
+		return fmt.Errorf("it answered %q", answer.Status)
 	}
-	return reader.Peek(reader.Buffered())
+	return nil
 }
 
-// tunnel is a connection through an HTTP proxy.
-type tunnel struct {
-	net.Conn
-	reader io.Reader // What came with the HTTP proxy's answer, then what the connection has
-}
+// byteReader reads a byte at a time, so what comes right behind the HTTP proxy's answer stays unread. That can be the
+// start of what the agent's proxy says, since without TLS that one speaks as soon as it's connected. To read it, and
+// wrap the connection to give it back, would cost a 32 KB buffer, which gRPC on Linux needs for all but TCP's own.
+type byteReader struct{ io.Reader }
 
-func (t *tunnel) Read(b []byte) (int, error) { return t.reader.Read(b) }
+func (r byteReader) Read(b []byte) (int, error) { return r.Reader.Read(b[:min(len(b), 1)]) }
 
 // noProxy is the hosts NO_PROXY lists, which are dialed directly, read as the JVM agent reads them (NoProxy.kt). This
 // machine always is one. No name is looked up, so a range holds only a host given as an address.
@@ -187,9 +180,7 @@ type directHost struct{ host, port string }
 func parseNoProxy(list string) noProxy {
 	var hosts noProxy
 	// A value from a file or a YAML block ends in a line break
-	for _, entry := range strings.FieldsFunc(strings.ToLower(list), func(r rune) bool {
-		return r == ',' || unicode.IsSpace(r)
-	}) {
+	for _, entry := range strings.Fields(strings.ReplaceAll(strings.ToLower(list), ",", " ")) {
 		if host, port, err := splitAddress(entry, ""); err == nil && host != "" {
 			hosts = append(hosts, directHost{host, port})
 		}
@@ -216,8 +207,8 @@ func (d directHost) covers(host string, address netip.Addr) bool {
 	case d.host == "*":
 		return true
 	case address.IsValid():
-		network, err := netip.ParsePrefix(d.host)
-		return err == nil && network.Contains(address) || address == ipAddress(d.host)
+		network, _ := netip.ParsePrefix(d.host) // The zero one, which has no address in it, when it isn't a range
+		return network.Contains(address) || address == ipAddress(d.host)
 	case strings.HasPrefix(suffix, "."):
 		return strings.HasSuffix(host, suffix)
 	default:

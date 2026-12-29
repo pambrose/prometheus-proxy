@@ -40,7 +40,7 @@ type Config struct {
 
 	// Proxies are the proxies to connect to, each a host:port, or a host alone for port 50051, in order of preference:
 	// the agent moves to the next when it can't register with one, and starts from the first again when a connection
-	// drops.
+	// drops. It goes through the HTTP proxy the HTTPS_PROXY variable names, but to the hosts NO_PROXY lists.
 	Proxies []string
 
 	// Paths are what the agent serves through the proxy.
@@ -132,8 +132,8 @@ func certPool(cert string) (*x509.CertPool, bool) {
 	return pool, err == nil && pool.AppendCertsFromPEM(pem)
 }
 
-// parseEndpoint returns a proxy's address as host:port, which spec gives with or without the port, and with or without
-// a scheme, which is dropped.
+// parseEndpoint returns a proxy's address as host:port, which spec gives with or without the port, and with or without a
+// scheme, which is dropped.
 func parseEndpoint(spec string) (string, error) {
 	endpoint, err := parseAddress(urlScheme.ReplaceAllString(strings.TrimSpace(spec), ""), defaultPort)
 	if err != nil {
@@ -144,7 +144,8 @@ func parseEndpoint(spec string) (string, error) {
 
 var urlScheme = regexp.MustCompile(`^(?i:https?)://`)
 
-// parseAddress returns address as host:port, with portIfNone if it has none, or what is wrong with it.
+// parseAddress returns address as host:port, with portIfNone if it has none, or what is wrong with it. That never
+// quotes it: in an HTTP proxy's URL with its host left out, the port is the password.
 func parseAddress(address, portIfNone string) (string, error) {
 	host, port, err := splitAddress(address, portIfNone)
 	if err != nil || strings.ContainsFunc(host, unusableInHost) {
@@ -158,7 +159,7 @@ func parseAddress(address, portIfNone string) (string, error) {
 		return "", errors.New("isn't a host and port")
 	}
 	if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
-		return "", fmt.Errorf("has the port %q, which isn't from 1 to 65535", port)
+		return "", errors.New("has a port that isn't from 1 to 65535")
 	}
 	return net.JoinHostPort(host, port), nil
 }

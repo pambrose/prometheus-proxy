@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -10,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -23,71 +23,46 @@ type fakeHTTPProxy struct {
 
 func startHTTPProxy(t *testing.T, answer func(client net.Conn)) *fakeHTTPProxy {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	p := &fakeHTTPProxy{address: listener.Addr().String(), requests: make(chan *http.Request, 10)}
-	go func() {
-		for {
-			client, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			t.Cleanup(func() { _ = client.Close() })
-			go func() {
-				request, err := http.ReadRequest(bufio.NewReader(client))
-				if err == nil {
-					p.requests <- request
-					answer(client)
-				}
-			}()
+	requests := make(chan *http.Request, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		client, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
 		}
-	}()
-	return p
+		t.Cleanup(func() { _ = client.Close() })
+		requests <- request
+		answer(client)
+	}))
+	t.Cleanup(server.Close)
+	return &fakeHTTPProxy{address: server.Listener.Addr().String(), requests: requests}
 }
 
 func answering(answer string) func(net.Conn) {
 	return func(client net.Conn) { _, _ = io.WriteString(client, answer) }
 }
 
-// The agent did what gRPC does with one: it sent its request, and the login with it, in the clear to the TLS port.
+// gRPC sent it one's login, in the clear, to a port that expects TLS.
 func TestALoginIsNotSentToAnHTTPProxyTheAgentCannotUse(t *testing.T) {
 	httpProxy := startHTTPProxy(t, answering("HTTP/1.1 200 OK\r\n\r\n"))
 	t.Setenv("HTTPS_PROXY", "https://user:secret@"+httpProxy.address)
-	var logged bytes.Buffer
 	config := validConfig()
-	config.Proxies = []string{"proxy.invalid"}
-	config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
-	a, err := New(config)
-	if err != nil {
-		t.Fatal(err)
+	config.Proxies = []string{"0.0.0.0:1"} // Refused at once, with no name to look up
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := newAgent(t, config).connect(ctx); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("connecting gave %v", err)
 	}
-	if !strings.Contains(logged.String(), "HTTPS_PROXY") || strings.Contains(logged.String(), "secret") {
-		t.Errorf("got the log %q, want a warning that names the variable, not its login", &logged)
-	}
-
-	ended := make(chan error, 1)
-	go func() { _, err := a.connect(t.Context()); ended <- err }()
-	select {
-	case request := <-httpProxy.requests:
-		login := request.Header.Get("Proxy-Authorization")
-		t.Errorf("the agent sent %s %s, with the login %q", request.Method, request.Host, login)
-	case err := <-ended:
-		if err == nil || strings.Contains(err.Error(), "secret") {
-			t.Errorf("connecting gave %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Error("the agent is still connecting")
+	if sent := len(httpProxy.requests); sent != 0 {
+		t.Errorf("the agent sent the HTTP proxy %d requests", sent)
 	}
 }
 
-// networkWith returns the network of an agent that connects to endpoints, with these variables, and what it logged.
-func networkWith(variables map[string]string, endpoints ...string) (network, string) {
+// networkWith returns the network of an agent that connects to endpoint, with these variables, and what it logged.
+func networkWith(variables map[string]string, endpoint string) (network, string) {
 	var logged bytes.Buffer
 	getenv := func(name string) string { return variables[name] }
-	n := networkFrom(getenv, endpoints, slog.New(slog.NewTextHandler(&logged, nil)))
+	n := networkFrom(getenv, []string{endpoint}, slog.New(slog.NewTextHandler(&logged, nil)))
 	return n, logged.String()
 }
 
@@ -97,7 +72,7 @@ func (n network) isProxied(endpoint string) bool {
 	return strings.HasPrefix(target, "passthrough:")
 }
 
-// The table has NoProxyTest.kt's rows, so one value means the same to every agent.
+// The table has NoProxyTest.kt's rows, so one value means the same to every agent, and more.
 func TestNoProxyIsReadAsTheJVMAgentDoes(t *testing.T) {
 	covers := func(noProxy, host string) bool { return parseNoProxy(noProxy).covers(net.JoinHostPort(host, "50051")) }
 	for _, host := range []string{
@@ -206,7 +181,7 @@ func TestHTTPSProxyNamesTheWayOut(t *testing.T) {
 func TestAnHTTPSProxyTheAgentCannotUseIsIgnoredWithAWarning(t *testing.T) {
 	const endpoint = "proxy.example.com:50051"
 	for _, value := range []string{
-		"https://squid:3128",
+		"https://user:secret@squid:3128",
 		"socks5://squid",
 		"http://",
 		"http://squid:port",
@@ -218,6 +193,7 @@ func TestAnHTTPSProxyTheAgentCannotUseIsIgnoredWithAWarning(t *testing.T) {
 		"http://user:%secret@squid",
 		"secret with spaces",
 		// With its host left out
+		"http://user:secret",
 		"http://user:secret:3128",
 		"user:secret:3128",
 	} {
@@ -242,12 +218,11 @@ func TestAnHTTPSProxyTheAgentCannotUseIsIgnoredWithAWarning(t *testing.T) {
 // dialThrough has the agent dial an endpoint only the HTTP proxy could look up, through the one at url.
 func dialThrough(ctx context.Context, t *testing.T, url string) (net.Conn, error) {
 	t.Helper()
-	const endpoint = "proxy.invalid:50051"
-	n, logged := networkWith(map[string]string{"HTTPS_PROXY": url}, endpoint)
-	if !n.isProxied(endpoint) {
-		t.Fatalf("the agent doesn't go through %s: %s", url, logged)
+	httpProxy, err := parseHTTPProxy(url)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return n.httpProxy.dial(ctx, endpoint)
+	return httpProxy.dial(ctx, "proxy.invalid:50051")
 }
 
 func TestTheAgentTunnelsThroughTheHTTPProxy(t *testing.T) {
@@ -272,14 +247,11 @@ func TestTheAgentTunnelsThroughTheHTTPProxy(t *testing.T) {
 	if got := request.Header.Get("Proxy-Authorization"); got != want {
 		t.Errorf("got the login %q, want %q", got, want)
 	}
-	for _, want := range []string{"tunneled", "echoed"} {
-		if want == "echoed" {
-			_, _ = io.WriteString(conn, want)
-		}
-		got := make([]byte, len(want))
-		if _, err := io.ReadFull(conn, got); err != nil || string(got) != want {
-			t.Errorf("read %q, %v, want %q", got, err, want)
-		}
+	_, _ = io.WriteString(conn, ", and echoed")
+	const said = "tunneled, and echoed"
+	got := make([]byte, len(said))
+	if _, err := io.ReadFull(conn, got); err != nil || string(got) != said {
+		t.Errorf("read %q, %v, want %q", got, err, said)
 	}
 }
 
@@ -341,10 +313,7 @@ func TestAnAgentServesItsPathsThroughTheHTTPProxy(t *testing.T) {
 	t.Setenv("NO_PROXY", "")
 	config := validConfig()
 	config.Proxies = []string{endpoint}
-	a, err := New(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := newAgent(t, config)
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 	go func() { ended <- a.Run(ctx) }()
