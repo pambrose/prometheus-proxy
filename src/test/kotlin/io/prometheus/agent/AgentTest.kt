@@ -602,6 +602,16 @@ class AgentTest : StringSpec() {
         .shouldBeNull()
     }
 
+    "nextHeartbeatFailureCount should start over on a failure while the agent has sent more, but not on EVICTED" {
+      val agent = createTestAgent()
+
+      fun next(result: HeartBeatResult) =
+        agent.nextHeartbeatFailureCount(result, consecutiveFailures = 2, maxFailures = 3, hasSentMore = true)
+
+      next(HeartBeatResult.TRANSIENT_FAILURE) shouldBe 0
+      next(HeartBeatResult.EVICTED).shouldBeNull()
+    }
+
     // ==================== heartbeat deadline ====================
 
     // A heartbeat that inherits the 30s unary deadline takes about 90s to detect a silently dropped connection

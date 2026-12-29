@@ -8,6 +8,7 @@
 
 use std::{
     collections::HashMap,
+    error, fmt,
     future::{pending, ready},
     io,
     sync::{
@@ -19,18 +20,21 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, duplex, split},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split},
     sync::{mpsc, oneshot, watch},
     task::{JoinHandle, yield_now},
     time::{Instant, sleep},
 };
 use tokio_stream::wrappers::UnboundedReceiverStream;
-use tonic::{Code, Request, Response, Status, Streaming, transport::Server};
+use tonic::{
+    Code, Request, Response, Status, Streaming, body::Body, codegen::http, service::Routes, transport::Server,
+};
+use tower::{Service, layer::layer_fn, service_fn};
 
 use super::{Agent, Metrics, Path, Scrape, SourceError, log::Log};
 use crate::{
     Builder,
-    dial::{Address, Dial, Dialing, Io},
+    dial::{Address, BoxError, Dial, Dialing, Io, Untried},
     pb::{
         proxy_service_server::{ProxyService, ProxyServiceServer},
         *,
@@ -109,7 +113,7 @@ pub(super) async fn run_agent(agent: Agent, log: Log) -> Running {
 
 /// A test's stand-in for the network, which gives the agent whatever connection it likes.
 impl<F: Fn(&Address) -> Dialing + Send + Sync> Dial for F {
-    fn dial(&self, to: &Address) -> Dialing {
+    fn dial(&self, to: &Address, _: &Untried) -> Dialing {
         self(to)
     }
 }
@@ -125,7 +129,7 @@ pub(super) async fn run_dialing(dial: impl Fn(&Address) -> Dialing + Send + Sync
 }
 
 impl Dial for Network {
-    fn dial(&self, to: &Address) -> Dialing {
+    fn dial(&self, to: &Address, _: &Untried) -> Dialing {
         self.0.dials.fetch_add(1, SeqCst);
         let listener = self.0.listeners.lock().unwrap().get(&to.to_string()).cloned();
         Box::pin(async move {
@@ -140,7 +144,6 @@ impl Dial for Network {
 /// Carries a connection as nginx does one that has a limit on its requests: as it takes the last of them, it tells the
 /// agent so, with a GOAWAY, and ignores any the agent has sent by the time it hears. Those it took go on.
 pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usize) -> io::Result<()> {
-    const HEADERS: u8 = 1;
     let ((mut from_agent, to_agent), (mut from_proxy, mut to_proxy)) = (split(agent), split(proxy));
     // A frame at a time, as both directions write to it
     let to_agent = tokio::sync::Mutex::new(to_agent);
@@ -177,8 +180,17 @@ pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usi
     }
 }
 
+/// Reads what the agent sends as far as its first call.
+pub(super) async fn read_to_call(from: &mut (impl AsyncRead + Unpin)) {
+    from.read_exact(&mut [0; 24]).await.unwrap();
+    while read_frame(from).await.unwrap().0 != HEADERS {}
+}
+
+/// The type of the HTTP/2 frame that begins a call.
+const HEADERS: u8 = 1;
+
 /// The next HTTP/2 frame: its type, its stream, and all of it.
-async fn read_frame(from: &mut ReadHalf<impl AsyncRead>) -> io::Result<(u8, u32, Vec<u8>)> {
+async fn read_frame(from: &mut (impl AsyncRead + Unpin)) -> io::Result<(u8, u32, Vec<u8>)> {
     let mut frame = vec![0; 9];
     from.read_exact(&mut frame).await?;
     let length = u32::from_be_bytes([0, frame[0], frame[1], frame[2]]);
@@ -186,6 +198,33 @@ async fn read_frame(from: &mut ReadHalf<impl AsyncRead>) -> io::Result<(u8, u32,
     frame.resize(9 + length as usize, 0);
     from.read_exact(&mut frame[9..]).await?;
     Ok((kind, stream, frame))
+}
+
+/// What a gateway answers a call with itself.
+type Answer = Result<http::Response<Body>, BoxError>;
+
+/// An error page, as nginx answers a call it has no place for.
+pub(super) fn page(status: u16) -> Answer {
+    let page = http::Response::builder().status(status).header("content-type", "text/html");
+    Ok(page.body(Body::new("<html>No</html>".to_owned())).unwrap())
+}
+
+/// A call's stream reset, which with `REFUSED_STREAM` says that nothing was done for it.
+pub(super) fn reset(reason: h2::Reason) -> Answer {
+    #[derive(Debug)]
+    struct Reset(h2::Error);
+    impl fmt::Display for Reset {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("reset")
+        }
+    }
+    // As its cause, or tonic's server makes a gRPC status of it
+    impl error::Error for Reset {
+        fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+    Err(Reset(reason.into()).into())
 }
 
 /// An agent under test.
@@ -250,6 +289,7 @@ pub(super) enum Beat {
 }
 
 type Causes = Box<dyn FnMut(&str) -> PathRejectionCause + Send>;
+type Gateway = Box<dyn FnMut(&str) -> Option<Answer> + Send>;
 
 /// A stream's end, as the proxy ends it: with an error, or as one that is done.
 type End = Result<(), Status>;
@@ -275,6 +315,8 @@ pub(super) struct State {
     pub(super) stalled: bool,
     /// Whether it's too old to have path notices
     pub(super) no_notices: bool,
+    /// How a gateway before it answers a call, by the call's name, when it doesn't let the proxy
+    pub(super) gateway: Gateway,
 
     /// The host the last call asked for
     pub(super) authority: Option<String>,
@@ -325,6 +367,7 @@ impl FakeProxy {
             beat: Box::new(|_| Beat::Valid),
             stalled: false,
             no_notices: false,
+            gateway: Box::new(|_| None),
             authority: None,
             calls: Vec::new(),
             agents: Vec::new(),
@@ -340,12 +383,26 @@ impl FakeProxy {
         let proxy = Self(Arc::new(shared));
         let (listener, connections) = mpsc::unbounded_channel();
         network.0.listeners.lock().unwrap().insert(address.to_owned(), listener);
-        let seen = proxy.clone();
-        let mut server = change(Server::builder()).trace_fn(move |request| {
-            seen.state().authority = request.uri().authority().map(|authority| authority.to_string());
-            tracing::Span::none()
+        let before = proxy.clone();
+        let gateway = layer_fn(move |proxy: Routes| {
+            let before = before.clone();
+            service_fn(move |request: http::Request<Body>| {
+                let call = request.uri().path().rsplit('/').next().unwrap_or_default();
+                let answer = {
+                    let mut state = before.state();
+                    state.authority = request.uri().authority().map(ToString::to_string);
+                    (state.gateway)(call)
+                };
+                let mut proxy = proxy.clone();
+                async move {
+                    match answer {
+                        Some(answer) => answer,
+                        None => proxy.call(request).await.map_err(BoxError::from),
+                    }
+                }
+            })
         });
-        let server = server.add_service(ProxyServiceServer::new(proxy.clone()));
+        let server = change(Server::builder()).layer(gateway).add_service(ProxyServiceServer::new(proxy.clone()));
         tokio::spawn(server.serve_with_incoming(UnboundedReceiverStream::new(connections)));
         proxy
     }

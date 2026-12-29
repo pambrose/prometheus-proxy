@@ -3,20 +3,28 @@
 package io.prometheus.harness
 
 import io.grpc.Metadata
+import io.grpc.Status
+import io.grpc.StatusException
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.mockk.coEvery
 import io.mockk.spyk
 import io.prometheus.common.TestPorts
+import io.prometheus.grpc.HeartBeatResponse
+import io.prometheus.grpc.ProxyServiceGrpcKt.ProxyServiceCoroutineStub
 import io.prometheus.grpc.heartBeatResponse
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
 import io.prometheus.harness.support.HarnessSetup
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 // The heartbeat loop's teardown (findings 1 & 2): when a heartbeat reports the agent evicted, the loop
@@ -39,7 +47,8 @@ class InProcessHeartbeatEvictionTest : StringSpec() {
         agentSetup = {
           startAgent(
             serverName = SERVER_NAME,
-            args = FAST_RECONNECT_ARGS,
+            // A heartbeat at every check, whether or not the agent has just sent something
+            args = FAST_RECONNECT_ARGS + "-Dagent.internal.heartbeatMaxInactivitySecs=0",
           )
         },
       )
@@ -53,18 +62,13 @@ class InProcessHeartbeatEvictionTest : StringSpec() {
       val originalAgentId = agent.agentId
       originalAgentId.shouldNotBeEmpty()
 
-      // Only the heartbeat is intercepted; every other RPC still reaches the real proxy.
-      val grpcService = agent.grpcService
-      val evictingStub = spyk(grpcService.grpcStub)
-      coEvery { evictingStub.sendHeartBeat(any(), any<Metadata>()) } returns
-        heartBeatResponse {
-          valid = false
-          reason = "test: evicted"
+      val evictingStub =
+        answerHeartbeats {
+          heartBeatResponse {
+            valid = false
+            reason = "test: evicted"
+          }
         }
-      // With a deadline set, sendHeartBeat derives a fresh stub per call (stubWithDeadline) and the spy would never be
-      // consulted. A unary deadline of 0 gives heartbeats none either (Agent.heartbeatDeadlineSecs).
-      grpcService.unaryDeadlineSecs = 0
-      grpcService.grpcStub = evictingStub
 
       eventually(30.seconds) {
         agent.agentId.shouldNotBeEmpty()
@@ -78,5 +82,40 @@ class InProcessHeartbeatEvictionTest : StringSpec() {
         proxy.pathManager.getAgentContextInfo("agent1_metrics").shouldNotBeNull()
       }
     }
+
+    // A heartbeat waits behind a result that a slow link is still taking, and shows nothing by failing.
+    "heartbeats that fail should end the connection only once nothing else is going out" {
+      val originalAgentId = agent.agentId
+      val isSendingResult = AtomicBoolean(true)
+      val failures = AtomicInteger()
+      answerHeartbeats {
+        if (isSendingResult.get()) agent.markMsgSent()
+        failures.incrementAndGet()
+        throw StatusException(Status.DEADLINE_EXCEEDED)
+      }
+
+      // Twice as many as end a connection
+      eventually(30.seconds) { failures.get() shouldBeGreaterThanOrEqual 6 }
+      agent.agentId shouldBe originalAgentId
+
+      isSendingResult.set(false)
+      eventually(30.seconds) {
+        agent.agentId.shouldNotBeEmpty()
+        agent.agentId shouldNotBe originalAgentId
+      }
+    }
+  }
+
+  // Answers the connection's heartbeats with [answer], and returns the stub that does. Every other RPC still reaches
+  // the real proxy.
+  private fun answerHeartbeats(answer: () -> HeartBeatResponse): ProxyServiceCoroutineStub {
+    val grpcService = agent.grpcService
+    val stub = spyk(grpcService.grpcStub)
+    coEvery { stub.sendHeartBeat(any(), any<Metadata>()) } answers { answer() }
+    // With a deadline set, sendHeartBeat derives a fresh stub per call (stubWithDeadline) and the spy would never be
+    // consulted. A unary deadline of 0 gives heartbeats none either (Agent.heartbeatDeadlineSecs).
+    grpcService.unaryDeadlineSecs = 0
+    grpcService.grpcStub = stub
+    return stub
   }
 }

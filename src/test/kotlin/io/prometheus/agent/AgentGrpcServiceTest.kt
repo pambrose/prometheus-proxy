@@ -34,6 +34,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -115,6 +116,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.thread
@@ -260,14 +262,13 @@ class AgentGrpcServiceTest : StringSpec() {
 
   private suspend fun callProcessScrapeResults(
     service: AgentGrpcService,
-    agent: Agent,
     connectionContext: AgentConnectionContext,
     nonChunkedChannel: Channel<Outgoing<ScrapeResponse>>,
     chunkedChannel: Channel<Outgoing<ChunkedScrapeResponse>>,
   ) {
     val method = AgentGrpcService::class.declaredMemberFunctions.first { it.name == "processScrapeResults" }
     method.isAccessible = true
-    method.callSuspend(service, agent, connectionContext, nonChunkedChannel, chunkedChannel)
+    method.callSuspend(service, connectionContext, nonChunkedChannel, chunkedChannel)
   }
 
   // The next message queued for the proxy, taken as gRPC takes it to send, which counts the result it completes.
@@ -1566,7 +1567,7 @@ class AgentGrpcServiceTest : StringSpec() {
         )
         connectionContext.close()
 
-        callProcessScrapeResults(service, agent, connectionContext, nonChunkedChannel, chunkedChannel)
+        callProcessScrapeResults(service, connectionContext, nonChunkedChannel, chunkedChannel)
 
         // Queued, not yet counted: it counts once gRPC takes it to send.
         verify(exactly = 0) { agent.countScrapeResult(any()) }
@@ -1607,7 +1608,7 @@ class AgentGrpcServiceTest : StringSpec() {
         )
         connectionContext.close()
 
-        callProcessScrapeResults(service, agent, connectionContext, nonChunkedChannel, chunkedChannel)
+        callProcessScrapeResults(service, connectionContext, nonChunkedChannel, chunkedChannel)
 
         verify(exactly = 0) { agent.countScrapeResult(any()) }
         val result = nonChunkedChannel.taken(agent)
@@ -1664,7 +1665,7 @@ class AgentGrpcServiceTest : StringSpec() {
         )
         connectionContext.close()
 
-        callProcessScrapeResults(service, agent, connectionContext, nonChunkedChannel, chunkedChannel)
+        callProcessScrapeResults(service, connectionContext, nonChunkedChannel, chunkedChannel)
 
         // Non-chunked channel should be empty
         nonChunkedChannel.tryReceive().isSuccess.shouldBeFalse()
@@ -1730,7 +1731,7 @@ class AgentGrpcServiceTest : StringSpec() {
         }
         connectionContext.close()
 
-        callProcessScrapeResults(service, agent, connectionContext, nonChunkedChannel, chunkedChannel)
+        callProcessScrapeResults(service, connectionContext, nonChunkedChannel, chunkedChannel)
 
         val scrapeIds = mutableSetOf<Long>()
         repeat(3) {
@@ -1772,7 +1773,7 @@ class AgentGrpcServiceTest : StringSpec() {
             ScrapeResults(srAgentId = "test-agent-123", srScrapeId = 3L, srZipped = true, srContentAsZipped = large),
           ].forEach { connectionContext.sendScrapeResults(if (dashboard) it.asDashboardScrape() else it) }
           connectionContext.close()
-          callProcessScrapeResults(service, agent, connectionContext, nonChunked, chunked)
+          callProcessScrapeResults(service, connectionContext, nonChunked, chunked)
           if (sent) {
             generateSequence { nonChunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
             generateSequence { chunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
@@ -1790,6 +1791,46 @@ class AgentGrpcServiceTest : StringSpec() {
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_GZIPPED) }
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_CHUNKED) }
         verify(exactly = 3) { agent.countScrapeResult(any()) }
+      }
+    }
+
+    // A slow link takes a large result a message at a time, and each it takes shows the connection is alive. A
+    // keepalive isn't word from the agent, since the proxy evicts one that sends only those.
+    "each message of a result should be noted as sent as gRPC takes it, and a keepalive not" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val agent = service.agent
+        registerWithKeepalive(service, mockStub, millis = 50)
+        val options = agent.options
+        every { options.chunkContentSizeBytes } returns 100
+        val noted = AtomicInteger()
+        every { agent.markMsgSent() } answers { noted.incrementAndGet() }
+        val keepalives = AtomicInteger()
+        coEvery { mockStub.writeResponsesToProxy(any(), any()) } coAnswers {
+          arg<Flow<ScrapeResponse>>(0).collect()
+          EMPTY_INSTANCE
+        }
+        coEvery { mockStub.writeChunkedResponsesToProxy(any(), any()) } coAnswers {
+          arg<Flow<ChunkedScrapeResponse>>(0).collect { if (it.keepalive) keepalives.incrementAndGet() }
+          EMPTY_INSTANCE
+        }
+        val connectionContext = AgentConnectionContext(128)
+        connectionContext.sendScrapeResults(
+          ScrapeResults(
+            srAgentId = "test-agent-123",
+            srScrapeId = 1L,
+            srZipped = true,
+            srContentAsZipped = ByteArray(1000),
+          ),
+        ).shouldBeTrue()
+
+        coroutineScope {
+          launch { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
+          eventually(10.seconds) { keepalives.get() shouldBeGreaterThan 2 }
+          connectionContext.close()
+        }
+
+        // Its header, ten chunks, and summary
+        noted.get() shouldBe 12
       }
     }
 
@@ -2119,7 +2160,7 @@ class AgentGrpcServiceTest : StringSpec() {
         )
         connectionContext.close()
 
-        callProcessScrapeResults(service, service.agent, connectionContext, nonChunkedChannel, chunkedChannel)
+        callProcessScrapeResults(service, connectionContext, nonChunkedChannel, chunkedChannel)
 
         // The only count is the "dropped" one, which the channel makes of the message it couldn't take.
         verify(exactly = 1) { service.agent.countScrapeResult(any()) }
@@ -2781,9 +2822,9 @@ class AgentGrpcServiceTest : StringSpec() {
           arg<Flow<ChunkedScrapeResponse>>(0).collect()
           EMPTY_INSTANCE
         }
-        val connectionContext = countingConnectionContext(agent).withResults(3)
+        val connectionContext = countingConnectionContext(agent)
         // The producer forwards the first result, then waits until the writer's failure has ended the connection.
-        every { agent.markMsgSent() } answers { awaitDisconnect(connectionContext) }
+        connectionContext.withResults(3) { awaitDisconnect(connectionContext) }
 
         withTimeout(10.seconds) { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
 
@@ -2807,8 +2848,8 @@ class AgentGrpcServiceTest : StringSpec() {
           forwarded.await()
           throw StatusException(Status.UNAVAILABLE)
         }
-        val connectionContext = countingConnectionContext(agent).withResults(3)
-        every { agent.markMsgSent() } answers {
+        val connectionContext = countingConnectionContext(agent)
+        connectionContext.withResults(3) {
           forwarded.complete(Unit)
           awaitDisconnect(connectionContext)
         }
@@ -2843,13 +2884,17 @@ class AgentGrpcServiceTest : StringSpec() {
           arg<Flow<ChunkedScrapeResponse>>(0).collect()
           EMPTY_INSTANCE
         }
-        val connectionContext = countingConnectionContext(agent).withResults(1)
-        every { agent.markMsgSent() } answers { forwarded.complete(Unit) }
+        val connectionContext = countingConnectionContext(agent)
+        connectionContext.withResults(2) {
+          forwarded.complete(Unit)
+          awaitDisconnect(connectionContext)
+        }
 
         withTimeout(10.seconds) { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
 
+        // The one queued, and the one the producer had yet to forward
         verify(exactly = 0) { agent.countScrapeResult(AgentMetrics.RESULT_NON_GZIPPED) }
-        verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_DROPPED) }
+        verify(exactly = 2) { agent.countScrapeResult(AgentMetrics.RESULT_DROPPED) }
       }
     }
 
@@ -3050,13 +3095,23 @@ class AgentGrpcServiceTest : StringSpec() {
   private fun countingConnectionContext(agent: Agent): AgentConnectionContext =
     AgentConnectionContext(128) { agent.updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) }
 
-  // [this] connection context with [count] non-gzipped results queued for the proxy.
-  private suspend fun AgentConnectionContext.withResults(count: Int): AgentConnectionContext =
+  // [this] connection context with [count] non-gzipped results queued for the proxy. The producer runs [atSecond] as it
+  // takes up the second, so once it has forwarded the first.
+  private suspend fun AgentConnectionContext.withResults(
+    count: Int,
+    atSecond: () -> Unit = {},
+  ): AgentConnectionContext =
     also {
       repeat(count) { id ->
-        sendScrapeResults(
-          ScrapeResults(srAgentId = "test-agent-123", srScrapeId = id.toLong(), srContentAsText = "metric 1"),
-        ).shouldBeTrue()
+        val results =
+          spyk(ScrapeResults(srAgentId = "test-agent-123", srScrapeId = id.toLong(), srContentAsText = "metric 1"))
+        if (id == 1) {
+          every { results.srZipped } answers {
+            atSecond()
+            false
+          }
+        }
+        sendScrapeResults(results).shouldBeTrue()
       }
     }
 

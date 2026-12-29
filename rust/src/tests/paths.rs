@@ -5,8 +5,8 @@ use tonic::Status;
 use super::{
     Path,
     proxy::{
-        FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, secs, serving_metrics,
-        up, with_paths,
+        FIRST, FakeProxy, NOTICES, Network, REQUESTS, Running, SECOND, at, elapse, one_proxy, page, secs,
+        serving_metrics, up, with_paths,
     },
 };
 use crate::{
@@ -223,6 +223,17 @@ async fn a_proxy_with_no_path_notices_keeps_its_agent() {
         proxy.scrape(ScrapeRequest { keepalive: true, ..Default::default() });
     }
     assert_eq!((proxy.times_of("registerAgent").len(), proxy.times_of(NOTICES).len()), (1, 1));
+}
+
+// As nginx answers a call it has no location for, which says it in HTTP's words, not gRPC's
+#[tokio::test(start_paused = true)]
+async fn a_gateway_with_no_path_notices_keeps_its_agent() {
+    let (network, proxy, settings) = one_proxy();
+    proxy.state().gateway = Box::new(|call| (call == NOTICES).then(|| page(404)));
+    let agent = network.run(settings).await;
+    elapse(secs(60)).await;
+    assert_eq!(proxy.times_of("registerAgent").len(), 1, "{}", agent.log.text());
+    agent.assert_connected_to(FIRST);
 }
 
 // A gateway that doesn't know the call can say so once it has opened the stream

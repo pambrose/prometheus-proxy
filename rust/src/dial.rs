@@ -5,7 +5,7 @@ use std::{
     net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs},
     str::FromStr,
     sync::{
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering::SeqCst},
     },
     thread,
@@ -13,7 +13,7 @@ use std::{
 };
 
 use base64::prelude::*;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, ready};
 use hyper_util::{
     client::legacy::connect::{HttpConnector, dns::Name},
     rt::TokioIo,
@@ -112,7 +112,40 @@ pub(crate) type Dialing = BoxFuture<'static, Result<Box<dyn Io>, BoxError>>;
 
 /// What the agent connects with.
 pub(crate) trait Dial: Send + Sync {
-    fn dial(&self, to: &Address) -> Dialing;
+    /// Connects to `to`, at one of the addresses that are `untried`, and takes it off them.
+    fn dial(&self, to: &Address, untried: &Untried) -> Dialing;
+}
+
+/// The addresses of a name that an attempt has yet to connect to, once it has connected to one. TCP goes on by itself from
+/// an address it can't connect to, but one may take the connection and then be no proxy, as a load balancer with nothing
+/// behind it does, or have the wrong certificate.
+#[derive(Clone, Default)]
+pub(crate) struct Untried(Arc<Mutex<Option<Vec<SocketAddr>>>>);
+
+impl Untried {
+    pub(crate) fn has_any(&self) -> bool {
+        self.lock().as_ref().is_some_and(|addresses| !addresses.is_empty())
+    }
+
+    fn take(&self) -> Option<Vec<SocketAddr>> {
+        self.lock().take()
+    }
+
+    /// Keeps what's left of `addresses` once TCP has connected to `connected`. It tries IPv4 addresses and IPv6 ones side
+    /// by side, so it has given up on those of that one's kind ahead of it. That one may not be there: 0.0.0.0 is connected
+    /// to as 127.0.0.1.
+    fn keep_rest(&self, mut addresses: Vec<SocketAddr>, connected: IpAddr) {
+        let mut is_ahead = true;
+        addresses.retain(|address| {
+            is_ahead &= address.ip() != connected;
+            address.ip() != connected && !(is_ahead && address.is_ipv4() == connected.is_ipv4())
+        });
+        *self.lock() = Some(addresses);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Vec<SocketAddr>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Whether a channel may dial again, which it may not until it's told to.
@@ -139,16 +172,19 @@ impl Redials {
 pub(crate) fn dialer(
     dial: Arc<dyn Dial>,
     to: Address,
+    untried: Untried,
     redials: Arc<Redials>,
 ) -> impl Service<Uri, Response = TokioIo<Box<dyn Io>>, Error = BoxError, Future: Send> + Send {
-    let mut has_dialed = false;
+    let mut untried = Some(untried);
     service_fn(move |_| {
-        let dialing = if has_dialed && !redials.are_allowed.load(SeqCst) {
-            redials.refused.notify_one();
-            Err(TakesNoCalls)
-        } else {
-            has_dialed = true;
-            Ok(dial.dial(&to))
+        let dialing = match untried.take() {
+            Some(untried) => Ok(dial.dial(&to, &untried)),
+            // The proxy has answered, so any of its addresses will do
+            None if redials.are_allowed.load(SeqCst) => Ok(dial.dial(&to, &Untried::default())),
+            None => {
+                redials.refused.notify_one();
+                Err(TakesNoCalls)
+            }
         };
         async move { Ok(TokioIo::new(dialing?.await?)) }
     })
@@ -218,15 +254,15 @@ impl Network {
 }
 
 impl Dial for Network {
-    fn dial(&self, to: &Address) -> Dialing {
+    fn dial(&self, to: &Address, untried: &Untried) -> Dialing {
         let http_proxy = self.http_proxy_for(to).cloned();
-        let (tcp, to) = (self.tcp.clone(), to.clone());
+        let (tcp, to, untried) = (self.tcp.clone(), to.clone(), untried.clone());
         Box::pin(async move {
             let tcp = match http_proxy {
-                None => tcp.connect(&to).await?,
-                Some(HttpProxy { address, login }) => match tcp.tunnel(&address, login, &to).await {
+                None => tcp.connect(&to, &untried).await?,
+                Some(http_proxy) => match tcp.tunnel(&http_proxy, &to, &untried).await {
                     Ok(tcp) => tcp,
-                    Err(cause) => return Err(ThroughHttpProxy { address, cause }.into()),
+                    Err(cause) => return Err(ThroughHttpProxy { address: http_proxy.address, cause }.into()),
                 },
             };
             Ok(Box::new(tcp) as Box<dyn Io>)
@@ -235,44 +271,55 @@ impl Dial for Network {
 }
 
 impl Tcp {
-    async fn connect(&self, to: &Address) -> Result<TcpStream, BoxError> {
-        let lookup = self.lookup.clone();
-        // Each name on a thread of its own, since a DNS server may not answer
-        let resolver = service_fn(move |name: Name| {
-            let lookup = lookup.clone();
-            let resolved = on_own_thread("proxy-lookup", move || lookup(name.as_str()));
-            async move { Ok::<_, io::Error>(resolved?.await.map_err(io::Error::other)??.into_iter()) }
-        });
+    async fn connect(&self, to: &Address, untried: &Untried) -> Result<TcpStream, BoxError> {
+        let addresses = match untried.take() {
+            Some(addresses) => addresses,
+            None => self.look_up(to.host.clone()).await?,
+        };
+        let resolved = addresses.clone();
+        let resolver = service_fn(move |_: Name| ready(Ok::<_, io::Error>(resolved.clone().into_iter())));
         let mut connector = HttpConnector::new_with_resolver(resolver);
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(self.limit));
-        Ok(connector.call(to.uri("http")).await?.into_inner())
+        let tcp = connector.call(to.uri("http")).await?.into_inner();
+        untried.keep_rest(addresses, tcp.peer_addr()?.ip());
+        Ok(tcp)
     }
 
-    /// Connects to the HTTP proxy at `through`, and asks it, with HTTP CONNECT, for a tunnel to `to`, whose name it looks
-    /// up.
+    /// The addresses of `name`, found on a thread of its own, since a DNS server may not answer.
+    async fn look_up(&self, name: String) -> Result<Vec<SocketAddr>, BoxError> {
+        let lookup = self.lookup.clone();
+        Ok(on_own_thread("proxy-lookup", move || lookup(&name))?.await??)
+    }
+
+    /// Connects to the HTTP proxy `through`, and asks it, with HTTP CONNECT, for a tunnel to `to`, whose name it looks up.
     ///
     /// hyper-util has a tunnel too, but it drops what comes right behind the HTTP proxy's answer, which can be the start of
     /// what the agent's proxy says: without TLS, that one speaks as soon as it's connected.
-    async fn tunnel(&self, through: &Address, login: Option<String>, to: &Address) -> Result<TcpStream, BoxError> {
-        let mut tcp = self.connect(through).await?;
-        let login = login.map(|login| format!("Proxy-Authorization: {login}\r\n")).unwrap_or_default();
+    async fn tunnel(&self, through: &HttpProxy, to: &Address, untried: &Untried) -> Result<TcpStream, BoxError> {
+        let mut tcp = self.connect(&through.address, untried).await?;
+        let login = through.login.as_ref().map(|login| format!("Proxy-Authorization: {login}\r\n")).unwrap_or_default();
         tcp.write_all(format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{login}\r\n").as_bytes()).await?;
-        let mut answer = Vec::new();
-        while !answer.ends_with(b"\r\n\r\n") {
-            if answer.len() == MAX_ANSWER {
-                return Err("its answer is too long".into());
-            }
-            // One at a time, so what comes next stays unread
-            answer.push(tcp.read_u8().await?);
+        let status = status_of_answer(&mut tcp).await?;
+        if status.split(' ').nth(1).is_some_and(|code| code.starts_with('2')) {
+            return Ok(tcp);
         }
-        let answer = String::from_utf8_lossy(&answer);
-        let status = answer.lines().next().unwrap_or_default();
-        match status.split(' ').nth(1) {
-            Some(code) if code.starts_with('2') => Ok(tcp),
-            _ => Err(format!("it answered {status:?}").into()),
-        }
+        // Its other addresses would say the same
+        untried.take();
+        Err(format!("it answered {status:?}").into())
     }
+}
+
+/// The first line of what an HTTP proxy answers, having read all of the answer, but nothing of what comes next.
+async fn status_of_answer(tcp: &mut TcpStream) -> Result<String, BoxError> {
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        if answer.len() == MAX_ANSWER {
+            return Err("its answer is too long".into());
+        }
+        answer.push(tcp.read_u8().await?);
+    }
+    Ok(String::from_utf8_lossy(&answer).lines().next().unwrap_or_default().to_owned())
 }
 
 /// The most of an HTTP proxy's answer the agent reads.

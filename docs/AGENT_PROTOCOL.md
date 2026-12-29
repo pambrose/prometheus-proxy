@@ -244,6 +244,9 @@ The proxy evicts an agent it hasn't heard from for a while, a minute unless its 
 - **An answer with `valid` false means the proxy no longer knows the agent.** End the connection and start again.
 - A heartbeat that fails may be a passing problem. Three in a row are a connection that's gone, though nothing closed
   it, so give each a short deadline.
+- **Don't count one that fails while a result is going out,** and start the count again. On a slow link, a heartbeat waits
+  behind a large result's chunks, longer than its deadline, though the connection works. Take a message for sent once
+  the transport has room for the next, not once it's queued.
 
 ### Keepalives
 

@@ -343,7 +343,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   without one; the registration's agent name, consolidation, endpoint list, and the endpoint in use after a failover;
   a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
   its last cause in the log, the dashboard, and the activity feed; each endpoint advance and
-  each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; and a
+  each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
+  message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when the
   other writer is the one that failed; a result of a scrape the proxy's dashboard asked for, sent whole, gzipped, or in
@@ -2407,7 +2408,8 @@ mechanism that the standard suite cannot reach:
 - **InProcessHeartbeatDisabledTest** — with the heartbeat disabled the connection stays usable and shutdown
   still completes promptly (finding 6 in `docs/archive/CODE_REVIEW_JULY_2026.md`)
 - **InProcessHeartbeatEvictionTest** — a heartbeat reporting eviction ends the connection so the run loop
-  reconnects with a fresh agent id, rather than leaving a zombie agent
+  reconnects with a fresh agent id, rather than leaving a zombie agent, and heartbeats that fail end it only once the
+  agent sends nothing else
 - **InProcessIdleShutdownTest** — stopping an idle connected agent must not deadlock (finding 1 in
   `docs/archive/CODE_REVIEW_JULY_2026.md`)
 - **InProcessReconnectTest** — the full disconnect → reconnect → re-register cycle, in-process; then a scrape
@@ -3176,10 +3178,11 @@ everything in it waits, so they run the agent at its real timings and assert the
 of retries takes well under a second. A goroutine the agent leaves behind fails its test.
 
 - **agent_test.go** — `Run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
-  keepalives; what ends a connection; refused paths, retried or not; failover, and the pause between attempts; a prompt
-  stop, whatever it's doing; the token reaching only the proxy; an endpoint with an IPv6 zone; and what's logged, and how
-  often: a new cause of a failed connect at once, one that differs only in its numbers as the same, no more than five
-  causes in 10 minutes, and the whole of a long one, which ends with the name a certificate isn't for
+  keepalives; what ends a connection, and that a heartbeat that fails while results go out doesn't; refused paths,
+  retried or not; failover, and the pause between attempts; a prompt stop, whatever it's doing; the token reaching only
+  the proxy; an endpoint with an IPv6 zone; and what's logged, and how often: a new cause of a failed connect at once,
+  one that differs only in its numbers as the same, no more than five causes in 10 minutes, and the whole of a long one,
+  which ends with the name a certificate isn't for
 - **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
   then, and never taken from an agent that serves it, whatever the connection does meanwhile; each takeover warned of
   once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
@@ -3221,19 +3224,25 @@ nothing of.
 
 - **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection, and what the agent does once one takes no more calls, whichever call finds out, as
-  behind an nginx that takes a few on each (`nginx`, in `tests/proxy.rs`), or is closed at once, or never answered; an
-  error tonic can't decode; failover, and the pause between attempts; a prompt stop, whatever it's doing, and a source
-  that hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
+  behind an nginx that takes a few on each (`nginx`, in `tests/proxy.rs`), or is closed at once, or never answered; a
+  call that was refused unhandled, made again; a heartbeat that fails while results go out, which doesn't count; an
+  error tonic can't decode, or a gateway's page in place of an answer; failover, and the pause between attempts; a
+  prompt stop, whatever it's doing, and a source that hangs not keeping the program from ending; an agent ID it can't
+  take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
-  from an agent that serves it, the notices that come before an answer, and the causes that are retried; and many paths
-  asked for several at once, but not too many, and no longer once one fails as the agent connects
+  from an agent that serves it, the notices that come before an answer, a proxy or a gateway with no notices, and the
+  causes that are retried; and many paths asked for several at once, but not too many, and no longer once one fails as
+  the agent connects
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
-- **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a name
-  with an address that doesn't answer; and a lookup that hangs not keeping the program from ending
+- **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a
+  name's addresses, the HTTP proxy's too: which failures have an attempt go on to the next, which one it tells of, that a
+  proxy that is down doesn't count against the HTTP proxy, and that a later connection can be to any of them; and a
+  lookup that hangs not keeping the program from ending
 - **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
   have, a client certificate, also with the rest from the environment, and that a CA given in code replaces the
   machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set; and a proxy's certificate that is
-  itself the one to trust, as `openssl req -x509` makes it, with ones made as the test runs
+  itself the one to trust, as `openssl req -x509` makes it, whether its issuer, which the proxy also sends, has expired,
+  or the agent trusts a newer one by that name, with ones made as the test runs
 - **tests/scrape.rs** — what a source is given, the time its scrape has left included, and how one that fails, panics,
   hangs, or gives too much fails only its scrape
 - **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums
