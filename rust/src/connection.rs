@@ -10,7 +10,6 @@ use std::{
     time::Duration,
 };
 
-use bytes::Bytes;
 use futures_util::{Stream, StreamExt, TryFutureExt, TryStreamExt, stream::FuturesUnordered};
 use http_body_util::BodyExt;
 use tokio::{
@@ -33,7 +32,7 @@ use crate::{
     Agent,
     agent::Known,
     config::is_formatting,
-    dial::{Redials, TakesNoCalls, dialer},
+    dial::{Redials, TakesNoCalls, Untried, dialer},
     log::{causes_of, describe, last_cause, with_causes},
     paths::{Paths, Standing},
     pb::{
@@ -77,10 +76,11 @@ type Client = ProxyServiceClient<InterceptedService<MapResponse<Channel, fn(Answ
 /// by the HTTP status: a 404 is a call the gateway doesn't know.
 fn readable(mut answer: Answer) -> Answer {
     answer.headers_mut().remove(DETAILS_HEADER);
-    let is_page = answer.status() != http::StatusCode::OK;
+    if answer.status() != http::StatusCode::OK {
+        return answer.map(|_| Body::empty());
+    }
     answer.map(|body| {
-        Body::new(body.map_frame(move |frame| {
-            let mut frame = if is_page { frame.map_data(|_| Bytes::new()) } else { frame };
+        Body::new(body.map_frame(|mut frame| {
             if let Some(trailers) = frame.trailers_mut() {
                 trailers.remove(DETAILS_HEADER);
             }
@@ -144,6 +144,16 @@ impl Reason {
             | Self::NothingToServe => self.to_string(),
         }
     }
+
+    /// Whether nothing answered as a proxy does, or a gateway before one, so that another of the name's addresses may.
+    fn is_silence(&self) -> bool {
+        match self {
+            Self::Connecting(_) | Self::ClosedAtOnce | Self::Unanswered(_) => true,
+            // A call that failed with its connection has that as its cause, and one that was answered has none
+            Self::Failed(status) => error::Error::source(status).is_some(),
+            _ => false,
+        }
+    }
 }
 
 impl From<Status> for Reason {
@@ -154,8 +164,13 @@ impl From<Status> for Reason {
     }
 }
 
-/// Whether a call failed because its connection had stopped taking calls, so the proxy never had it, and it can be made
-/// again. Either the channel hadn't sent it yet, or the other side, in closing the connection, said it won't answer it.
+/// Whether a call failed without the proxy ever having it, so it can be made again.
+fn was_not_had(status: &Status) -> bool {
+    was_not_taken(status) || was_refused(status)
+}
+
+/// Whether a call failed because its connection had stopped taking calls. Either the channel hadn't sent it yet, or the
+/// other side, in closing the connection, said it won't answer it.
 fn was_not_taken(status: &Status) -> bool {
     causes_of(status).any(|cause| {
         cause.downcast_ref().is_some_and(hyper::Error::is_canceled)
@@ -171,22 +186,6 @@ fn was_refused(status: &Status) -> bool {
     causes_of(status)
         .filter_map(|cause| cause.downcast_ref::<h2::Error>())
         .any(|error| error.is_remote() && error.reason() == Some(h2::Reason::REFUSED_STREAM))
-}
-
-/// Makes a call, and makes it again if the proxy never had it. If its connection takes no more, as nginx has one take
-/// 1,000, it goes out over another, or if the agent may not have one, that ends this.
-async fn send<R: Clone, T, F: Future<Output = Result<Response<T>, Status>>>(
-    client: &Client,
-    request: R,
-    call: impl Fn(Client, R) -> F,
-) -> Result<Response<T>, Status> {
-    let mut resends = 0;
-    loop {
-        match call(client.clone(), request.clone()).await {
-            Err(status) if resends < MAX_RESENDS && (was_not_taken(&status) || was_refused(&status)) => resends += 1,
-            answer => return answer,
-        }
-    }
 }
 
 impl fmt::Display for Reason {
@@ -307,18 +306,75 @@ impl<'a> Connection<'a> {
         proxy: usize,
         known: &mut Known,
     ) -> Result<(Self, Vec<Standing>), Ended> {
-        let redials = Arc::<Redials>::default();
-        let client = connect(agent, proxy, redials.clone()).await?;
-        let agent_id = agent_id(&client, proxy, known).await?;
-        // Its ID goes in each call, and otherwise belongs to the connection it came on
-        if known.filter_off[proxy] {
-            redials.allow();
-        }
-        let last_sent = Mutex::new(Instant::now());
-        let mut connection = Self { agent, proxy, client, redials, agent_id, keepalive: None, last_sent };
+        let mut connection = Self::reach(agent, proxy, known).await?;
         connection.register().await?;
         let standings = Paths::register(&connection, known).await?;
         Ok((connection, standings))
+    }
+
+    /// Connects to a proxy at the first of its name's addresses where something answers, as grpc-go and grpc-java do.
+    async fn reach(agent: &'a Agent, proxy: usize, known: &mut Known) -> Result<Self, Ended> {
+        let untried = Untried::default();
+        let mut failed = None;
+        loop {
+            let ended = match Self::reach_next(agent, proxy, known, untried.clone()).await {
+                Err(ended) if ended.reason.is_silence() => ended,
+                answered => return answered,
+            };
+            // The first is the one to tell of: the next may be one that TCP can't connect to, which it had gone on from
+            let first = failed.take().unwrap_or(ended);
+            if !untried.has_any() {
+                return Err(first);
+            }
+            failed = Some(first);
+        }
+    }
+
+    /// Connects to a proxy at one of the addresses that are `untried`, and gets the agent's ID from it.
+    async fn reach_next(agent: &'a Agent, proxy: usize, known: &mut Known, untried: Untried) -> Result<Self, Ended> {
+        let redials = Arc::<Redials>::default();
+        let client = connect(agent, proxy, untried, redials.clone()).await?;
+        let last_sent = Mutex::new(Instant::now());
+        let mut connection =
+            Self { agent, proxy, client, redials, agent_id: String::new(), keepalive: None, last_sent };
+        let is_filter_off = &mut known.filter_off[proxy];
+        connection.agent_id = connection.new_id(is_filter_off).await?;
+        // Its ID goes in each call, and otherwise belongs to the connection it came on
+        if *is_filter_off {
+            connection.redials.allow();
+        }
+        Ok(connection)
+    }
+
+    /// An ID for the agent, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the
+    /// proxy refuses the other, which is how the agent finds out.
+    async fn new_id(&self, is_filter_off: &mut bool) -> Result<String, Ended> {
+        let id = match self.ask_for_id(*is_filter_off).await {
+            // The connection's first call
+            Err(Ended { step, reason: Reason::TakesNoCalls }) => Err(Ended { step, reason: Reason::ClosedAtOnce }),
+            Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition => {
+                *is_filter_off = !*is_filter_off;
+                self.ask_for_id(*is_filter_off).await
+            }
+            answer => answer,
+        }?;
+        match agent_id_problem(&id) {
+            Some(problem) => Err(Ended { step: "connectAgent", reason: Reason::BadId(problem) }),
+            None => Ok(id),
+        }
+    }
+
+    async fn ask_for_id(&self, is_filter_off: bool) -> Result<String, Ended> {
+        if is_filter_off {
+            let ask =
+                |mut client: Client, ()| async move { client.connect_agent_with_transport_filter_disabled(()).await };
+            let answer = answer_to("connectAgentWithTransportFilterDisabled", self.call((), ask)).await?;
+            return Ok(answer.into_inner().agent_id);
+        }
+        let call = self.call((), |mut client, ()| async move { client.connect_agent(()).await });
+        let answer = answer_to("connectAgent", call).await?;
+        let id = answer.metadata().get(ID_HEADER).and_then(|id| id.to_str().ok());
+        Ok(id.unwrap_or_default().to_owned())
     }
 
     async fn register(&mut self) -> Result<(), Ended> {
@@ -345,13 +401,20 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    /// Makes a call as [`send`] does.
+    /// Makes a call, and makes it again if the proxy never had it. If its connection takes no more, as nginx has one take
+    /// 1,000, it goes out over another, or if the agent may not have one, that ends this.
     pub(crate) async fn call<R: Clone, T, F: Future<Output = Result<Response<T>, Status>>>(
         &self,
         request: R,
         call: impl Fn(Client, R) -> F,
     ) -> Result<Response<T>, Status> {
-        send(&self.client, request, call).await
+        let mut resends = 0;
+        loop {
+            match call(self.client.clone(), request.clone()).await {
+                Err(status) if resends < MAX_RESENDS && was_not_had(&status) => resends += 1,
+                answer => return answer,
+            }
+        }
     }
 
     /// The messages of a stream from the proxy, opened as the first is asked for. The proxy's answer to the call can come
@@ -526,46 +589,15 @@ impl<'a> Connection<'a> {
     }
 }
 
-async fn connect(agent: &Agent, proxy: usize, redials: Arc<Redials>) -> Result<Client, Ended> {
+async fn connect(agent: &Agent, proxy: usize, untried: Untried, redials: Arc<Redials>) -> Result<Client, Ended> {
     let proxy = &agent.proxies[proxy];
-    let dialer = dialer(agent.dial.clone(), proxy.address.clone(), redials);
+    let dialer = dialer(agent.dial.clone(), proxy.address.clone(), untried, redials);
     let endpoint = proxy.endpoint.clone().connect_timeout(DIAL_LIMIT);
     let channel = within(DEADLINE, endpoint.connect_with_connector(dialer), Reason::Connecting)
         .await
         .map_err(|reason| Ended { step: "connecting", reason })?;
     let channel = channel.map_response(readable as fn(Answer) -> Answer);
     Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
-}
-
-/// The agent's ID, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the proxy
-/// refuses the other, which is how the agent finds out.
-async fn agent_id(client: &Client, proxy: usize, known: &mut Known) -> Result<String, Ended> {
-    let is_filter_off = &mut known.filter_off[proxy];
-    let id = match ask_for_id(client, *is_filter_off).await {
-        // The connection's first call
-        Err(Ended { step, reason: Reason::TakesNoCalls }) => Err(Ended { step, reason: Reason::ClosedAtOnce }),
-        Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition => {
-            *is_filter_off = !*is_filter_off;
-            ask_for_id(client, *is_filter_off).await
-        }
-        answer => answer,
-    }?;
-    match agent_id_problem(&id) {
-        Some(problem) => Err(Ended { step: "connectAgent", reason: Reason::BadId(problem) }),
-        None => Ok(id),
-    }
-}
-
-async fn ask_for_id(client: &Client, is_filter_off: bool) -> Result<String, Ended> {
-    if is_filter_off {
-        let ask = |mut client: Client, ()| async move { client.connect_agent_with_transport_filter_disabled(()).await };
-        let answer = answer_to("connectAgentWithTransportFilterDisabled", send(client, (), ask)).await?;
-        return Ok(answer.into_inner().agent_id);
-    }
-    let ask = |mut client: Client, ()| async move { client.connect_agent(()).await };
-    let answer = answer_to("connectAgent", send(client, (), ask)).await?;
-    let id = answer.metadata().get(ID_HEADER).and_then(|id| id.to_str().ok());
-    Ok(id.unwrap_or_default().to_owned())
 }
 
 /// Why the agent can't take `id` as its ID, which goes in the agent's log, and in every message.

@@ -3235,13 +3235,14 @@ nothing of.
   the agent connects
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
 - **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a
-  name with an address that doesn't answer, or that TCP connects to and the agent can't register at; and a lookup that
-  hangs not keeping the program from ending
+  name's addresses, the HTTP proxy's too: which failures have an attempt go on to the next, which one it tells of, that a
+  proxy that is down doesn't count against the HTTP proxy, and that a later connection can be to any of them; and a
+  lookup that hangs not keeping the program from ending
 - **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
   have, a client certificate, also with the rest from the environment, and that a CA given in code replaces the
   machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set; and a proxy's certificate that is
-  itself the one to trust, as `openssl req -x509` makes it, or whose issuer, which the proxy also sends, has expired,
-  with ones made as the test runs
+  itself the one to trust, as `openssl req -x509` makes it, whether its issuer, which the proxy also sends, has expired,
+  or the agent trusts a newer one by that name, with ones made as the test runs
 - **tests/scrape.rs** — what a source is given, the time its scrape has left included, and how one that fails, panics,
   hangs, or gives too much fails only its scrape
 - **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums

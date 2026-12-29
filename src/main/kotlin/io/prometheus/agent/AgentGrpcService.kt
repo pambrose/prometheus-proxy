@@ -902,7 +902,6 @@ internal class AgentGrpcService(
   }
 
   private suspend fun processScrapeResults(
-    agent: Agent,
     connectionContext: AgentConnectionContext,
     nonChunkedChannel: Channel<Outgoing<ScrapeResponse>>,
     chunkedChannel: Channel<Outgoing<ChunkedScrapeResponse>>,
@@ -918,7 +917,6 @@ internal class AgentGrpcService(
       } catch (_: ClosedSendChannelException) {
         return
       }
-      agent.markMsgSent()
     }
   }
 
@@ -1071,7 +1069,7 @@ internal class AgentGrpcService(
         launch(Dispatchers.IO) {
           try {
             runStreamTask("processScrapeResults") {
-              processScrapeResults(agent, connectionContext, nonChunkedChannel, chunkedChannel)
+              processScrapeResults(connectionContext, nonChunkedChannel, chunkedChannel)
             }
           } finally {
             endConnection()

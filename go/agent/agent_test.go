@@ -495,14 +495,15 @@ func TestAnAgentTheProxyNoLongerKnowsConnectsAgain(t *testing.T) {
 	})
 }
 
+// unanswered is what becomes of a heartbeat over a connection that is gone with nothing to say so.
+func unanswered(ctx context.Context) (*pb.HeartBeatResponse, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 func TestHeartbeatsThatFail(t *testing.T) {
 	refused := func(context.Context) (*pb.HeartBeatResponse, error) {
 		return nil, status.Error(codes.Unavailable, "no")
-	}
-	// As over a connection that is gone with nothing to say so
-	unanswered := func(ctx context.Context) (*pb.HeartBeatResponse, error) {
-		<-ctx.Done()
-		return nil, ctx.Err()
 	}
 	for name, c := range map[string]struct {
 		answer       func(context.Context) (*pb.HeartBeatResponse, error)
@@ -536,10 +537,7 @@ func TestHeartbeatsThatFail(t *testing.T) {
 // A heartbeat waits behind a result that a slow link is still taking, and shows nothing by failing.
 func TestAHeartbeatThatFailsWhileResultsGoOutDoesNotCount(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
-		proxy.heartBeat = func(ctx context.Context) (*pb.HeartBeatResponse, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
+		proxy.heartBeat = unanswered
 		a := start(t, network, nil)
 		defer a.stop()
 		// Each during a heartbeat

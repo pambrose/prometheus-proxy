@@ -280,16 +280,19 @@ follows `docs/AGENT_PROTOCOL.md`, and the Go agent's rules above hold for it too
   as nginx has one an hour old do. Its connector (`dialer`) lets it only for a proxy whose transport filter is off: with
   it on, the agent's ID belongs to one connection, so being refused another ends the agent's (`Redials::refused`). tonic
   doesn't send a call again that the old connection never took, or that nginx refused with `REFUSED_STREAM`, as grpc-go
-  and grpc-java do, so make each call through `send`, or `Connection::call`, which do. Without it, an agent with so many
-  paths that nginx's limit of 1,000 calls on a connection falls among those that open its streams starts over for ever.
+  and grpc-java do, so make each call through `Connection::call`, which does. Without it, an agent with so many paths
+  that nginx's limit of 1,000 calls on a connection falls among those that open its streams starts over for ever.
 - tonic panics on an error whose `grpc-status-details-bin` isn't base64, which would end `run` and the program's metrics
   with it, so `readable` drops that header before tonic sees it. It empties the page a gateway answers a call with, too,
   which tonic would read as a message, not as the 404 of a gateway that doesn't know the call.
 - hyper-util goes on to a name's next address only from one TCP can't connect to, where grpc-go and grpc-java go on from
-  one whose TLS or HTTP/2 fails too. So `run` tells the dialer whether each attempt registered (`Dial::note`), and the
-  next one leaves out the addresses that got the agent nowhere (`Tcp::worth_trying`), until none is left.
+  one whose TLS or HTTP/2 fails too. So `Connection::reach` does, within the attempt, from an address where nothing
+  answered as a proxy does (`Reason::is_silence`) to those left (`Untried`). Keep nothing of it for the next attempt,
+  which may be at another proxy behind the same HTTP proxy, whose address did its part. A channel's later connections can
+  be to any of the addresses.
 - `Verifier` (`tls.rs`) has the agent take a proxy's certificate that is itself the one to trust, as the docs' `openssl
-  req -x509` one is and as the other two agents do. rustls alone takes a trusted certificate only as an issuer.
+  req -x509` one is and as the other two agents do. rustls alone takes a trusted certificate only as an issuer. It checks
+  such a certificate with no issuers at all, since rustls could refuse it over one.
 - A connection is one future, `Connection::serve`, a `select!` over its streams, scrapes, paths, and heartbeats, so
   dropping it leaves nothing of the agent running but a source that hasn't returned. Don't `tokio::spawn` any of them.
 - What may hang, a source or a name's lookup, runs on a thread of its own (`on_own_thread`), never with `spawn_blocking`:

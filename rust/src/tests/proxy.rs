@@ -19,9 +19,8 @@ use std::{
     time::{self, Duration},
 };
 
-use http_body_util::{BodyExt, Full};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, duplex, split},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split},
     sync::{mpsc, oneshot, watch},
     task::{JoinHandle, yield_now},
     time::{Instant, sleep},
@@ -35,7 +34,7 @@ use tower::{Service, layer::layer_fn, service_fn};
 use super::{Agent, Metrics, Path, Scrape, SourceError, log::Log};
 use crate::{
     Builder,
-    dial::{Address, BoxError, Dial, Dialing, Io},
+    dial::{Address, BoxError, Dial, Dialing, Io, Untried},
     pb::{
         proxy_service_server::{ProxyService, ProxyServiceServer},
         *,
@@ -114,7 +113,7 @@ pub(super) async fn run_agent(agent: Agent, log: Log) -> Running {
 
 /// A test's stand-in for the network, which gives the agent whatever connection it likes.
 impl<F: Fn(&Address) -> Dialing + Send + Sync> Dial for F {
-    fn dial(&self, to: &Address) -> Dialing {
+    fn dial(&self, to: &Address, _: &Untried) -> Dialing {
         self(to)
     }
 }
@@ -130,7 +129,7 @@ pub(super) async fn run_dialing(dial: impl Fn(&Address) -> Dialing + Send + Sync
 }
 
 impl Dial for Network {
-    fn dial(&self, to: &Address) -> Dialing {
+    fn dial(&self, to: &Address, _: &Untried) -> Dialing {
         self.0.dials.fetch_add(1, SeqCst);
         let listener = self.0.listeners.lock().unwrap().get(&to.to_string()).cloned();
         Box::pin(async move {
@@ -145,7 +144,6 @@ impl Dial for Network {
 /// Carries a connection as nginx does one that has a limit on its requests: as it takes the last of them, it tells the
 /// agent so, with a GOAWAY, and ignores any the agent has sent by the time it hears. Those it took go on.
 pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usize) -> io::Result<()> {
-    const HEADERS: u8 = 1;
     let ((mut from_agent, to_agent), (mut from_proxy, mut to_proxy)) = (split(agent), split(proxy));
     // A frame at a time, as both directions write to it
     let to_agent = tokio::sync::Mutex::new(to_agent);
@@ -182,8 +180,17 @@ pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usi
     }
 }
 
+/// Reads what the agent sends as far as its first call.
+pub(super) async fn read_to_call(from: &mut (impl AsyncRead + Unpin)) {
+    from.read_exact(&mut [0; 24]).await.unwrap();
+    while read_frame(from).await.unwrap().0 != HEADERS {}
+}
+
+/// The type of the HTTP/2 frame that begins a call.
+const HEADERS: u8 = 1;
+
 /// The next HTTP/2 frame: its type, its stream, and all of it.
-async fn read_frame(from: &mut ReadHalf<impl AsyncRead>) -> io::Result<(u8, u32, Vec<u8>)> {
+async fn read_frame(from: &mut (impl AsyncRead + Unpin)) -> io::Result<(u8, u32, Vec<u8>)> {
     let mut frame = vec![0; 9];
     from.read_exact(&mut frame).await?;
     let length = u32::from_be_bytes([0, frame[0], frame[1], frame[2]]);
@@ -199,7 +206,7 @@ type Answer = Result<http::Response<Body>, BoxError>;
 /// An error page, as nginx answers a call it has no place for.
 pub(super) fn page(status: u16) -> Answer {
     let page = http::Response::builder().status(status).header("content-type", "text/html");
-    Ok(page.body(Body::new(Full::new("<html>No</html>".into()).map_err(|never| match never {}))).unwrap())
+    Ok(page.body(Body::new("<html>No</html>".to_owned())).unwrap())
 }
 
 /// A call's stream reset, which with `REFUSED_STREAM` says that nothing was done for it.
@@ -376,13 +383,16 @@ impl FakeProxy {
         let proxy = Self(Arc::new(shared));
         let (listener, connections) = mpsc::unbounded_channel();
         network.0.listeners.lock().unwrap().insert(address.to_owned(), listener);
-        let seen = proxy.clone();
         let before = proxy.clone();
         let gateway = layer_fn(move |proxy: Routes| {
             let before = before.clone();
             service_fn(move |request: http::Request<Body>| {
                 let call = request.uri().path().rsplit('/').next().unwrap_or_default();
-                let answer = (before.state().gateway)(call);
+                let answer = {
+                    let mut state = before.state();
+                    state.authority = request.uri().authority().map(ToString::to_string);
+                    (state.gateway)(call)
+                };
                 let mut proxy = proxy.clone();
                 async move {
                     match answer {
@@ -392,12 +402,7 @@ impl FakeProxy {
                 }
             })
         });
-        let server = change(Server::builder()).trace_fn(move |request| {
-            seen.state().authority = request.uri().authority().map(|authority| authority.to_string());
-            tracing::Span::none()
-        });
-        let mut server = server.layer(gateway);
-        let server = server.add_service(ProxyServiceServer::new(proxy.clone()));
+        let server = change(Server::builder()).layer(gateway).add_service(ProxyServiceServer::new(proxy.clone()));
         tokio::spawn(server.serve_with_incoming(UnboundedReceiverStream::new(connections)));
         proxy
     }

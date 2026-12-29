@@ -106,7 +106,6 @@ impl Agent {
                 Ok((connection, standings)) => (true, connection.serve(standings, &mut known).await),
                 Err(ended) => (false, ended),
             };
-            self.dial.note(&self.proxies[current].address, was_registered);
             let proxy = self.status.proxy_endpoint();
             let is_news = known.warnings.is_news(current, ended.step, &ended.reason.kind());
             let error = shown(&ended.reason.to_string());

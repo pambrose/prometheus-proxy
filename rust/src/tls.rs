@@ -7,7 +7,7 @@ use rustls::{
     client::{
         WebPkiServerVerifier,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-        verify_server_name,
+        verify_server_cert_signed_by_trust_anchor, verify_server_name,
     },
     crypto::CryptoProvider,
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
@@ -129,20 +129,20 @@ impl ServerCertVerifier for Verifier {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let is_trusted = self.trusted.contains(certificate);
-        // One that is needs no issuer, and rustls would refuse it for what is wrong with those the proxy sends, such as one
-        // that has expired
-        let intermediates = if is_trusted { &[] } else { intermediates };
-        match self.issued.verify_server_cert(certificate, intermediates, name, ocsp_response, now) {
-            // It has no trusted issuer, or is a CA's. rustls checks its dates before either, and its name after.
-            Err(rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer | CertificateError::Other(_)))
-                if is_trusted =>
-            {
-                verify_server_name(&ParsedCertificate::try_from(certificate)?, name)?;
-                Ok(ServerCertVerified::assertion())
-            }
-            verified => verified,
+        if !self.trusted.contains(certificate) {
+            return self.issued.verify_server_cert(certificate, intermediates, name, ocsp_response, now);
         }
+        // A trusted one needs no issuer, and rustls could refuse it over one: an expired one the proxy sends, or another
+        // the agent trusts, by the same name but with a newer key. Given none, rustls checks the certificate's dates, and
+        // then finds that it has no issuer, or is a CA's.
+        let parsed = ParsedCertificate::try_from(certificate)?;
+        match verify_server_cert_signed_by_trust_anchor(&parsed, &RootCertStore::empty(), &[], now, &[]) {
+            Ok(())
+            | Err(rustls::Error::InvalidCertificate(CertificateError::UnknownIssuer | CertificateError::Other(_))) => {}
+            Err(problem) => return Err(problem),
+        }
+        verify_server_name(&parsed, name)?;
+        Ok(ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(

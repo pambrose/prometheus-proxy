@@ -8,15 +8,25 @@ use std::{
 
 use base64::prelude::*;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional},
     net::TcpListener,
     runtime,
     task::JoinHandle,
-    time::{sleep, timeout},
+    time::timeout,
 };
+use tonic::transport::Uri;
+use tower::Service;
 
-use super::log::Log;
-use crate::dial::{Address, Dial, Network, Tcp};
+use super::{
+    log::Log,
+    proxy::{self, FIRST, FakeProxy, SECOND, page, read_to_call, serving_metrics},
+};
+use crate::{
+    Agent,
+    agent::Known,
+    connection::Connection,
+    dial::{Address, Dial, Network, Redials, Tcp, Untried, dialer},
+};
 
 fn address(host: &str, port: u16) -> Address {
     Address { host: host.to_owned(), port }
@@ -168,7 +178,7 @@ async fn the_agent_tunnels_through_the_http_proxy() {
     // The HTTP proxy looks up the name, which this machine can't
     let to = address("proxy.invalid", 50051);
     let vars = format!("http://user:p%40ss:word@127.0.0.1:{port}");
-    let mut tunnel = network(&[("HTTPS_PROXY", &vars)], &[]).dial(&to).await.unwrap();
+    let mut tunnel = network(&[("HTTPS_PROXY", &vars)], &[]).dial(&to, &Untried::default()).await.unwrap();
 
     let mut through = [0; 8];
     tunnel.read_exact(&mut through).await.unwrap();
@@ -184,7 +194,7 @@ async fn an_http_proxy_that_refuses_is_named() {
     let (port, _serving) = http_proxy("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
     let vars = format!("http://user:secret@127.0.0.1:{port}");
     let network = network(&[("HTTPS_PROXY", &vars)], &[]);
-    let error = network.dial(&address("proxy.invalid", 50051)).await.err().expect("it connected");
+    let error = network.dial(&address("proxy.invalid", 50051), &Untried::default()).await.err().expect("it connected");
     let shown = crate::log::describe(&*error);
     assert!(shown.contains(&format!("the HTTP proxy 127.0.0.1:{port}")) && shown.contains("407"), "{shown}");
     assert!(!shown.contains("secret"), "{shown}");
@@ -195,7 +205,7 @@ async fn an_http_proxys_endless_answer_is_given_up_on() {
     let endless: &str = Box::leak(format!("HTTP/1.1 200 OK\r\nX: {}", "x".repeat(1_000_000)).into_boxed_str());
     let (port, _serving) = http_proxy(endless).await;
     let network = network(&[("HTTPS_PROXY", &format!("http://127.0.0.1:{port}"))], &[]);
-    let error = network.dial(&address("proxy.invalid", 50051)).await.err().expect("it connected");
+    let error = network.dial(&address("proxy.invalid", 50051), &Untried::default()).await.err().expect("it connected");
     assert!(crate::log::describe(&*error).contains("too long"), "{error}");
 }
 
@@ -210,7 +220,7 @@ fn network_with(
     lookup: impl Fn() -> Vec<IpAddr> + Send + Sync + 'static,
 ) -> Network {
     let lookup = Arc::new(move |_: &str| Ok(lookup().into_iter().map(|address| (address, 0).into()).collect()));
-    network(vars, &[]).over(Tcp { lookup, limit, ..Default::default() })
+    network(vars, &[]).over(Tcp { lookup, limit })
 }
 
 // One that drops packets, as a firewall has it, mustn't use up the time to try the next
@@ -221,7 +231,10 @@ async fn an_address_that_does_not_answer_leaves_time_for_the_next() {
     let addresses = || vec![[192, 0, 2, 1].into(), [127, 0, 0, 1].into()];
     let network = network_of(Duration::from_millis(500), addresses);
     let to = address("proxy.example.com", listener.local_addr().unwrap().port());
-    timeout(Duration::from_secs(10), network.dial(&to)).await.expect("it still dials the first").unwrap();
+    timeout(Duration::from_secs(10), network.dial(&to, &Untried::default()))
+        .await
+        .expect("it still dials the first")
+        .unwrap();
 }
 
 /// This machine's two addresses, each listening on one port, which is the third.
@@ -235,42 +248,126 @@ async fn both_addresses() -> (TcpListener, TcpListener, u16) {
     }
 }
 
-const BOTH: fn() -> Vec<IpAddr> = || vec![Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()];
+fn both() -> Vec<IpAddr> {
+    vec![Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()]
+}
 
-// TCP's part can work where TLS's or gRPC's then fails, as at a load balancer with nothing behind it
-#[tokio::test]
-async fn an_address_the_agent_cannot_register_at_is_passed_over() {
-    let (v6, v4, port) = both_addresses().await;
-    // The second is the HTTP proxy's name, whose addresses are as good or bad
-    let proxied = format!("http://squid:{port}");
-    for (case, vars) in [("directly", vec![]), ("through an HTTP proxy", vec![("HTTPS_PROXY", proxied.as_str())])] {
-        let network = network_with(&vars, Duration::from_secs(20), BOTH);
-        let to = address("proxy.example.com", port);
-        let mut dialed = Vec::new();
-        for has_registered in [false, false, false, true, true] {
-            let dialing = tokio::spawn(network.dial(&to));
-            dialed.push(tokio::select! {
-                accepted = v6.accept() => accepted.map(|_| "first").unwrap(),
-                accepted = v4.accept() => accepted.map(|_| "second").unwrap(),
-                () = sleep(Duration::from_secs(5)) => "neither",
-            });
-            let _ = dialing.await.unwrap();
-            network.note(&to, has_registered);
+/// Where no proxy is, so that a connection is closed: at once, or as the first call comes.
+const NOWHERE: &str = "nowhere:1";
+const HANGS_UP: &str = "hangs-up:1";
+
+/// Passes each connection to `listener` on to the proxy at `to`, if there is one.
+async fn pass_on(listener: TcpListener, network: proxy::Network, to: &'static str) {
+    loop {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        if let Ok(mut proxy) = network.dial(&Address::parse(to, 1).unwrap(), &Untried::default()).await {
+            tokio::spawn(async move { copy_bidirectional(&mut tcp, &mut proxy).await });
+        } else if to == HANGS_UP {
+            read_to_call(&mut tcp).await;
         }
-        // With none left it starts over, and one that works leaves none passed over
-        assert_eq!(dialed, ["first", "second", "first", "second", "first"], "{case}");
     }
 }
 
+/// Why an attempt at the agent's proxy `proxy` failed, if it did.
+async fn attempt(agent: &Agent, proxy: usize) -> Option<String> {
+    let mut known = Known::of(agent.proxies.len(), agent.paths.len());
+    Connection::open(agent, proxy, &mut known).await.err().map(|ended| ended.reason.to_string())
+}
+
+// TCP's part can work where TLS's or gRPC's then fails, as at a load balancer with nothing behind it
 #[tokio::test]
-async fn an_address_is_passed_over_only_while_another_answers() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let network = network_with(&[], Duration::from_secs(20), BOTH);
-    let to = address("proxy.example.com", listener.local_addr().unwrap().port());
-    for is_connected in [true, false, true] {
-        assert_eq!(network.dial(&to).await.is_ok(), is_connected);
-        network.note(&to, false);
+async fn an_attempt_goes_on_to_a_names_next_address_until_one_answers() {
+    for (case, first, second, asked, failure) in [
+        ("the first closes", NOWHERE, Some(FIRST), 2, None),
+        ("the first hangs up", HANGS_UP, Some(FIRST), 2, None),
+        ("both close", NOWHERE, Some(NOWHERE), 2, Some("")),
+        ("nothing listens at the second", NOWHERE, None, 1, Some("")),
+        ("the first answers, with an error", SECOND, Some(FIRST), 1, Some("502")),
+    ] {
+        let proxies = proxy::Network::new();
+        let _good = FakeProxy::start(&proxies, FIRST);
+        let bad = FakeProxy::start(&proxies, SECOND);
+        bad.state().gateway = Box::new(|_| Some(page(502)));
+        let (v6, v4, port) = both_addresses().await;
+        tokio::spawn(pass_on(v6, proxies.clone(), first));
+        match second {
+            Some(second) => _ = tokio::spawn(pass_on(v4, proxies.clone(), second)),
+            None => drop(v4),
+        }
+        let agent = serving_metrics().proxy(format!("proxy.example.com:{port}")).build().unwrap();
+        let agent = agent.dialing(network_of(Duration::from_secs(20), both));
+        let failed = attempt(&agent, 0).await;
+        assert_eq!(proxies.dials(), asked, "{case}: {failed:?}");
+        assert_eq!(failed.is_some(), failure.is_some(), "{case}: {failed:?}");
+        // What went wrong at the first, not that nothing listens at the second
+        let failed = failed.unwrap_or_default();
+        assert!(failed.contains(failure.unwrap_or_default()) && !failed.contains("refused"), "{case}: {failed}");
     }
+}
+
+/// An HTTP proxy that has the proxy at [`FIRST`] behind it under the name "backup", and no other.
+async fn serve_http(listener: TcpListener, proxies: proxy::Network) {
+    loop {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        let mut asked = [0; 1024];
+        let read = tcp.read(&mut asked).await.unwrap();
+        if !asked[..read].starts_with(b"CONNECT backup:") {
+            tcp.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await.unwrap();
+            continue;
+        }
+        tcp.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        let mut proxy = proxies.dial(&address("10.0.0.1", 50051), &Untried::default()).await.unwrap();
+        tokio::spawn(async move { copy_bidirectional(&mut tcp, &mut proxy).await });
+    }
+}
+
+// An address of the HTTP proxy's that answers has done its part, whatever became of the proxy the agent asked for
+#[tokio::test]
+async fn a_proxy_that_is_down_does_not_count_against_the_http_proxy() {
+    for (is_first, closed) in [(true, 0), (false, 4)] {
+        let (v6, v4, port) = both_addresses().await;
+        let (good, bad) = if is_first { (v6, v4) } else { (v4, v6) };
+        let (behind, nothing) = (proxy::Network::new(), proxy::Network::new());
+        let _backup = FakeProxy::start(&behind, FIRST);
+        tokio::spawn(serve_http(good, behind));
+        tokio::spawn(pass_on(bad, nothing.clone(), NOWHERE));
+        let http_proxy = format!("http://squid:{port}");
+        let network = network_with(&[("HTTPS_PROXY", &http_proxy)], Duration::from_secs(20), both);
+        let agent = serving_metrics().proxy("primary:1").proxy("backup:1").build().unwrap().dialing(network);
+        for _ in 0..2 {
+            attempt(&agent, 0).await.expect("it connected to a proxy that is down");
+            assert_eq!(attempt(&agent, 1).await, None, "{is_first}");
+        }
+        assert_eq!(nothing.dials(), closed, "{is_first}");
+    }
+}
+
+// A channel dials again by itself, long after the attempt that made it
+#[tokio::test]
+async fn another_connection_can_be_to_any_of_a_names_addresses() {
+    let (v6, _v4, port) = both_addresses().await;
+    let dial = Arc::new(network_of(Duration::from_secs(20), both));
+    let redials = Arc::<Redials>::default();
+    redials.allow();
+    let mut dialer = dialer(dial, address("proxy.example.com", port), Untried::default(), redials);
+    for _ in 0..3 {
+        dialer.call(Uri::from_static("http://unused")).await.unwrap();
+        timeout(Duration::from_secs(5), v6.accept()).await.expect("it isn't to the first").unwrap();
+    }
+}
+
+// Which a proxy listens at, and none can be found at
+#[tokio::test]
+async fn an_address_that_is_connected_to_as_another_is_tried_once() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let nothing = proxy::Network::new();
+    tokio::spawn(pass_on(listener, nothing.clone(), NOWHERE));
+    let agent = serving_metrics().proxy(format!("0.0.0.0:{port}")).build().unwrap();
+    let agent = agent.dialing(network(&[], &[]));
+    let failed = timeout(Duration::from_secs(10), attempt(&agent, 0)).await.expect("it goes on for ever");
+    assert!(failed.is_some());
+    assert_eq!(nothing.dials(), 1);
 }
 
 // tokio waits for its blocking tasks as a runtime ends, so a lookup mustn't be one
@@ -285,7 +382,7 @@ fn a_lookup_that_hangs_does_not_keep_the_program_from_ending() {
     });
     let runtime = runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
     runtime.block_on(async {
-        let dialing = network.dial(&address("proxy.example.com", 50051));
+        let dialing = network.dial(&address("proxy.example.com", 50051), &Untried::default());
         assert!(timeout(Duration::from_millis(100), dialing).await.is_err());
     });
     drop(runtime);
@@ -297,6 +394,6 @@ fn a_lookup_that_hangs_does_not_keep_the_program_from_ending() {
 async fn a_name_is_looked_up_and_dialed() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let to = address("localhost", listener.local_addr().unwrap().port());
-    network(&[], &[]).dial(&to).await.unwrap();
+    network(&[], &[]).dial(&to, &Untried::default()).await.unwrap();
     listener.accept().await.unwrap();
 }

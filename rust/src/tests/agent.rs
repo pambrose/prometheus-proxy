@@ -39,7 +39,7 @@ use super::{
 use crate::{
     agent::Known,
     connection::{Connection, answer_to},
-    dial::{Address, Dial, Dialing},
+    dial::{Address, Dial, Dialing, Untried},
     paths::MAX_ASKED_AT_ONCE,
     pb::{PathNotice, PathRejectionCause, RegisterPathRequest, ScrapeRequest, chunked_scrape_response::ChunkOneOf},
     result::CHUNK_SIZE,
@@ -438,7 +438,7 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
     let agents = Mutex::new(Some(agents));
     let dial = move |_: &Address| connected(agents.lock().unwrap().take().expect("the agent dialed again"));
     let agent = serving_metrics().proxy(FIRST).build().unwrap().dialing(dial);
-    let mut proxys = network.dial(&Address::parse(FIRST, 1).unwrap()).await.unwrap();
+    let mut proxys = network.dial(&Address::parse(FIRST, 1).unwrap(), &Untried::default()).await.unwrap();
     let mut known = Known::of(1, 1);
     let opened = tokio::select! {
         opened = Connection::open(&agent, 0, &mut known) => opened,
@@ -465,7 +465,7 @@ async fn an_agent_connects_wherever_nginx_retires_its_connection() {
         let proxy = FakeProxy::start(&network, FIRST);
         proxy.state().filter_off = true;
         let dial = move |to: &Address| {
-            let (dialing, (agents, nginxs)) = (network.dial(to), duplex(64 * 1024));
+            let (dialing, (agents, nginxs)) = (network.dial(to, &Untried::default()), duplex(64 * 1024));
             tokio::spawn(async move { nginx(nginxs, dialing.await.unwrap(), requests).await });
             connected(agents)
         };
@@ -518,7 +518,7 @@ async fn a_connection_that_nothing_answers_on_is_given_up() {
     // Connects once, and after that to something that takes a connection and never says a word on it
     let dial = move |to: &Address| {
         if network.dials() == 0 {
-            return network.dial(to);
+            return network.dial(to, &Untried::default());
         }
         let (ours, theirs) = duplex(64 * 1024);
         silent.send(theirs).unwrap();
@@ -616,35 +616,6 @@ async fn a_page_in_place_of_an_answer_is_logged_as_its_status() {
     proxy.state().gateway = Box::new(|_| Some(page(502)));
     let log = network.run(settings).await.log;
     assert_eq!((log.count("Unavailable"), log.count("502")), (1, 1), "{}", log.text());
-}
-
-// So that the next attempt after one that failed is at another of its name's addresses
-#[tokio::test(start_paused = true)]
-async fn the_agent_notes_whether_it_registered_over_each_connection() {
-    struct Noting(Network, Arc<Mutex<Vec<(String, bool)>>>);
-    impl Dial for Noting {
-        fn dial(&self, to: &Address) -> Dialing {
-            self.0.dial(to)
-        }
-
-        fn note(&self, to: &Address, has_registered: bool) {
-            self.1.lock().unwrap().push((to.to_string(), has_registered));
-        }
-    }
-    let network = Network::new();
-    let proxy = FakeProxy::start(&network, SECOND);
-    let noted = Arc::<Mutex<Vec<_>>>::default();
-    let agent = serving_metrics().proxy(FIRST).proxy(SECOND).build().unwrap();
-    let _agent = run_agent(agent.dialing(Noting(network, noted.clone())), Log::capture()).await;
-    let expect = |want: &[(&str, bool)]| {
-        let noted = noted.lock().unwrap();
-        assert_eq!(noted.iter().map(|(to, how)| (to.as_str(), *how)).collect::<Vec<_>>(), want);
-    };
-    elapse(secs(60)).await;
-    expect(&[(FIRST, false)]); // The second one's connection goes on
-    proxy.end(REQUESTS, Ok(()));
-    elapse(Duration::ZERO).await;
-    expect(&[(FIRST, false), (SECOND, true), (FIRST, false)]);
 }
 
 /// An agent whose results wait for a proxy that doesn't read them.

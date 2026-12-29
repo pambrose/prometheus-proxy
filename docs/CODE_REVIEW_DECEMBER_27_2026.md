@@ -397,7 +397,7 @@ The review changed nothing in the repository.
 
 **Fix:** Take each address through the whole handshake before giving up on it, or start each attempt at the address after the one that failed.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. The agent notes the address it connected to, and once an attempt ends without registering, the next leaves that address out. When none is left, or one works, it starts over with all of them. The HTTP proxy's addresses get the same. With a name whose first address takes the connection and closes it, the agent before the fix never got to the second, and the fixed one connected there at its second attempt, 3 seconds later. The Go agent got there within its first, since gRPC goes on to the next address itself.
+**Resolution:** Fixed on the branch `rust-agent-connection`. An attempt goes on to the name's next address when nothing at the last one answers as a proxy does: the connection closes, TLS fails, or no answer comes. An answer, even an error, ends the attempt. The HTTP proxy's addresses get the same, up to its answer. The log names the first address's failure. With a name whose first address takes the connection and closes it, the agent before the fix never got to the second, and the fixed one connects there within its first attempt, as the Go agent does. The first fix, which left such an address out of the next attempt, was replaced before the merge: behind an HTTP proxy with a dead address, a primary proxy that was down had the agent leave out the HTTP proxy's good one, so it never got to the standby.
 
 ### 11. ✅ A certificate the agent trusts is refused when the proxy also sends an expired issuer
 
@@ -412,7 +412,7 @@ The review changed nothing in the repository.
 
 **Fix:** When the certificate is itself trusted, verify it without the intermediates. In a scratch copy that still refused an expired one, a wrong name, and a stranger's.
 
-**Resolution:** Fixed on the branch `rust-agent-connection`. A certificate that is itself trusted is verified without what the proxy sends after it. An expired issuer, one not yet valid, and one for clients alone no longer matter. The certificate's name and dates still count, and an agent that doesn't trust it still refuses it.
+**Resolution:** Fixed on the branch `rust-agent-connection`. A certificate that is itself trusted is checked with no issuers at all. One the proxy sends that has expired, isn't valid yet, or is for clients alone no longer matters, nor does another the agent trusts that has the issuer's name and a newer key. The certificate's name and dates still count, and an agent that doesn't trust it still refuses it.
 
 ### 12. ✅ A first call refused with `REFUSED_STREAM` is never sent again
 
