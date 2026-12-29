@@ -19,6 +19,7 @@ import io.grpc.ClientInterceptors
 import io.grpc.ManagedChannel
 import io.grpc.Status
 import io.grpc.StatusException
+import io.grpc.netty.NettyChannelBuilder
 import io.prometheus.Agent
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
@@ -469,8 +470,10 @@ internal class AgentGrpcService(
           if (agent.isZipkinEnabled)
             intercept(tracingInterceptor)
 
-          // Without one, gRPC's own detector follows the JVM's proxy settings, such as -Dhttps.proxyHost
-          options.httpProxies[endpoint]?.also { proxyDetector(it) }
+          // An in-process channel dials nothing. With no HTTP proxy for the endpoint, gRPC's own detector follows the
+          // JVM's settings, such as -Dhttps.proxyHost.
+          if (this is NettyChannelBuilder)
+            options.httpProxies[endpoint]?.routeTo(endpoint, this)
 
           addTransportFilter(binding)
 

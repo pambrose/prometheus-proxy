@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 17 resolved, 16 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 19 resolved, 14 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 on the branch `docker-http-proxy`, not yet merged.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 on the branch `http-proxy-addresses`, not yet merged.
 
 **Date:** 2026-12-27
 
@@ -19,7 +19,7 @@
 | 1  | An agent that restarts loses its path to a waiting agent of another identity or mode | Proxy & JVM Agent | correctness | high | ✅ |
 | 2  | In-process metrics answer 503 to a protobuf scrape when the app leaves out the client's protobuf module | Proxy & JVM Agent | correctness | medium | ✅ |
 | 3  | A `NO_PROXY` that ends in a line break doesn't cover its last entry | Proxy & JVM Agent | correctness | medium | ✅ |
-| 4  | Only the first address of an HTTP proxy's name is ever tried | Proxy & JVM Agent | correctness | medium | ⬜ |
+| 4  | Only the first address of an HTTP proxy's name is ever tried | Proxy & JVM Agent | correctness | medium | ✅ |
 | 5  | The compose example and the Docker commands send the agent through Docker's HTTP proxy | Docker Examples & Demos | correctness | medium | ✅ |
 | 6  | A body its handler cut short is served as a complete scrape | Go Agent | correctness | medium | ✅ |
 | 7  | An `HTTPS_PROXY` the Go agent can't use stops it, and an `https://` one's login goes out unencrypted | Go Agent | security | medium | ✅ |
@@ -48,7 +48,7 @@
 | 30 | The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release | Docker Examples & Demos | correctness | low | ⬜ |
 | 31 | The home page and Getting Started count six more demos where there are eight | Docs, Proofs & Tests | docs | low | ⬜ |
 | 32 | Five Lean models build in code that no copy ties to the source | Docs, Proofs & Tests | tests | low | ⬜ |
-| 33 | Two new test files spell out port 50051 | Docs, Proofs & Tests | tests | low | ⬜ |
+| 33 | Two new test files spell out port 50051 | Docs, Proofs & Tests | tests | low | ✅ |
 
 ---
 
@@ -76,7 +76,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 2 | #6, #8, #16 | How the Go agent runs a handler | `go/agent/scrape.go`, `result.go` | A | ✅ |
 | 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ✅ |
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `agent.rs`; for #23 also `go/agent/connection.go`, `Agent.kt`, `AgentGrpcService.kt`, and `docs/AGENT_PROTOCOL.md` | B, after 1 | ✅ |
-| 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ⬜ |
+| 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpProxyNameResolver.kt` (new), `AgentGrpcService.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ✅ |
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, `PathWaiters.kt`, the Architecture page, `RELEASE_NOTES.md` | B, after 1 | ⬜ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
@@ -180,7 +180,7 @@ The review changed nothing in the repository.
 
 **Resolution:** Fixed in #890. Both agents split on commas and any whitespace, and the agent configuration page says so.
 
-### 4. ⬜ Only the first address of an HTTP proxy's name is ever tried
+### 4. ✅ Only the first address of an HTTP proxy's name is ever tried
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -192,6 +192,10 @@ The review changed nothing in the repository.
 **Impact:** While the first address of `squid.corp` is down, the agent can't connect, though the name's other address works. In a run it made no connection in 100 s. It recovers if DNS rotates the addresses. gRPC's `ProxyDetectorImpl` has the same limit, so this is failover missing from a new feature, not a regression.
 
 **Fix:** Use `getAllByName`, and start each call at the next address.
+
+**Resolution:** Fixed on the branch `http-proxy-addresses`. The agent gives gRPC every address of the HTTP proxy's name, through a name resolver of its own, and gRPC tries each in turn within one attempt, as it does a server's. The suggested fix, one address an attempt, would have waited out gRPC's 30-second cache of a lookup, and with a failover list the turns could fall in step with the endpoints', so that one endpoint always went through the dead address. An address also has 10 seconds to take the connection, not Netty's 30, which are the connect call's whole deadline. Where the agent before the fix never connected in 60 s, the fixed one does in 1 s when the first address refuses, and in 11 s when it never answers; with a failover list whose first proxy is down too, in 4 s and 21 s. One whose HTTP proxy goes down at the address in use comes back through the other in 3 s.
+
+**Left as it is:** an agent that dials its proxy directly, with a failover list, never gets past a first address that never answers, in 4.11.0 either: the 30 seconds end the call, and each attempt starts at the first address again, on a new channel. With one endpoint it connects after 31 s. An HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says.
 
 ### 24. ⬜ A refused edit of a discovered path stays on its page after the edit is undone
 
@@ -466,7 +470,7 @@ The review changed nothing in the repository.
 
 **Fix:** Blank the four variables for the agent in each example, as that file does, or set `NO_PROXY` to the proxy's name. With `docker run`, blank both cases, since Docker fills in whichever is missing. Say on the Docker page that Docker sets the variable.
 
-**Resolution:** Fixed on the branch `docker-http-proxy`. Each example whose agent shares a Docker network with its proxy sets `NO_PROXY` to the proxy's name: `etc/compose/proxy.yml`, `bin/docker-agent.sh`, the README, `llms.txt`, and the Docker page's Basic Usage, background, and compose examples. One variable is enough, since the agent reads the capitals first, where blanking `HTTPS_PROXY` takes both cases. The script leaves a `PROXY_HOSTNAME` that's set to Docker's config, and an example whose proxy is on another host sets nothing, since the HTTP proxy may be its only way there. The Docker page's new section, Docker's HTTP Proxy, says what Docker sets and when to add `NO_PROXY`, and the Quick Start, Troubleshooting, the upgrade notes, and the coding-agent skill link to it. With an HTTP proxy in Docker's config, the compose example's agent never connected before, and connects at once now.
+**Resolution:** Fixed in #894. Each example whose agent shares a Docker network with its proxy sets `NO_PROXY` to the proxy's name: `etc/compose/proxy.yml`, `bin/docker-agent.sh`, the README, `llms.txt`, and the Docker page's Basic Usage, background, and compose examples. One variable is enough, since the agent reads the capitals first, where blanking `HTTPS_PROXY` takes both cases. The script leaves a `PROXY_HOSTNAME` that's set to Docker's config, and an example whose proxy is on another host sets nothing, since the HTTP proxy may be its only way there. The Docker page's new section, Docker's HTTP Proxy, says what Docker sets and when to add `NO_PROXY`, and the Quick Start, Troubleshooting, the upgrade notes, and the coding-agent skill link to it. With an HTTP proxy in Docker's config, the compose example's agent never connected before, and connects at once now.
 
 ### 13. ⬜ The Go demo's Squid config leaves out two things the packaged one has
 
@@ -633,7 +637,7 @@ The review changed nothing in the repository.
 
 **Fix:** Add the copies.
 
-### 33. ⬜ Two new test files spell out port 50051
+### 33. ✅ Two new test files spell out port 50051
 
 **Severity:** low · **Kind:** tests · **Confidence:** confirmed
 
@@ -646,6 +650,8 @@ The review changed nothing in the repository.
 **Impact:** None: nothing binds the port.
 
 **Fix:** Import the constant.
+
+**Resolution:** Fixed on the branch `http-proxy-addresses`.
 
 ---
 

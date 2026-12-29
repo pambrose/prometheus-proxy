@@ -547,9 +547,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentTokenClientInterceptorTest** — gRPC client interceptor that attaches the agent token header to outbound calls
 - **HttpConnectProxyTest** — the HTTP proxy each endpoint is reached through: `agent.proxy.httpProxy` for every
   endpoint, before `HTTPS_PROXY`, read in either case, which skips this machine, what `NO_PROXY` covers, and what the
-  JVM's own settings route; the address and login gRPC is told to dial; its URL's forms, and one it can't use refused
-  without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor
-  the password of one with no host, which an embedded agent's settings show only as set
+  JVM's own settings route; the addresses and login gRPC is told to dial, every address of its name tried in turn, with
+  time for the next when one never answers, and the name looked up again at the next attempt; its URL's forms, and one
+  it can't use refused without quoting it, or for `HTTPS_PROXY`, ignored with a warning; and the login in no log line or
+  `toString()`, nor the password of one with no host, which an embedded agent's settings show only as set
 - **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
   and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the loopback addresses
   always covered and an unreadable entry never
@@ -1903,6 +1904,9 @@ These support helpers also live here (not test classes themselves):
   `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
   sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
+- **ConnectProxy** — `withConnectProxy(login) { httpProxy, address -> … }`, an HTTP proxy that only tunnels, on a
+  loopback port for the length of a block, to anyone or to whoever sends its login, and lists the tunnels it opened and
+  refused, shared by `HttpConnectProxyTest` and `AgentHttpProxyTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
   at a lower level, restoring the logger's appenders and level afterward, `watchLogs`, which gives the block the events
   as they're logged, to wait for a line another thread logs, `levelsOf(text)`, the levels of the captured lines holding

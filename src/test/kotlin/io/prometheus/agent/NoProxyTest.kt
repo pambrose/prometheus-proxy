@@ -6,6 +6,7 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.Utils.HostPort
 
 // NO_PROXY as Go's programs read it, PushProx and vmagent among them, so one value means the same to the agent.
@@ -13,7 +14,7 @@ class NoProxyTest : StringSpec() {
   private fun covers(
     list: String,
     host: String,
-    port: Int = AGENT_PORT,
+    port: Int = PROXY_AGENT_PORT,
   ) = NoProxy(list).covers(HostPort(host, port))
 
   init {
@@ -76,9 +77,9 @@ class NoProxyTest : StringSpec() {
 
     "an entry with a port should cover that port alone" {
       assertSoftly {
-        covers("example.com:50051", "proxy.example.com") shouldBe true
+        covers("example.com:$PROXY_AGENT_PORT", "proxy.example.com") shouldBe true
         covers("example.com:443", "proxy.example.com") shouldBe false
-        covers("[fd00::1]:50051", "fd00::1") shouldBe true
+        covers("[fd00::1]:$PROXY_AGENT_PORT", "fd00::1") shouldBe true
         covers("[fd00::1]:443", "fd00::1") shouldBe false
       }
     }
@@ -101,13 +102,9 @@ class NoProxyTest : StringSpec() {
           withClue(list) { covers(list, "proxy.example.com") shouldBe true }
         }
         covers("10.0.0.0/8\n", "10.200.3.4") shouldBe true
-        covers("example.com:50051\n", "example.com") shouldBe true
+        covers("example.com:$PROXY_AGENT_PORT\n", "example.com") shouldBe true
         covers("\n", "example.com") shouldBe false
       }
     }
-  }
-
-  companion object {
-    private const val AGENT_PORT = 50051
   }
 }

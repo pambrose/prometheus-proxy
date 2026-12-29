@@ -2,8 +2,8 @@ package io.prometheus.agent
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.HttpConnectProxiedSocketAddress
-import io.grpc.ProxiedSocketAddress
-import io.grpc.ProxyDetector
+import io.grpc.netty.NettyChannelBuilder
+import io.netty.channel.ChannelOption
 import io.prometheus.agent.HttpProxyVariable.HTTPS_PROXY
 import io.prometheus.agent.HttpProxyVariable.NO_PROXY
 import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
@@ -15,35 +15,52 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
-import java.net.SocketAddress
 import java.net.URI
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * An HTTP proxy the agent reaches a proxy endpoint through, for a network whose only way out is one: the agent asks it,
  * with HTTP CONNECT, for a tunnel to the endpoint, which carries the gRPC connection, and its TLS, as they are. It logs
  * in with the user name and password in the proxy's URL, when it has them.
  *
- * gRPC asks it what to dial each time it resolves the endpoint, so the HTTP proxy's own name is looked up again then,
- * and the endpoint's never is: the HTTP proxy resolves it. `toString()` gives its address and [source], what named it,
- * and never its login.
+ * The HTTP proxy's own name is looked up as the agent connects ([HttpProxyNameResolver]), and the endpoint's never is:
+ * the HTTP proxy resolves it. `toString()` gives its address and [source], what named it, and never its login.
  */
 internal class HttpConnectProxy private constructor(
   private val address: HostPort,
   private val credentials: Pair<String, String>?,
   private val source: String,
-) : ProxyDetector {
-  override fun proxyFor(targetServerAddress: SocketAddress): ProxiedSocketAddress? =
-    if (targetServerAddress is InetSocketAddress)
+) {
+  /**
+   * Has [builder]'s channel, to [endpoint], go through this HTTP proxy, by each address [lookUp] gives its name, in
+   * turn until one gets there.
+   */
+  @Suppress("DEPRECATION")
+  fun routeTo(
+    endpoint: HostPort,
+    builder: NettyChannelBuilder,
+    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
+  ) {
+    // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
+    builder
+      .withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT.inWholeMilliseconds.toInt())
+      .nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
+  }
+
+  /** What to dial for a tunnel to [endpoint]: each address of the HTTP proxy's name, looked up now, with its login. */
+  internal fun addressesFor(
+    endpoint: HostPort,
+    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
+  ): List<HttpConnectProxiedSocketAddress> =
+    lookUp(address.host).map { ip ->
       HttpConnectProxiedSocketAddress
         .newBuilder()
-        .setTargetAddress(targetServerAddress)
-        // gRPC takes only an address that's resolved
-        .setProxyAddress(InetSocketAddress(InetAddress.getByName(address.host), address.port))
+        .setTargetAddress(InetSocketAddress.createUnresolved(endpoint.host, endpoint.port))
+        .setProxyAddress(InetSocketAddress(ip, address.port))
         .setUsername(credentials?.first)
         .setPassword(credentials?.second)
         .build()
-    else
-      null
+    }
 
   override fun toString() = "${address.spec} ($source)"
 
@@ -54,6 +71,10 @@ internal class HttpConnectProxy private constructor(
 
     // The port of an http:// URL that gives none
     private const val DEFAULT_PORT = 80
+
+    // How long each address has to take a connection, as long as Netty then gives the HTTP proxy to answer. Netty's own
+    // 30 seconds are the connect call's whole deadline, so an address that never answers would leave none for the next.
+    private val CONNECT_TIMEOUT = 10.seconds
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 
