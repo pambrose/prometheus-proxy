@@ -22,7 +22,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +34,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 
 	"github.com/pambrose/prometheus-proxy/go/internal/pb"
 )
@@ -44,6 +45,8 @@ const (
 	unaryDeadline = 30 * time.Second
 	// How long a failure that repeats is logged only at DEBUG after a warning of it.
 	warningInterval = 10 * time.Minute
+	// How many causes of one failure are worth a warning in that time, since each one's text could be new.
+	maxWarnedCauses = 5
 )
 
 // Agent connects to a proxy, and answers the scrapes the proxy sends it with its paths' handlers.
@@ -53,6 +56,7 @@ type Agent struct {
 	launchID    string
 	endpoints   []string
 	paths       []*servedPath
+	network     network
 	transport   credentials.TransportCredentials
 	dialOptions []grpc.DialOption
 
@@ -63,7 +67,7 @@ type Agent struct {
 	filterOff map[string]bool
 
 	mu     sync.Mutex
-	warned map[warning]time.Time // When it last warned of each failure, since Run began
+	warned map[warning]map[string]time.Time // When it last warned of each, by its cause, since Run began
 }
 
 // New returns an agent with the settings in config, or an error that names every one that can't work. It connects to
@@ -95,6 +99,7 @@ func New(config Config) (*Agent, error) {
 	if config.TLS == nil {
 		a.warnOfPlaintext()
 	}
+	a.network = networkFrom(os.Getenv, a.endpoints, config.Logger)
 	return a, nil
 }
 
@@ -218,7 +223,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer a.config.Logger.Info("The agent stopped")
 
 	a.current.Store(0)
-	a.warned = map[warning]time.Time{}
+	a.warned = map[warning]map[string]time.Time{}
 	// Paths lost in an earlier Run are taken again, as a newly started agent takes its own
 	for _, path := range a.paths {
 		path.lost, path.holder = false, ""
@@ -256,8 +261,9 @@ func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
 	ctx, end := context.WithCancelCause(ctx)
 	defer end(nil)
 	binding := &binding{TransportCredentials: a.transport, retire: end}
-	options := append([]grpc.DialOption{grpc.WithTransportCredentials(binding)}, a.dialOptions...)
-	conn, err := grpc.NewClient("dns:///"+a.ProxyEndpoint(), options...)
+	target, dialer := a.network.route(a.ProxyEndpoint())
+	options := append([]grpc.DialOption{grpc.WithTransportCredentials(binding), dialer}, a.dialOptions...)
+	conn, err := grpc.NewClient(target, options...)
 	if err != nil {
 		return false, err
 	}
@@ -267,33 +273,51 @@ func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
 	return registered, cmp.Or(context.Cause(ctx), err)
 }
 
-// warning is what tells one failure from another: its message can differ each time, as by the port it was dialed from.
-type warning struct {
-	endpoint string
-	of       string // The call or the path that failed
-	cause    any    // A gRPC status code, or the proxy's reason to refuse a path
-}
+// warning is what the agent warns of: a call that fails at a proxy, or a path the proxy refuses.
+type warning struct{ endpoint, of string }
 
 func (a *Agent) warnOfFailure(err error) {
 	call := ""
 	if step, ok := errors.AsType[*stepError](err); ok {
 		call = step.step
 	}
-	a.warn(call, status.Code(err), "The agent isn't connected to its proxy, and tries again", "error", shown(err.Error()))
+	text := cut(err.Error(), maxCause)
+	// gRPC gives most failures to connect the same code, and only text for why
+	cause := digit.ReplaceAllString(text, "")
+	a.warn(call, cause, "The agent isn't connected to its proxy, and tries again", "error", text)
 }
 
+// What differs in an error's text each time the same failure repeats, as in the port the agent dialed from, or the time
+// at which a certificate had expired.
+var digit = regexp.MustCompile(`\d`)
+
 // warn logs that a call failed, or that the proxy refused a path. An agent that can't connect tries every 3 seconds and
-// can fail the same way each time, so what it warned of less than 10 minutes ago it logs at DEBUG.
-func (a *Agent) warn(of string, cause any, message string, args ...any) {
-	failure := warning{endpoint: a.ProxyEndpoint(), of: of, cause: cause}
+// can fail the same way each time, so what isn't news it logs at DEBUG.
+func (a *Agent) warn(of, cause, message string, args ...any) {
+	failure := warning{endpoint: a.ProxyEndpoint(), of: of}
 	level := slog.LevelDebug
-	a.mu.Lock()
-	if last, warned := a.warned[failure]; !warned || time.Since(last) >= warningInterval {
+	if a.isNews(failure, cause) {
 		level = slog.LevelWarn
-		a.warned[failure] = time.Now()
 	}
-	a.mu.Unlock()
 	a.config.Logger.Log(context.Background(), level, message, append(args, "proxy", failure.endpoint)...)
+}
+
+// isNews says whether a failure is worth a warning, which one with a cause the agent warned of less than 10 minutes ago
+// isn't.
+func (a *Agent) isNews(failure warning, cause string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	warned := a.warned[failure]
+	if warned == nil {
+		warned = map[string]time.Time{}
+		a.warned[failure] = warned
+	}
+	maps.DeleteFunc(warned, func(_ string, at time.Time) bool { return time.Since(at) >= warningInterval })
+	if _, again := warned[cause]; again || len(warned) == maxWarnedCauses {
+		return false
+	}
+	warned[cause] = time.Now()
+	return true
 }
 
 // sleep waits for d, and returns false at once if ctx is done first.

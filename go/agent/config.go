@@ -40,7 +40,7 @@ type Config struct {
 
 	// Proxies are the proxies to connect to, each a host:port, or a host alone for port 50051, in order of preference:
 	// the agent moves to the next when it can't register with one, and starts from the first again when a connection
-	// drops.
+	// drops. It goes through the HTTP proxy the HTTPS_PROXY variable names, but to the hosts NO_PROXY lists.
 	Proxies []string
 
 	// Paths are what the agent serves through the proxy.
@@ -135,31 +135,45 @@ func certPool(cert string) (*x509.CertPool, bool) {
 // parseEndpoint returns a proxy's address as host:port, which spec gives with or without the port, and with or without a
 // scheme, which is dropped.
 func parseEndpoint(spec string) (string, error) {
-	host, port, err := splitEndpoint(urlScheme.ReplaceAllString(strings.TrimSpace(spec), ""))
-	if err != nil || strings.ContainsFunc(host, unusableInHost) {
-		return "", fmt.Errorf("proxy %q isn't a host and port", spec)
+	endpoint, err := parseAddress(urlScheme.ReplaceAllString(strings.TrimSpace(spec), ""), defaultPort)
+	if err != nil {
+		return "", fmt.Errorf("proxy %q %w", spec, err)
 	}
-	if host == "" {
-		return "", fmt.Errorf("proxy %q has no host", spec)
-	}
-	if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
-		return "", fmt.Errorf("proxy %q has the port %q, which isn't from 1 to 65535", spec, port)
-	}
-	return net.JoinHostPort(host, port), nil
+	return endpoint, nil
 }
 
 var urlScheme = regexp.MustCompile(`^(?i:https?)://`)
 
-// splitEndpoint returns the host and port of an address, which may leave out the port, and an IPv6 host's brackets then.
-func splitEndpoint(address string) (host, port string, err error) {
+// parseAddress returns address as host:port, with portIfNone if it has none, or what is wrong with it. That never
+// quotes it: in an HTTP proxy's URL with its host left out, the port is the password.
+func parseAddress(address, portIfNone string) (string, error) {
+	host, port, err := splitAddress(address, portIfNone)
+	if err != nil || strings.ContainsFunc(host, unusableInHost) {
+		return "", errors.New("isn't a host and port")
+	}
+	if host == "" {
+		return "", errors.New("has no host")
+	}
+	// Only an IPv6 address has a colon
+	if strings.Contains(host, ":") && !ipAddress(host).IsValid() {
+		return "", errors.New("isn't a host and port")
+	}
+	if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+		return "", errors.New("has a port that isn't from 1 to 65535")
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
+// splitAddress returns the host and port of an address, which may leave out the port, and an IPv6 host's brackets then.
+func splitAddress(address, portIfNone string) (host, port string, err error) {
 	unbracketed := strings.TrimSuffix(strings.TrimPrefix(address, "["), "]")
 	switch {
 	case address == "["+unbracketed+"]":
-		return unbracketed, defaultPort, nil
+		return unbracketed, portIfNone, nil
 	case unbracketed != address || strings.Count(address, ":") == 1:
 		return net.SplitHostPort(address)
 	default:
-		return address, defaultPort, nil
+		return address, portIfNone, nil
 	}
 }
 

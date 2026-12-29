@@ -229,7 +229,7 @@ cmd_way_out() {
   printf '  %-36s %s\n' "Through Squid, to proxy:443" "$(sed -n 2p <<<"$answers")"
   printf '  %-36s %s\n' "Through Squid, to proxy:50051" "$(sed -n 3p <<<"$answers")"
   how_it_works "The trucks' network is internal: it has no route out, and a truck can't even look up the proxy's" \
-    "name. Squid, on that network and the proxy's, is the one way off it. The agent's gRPC reads HTTPS_PROXY, as many" \
+    "name. Squid, on that network and the proxy's, is the one way off it. The agent reads HTTPS_PROXY, as many" \
     "programs do, asks Squid for a tunnel to proxy:443, and Squid looks the name up. Squid's usual rules allow a" \
     "tunnel only to port 443, so this proxy takes its agents there (proxy.agent.port) rather than on 50051. Going Out" \
     "through an HTTP Proxy, in the agent's configuration, covers the logins and exceptions:" \

@@ -133,7 +133,7 @@ The truck's `main` (`app/main.go`) opens the truck, gives the agent its paths, a
   done. When it can't connect, or a connection drops, it tries again every 3 seconds.
 - On a SIGTERM the context is done: the truck serves the orders it has and takes no more, and the agent disconnects from
   the proxy, which drops its paths at once.
-- Nothing here names Squid. The agent's gRPC follows `HTTPS_PROXY`, which `docker/compose.yml` sets.
+- Nothing here names Squid. The agent follows `HTTPS_PROXY`, which `docker/compose.yml` sets.
 
 ## What This Demo Shows
 

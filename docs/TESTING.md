@@ -3177,18 +3177,23 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 
 - **agent_test.go** — `Run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection; refused paths, retried or not; failover, and the pause between attempts; a prompt
-  stop, whatever it's doing; the token reaching only the proxy; and what's logged, and how often
+  stop, whatever it's doing; the token reaching only the proxy; an endpoint with an IPv6 zone; and what's logged, and how
+  often: a new cause of a failed connect at once, one that differs only in its numbers as the same, no more than five
+  causes in 10 minutes, and the whole of a long one, which ends with the name a certificate isn't for
 - **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
   then, and never taken from an agent that serves it, whatever the connection does meanwhile; each takeover warned of
   once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
   registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
   knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths,
   as the agent connects and when they fall due together, asked for several at once, but not too many, and no longer once
-  one fails as it connects
+  one fails as it connects; and why a path was refused, in words in a JSON log too
 - **binding_test.go** — a connection past the proxy's age limit, which takes no more calls: an idle agent, and a busy one
   at its next call, connecting again, with no call on a connection that didn't give the agent its ID; one retired as the
   agent registers, whose log line says so; one that goes on over another connection with the transport filter off; and a
   dial that gRPC called off retires nothing
+- **dial_test.go** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, read as the other agents
+  read them; one the agent can't use, ignored with a warning, and never sent its login; its tunnel, and one it refuses,
+  answers without end, or never answers; and an agent connected through one
 - **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
   or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served

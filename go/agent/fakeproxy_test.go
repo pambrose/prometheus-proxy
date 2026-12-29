@@ -45,21 +45,33 @@ type fakeNet struct {
 	started   time.Time
 	listeners map[string]*bufconn.Listener
 	dials     int
+	failure   func() error // How dialing an address fails when nothing listens there
 }
 
 func newFakeNet() *fakeNet {
-	return &fakeNet{started: time.Now(), listeners: map[string]*bufconn.Listener{}}
+	return &fakeNet{
+		started:   time.Now(),
+		listeners: map[string]*bufconn.Listener{},
+		failure:   func() error { return errors.New("connection refused") },
+	}
 }
 
 func (n *fakeNet) dial(ctx context.Context, address string) (net.Conn, error) {
 	n.mu.Lock()
 	n.dials++
-	listener := n.listeners[address]
+	listener, failure := n.listeners[address], n.failure
 	n.mu.Unlock()
 	if listener == nil {
-		return nil, errors.New("connection refused")
+		return nil, failure()
 	}
 	return listener.DialContext(ctx)
+}
+
+// fail changes how dialing an address fails when nothing listens there.
+func (n *fakeNet) fail(failure func() error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.failure = failure
 }
 
 // dialed returns how many times an agent has dialed.

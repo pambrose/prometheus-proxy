@@ -72,8 +72,8 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 	if retried {
 		c.paths[path.name] = &registration{path: path, free: make(chan struct{}, 1)}
 	}
-	c.agent.warn(path.name, cause, "The proxy refused a path",
-		"path", path.name, "cause", cause, "reason", shown(answer.GetReason()), "retried", retried)
+	c.agent.warn(path.name, cause.String(), "The proxy refused a path",
+		"path", path.name, "cause", cause.String(), "reason", shown(answer.GetReason()), "retried", retried)
 	return nil
 }
 
@@ -188,14 +188,14 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 	// takeover. Asking again tells.
 	case err != nil || answer.GetValid() || isRetryable(cause):
 		c.agent.config.Logger.Debug("The agent still waits for a path",
-			"path", r.path.name, "cause", cause, "error", shown(fmt.Sprint(err)))
+			"path", r.path.name, "cause", cause.String(), "error", shown(fmt.Sprint(err)))
 		return false
 	default:
 		// If it was lost it still is, so the next connection only reclaims it: another agent may serve it by then. The JVM
 		// agent forgets that here.
 		delete(c.paths, r.path.name)
-		c.agent.warn(r.path.name, cause, "The proxy refused a path, which isn't tried again on this connection",
-			"path", r.path.name, "cause", cause, "reason", shown(answer.GetReason()))
+		c.agent.warn(r.path.name, cause.String(), "The proxy refused a path, which isn't tried again on this connection",
+			"path", r.path.name, "cause", cause.String(), "reason", shown(answer.GetReason()))
 		if len(c.paths) == 0 {
 			c.end(&stepError{"registerPath", errNothingToServe})
 		}

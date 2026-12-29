@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -336,6 +338,32 @@ func TestPathsDueTogetherAreAskedForAFewAtATime(t *testing.T) {
 		close(answer)
 		if asked := len(proxy.seen(registerPath)) - paths; asked != paths {
 			t.Errorf("then asked for %d in all, want %d", asked, paths)
+		}
+	})
+}
+
+// A JSON handler shows a value of the enum as its number, which means nothing to whoever reads the log.
+func TestTheLogNamesWhyAPathWasRefused(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		var logged bytes.Buffer
+		proxy.answerPaths(pb.PathRejectionCause_PATH_FULL)
+		a := start(t, network, func(c *Config) {
+			c.Logger = slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		})
+		proxy.answerPaths(pb.PathRejectionCause_PATH_BUDGET_FULL)
+		elapse(pathRetryWait)
+		proxy.answerPaths(pb.PathRejectionCause_INVALID_PATH)
+		elapse(pathRetryWait)
+		a.stop()
+		for message, cause := range map[string]string{
+			"The proxy refused a path":                                             "PATH_FULL",
+			"The agent still waits for a path":                                     "PATH_BUDGET_FULL",
+			"The proxy refused a path, which isn't tried again on this connection": "INVALID_PATH",
+		} {
+			want := `"msg":"` + message + `","path":"metrics","cause":"` + cause + `"`
+			if !strings.Contains(logged.String(), want) {
+				t.Errorf("%s isn't in the log: %s", want, &logged)
+			}
 		}
 	})
 }

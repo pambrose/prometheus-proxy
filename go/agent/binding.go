@@ -16,8 +16,8 @@ var errRetired = errors.New("the connection to the proxy takes no more calls")
 // itself, but a proxy with its transport filter on refuses the agent's ID on another connection, and counts the call as
 // one agent posing as another.
 //
-// It's the channel's credentials, since their handshake comes before anything is sent. A dialer of the agent's would do
-// too, but gRPC pays no attention to HTTPS_PROXY for a channel that has one.
+// It's the channel's credentials, since their handshake comes before anything is sent, and after the dial, so it also
+// refuses a connection that was being dialed as the agent got its ID. A dialer would let that one through.
 type binding struct {
 	credentials.TransportCredentials
 	bound  atomic.Bool

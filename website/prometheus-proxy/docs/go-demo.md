@@ -138,7 +138,7 @@ agent its paths, and runs the two side by side:
   context is done. When it can't connect, or a connection drops, it tries again every 3 seconds.
 - **On a SIGTERM** the context is done: the truck serves the orders it has and takes no more, and the agent disconnects
   from the proxy, which drops its paths at once.
-- **Nothing names Squid.** The agent's gRPC follows `HTTPS_PROXY`, which the compose file sets
+- **Nothing names Squid.** The agent follows `HTTPS_PROXY`, which the compose file sets
   ([Through nginx, or an HTTP Proxy](go-agent.md#through-nginx-or-an-http-proxy)).
 
 The truck's module takes the agent from the checkout, and a program of yours gets a release with `go get`

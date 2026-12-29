@@ -3,12 +3,17 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,6 +23,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -924,6 +930,98 @@ func TestAnotherFailureIsAWarningAtOnce(t *testing.T) {
 			if !strings.Contains(a.logged.String(), want) {
 				t.Errorf("%q isn't in the log: %s", want, a.logged)
 			}
+		}
+	})
+}
+
+// gRPC gives nearly every failure to connect the same code, so the code alone doesn't tell one from the next.
+func TestAnotherCauseOfTheSameCodeIsAWarningAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := newFakeNet()
+		a := start(t, network, nil)
+		elapse(time.Minute)
+		const untrusted = "tls: failed to verify certificate: x509: certificate signed by unknown authority"
+		network.fail(func() error { return errors.New(untrusted) })
+		elapse(time.Minute)
+		// Back to the first, as with a name that has two addresses
+		network.fail(func() error { return errors.New("connection refused") })
+		elapse(time.Minute)
+		a.stop()
+		for _, cause := range []string{"connection refused", untrusted} {
+			if got := strings.Count(a.logged.String(), cause); got != 1 {
+				t.Errorf("%q is in the log %d times, want 1: %s", cause, got, a.logged)
+			}
+		}
+	})
+}
+
+func TestAFailureWhoseTextDiffersEachTimeIsStillOneWarning(t *testing.T) {
+	for name, failure := range map[string]func() error{
+		"a local port": func() error {
+			port := 50000 + time.Now().Second()
+			return fmt.Errorf("read tcp 10.0.0.9:%d->%s: read: connection reset by peer", port, firstProxy)
+		},
+		"the time": func() error {
+			return errors.New("x509: certificate has expired or is not yet valid: current time " +
+				time.Now().Format(time.RFC3339) + " is after 1999-01-01T00:00:00Z")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				network := newFakeNet()
+				network.fail(failure)
+				a := start(t, network, nil)
+				elapse(9 * time.Minute)
+				a.stop()
+				if got := strings.Count(a.logged.String(), "level=WARN"); got != 1 {
+					t.Errorf("got %d warnings, want 1: %s", got, a.logged)
+				}
+			})
+		})
+	}
+}
+
+// As a gateway's can, with the request's ID in it
+func TestAFailureThatIsAlwaysNewCannotFloodTheLog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		network := newFakeNet()
+		network.fail(func() error { return errors.New("no upstream for request " + rand.Text()) })
+		a := start(t, network, nil)
+		elapse(25 * time.Minute)
+		a.stop()
+		if got := strings.Count(a.logged.String(), "level=WARN"); got != 15 {
+			t.Errorf("got %d warnings in 25 minutes, want 5 in each 10", got)
+		}
+	})
+}
+
+// gRPC puts so many words before the cause that a name as long as a load balancer's was cut off.
+func TestTheLogNamesTheHostACertificateIsNotFor(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	const host = "k8s-monitoring-prometheusproxy-0a1b2c3d4e-5f6a7b8c9d0e1f2a.elb.us-west-2.amazonaws.com"
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		a := start(t, network, func(c *Config) {
+			trusted := x509.NewCertPool()
+			trusted.AddCert(server.Certificate())
+			c.TLS = &tls.Config{RootCAs: trusted, ServerName: host}
+		})
+		a.stop()
+		if want := ", not " + host; !strings.Contains(a.logged.String(), want) {
+			t.Errorf("%q isn't in the log: %s", want, a.logged)
+		}
+	}, grpc.Creds(credentials.NewServerTLSFromCert(&server.TLS.Certificates[0])))
+}
+
+func TestAnEndpointWithAZoneIsDialed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const address = "[fe80::1%eth0]:50051"
+		network := newFakeNet()
+		startFakeProxy(t, network, address)
+		a := start(t, network, func(c *Config) { c.Proxies = []string{address} })
+		defer a.stop()
+		if !a.Connected() {
+			t.Errorf("the agent isn't connected: %s", a.logged)
 		}
 	})
 }
