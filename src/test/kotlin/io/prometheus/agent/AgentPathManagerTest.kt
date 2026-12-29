@@ -27,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.prometheus.Agent
 import io.prometheus.agent.discovery.DiscoveredPath
 import io.prometheus.common.testConfigVals
@@ -898,6 +899,40 @@ class AgentPathManagerTest : StringSpec() {
 
       manager.reconcileDiscoveredPaths([DiscoveredPath("d", "d_metrics", "http://d/v2", """{"env":"prod"}""")])
       coVerify(exactly = 5) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+    }
+
+    val editedDMetrics: List<DiscoveredPath> = [DiscoveredPath("d", "d_metrics", "http://d/v2", "{}")]
+
+    // A manager that serves d_metrics as dMetrics has it, and whose proxy refuses any edit of it for good.
+    suspend fun managerRefusingEdits(): Pair<AgentPathManager, AgentGrpcService> {
+      val agent = createMockAgent()
+      val manager = AgentPathManager(agent)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      coEvery { agent.grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      return manager to agent.grpcService
+    }
+
+    // The path answered scrapes all along, while its page went on saying the proxy had refused it (December 27 #24).
+    "a discovery edit the proxy refused should leave no failure once it's undone" {
+      val (manager, _) = managerRefusingEdits()
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+      manager.pathFailures.keys shouldBe setOf("d_metrics")
+
+      manager.reconcileDiscoveredPaths(dMetrics)
+
+      manager.pathFailures.shouldBeEmpty()
+      manager.registeredPaths.single().url shouldBe "http://d/m"
+    }
+
+    // Each is a change of the entry, which is tried at once whatever the proxy said of the last.
+    "a discovery edit the proxy refused should be tried again when it's undone and made again" {
+      val (manager, grpc) = managerRefusingEdits()
+
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy("d_metrics", any(), any(), any()) }
     }
 
     // Leaving the file and returning, or reconnecting -- which clears the path manager first -- starts afresh.
@@ -3481,6 +3516,24 @@ class AgentPathManagerTest : StringSpec() {
       withTimeout(5.seconds) { manager.reclaimTakenOverPathsWhile { true } }
 
       manager.servesNothing.shouldBeTrue()
+    }
+
+    // The notice moves the path from those to retry to those to take back, without pathMutex, so it can come at any
+    // moment: here, as the last path is looked up, after the freed one was (December 27 #25).
+    "a path freed while servesNothing looks for one should keep the connection" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val last = spyk(AgentPathManager.PathConfig("other", "other", METRICS_URL, "{}"))
+      every { agent.options.metricsSources } returns [last]
+      rejectPath(grpc, "metrics", PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      rejectPath(grpc, "other", PathRejectionCause.NOT_AUTHORIZED)
+      val manager = AgentPathManager(agent)
+      manager.registerPaths()
+      every { last.path } answers {
+        manager.notePathNotice(freeNotice("metrics"))
+        "other"
+      }
+
+      manager.servesNothing.shouldBeFalse()
     }
 
     "the reclaim loop should keep the connection while another static path is registered" {

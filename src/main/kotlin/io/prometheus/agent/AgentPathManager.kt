@@ -284,7 +284,9 @@ internal class AgentPathManager(
    * idle on a proxy that serves none of its paths.
    */
   val servesNothing: Boolean
-    get() = servesNoStaticPath() && !hasRejectedStaticPaths && !agentConfigVals.discovery.enabled
+    // The rejected paths are read first: a notice can move one from there to paths at any moment (see keepFreed), and
+    // read in the other order, it could be in neither.
+    get() = !hasRejectedStaticPaths && servesNoStaticPath() && !agentConfigVals.discovery.enabled
 
   // Registers a static path, keeping rejectedStaticPaths in step. Only a rejection whose cause is in RETRYABLE_CAUSES
   // stays for retrying; any other can't clear before a reconnect. repeat says whether this is a retry of a retryable
@@ -469,7 +471,8 @@ internal class AgentPathManager(
     if (context == null)
       return null
     val entry = PathEntry(context, takenOverBy(Holder.Nobody, null), hadIt = false)
-    // Kept before its rejection goes, so servesNothing never finds a static path in neither.
+    // Kept before its rejection goes, so servesNothing, which reads them in the other order, never finds a static path
+    // in neither.
     paths[path] = entry
     config?.let { rejectedStaticPaths -= it }
     discoveredRejections -= path
@@ -665,9 +668,13 @@ internal class AgentPathManager(
   ) {
     val current = paths[path]
     val context = contextOf(path, entry.url, entry.labels, PathSource.DISCOVERED)
-    // Unchanged discovered path.
-    if (current?.context?.pointsWhere(context) == true)
+    // Unchanged, or put back after an edit the proxy refused: the refusal goes with the edit, which is tried at once if
+    // it's made again.
+    if (current?.context?.pointsWhere(context) == true) {
+      discoveredRejections -= path
+      registrationFailures -= path
       return
+    }
     if (current?.takenOver != null)
       paths[path] = current.copy(context = context)
     else

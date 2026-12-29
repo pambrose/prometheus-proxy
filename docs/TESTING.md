@@ -493,9 +493,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   path the agent doesn't wait for is ignored; and the reclaim loop returning, which ends the connection, once a reclaim
   refused for a cause that can't clear leaves no static path registered, taken over, or waiting to be retried, with
   discovery off, and running on while one is, or with discovery on, as `registerPaths` keeps a connect at which the
-  proxy refuses every static path for good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO,
-  then at DEBUG, never as given up, and counted; a takeover counted once however often the proxy names its holder, and
-  again when another agent takes the path once it's free; and the paths waiting, a taken-over one as taken over, and a
+  proxy refuses every static path for good, with discovery on, and a path freed as the agent checks whether it serves
+  any still counted; a discovery edit the proxy refused leaving no failure once it's undone, and tried again when it's
+  made again; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up, and counted; a
+  takeover counted once however often the proxy names its holder, and again when another agent takes the path once it's
+  free; and the paths waiting, a taken-over one as taken over, and a
   static path the retry task tries again, after a refusal that can clear or a call that failed, or a discovered one the
   reconcile does, as retrying, but not a refusal that can't clear; an `agent.filters` entry's `allowedQueryParams`
   limiting its path's query, with metric name rules or without, an entry with neither changing nothing, and the

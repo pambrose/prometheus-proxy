@@ -486,8 +486,8 @@ Each of these needs both the proxy and the agent on the release named, or later:
   when it reconnects.
 - **Notice that a refused path is free, the release after 4.11.0.** With it, an agent the proxy refused a path that an
   agent of another [identity](security/index.md#per-agent-identities-and-path-authorization) serves has the path about
-  30 seconds after that agent leaves. Without it, the agent asks again by itself,
-  at most 5 minutes after the path is free.
+  30 seconds after that agent leaves. Without it, or when another agent of its identity was refused the path first, the
+  agent asks again by itself, at most 5 minutes after the path is free.
 - **[Native histograms](configuration/agent.md#native-histograms), the release after 4.11.0.** With either side older,
   Prometheus gets classic histograms, whatever the scrape job asks for.
 

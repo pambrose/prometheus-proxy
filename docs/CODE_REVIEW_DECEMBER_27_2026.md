@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 19 resolved, 14 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 22 resolved, 11 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897.
 
 **Date:** 2026-12-27
 
@@ -39,9 +39,9 @@
 | 21 | A certificate mismatch is logged without the name that was checked | Go Agent | correctness | low | ✅ |
 | 22 | A JSON log shows a refusal's cause as a number | Go Agent | correctness | low | ✅ |
 | 23 | Heartbeats behind a large result on a slow link end the connection | Rust Agent | correctness | low | ✅ |
-| 24 | A refused edit of a discovered path stays on its page after the edit is undone | Proxy & JVM Agent | correctness | low | ⬜ |
-| 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ⬜ |
-| 26 | Two docs overstate which waiting agents are told that a path is free | Proxy & JVM Agent | docs | low | ⬜ |
+| 24 | A refused edit of a discovered path stays on its page after the edit is undone | Proxy & JVM Agent | correctness | low | ✅ |
+| 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ✅ |
+| 26 | Two docs overstate which waiting agents are told that a path is free | Proxy & JVM Agent | docs | low | ✅ |
 | 27 | A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it | CI & Releases | correctness | low | ⬜ |
 | 28 | The Go tour has the reader select a path in a view that has no selection | Docker Examples & Demos | docs | low | ⬜ |
 | 29 | Two demos give sizes in characters where the dashboard shows KB | Docker Examples & Demos | docs | low | ⬜ |
@@ -77,7 +77,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 3 | #7, #17, #20, #21, #22 | The Go agent's connection and its log | `go/agent/agent.go`, `scrape.go` (`shown`), `paths.go`, the Go Agent page | B, after 2 | ✅ |
 | 4 | #9, #10, #11, #12, #23 | The Rust agent's connection | `rust/src/connection.rs`, `dial.rs`, `tls.rs`, `agent.rs`; for #23 also `go/agent/connection.go`, `Agent.kt`, `AgentGrpcService.kt`, and `docs/AGENT_PROTOCOL.md` | B, after 1 | ✅ |
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpProxyNameResolver.kt` (new), `AgentGrpcService.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ✅ |
-| 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, `PathWaiters.kt`, the Architecture page, `RELEASE_NOTES.md` | B, after 1 | ⬜ |
+| 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, the Architecture, proxy configuration, and upgrade pages, `RELEASE_NOTES.md` | B, after 1 | ✅ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `container-tests.yml`, `cache-cleanup.yml`, `ci.yml`, `CiHygieneTest.kt` | A | ⬜ |
@@ -199,7 +199,7 @@ The review changed nothing in the repository.
 
 **Left as it is:** an HTTP proxy the JVM's `-Dhttps.proxyHost` names, rather than `HTTPS_PROXY` or `httpProxy`, is still gRPC's to look up, which tries its name's first address alone, as the configuration page now says. An address that takes the connection and then says nothing still holds a plaintext agent for the whole 30 seconds, and the name's next address isn't tried.
 
-### 24. ⬜ A refused edit of a discovered path stays on its page after the edit is undone
+### 24. ✅ A refused edit of a discovered path stays on its page after the edit is undone
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -212,7 +212,9 @@ The review changed nothing in the repository.
 
 **Fix:** Drop the path's recorded failure on that early return.
 
-### 25. ⬜ `servesNothing` reads its two collections in the order that lets a freed path slip between them
+**Resolution:** Fixed in #897. The proxy's refusal is dropped along with the failure the page shows: left behind, it kept the same edit from being tried when it was made again.
+
+### 25. ✅ `servesNothing` reads its two collections in the order that lets a freed path slip between them
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -226,7 +228,9 @@ The review changed nothing in the repository.
 
 **Fix:** Read `hasRejectedStaticPaths` before `servesNoStaticPath()`.
 
-### 26. ⬜ Two docs overstate which waiting agents are told that a path is free
+**Resolution:** Fixed in #897. The spec has the notice come between the two reads, so it fails every time with them the other way around.
+
+### 26. ✅ Two docs overstate which waiting agents are told that a path is free
 
 **Severity:** low · **Kind:** docs · **Confidence:** confirmed
 
@@ -240,6 +244,8 @@ The review changed nothing in the repository.
 **Impact:** Neither holds for the second agent of such an identity. A consolidated one joins at its next retry, up to 5 minutes later, and an exclusive one takes the path from the first at its next retry. No case was worse than 4.11.0.
 
 **Fix:** Say so in both places. Keeping the latest refused agent, rather than the first, would also cover one whose discovery file has since dropped the path.
+
+**Resolution:** Fixed in #897, in the docs alone, on the proxy configuration and upgrade pages too. The proxy still keeps the first refused agent.
 
 ---
 

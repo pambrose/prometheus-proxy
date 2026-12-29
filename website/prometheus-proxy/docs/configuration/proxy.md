@@ -385,7 +385,8 @@ still free. If a consolidated agent registers the path in that time, the consoli
 for it are told right away, and join it. If your agents take longer than that to restart, raise it. To pass paths to
 another identity's agents sooner, as when you move agents to a new identity, lower it. The setting holds back only the
 notice: a waiting agent also asks by itself, every `agent.internal.rejectedPathRetrySecs` at first and then less often,
-and gets a path that's free then.
+and gets a path that's free then. That's also how a second agent of another identity gets it, or joins the first there,
+since the proxy tells only one agent of each.
 
 The agent limits bound what an agent reports about itself and its targets. The proxy only displays these values, in
 its logs, service discovery labels, dashboard, and `/debug` page, but it keeps them, and repeats some of them for
