@@ -153,7 +153,7 @@ The line the agent logs, `Cannot connect to proxy at <host:port> using …`, end
 
 | The line ends with | Cause and fix |
 |:--|:--|
-| `Connection refused`, `UnknownHostException`, or `DEADLINE_EXCEEDED` | The agent can't reach the proxy ([Connection Refused / Timeouts on the gRPC Port](#connection-refused-timeouts-on-the-grpc-port)) |
+| `Connection refused`, `UnknownHostException`, `connection timed out`, or `DEADLINE_EXCEEDED` | The agent can't reach the proxy ([Connection Refused / Timeouts on the gRPC Port](#connection-refused-timeouts-on-the-grpc-port)) |
 | `not an SSL/TLS record` | The agent has TLS settings and the proxy has none: give the proxy a certificate, or take the agent's settings out |
 | `Network closed for unknown reason` | Often the reverse: the proxy serves TLS, and the agent, `using plaintext`, has no TLS settings |
 | `unable to find valid certification path`, `No subject alternative … matching <host> found`, or `CERTIFICATE_REQUIRED` | One side refused the other's certificate, or the lack of one ([TLS Handshake Failures](#tls-handshake-failures)) |
@@ -184,7 +184,7 @@ which ends with why:
 | `status: 407 Proxy Authentication Required` | The HTTP proxy wants a login, or refused the one it got. Put it in the URL, percent-encoded. One that takes only NTLM or Kerberos won't take the agent's Basic auth |
 | `status: 403 Forbidden` | It doesn't tunnel to that host or port. Many allow only 443: serve the agent port there, or have it allow 50051 |
 | `status: 503`, or another 5xx | It couldn't reach the Prometheus Proxy, or find its name, as with a container's: see [Docker's HTTP Proxy](docker.md#dockers-http-proxy) |
-| `UnknownHostException`, or `Connection refused` | The agent can't reach the HTTP proxy itself |
+| `UnknownHostException`, `Connection refused`, or `connection timed out` | The agent can't reach the HTTP proxy itself |
 
 If the line names no HTTP proxy where you expect one, look for the `httpProxy:` line the agent logs as it starts.
 `(none)` means that `HTTPS_PROXY` isn't in the agent's environment, that `NO_PROXY` covers the Prometheus Proxy's host,

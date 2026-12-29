@@ -26,6 +26,7 @@ import io.grpc.ServerInterceptors.intercept
 import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.nondeterministic.eventually
@@ -54,6 +55,7 @@ import io.prometheus.Agent
 import io.prometheus.common.CountingAgentMetrics
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.GrpcConstants.META_AGENT_TOKEN_KEY
+import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
@@ -66,6 +68,7 @@ import io.prometheus.common.collectInto
 import io.prometheus.common.levelsOf
 import io.prometheus.common.deadlineExceeded
 import io.prometheus.common.scrapeTracingHolder
+import io.prometheus.common.withSilentPort
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.HeartBeatRequest
@@ -373,6 +376,26 @@ class AgentGrpcServiceTest : StringSpec() {
         val result = service.connectAgent()
 
         result.shouldBeFalse()
+      }
+    }
+
+    "an address should have a third of the connect call's deadline to take a connection, 10 seconds at most" {
+      assertSoftly {
+        // 0 or less is no deadline
+        for ((deadlineSecs, timeoutSecs) in mapOf(30L to 10, 120L to 10, 9L to 3, 2L to 1, 0L to 10, -1L to 10)) {
+          withClue("$deadlineSecs") { AgentGrpcService.connectTimeout(deadlineSecs) shouldBe timeoutSecs.seconds }
+        }
+      }
+    }
+
+    "a proxy that never answers should be given up on before the connect call's deadline" {
+      withSilentPort { port ->
+        withService("$LOOPBACK_HOST:$port", inProcessServerName = "") { service ->
+          service.unaryDeadlineSecs = 3
+          service.resetGrpcStubs()
+          service.connectAgent().shouldBeFalse()
+          service.connectFailuresByEndpoint.values.single().message shouldContain "timed out after 1000 ms"
+        }
       }
     }
 

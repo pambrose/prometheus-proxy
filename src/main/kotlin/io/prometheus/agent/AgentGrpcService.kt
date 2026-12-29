@@ -20,6 +20,7 @@ import io.grpc.ManagedChannel
 import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.netty.NettyChannelBuilder
+import io.netty.channel.ChannelOption.CONNECT_TIMEOUT_MILLIS
 import io.prometheus.Agent
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
@@ -470,10 +471,13 @@ internal class AgentGrpcService(
           if (agent.isZipkinEnabled)
             intercept(tracingInterceptor)
 
-          // An in-process channel dials nothing. With no HTTP proxy for the endpoint, gRPC's own detector follows the
-          // JVM's settings, such as -Dhttps.proxyHost.
-          if (this is NettyChannelBuilder)
+          // An in-process channel dials nothing
+          if (this is NettyChannelBuilder) {
+            withOption(CONNECT_TIMEOUT_MILLIS, connectTimeout(unaryDeadlineSecs).inWholeMilliseconds.toInt())
+
+            // With no HTTP proxy here, gRPC's own detector follows the JVM's settings, such as -Dhttps.proxyHost
             options.httpProxies[endpoint]?.routeTo(endpoint, this)
+          }
 
           addTransportFilter(binding)
 
@@ -1120,6 +1124,24 @@ internal class AgentGrpcService(
       agent: Agent,
       capacity: Int = OUTGOING_CAPACITY,
     ): Channel<Outgoing<T>> = Channel(capacity, onUndeliveredElement = { it.dropped(agent) })
+
+    /**
+     * How long each address of a proxy's name, or an HTTP proxy's, has to take a connection, given the connect call's
+     * deadline, or 0 or less for none. Netty's own 30 seconds are that whole deadline by default, so an address that
+     * never answers, as a gone host's doesn't, left no time for the name's next one: with a failover list, whose every
+     * attempt starts on a new channel at the first address, the agent never got past it.
+     */
+    internal fun connectTimeout(unaryDeadlineSecs: Long): Duration =
+      if (unaryDeadlineSecs > 0)
+        (unaryDeadlineSecs.seconds / ADDRESSES_AN_ATTEMPT).coerceIn(1.seconds, MAX_CONNECT_TIMEOUT)
+      else
+        MAX_CONNECT_TIMEOUT
+
+    // How many addresses a connect call has time to try, so it gets past two that never answer
+    private const val ADDRESSES_AN_ATTEMPT = 3
+
+    // As long as Netty gives an HTTP proxy to answer, and a TLS handshake
+    private val MAX_CONNECT_TIMEOUT = 10.seconds
 
     // How many messages wait for the stream of results sent whole at most.
     private const val OUTGOING_CAPACITY = 16

@@ -62,6 +62,11 @@ All notable changes to this project are documented in this file.
   `StatusException: UNAVAILABLE: io exception`. A log alert that matches `UNAVAILABLE` there has to match the line's
   start instead. When the cause changes, such as a proxy that comes back with a bad certificate, the agent logs it at
   WARN at once, where the repeat went to DEBUG for up to 10 minutes
+- An agent gets past an address of its proxy's name that never answers, as a gone host's doesn't, to the next one. Each
+  has a third of `agent.grpc.unaryDeadlineSecs` to take the connection, 10 seconds at most, where the first could take
+  all 30: with one endpoint the agent connected on its second attempt, and with a failover list, never. An endpoint
+  whose host is gone now costs a failover 10 seconds, not 30, and is logged as `connection timed out`, not
+  `DEADLINE_EXCEEDED`
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again

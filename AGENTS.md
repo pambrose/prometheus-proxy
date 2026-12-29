@@ -471,6 +471,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   after a failed connect (`resetConnectBackoff`); without it, gRPC dialed only on its own backoff, up to 2 minutes, and
   each attempt in between failed at once, so the agent tried every `reconnectPauseSecs` but reconnected up to 2
   minutes late.
+  Each address of a name, the proxy's or an HTTP proxy's, has a third of the connect call's deadline to take the
+  connection (`AgentGrpcService.connectTimeout`, 10 seconds at most), since Netty's 30 seconds are that whole deadline:
+  an agent with a failover list, whose every attempt starts on a new channel at the name's first address, never got past
+  one that never answers.
 - **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
   `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
   reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector
@@ -478,11 +482,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   either case, and an unusable `HTTPS_PROXY` is ignored with a WARN, since it's set for the whole machine, where a bad
   setting fails startup. `HttpConnectProxy.routeTo` has the endpoint's channel dial each address of the HTTP proxy's
   name in turn, through a name resolver of its own (`HttpProxyNameResolver`), since a gRPC `ProxyDetector` can give only
-  one, and gives each 10 seconds, so one that never answers leaves the connect call time for the next. Don't take the
-  addresses by turns, one an attempt: with a failover list, those turns can fall in step with the endpoints'. Its login
-  goes in no log line, message, or `toString()`. A target's scrapes never go through it. The Go and Rust agents read the
-  two variables the same way (`go/agent/dial.go`, `rust/src/dial.rs`), so a change to what either takes changes all
-  three.
+  one. Don't take the addresses by turns, one an attempt: with a failover list, those turns can fall in step with the
+  endpoints'. Its login goes in no log line, message, or `toString()`. A target's scrapes never go through it. The Go
+  and Rust agents read the two variables the same way (`go/agent/dial.go`, `rust/src/dial.rs`), so a change to what
+  either takes changes all three.
 - **Failed connects**: the agent's log line, its dashboard's Connection view, and its activity feed name a failed
   connect by its last cause (`rootCause`, `shownRootCause`), with an HTTP proxy or without, since gRPC's own message for
   most of them is only `io exception`; the WARN's stack trace has the whole chain. A failure is news, logged at WARN
