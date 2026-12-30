@@ -67,6 +67,11 @@ All notable changes to this project are documented in this file.
   all 30: with one endpoint the agent connected on its second attempt, and with a failover list, never. An endpoint
   whose host is gone now costs a failover 10 seconds, not 30, and is logged as `connection timed out`, not
   `DEADLINE_EXCEEDED`
+- The standalone agent tries the next address of its proxy's name once one has taken 250 ms, and keeps the first
+  connection a proxy answers on (gRPC's Happy Eyeballs). A host that took the connection and then said nothing held a
+  plaintext agent for all of `agent.grpc.unaryDeadlineSecs`, 30 seconds, on every try, though the name's next address
+  had a proxy. A name with one address, whose host does so, still holds it that long. An embedded agent leaves the
+  setting, `GRPC_PF_USE_HAPPY_EYEBALLS`, to its app
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again
@@ -113,7 +118,7 @@ All notable changes to this project are documented in this file.
   new `proxy.internal.freedPathNoticeDelaySecs` (30 seconds by default, 0 for at once), so an agent that restarts, or
   loses its connection, still gets its path back; one of the identity and mode of the agent that left is told at once,
   and a consolidated one as soon as another of its identity registers the path, so that it joins it.
-  One agent of each other identity waits at a time, and it isn't told which agent holds the path
+  Of each other identity, the last agent to ask for the path waits, and it isn't told which agent holds the path
 - The proxy tells an agent it refused a path it never had once the path is free, after the same delay, and the agent
   asks for it at once, static or discovered, as a reclaim, which the proxy refuses if another agent got it first. An
   agent moved to another identity, its old one still running, is refused so, and registered its paths only at its next
@@ -175,6 +180,9 @@ All notable changes to this project are documented in this file.
 - `docs/AGENT_PROTOCOL.md` says what an agent has to do to work with the proxy, for one in any language, and
   `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go and Rust agents with
   `make go-conformance` and `make rust-conformance`, in CI's new `go` and `rust` jobs
+- A demo's `NEEDS_RELEASE_AFTER` older than the last release without a series the demo uses fails the tests, as the
+  Rust demo's did: `make up` would have run releases without the series
+- The three agents' tests read what `NO_PROXY` covers from one table, `go/agent/testdata/no_proxy.txt`
 - `make go-release` and `make rust-release` publish the Go and Rust agents, once their job has passed for the commit.
   `make release-check` fails until each is published, or once it has changed since
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from

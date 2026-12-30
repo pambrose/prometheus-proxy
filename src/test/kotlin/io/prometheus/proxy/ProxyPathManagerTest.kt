@@ -3035,6 +3035,25 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting.shouldBeEmpty()
     }
 
+    // The one it kept was the first refused, so once that one left, as in a rolling redeploy, nobody of its identity
+    // waited, though its replacement had been refused the path meanwhile, and got it only at its next try.
+    "a path should keep the agent of another identity that asked for it last" {
+      val clock = TestTimeSource()
+      val manager = delayingManager(clock)
+      val (holder, replaced) = manager.heldWithOneWaiting()
+      val replacement = noticed("launch-replacement", identity = "team-b")
+      manager.register(replacement).shouldNotBeNull().cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [replacement]
+
+      manager.disconnect(replaced)
+      manager.disconnect(holder)
+      clock += FREED_DELAY
+      manager.tellOfFreedPaths()
+
+      waitingNotices(replacement) shouldBe [noticeOf("metrics")]
+    }
+
     // The list counts against the path's identity, so another's agents mustn't fill it; see PathWaiters.of.
     "a path should keep one waiting agent of each other identity, and none in place of its own identity's" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
@@ -3052,7 +3071,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       own.take(2).forEach { manager.addPath("metrics", "{}", it, teamA).shouldBeNull() }
       reclaimAll()
-      waiting() shouldBe [others[0], others[2], own[0]]
+      waiting() shouldBe [others[1], others[2], own[0]]
 
       own.drop(2).forEach { manager.addPath("metrics", "{}", it, teamA).shouldBeNull() }
       reclaimAll()

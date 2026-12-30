@@ -456,7 +456,8 @@ fn in_range(address: IpAddr, network: &str, bits: &str) -> bool {
     }
 }
 
-/// `text` as an IP address, an IPv4 one written as IPv6 being the same.
+/// `text` as an IP address without its zone, an IPv4 one written as IPv6 being the same.
 fn ip_address(text: &str) -> Option<IpAddr> {
-    IpAddr::from_str(text).ok().map(|address| address.to_canonical())
+    let address = text.split_once('%').map_or(text, |(address, _zone)| address);
+    IpAddr::from_str(address).ok().map(|address| address.to_canonical())
 }

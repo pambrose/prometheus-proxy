@@ -85,7 +85,9 @@
   certificate, the agent logs a warning at once, not up to 10 minutes later.
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
-  name has another address, the agent tries that one first; before, it never got to it.
+  name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets
+  past an address whose host takes the connection and then says nothing, in a quarter of a second, where it could hold
+  the agent for 30, if the name has another address where a proxy answers.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
   could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always
@@ -113,8 +115,8 @@
 - **Moving an agent to another identity takes effect sooner.** While the old agent still ran, the proxy refused the new
   one its paths, and it could take up to 5 minutes to register them after the old one stopped. The proxy now tells it
   that they're free 30 seconds after the old one stops, and it registers them then, unless another agent got there
-  first. If you move several consolidated agents that share a path, the proxy tells only the first, and each of the
-  others joins it at its next try, up to 5 minutes later. To shorten the 30 seconds, lower the new
+  first. If you move several consolidated agents that share a path, the proxy tells only the last that asked for it, and
+  each of the others joins it at its next try, up to 5 minutes later. To shorten the 30 seconds, lower the new
   `proxy.internal.freedPathNoticeDelaySecs`. This needs the upgrade on both the proxy and the agent.
 - **A limit on connection age no longer sets off a security alert.** If you set `proxy.grpc.maxConnectionAgeSecs`, each
   agent whose connection reached that age was counted in `proxy_binding_mismatches_total`, as one agent posing as

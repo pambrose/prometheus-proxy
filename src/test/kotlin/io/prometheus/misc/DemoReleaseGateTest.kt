@@ -5,8 +5,10 @@ package io.prometheus.misc
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -26,6 +28,15 @@ class DemoReleaseGateTest : StringSpec() {
     val script: File get() = File(dir, "demo.sh")
     val text: String by lazy { script.readText() }
     val isKubernetes: Boolean get() = name == "kubernetes"
+
+    // The proxy's and agent's series that the demo's files and its page on the docs site name.
+    fun series(): Set<String> =
+      dir.walkTopDown()
+        .onEnter { it.name !in BUILD_DIRS }
+        .filter { it.isFile && it.extension in TEXT_EXTENSIONS }
+        .plus(File("$PAGES_DIR/$name-demo.md"))
+        .flatMap { file -> SERIES.findAll(file.readText()).map { it.value } }
+        .toSet()
 
     // What start_demo is given to build from this checkout.
     val built: String get() = if (isKubernetes) "start_demo:local" else "start_demo:"
@@ -53,6 +64,21 @@ class DemoReleaseGateTest : StringSpec() {
         withClue(demo.name) {
           val value = NEEDS_RELEASE_AFTER.find(demo.text)?.groupValues?.get(1)
           (value != null && atMost(value, siteVersion)).shouldBeTrue()
+        }
+      }
+    }
+
+    // The Rust demo named 4.7.0, though its tour reads proxy_tls_handshake_failures_total, new in 4.10.0, so make up
+    // ran releases without it (December 27 #30). The changelog says which release each series came in: the oldest
+    // section that names it. That's a floor, not the value: a demo can need a later release for more than its series.
+    "every demo should name a release no older than the last one without a series it uses" {
+      val sections = changelogSections()
+      demos.forEach { demo ->
+        val value = NEEDS_RELEASE_AFTER.find(demo.text).shouldNotBeNull().groupValues[1]
+        val lacking = demo.series().mapNotNull { name -> lastReleaseWithout(name, sections)?.let { name to it } }
+        withClue("${demo.name}'s NEEDS_RELEASE_AFTER=$value, by series and the last release without it") {
+          lacking.shouldNotBeEmpty()
+          lacking.filterNot { (_, release) -> atMost(release, value) }.shouldBeEmpty()
         }
       }
     }
@@ -157,6 +183,23 @@ class DemoReleaseGateTest : StringSpec() {
     return Outcome(process.exitValue(), output)
   }
 
+  // The changelog's sections, newest first, each its version, or Unreleased, and its text.
+  private fun changelogSections(): List<Pair<String, String>> =
+    File("CHANGELOG.md").readText()
+      .split(SECTION_START)
+      .drop(1)
+      .map { it.substringBefore(']') to it }
+
+  // The release before the first whose section names [series], or null for one no section names, or only the oldest.
+  private fun lastReleaseWithout(
+    series: String,
+    sections: List<Pair<String, String>>,
+  ): String? {
+    val name = Regex("""\b$series\b""")
+    val first = sections.indexOfLast { (_, text) -> name in text }
+    return if (first == -1) null else sections.getOrNull(first + 1)?.first
+  }
+
   private fun siteVersion(): String {
     val process =
       ProcessBuilder("make", "-s", "--no-print-directory", "site-version")
@@ -181,6 +224,14 @@ class DemoReleaseGateTest : StringSpec() {
 
   companion object {
     private const val DEMOS_DIR = "demos"
+    private const val PAGES_DIR = "website/prometheus-proxy/docs"
+
+    // What a demo's build, or its Python, writes, which isn't the demo's own text
+    private val BUILD_DIRS = ["build", "target", ".gradle", ".kotlin", "__pycache__"]
+    private val TEXT_EXTENSIONS = ["sh", "md", "yml", "yaml", "json", "conf", "py", "kt", "java", "go", "rs"]
+    private val SERIES = Regex("""\b(?:proxy|agent)_[a-z0-9_]+""")
+    private val SECTION_START = Regex("""(?m)^## \[""")
+
     private const val TIMEOUT_SECS = 60L
     private const val DIED = 3
 

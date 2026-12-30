@@ -112,7 +112,8 @@ merged to `master`, `make gh-docs` deploys it.
    checkout until then. So from the bump until `make release` pushes the images, however long a release that stops
    partway takes to finish, `make up` on `develop` builds from the checkout, and once they're pushed, it pulls them,
    with no change on release day. When a demo comes to use something no release has yet, set its value to the latest
-   release on Docker Hub; `make release-check` refuses a release while any demo's value isn't below the version, since
+   release on Docker Hub (`DemoReleaseGateTest` catches one left behind, but only for a new series the changelog names);
+   `make release-check` refuses a release while any demo's value isn't below the version, since
    `make up` from the release's tag would then build from source.
 
 3) Update `CHANGELOG.md` and `RELEASE_NOTES.md` with the changes in this release, renaming each file's

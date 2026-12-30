@@ -336,6 +336,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   by a MockK constructor mock, throws at once, then stops without connecting as soon as its startup ends; and an
   embedded agent's service thread a daemon, which can't keep its host's JVM up, even in a start that never ends, and a
   directly started agent's not
+- **AgentLauncherTest** — the agent JAR's `Main-Class`, run up to `Agent.main` (a MockK object mock): it turns on
+  gRPC's Happy Eyeballs, and leaves it as the user has set it
 - **AgentGrpcServiceTest** — gRPC service: scrape request/response streaming, heartbeats, registration, error handling;
   the proxy endpoint each spec gives (one table); the channel's keepalive settings applied to its builder (the block
   `GrpcDsl.channel` is given, caught with a MockK object mock), and none left at -1; the agent's token sent to an
@@ -343,7 +345,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   without one; the registration's agent name, consolidation, endpoint list, and the endpoint in use after a failover;
   a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
   its last cause in the log, the dashboard, and the activity feed; an address that never answers given up on within a
-  third of the connect call's deadline; each endpoint advance and
+  third of the connect call's deadline, and, with gRPC's Happy Eyeballs on, one that takes the connection and says
+  nothing not holding up the name's other address, where a proxy answers; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
   message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
@@ -553,9 +556,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the name looked up again at the next attempt; its URL's forms, and one it can't use refused without quoting it, or for
   `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor the password of one with no
   host, which an embedded agent's settings show only as set
-- **NoProxyTest** — what `NO_PROXY` covers: names with their subdomains, subdomains alone, addresses, CIDR ranges, `*`,
-  and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the loopback addresses
-  always covered and an unreadable entry never
+- **NoProxyTest** — what `NO_PROXY` covers, by the table the Go and Rust agents' tests read too
+  (`go/agent/testdata/no_proxy.txt`): names with their subdomains, subdomains alone, addresses, whatever their zone,
+  CIDR ranges, `*`, and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the
+  loopback addresses always covered and an unreadable entry never
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
   endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the
   channel; and through a real `AgentGrpcService` with three endpoints, each attempt's channel bound to the endpoint the
@@ -970,10 +974,11 @@ Five support helpers also live here (not test classes themselves):
   the path's last agent goes as it joins, a join giving back the bytes of the agents that are gone with their counts, an
   agent's bytes following the identity its first path counted against, what a path held given back by unregister,
   displacement, and disconnect, and its ring of recent scrapes charged with the dashboard on; a path's waiting list
-  charged to its identity and given back as agents leave it, an agent the budgets have no room for left off it, one of
-  each other identity on it, and none in place of its own identity's, a takeover's list checked against the budgets as
-  the takeover leaves them; an agent refused a path for the identity, whether it ever had the path or not, or for
-  consolidation, told once the path is free, and never who holds it, and one refused it for a limit not; one of another
+  charged to its identity and given back as agents leave it, an agent the budgets have no room for left off it, the last
+  to ask of each other identity on it, told once the path is free though the one it replaced has left, and none in place
+  of its own identity's, a takeover's list checked against the budgets as the takeover leaves them; an agent refused a
+  path for the identity, whether it ever had the path or not, or for consolidation, told once the path is free, and
+  never who holds it, and one refused it for a limit not; one of another
   identity or mode than the agent that left told only once the path has been free for `freedPathNoticeDelaySecs`, on a
   test's clock, and one of its identity and mode at once; the agents waiting on a freed path put back on its list, told
   who holds it if they may be, when an agent registers it within the delay, the delay starting over when that one
@@ -2047,7 +2052,9 @@ These support helpers also live here (not test classes themselves):
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. A Docker demo that
-  builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs'
+  builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs', and no
+  older than the last one without a series the demo or its page names, by the oldest section of `CHANGELOG.md` that
+  names it
 - **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
   sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
