@@ -37,69 +37,18 @@ fn network(vars: &[(&str, &str)], endpoints: &[Address]) -> Network {
     Network::from_vars(|name| vars.get(name).map(|value| value.to_string()), endpoints)
 }
 
-/// Whether an agent dials `host` directly, on port 50051, with `NO_PROXY` set to `no_proxy`.
-fn covers(no_proxy: &str, host: &str) -> bool {
-    let to = address(host, 50051);
-    !network(&[("HTTPS_PROXY", "http://squid"), ("NO_PROXY", no_proxy)], &[]).is_proxied(&to)
-}
-
-// The table is NoProxyTest.kt's, so one value means the same to every agent
 #[test]
-fn no_proxy_is_read_as_the_jvm_agent_does() {
-    for host in ["localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1"] {
-        assert!(covers("", host), "{host}");
-    }
-    for (list, host, want) in [
-        ("", "proxy.example.com", false),
-        ("", "10.0.0.5", false),
-        ("", "localhost.example.com", false),
-        ("", "fd00::1", false),
-        ("example.com", "example.com", true),
-        ("Example.COM", "Proxy.example.com", true),
-        ("example.com", "proxy.example.com.", true),
-        ("example.com", "notexample.com", false),
-        ("example.com", "example.com.evil.net", false),
-        (".example.com", "proxy.example.com", true),
-        (".example.com", "example.com", false),
-        ("*.example.com", "proxy.example.com", true),
-        ("*.example.com", "example.com", false),
-        ("*", "proxy.example.com", true),
-        ("*", "10.0.0.5", true),
-        ("10.0.0.5", "10.0.0.5", true),
-        ("10.0.0.5", "10.0.0.50", false),
-        ("10.0.0.0/8", "10.200.3.4", true),
-        ("10.0.0.0/8", "11.0.0.1", false),
-        ("10.1.2.3/8", "10.200.3.4", true),
-        ("192.168.4.0/22", "192.168.7.255", true),
-        ("192.168.4.0/22", "192.168.8.0", false),
-        ("0.0.0.0/0", "8.8.8.8", true),
-        ("10.0.0.5/32", "10.0.0.5", true),
-        ("10.0.0.5/32", "10.0.0.4", false),
-        ("fd00::/8", "fd12::1", true),
-        ("fd00::/8", "fe80::1", false),
-        ("::/0", "fe80::1", true),
-        ("FD00::1", "fd00:0::1", true),
-        ("10.0.0.0/8", "proxy.example.com", false),
-        ("0.0.0.0/0", "fd00::1", false),
-        ("example.com:50051", "proxy.example.com", true),
-        ("example.com:443", "proxy.example.com", false),
-        ("[fd00::1]:50051", "fd00::1", true),
-        ("[fd00::1]:443", "fd00::1", false),
-        ("a.net, example.com ,b.net", "example.com", true),
-        ("a.net example.com", "example.com", true),
-        (",, ,", "example.com", false),
-        ("example.com:port,[fd00::1,10.0.0.0/99,10.0.0.0/x,junk/8", "10.0.0.1", false),
-        ("example.com:port,b.net", "b.net", true),
-        ("example.com\n", "proxy.example.com", true),
-        ("example.com\r\n", "proxy.example.com", true),
-        ("*\n", "proxy.example.com", true),
-        ("a.net,\nexample.com", "proxy.example.com", true),
-        ("a.net\nexample.com\nb.net", "proxy.example.com", true),
-        ("10.0.0.0/8\n", "10.200.3.4", true),
-        ("example.com:50051\n", "example.com", true),
-        ("\n", "example.com", false),
-    ] {
-        assert_eq!(covers(list, host), want, "NO_PROXY={list:?}, {host}");
+fn no_proxy_is_read_as_the_table_says() {
+    let table = include_str!("../../../go/agent/testdata/no_proxy.txt");
+    let rows: Vec<_> = table.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    assert!(!rows.is_empty());
+    for row in rows {
+        let columns: Vec<_> = row.split('|').map(str::trim).collect();
+        let [no_proxy, host, want] = columns[..] else { panic!("not a row: {row}") };
+        let no_proxy = no_proxy.replace("\\n", "\n").replace("\\r", "\r");
+        let network = network(&[("HTTPS_PROXY", "http://squid"), ("NO_PROXY", &no_proxy)], &[]);
+        let got = if network.is_proxied(&address(host, 50051)) { "proxied" } else { "direct" };
+        assert_eq!(got, want, "{row}");
     }
 }
 

@@ -27,9 +27,11 @@ internal object PathWaiters {
 
   /**
    * Of [candidates], oldest first, the agents to tell once no agent serves a path [holder] serves: the last
-   * [MAX_PER_PATH] of the holder's identity, and, where they leave room, the first of each other identity. One is
+   * [MAX_PER_PATH] of the holder's identity, and, where they leave room, the last of each other identity. One is
    * enough to register the path for its identity, and the list counts against the holder's identity, whose budget
-   * another's agents could otherwise fill. The holder's come last, as `PathEntries.store` cuts a list from its start.
+   * another's agents could otherwise fill. It's the last, since an agent that asked before it may have been replaced,
+   * and, once it left, nobody of its identity waited. The holder's come last, as `PathEntries.store` cuts a list from
+   * its start.
    */
   fun of(
     candidates: List<AgentContext>,
@@ -39,7 +41,8 @@ internal object PathWaiters {
       candidates.filter { it.canBeToldOf(holder) }
         .distinctBy { it.agentId }
         .partition { it.isOfIdentity(holder) }
-    return (others.distinctBy { it.identityName } + own).takeLast(MAX_PER_PATH)
+    // associateBy keeps the last of each identity
+    return (others.associateBy { it.identityName }.values + own).takeLast(MAX_PER_PATH)
   }
 
   /**

@@ -380,7 +380,7 @@ them leaves.
 When the last agent serving a path leaves, the proxy tells the agents waiting for that path, and each asks for it at
 once. Agents with the [identity](#per-agent-identities) and mode, consolidated or not, of the one that left are told
 right away. The others would put other metrics at the path, so they're told only once it has been free for
-`freedPathNoticeDelaySecs`, 30 seconds by default, and of each other identity, only one agent is
+`freedPathNoticeDelaySecs`, 30 seconds by default, and of each other identity, only the last agent to ask for it is
 ([Connection Lifecycle](../architecture.md#connection-lifecycle)). An agent that restarts, or loses its connection, then
 finds its path still free. If a consolidated agent registers the path in that time, the consolidated agents of its
 identity that wait for it are told right away, and join it. If your agents take longer than that to restart, raise it.
