@@ -69,8 +69,11 @@ All notable changes to this project are documented in this file.
   `DEADLINE_EXCEEDED`
 - The standalone agent tries the next address of its proxy's name once one has taken 250 ms, and keeps the first
   connection a proxy answers on (gRPC's Happy Eyeballs). A host that took the connection and then said nothing held a
-  plaintext agent with one endpoint until that connection closed, though the name's next address had a proxy. The host
-  of a name with one address still does. An embedded agent leaves the setting, `GRPC_PF_USE_HAPPY_EYEBALLS`, to its app
+  plaintext agent with one endpoint until that connection closed, though the name's next address had a proxy. An
+  embedded agent leaves the setting, `GRPC_PF_USE_HAPPY_EYEBALLS`, to its app
+- An agent with one endpoint makes a new connection once two connects in a row have timed out. Its every try waited on
+  the first, so a host that took it and then said nothing, as one that died just then, or a firewall that answers for
+  one that's down, held the agent until that connection closed, even once the proxy was back
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again

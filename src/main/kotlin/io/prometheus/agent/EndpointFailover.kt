@@ -34,13 +34,14 @@ internal class EndpointFailover(
       // to a proxy that accepts connections but rejects registration, forever. The rebuild is required: a
       // ManagedChannel is bound to its target address. Guarded on advanceEndpoint() returning true so a
       // single-endpoint agent keeps reusing its channel, whose backoff AgentGrpcService.connectAgent resets after a
-      // failed connect, so it dials on each attempt.
+      // failed connect, so it dials on each attempt, or goes on from the address the last one got to.
       !firstAttempt && grpcService.advanceEndpoint() -> {
         grpcService.resetGrpcStubs()
       }
 
-      // Connected but rejected, with no other endpoint to move to: stay put, but the channel is spent.
-      previousAttemptConnected -> {
+      // No other endpoint to move to: stay put, but the channel is spent, since the proxy rejected the agent on it, or
+      // a host that says nothing holds it.
+      previousAttemptConnected || grpcService.isChannelHeld -> {
         grpcService.resetGrpcStubs()
       }
     }
