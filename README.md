@@ -25,8 +25,8 @@ works, with the agent beside an app in any language, or embedded in a Java or Ko
 
 <a href="https://youtu.be/jYlvJiahM5w"><img alt="Watch the video on YouTube: See behind the firewall" src="website/prometheus-proxy/docs/images/video-thumbnail.webp" width="640"></a>
 
-**See it work on your laptop:** nine self-contained [demos](#-try-the-demos) run the proxy, its agents, and
-Prometheus, with Grafana in six of them, with one command, and a guided tour walks you through each one.
+**See it work on your laptop:** self-contained [demos](#-try-the-demos) run the proxy, its agents, and Prometheus,
+with Grafana in most of them, with one command, and a guided tour walks you through each one.
 
 ## Table of Contents
 
@@ -43,7 +43,7 @@ Prometheus, with Grafana in six of them, with one command, and a guided tour wal
 
 ## 🎬 Try the Demos
 
-The quickest way to understand Prometheus Proxy is to watch it work. The repository ships nine self-contained demos,
+The quickest way to understand Prometheus Proxy is to watch it work. The repository ships self-contained demos,
 each started with `make up` and run locally. Each has a guided tour, `make tour`, that walks you through
 it one step at a time: what to open, what to look for, and how each step does what it does.
 

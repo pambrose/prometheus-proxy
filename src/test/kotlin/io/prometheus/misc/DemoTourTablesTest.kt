@@ -105,6 +105,16 @@ class DemoTourTablesTest : StringSpec() {
         }.map { "$DEMOS_PAGE: ${it.value}" } shouldBe []
     }
 
+    // No page gives the number of demos, which each new demo left behind on the pages that did.
+    "the Demos page and the README should each list every demo" {
+      [File(SITE_DIR, DEMOS_PAGE), File("README.md")].forEach { file ->
+        withClue(file.path) {
+          DEMO_ROW.findAll(file.readText()).map { it.groupValues[1] }.sorted().toList() shouldContainExactly
+            demos.map { it.name }
+        }
+      }
+    }
+
     // The section is the part's: its heading is the part's name, title-cased, so a part renamed in TOUR_PARTS and both
     // tables fails here until its README section follows, as does a row linked to another part's section.
     "each part in a README's table should link to the part's section of its Guided Tour" {
@@ -232,5 +242,9 @@ class DemoTourTablesTest : StringSpec() {
     private val DEMOS_PAGE_PART =
       Regex("""\[(\d+)]\(\.\./([a-z-]+)-demo\.md#([a-z0-9-]+)\)\{ \.pp-part aria-label="([^"]+)" }""")
     private val ROW = Regex("""^\| (\d+)\. (?:\[(.+?)]\(#([^)]+)\)|([^|\[]+?)) \|""", RegexOption.MULTILINE)
+
+    // A row of a table of the demos, whose first cell links to the demo's page, or, in the README, to its directory
+    private val DEMO_ROW =
+      Regex("""^\| \[[^]]+]\((?:\.\./|demos/)([a-z-]+?)(?:-demo\.md)?\) +\|""", RegexOption.MULTILINE)
   }
 }

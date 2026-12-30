@@ -54,6 +54,15 @@ fun forget(key: K) {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/common/KeyedThrottle.kt private const val MAX_WARNINGS_PER_WINDOW
+private const val MAX_WARNINGS_PER_WINDOW = 20
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/common/KeyedThrottle.kt <K : Any> forWarnings
+fun <K : Any> forWarnings(timeSource: TimeSource = TimeSource.Monotonic): KeyedThrottle<K> =
+  KeyedThrottle(1.minutes, MAX_WARNED_KEYS, timeSource, MAX_WARNINGS_PER_WINDOW)
+-/
+
 namespace KeyedThrottle
 
 /-- The throttle's `interval` and `maxPassesPerInterval`, each positive as its `init` requires. -/

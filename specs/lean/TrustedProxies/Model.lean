@@ -41,11 +41,21 @@ private fun forwardedClient(forwardedFor: List<String>): InetAddress? {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/common/dashboard/TrustedProxies.kt isTrusted
+fun isTrusted(address: String): Boolean = ipAddressOf(address)?.let(::isTrusted) == true
+
+private fun isTrusted(address: InetAddress) = ranges.any { it.contains(address) }
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/common/dashboard/TrustedProxies.kt contains
 fun contains(address: InetAddress): Boolean {
   val bytes = address.address
   return bytes.size == network.size && masked(bytes, prefixLength).contentEquals(network)
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/common/dashboard/TrustedProxies.kt private const val BYTE_MASK
+private const val BYTE_MASK = 0xFF
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/common/dashboard/TrustedProxies.kt masked

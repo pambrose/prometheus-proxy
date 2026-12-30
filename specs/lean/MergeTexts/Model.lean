@@ -39,6 +39,10 @@ internal fun mergeContentTexts(results: List<ScrapeRequestResponse>): String {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/common/Exposition.kt const val EOF_MARKER
+const val EOF_MARKER = "# EOF"
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/common/Exposition.kt endsWithEofLine
 fun endsWithEofLine(
   text: String,

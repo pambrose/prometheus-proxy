@@ -1,6 +1,6 @@
 # Demos
 
-Nine self-contained demos run the proxy, its agents, and Prometheus on your laptop from the released images. Each
+These self-contained demos run the proxy, its agents, and Prometheus on your laptop from the released images. Each
 starts with `make up` in its directory under `demos/`, and a guided tour walks you through it. Start with the Basics
 Demo.
 

@@ -60,6 +60,14 @@ private fun HashMap<String, Int>.addTo(
 ): Int = ((this[key] ?: 0) + delta).also { if (it > 0) this[key] = it else remove(key) }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathCounts.kt of
+fun of(agentId: String): Int = agentCounts[agentId] ?: 0
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathCounts.kt identityOf
+fun identityOf(agentId: String): String? = countedIdentities[agentId]
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/PathBytes.kt add
 fun add(
   identity: String,
@@ -163,6 +171,18 @@ fun charged(
   val kept = joined ?: return registration
   val bytes = charge(path, kept.labels, kept.sdLabels, target.targetUrl, target.pathSource)
   return registration.copy(agentTargets = mapOf(agentId to target.copy(bytes = bytes)))
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/FreedPaths.kt chargeOf
+fun chargeOf(path: String): Pair<String, Long>? = freed[path]?.let { it.identity to it.bytes }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/FreedPaths.kt takeBack
+fun takeBack(path: String): List<AgentContext> {
+  val entry = freed.remove(path) ?: return []
+  pathBytes.release(entry.identity, entry.bytes)
+  return entry.waiting
 }
 -/
 
@@ -439,6 +459,20 @@ private fun settleDisplaced(
       "set agent.consolidated = true on each$toldHint"
   }
   return false
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt keepWaiting
+private fun keepWaiting(
+  path: String,
+  agentContext: AgentContext,
+  registered: AgentContextInfo,
+): AgentContextInfo {
+  val waiting = PathWaiters.tellThoseThatJoin(path, agentContext, freedPaths.takeBack(path))
+  if (waiting.isEmpty())
+    return registered
+  PathWaiters.tellHolder(path, agentContext, waiting)
+  return registered.copy(waiting = waiting)
 }
 -/
 

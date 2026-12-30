@@ -14,8 +14,8 @@ is compared; the proxy's copy of an entry, which `RelayDecoder.heldActivityOf` c
 it came from. `fitCount` and an entry's encoded size are `RelayBatches`', and the byte budgets, which the header, the
 removed paths, and the settings set, are any numbers. `holdFeed` keeps as many of its entries as the copy's budgets have
 room for, which the model takes as any number. `RelayCodec.MAX_FEED`, the most `full` sends, and `RelayLimits.FEED`, the
-most the proxy keeps, are `cap`. The feed's change count, which `feedChange` compares, is whether the feed changed; the
-head too large for a change, which sends a full state, is any test.
+most the proxy keeps, are both `cap`, as the second is defined as the first. The feed's change count, which `feedChange`
+compares, is whether the feed changed; the head too large for a change, which sends a full state, is any test.
 
 It copies too the functions whose work it builds in: `remember`, which makes the feed sent the one the next change is
 compared with; `RelayCodec.activity`, which encodes each entry, and `heldActivityOf`, which holds one for each of the
@@ -312,6 +312,10 @@ fun holdFeed(
       else -> null
     }
 }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayDecoder.kt const val FEED
+const val FEED = RelayCodec.MAX_FEED
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayDecoder.kt heldActivityOf

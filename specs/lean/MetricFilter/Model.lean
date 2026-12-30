@@ -88,6 +88,19 @@ fun line(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/common/Exposition.kt firstNonBlank
+fun firstNonBlank(
+  text: String,
+  start: Int,
+  end: Int,
+): Int {
+  for (i in start until end) {
+    if (!text[i].isWhitespace()) return i
+  }
+  return end
+}
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/agent/filter/MetricFilter.kt result
 fun result(): FilterResult {
   settle()
@@ -369,7 +382,7 @@ def Pass.keepsLine (cfg : Config) (s : Pass) (line : Text) : Pass × Bool :=
   if line = [] ∨ isComment line then (s, true)
   else s.keepSample cfg (cfg.sampleName line)
 
-/-- `line(start, end, next)` -/
+/-- `line(start, end, next)`, whose `line` is the text from `firstNonBlank(text, start, inspectEnd)` on -/
 def Pass.line (cfg : Config) (text : Text) (s : Pass) (start stop next : Nat) : Pass :=
   let inspectEnd := if stop > start ∧ text[stop - 1]? = some '\r' then stop - 1 else stop
   let line := (slice text start inspectEnd).dropWhile cfg.isSpace

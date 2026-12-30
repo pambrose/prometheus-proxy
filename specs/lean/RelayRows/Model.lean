@@ -354,6 +354,18 @@ private fun dropRow(cause: Partial) {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt worse
+private fun worse(
+  a: RelayCopy.Partial?,
+  b: RelayCopy.Partial?,
+): RelayCopy.Partial? =
+  when {
+    a == null -> b
+    b == null -> a
+    else -> maxOf(a, b)
+  }
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/relay/RelayCopy.kt letGoOfShown
 private fun letGoOfShown(state: State) {
   if (state !== building || current == null) return
