@@ -24,6 +24,7 @@ make rust-check rust-conformance         # The same for the Rust agent (rust/; n
 make go-demo-check                       # Check the Go demo's truck against this checkout's Go agent (needs Go)
 make rust-demo-check                     # The same for the Rust demo's vending machine and the Rust agent (needs Rust)
 make zizmor                              # Audit .github/ workflows and dependabot.yml (needs Docker)
+make advisories                          # Check the shipped libraries against security advisories (needs gh, logged in)
 make codescene                           # CodeScene's pull request check, run locally with its cs CLI
 ```
 
@@ -31,6 +32,14 @@ The `zizmor` check fails a pull request on any finding, so a workflow change mus
 actions pinned to a commit SHA with the version in a trailing comment, `persist-credentials: false` on every
 `actions/checkout`, least-privilege `permissions`, and a `cooldown` on every Dependabot entry. The Makefile and the
 workflow pin the same zizmor version; update them together.
+
+`make advisories` checks the libraries the agent, the proxy, the Spring Boot starter, and the Ktor plugin ship against
+GitHub's advisory database and the advisories each library's own project published, which the database, and so
+Dependabot, can lack, with the `com.pambrose.advisories` Gradle plugin. `make release` runs it after `release-check`,
+and `advisories.yml` every Monday on `master`, the last release. No pull request does, since a new advisory would fail
+them all. In `build.gradle.kts`, `advisories { ignore("GHSA-…", "reason") }` leaves out an advisory that doesn't apply,
+and `repository("group:name", "owner/repository")` names the project of a library the plugin doesn't know, which
+otherwise fails the check.
 
 The `CodeScene Code Health Review (develop)` check comes from CodeScene's GitHub app, not a workflow, and isn't
 required. `make codescene` runs the same delta analysis with the local `cs` CLI (signed in with `cs auth login`) on the

@@ -1,7 +1,8 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full lean-checks check-rules helm-lint \
-        zizmor codescene go-proto go-check go-conformance _go rust-proto rust-check rust-conformance _rust _protoc \
+        zizmor advisories codescene go-proto go-check go-conformance _go \
+        rust-proto rust-check rust-conformance _rust _protoc \
         container-tests helm-smoke scaling-tests load-tests all-tests ci ci-build pre-merge js-check js-tests consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check go-demo-check rust-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
@@ -603,6 +604,13 @@ zizmor:  ## Audit the GitHub Actions workflows and dependabot.yml with zizmor (n
 	@GH_TOKEN="$${GH_TOKEN:-$$(gh auth token 2>/dev/null)}"; export GH_TOKEN; \
 	docker run --rm -v "$(CURDIR):/workspace:ro" -w /workspace $${GH_TOKEN:+-e GH_TOKEN} $(ZIZMOR_IMAGE) .
 
+# The libraries the agent, the proxy, the Spring Boot starter, and the Ktor plugin ship, against GitHub's advisory
+# database and the security advisories each library's own project has published, which the database, and so Dependabot,
+# can lack. It fails when one applies. The com.pambrose.advisories Gradle plugin does the work, through gh, which has to
+# be logged in (or GH_TOKEN set).
+advisories:  ## Check the shipped libraries against their projects' security advisories
+	./gradlew advisories
+
 # The "CodeScene Code Health Review" check, named for the pull request's base, comes from CodeScene's GitHub app, not a
 # workflow: a delta analysis of the pull request against its base, with .codescene/code-health-rules.json. This runs
 # that analysis with the local CodeScene CLI, cs (signed in with `cs auth login`), on what this checkout adds to its
@@ -1111,12 +1119,12 @@ _confirm-release:
 	$(ask_to_continue)
 
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check, the
-# full test suite (whose container tests build the images and scrape through them), and the release build. Steps 4-8 of
-# docs/RELEASE.md. Step 8 ends by pushing the release tag, which the docs' `git clone --branch VERSION` commands check
-# out, then creating the GitHub release on it (step 7), with the JARs the Quick Start downloads, then fast-forwarding
-# master to the release (release-promote), and then gh-docs: a push doesn't deploy the docs site, so the site shows the
-# previous release until this deploys the new one from master, by which time its clone commands' tag and its download
-# links' release exist. Everything is published by then, so a
+# check of the shipped libraries' security advisories, the full test suite (whose container tests build the images and
+# scrape through them), and the release build. Steps 4-8 of docs/RELEASE.md. Step 8 ends by pushing the release tag,
+# which the docs' `git clone --branch VERSION` commands check out, then creating the GitHub release on it (step 7), with
+# the JARs the Quick Start downloads, then fast-forwarding master to the release (release-promote), and then gh-docs: a
+# push doesn't deploy the docs site, so the site shows the previous release until this deploys the new one from master,
+# by which time its clone commands' tag and its download links' release exist. Everything is published by then, so a
 # failure to start that deploy is reported without hiding the next step. gh's own lines on how to see the run it started
 # are dropped, since the summary names make gh-status. The Homebrew tap (step 9) and the skill's evals (step 10), the
 # steps left, are printed as the next steps, with the GitHub release's link: its notes are RELEASE_NOTES.md's section,
@@ -1124,6 +1132,7 @@ _confirm-release:
 # targets: release-check refuses a version already published.
 release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, and GitHub (asks first), deploy the docs
 	$(MAKE) release-check
+	$(MAKE) advisories
 	$(MAKE) all-tests
 	$(MAKE) distro
 	@$(MAKE) --no-print-directory _confirm-release

@@ -1,0 +1,44 @@
+name: Advisories
+
+# Checks the libraries the last release ships against GitHub's advisory database and the security advisories in each
+# library's own repository, which the database, and so Dependabot, can lack. It fails when one applies, so an advisory
+# published since the release shows up here rather than at the next one. A schedule runs on the default branch, master,
+# which holds the last release. No pull request runs it: a new advisory would fail them all. `make advisories` runs the
+# same check locally. No untrusted event payloads are referenced.
+on:
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          # JDK 25 (the last, so the default) runs Gradle; JDK 17 is the toolchain the main code compiles with.
+          java-version: |
+            17
+            25
+      # Saves the cache on develop and master only; the build job in ci.yml says why.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
+
+      - name: Check the shipped libraries' advisories
+        env:
+          # For gh. The advisories are public, so the workflow's read-only token is enough.
+          GH_TOKEN: ${{ github.token }}
+        run: make advisories
