@@ -86,8 +86,8 @@
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets
-  past an address whose host takes the connection and then says nothing, in a quarter of a second, where it could hold
-  the agent for 30, if the name has another address where a proxy answers.
+  past an address whose host takes the connection and then says nothing, in a quarter of a second, if the name has
+  another address where a proxy answers.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
   could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always

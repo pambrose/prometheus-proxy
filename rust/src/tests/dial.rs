@@ -37,7 +37,6 @@ fn network(vars: &[(&str, &str)], endpoints: &[Address]) -> Network {
     Network::from_vars(|name| vars.get(name).map(|value| value.to_string()), endpoints)
 }
 
-// Every agent's tests read the table, so one value means the same to all three
 #[test]
 fn no_proxy_is_read_as_the_table_says() {
     let table = include_str!("../../../go/agent/testdata/no_proxy.txt");

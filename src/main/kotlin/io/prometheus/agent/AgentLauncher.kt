@@ -2,6 +2,7 @@
 
 package io.prometheus.agent
 
+import io.grpc.internal.PickFirstLoadBalancerProvider.GRPC_PF_USE_HAPPY_EYEBALLS
 import io.prometheus.Agent
 import io.prometheus.common.routeJulToSlf4j
 import io.prometheus.common.Utils.suppressKotlinLoggingStartupMessage
@@ -18,6 +19,6 @@ import io.prometheus.common.Utils.suppressKotlinLoggingStartupMessage
 internal fun main(args: Array<String>) {
   suppressKotlinLoggingStartupMessage()
   routeJulToSlf4j()
-  val _ = System.getProperties().putIfAbsent("GRPC_PF_USE_HAPPY_EYEBALLS", "true")
+  val _ = System.getProperties().putIfAbsent(GRPC_PF_USE_HAPPY_EYEBALLS, "true")
   Agent.main(args)
 }

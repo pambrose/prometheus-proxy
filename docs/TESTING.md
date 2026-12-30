@@ -557,9 +557,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `HTTPS_PROXY`, ignored with a warning; and the login in no log line or `toString()`, nor the password of one with no
   host, which an embedded agent's settings show only as set
 - **NoProxyTest** — what `NO_PROXY` covers, by the table the Go and Rust agents' tests read too
-  (`go/agent/testdata/no_proxy.txt`): names with their subdomains, subdomains alone, addresses, whatever their zone,
-  CIDR ranges, `*`, and an entry's port, entries separated by commas, spaces, or line breaks, with `localhost` and the
-  loopback addresses always covered and an unreadable entry never
+  (`go/agent/testdata/no_proxy.txt`)
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
   endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the
   channel; and through a real `AgentGrpcService` with three endpoints, each attempt's channel bound to the endpoint the
@@ -2024,7 +2022,9 @@ These support helpers also live here (not test classes themselves):
   website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); proxy panels
   filter by the job and instance pickers and agent panels by the agent picker, each dashboard having some; every counter is declared
   with the `_total` name it is exposed as; and the latency bucket ranges in `metrics-and-grafana.md`'s tables, and
-  the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The metrics it builds are
+  the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The changelog names every series,
+  but four older than any it names, and each demo's `NEEDS_RELEASE_AFTER` is no older than the last release without a
+  series the demo or its page names, by the oldest section of the changelog that names it. The metrics it builds are
   closed after the spec, which must leave none of their shared collectors registered
 - **DataClassTest** — Config data classes (AdminConfig, MetricsConfig, ZipkinConfig parsing), each admin and metrics
   config built, as the options build it, from the enabled flag, port, and host its section sets; the buffer pool,
@@ -2052,9 +2052,7 @@ These support helpers also live here (not test classes themselves):
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. A Docker demo that
-  builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs', and no
-  older than the last one without a series the demo or its page names, by the oldest section of `CHANGELOG.md` that
-  names it
+  builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs'
 - **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
   sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the

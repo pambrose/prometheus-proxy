@@ -474,10 +474,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   Each address of a name, the proxy's or an HTTP proxy's, has a third of the connect call's deadline to take the
   connection (`AgentGrpcService.connectTimeout`, 10 seconds at most), since Netty's 30 seconds are that whole deadline:
   an agent with a failover list, whose every attempt starts on a new channel at the name's first address, never got past
-  one that never answers. An address that takes the connection and then says nothing isn't covered by that, so
-  `AgentLauncher` turns on gRPC's Happy Eyeballs for the standalone agent, which starts on the next address after 250
-  ms. It's a JVM-wide setting, so an embedded agent leaves it to its host, and it does nothing for a name with one
-  address, whose hung host still holds a plaintext agent for the whole deadline.
+  one that never answers. An address that takes the connection and then says nothing isn't covered by that:
+  `AgentLauncher`'s comment says how the standalone agent gets past one, and why an embedded agent leaves that to its
+  host. A plaintext agent whose only address does so waits on the one connection, try after try, until it closes.
 - **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
   `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
   reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector
@@ -803,9 +802,9 @@ on a file off the list, but the changelogs' and the reviews' history, that gives
 demo's `NEEDS_RELEASE_AFTER` isn't one: it's the newest release that lacks what the demo shows, and `make up` runs the
 release the docs give only once it's later and its images are on Docker Hub (`published`, in `bin/demo-lib.sh`, for
 every demo but the Kubernetes one, whose clusters pull the images, so its `cmd_up` asks Docker Hub alone), building from
-the checkout until then, so neither a bump nor a release changes it. `DemoReleaseGateTest` fails one older than the last
-release without a `proxy_*` or `agent_*` series the demo or its page names, going by the oldest section of
-`CHANGELOG.md` that names the series, so name each new series there.
+the checkout until then, so neither a bump nor a release changes it (`DemoReleaseGateTest`). One older than the last
+release without a series the demo or its page names fails `DashboardMetricNamesTest`, which dates each series by the
+oldest section of `CHANGELOG.md` that names it, and so fails until the changelog names a new one.
 
 `make release` ends by pushing the release tag (`make release-tag`), which the docs' `git clone --branch` commands check
 out, creating the GitHub release on it with the JARs the Quick Start downloads, the images' digests, a `SHA256SUMS` of

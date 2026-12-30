@@ -41,8 +41,8 @@ internal object PathWaiters {
       candidates.filter { it.canBeToldOf(holder) }
         .distinctBy { it.agentId }
         .partition { it.isOfIdentity(holder) }
-    val latest = others.asReversed().distinctBy { it.identityName }.asReversed()
-    return (latest + own).takeLast(MAX_PER_PATH)
+    // associateBy keeps the last of each identity
+    return (others.associateBy { it.identityName }.values + own).takeLast(MAX_PER_PATH)
   }
 
   /**

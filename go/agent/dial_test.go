@@ -73,7 +73,6 @@ func (n network) isProxied(endpoint string) bool {
 	return strings.HasPrefix(target, "passthrough:")
 }
 
-// Every agent's tests read the table, so one value means the same to all three.
 func TestNoProxyIsReadAsTheTableSays(t *testing.T) {
 	table, err := os.ReadFile("testdata/no_proxy.txt")
 	if err != nil {
@@ -82,7 +81,8 @@ func TestNoProxyIsReadAsTheTableSays(t *testing.T) {
 	unescape := strings.NewReplacer(`\n`, "\n", `\r`, "\r").Replace
 	rows := 0
 	for row := range strings.Lines(string(table)) {
-		if row == "\n" || strings.HasPrefix(row, "#") {
+		row = strings.TrimSpace(row)
+		if row == "" || strings.HasPrefix(row, "#") {
 			continue
 		}
 		rows++
@@ -90,13 +90,16 @@ func TestNoProxyIsReadAsTheTableSays(t *testing.T) {
 		if len(columns) != 3 {
 			t.Fatalf("not a row: %s", row)
 		}
-		noProxy, host, want := columns[0], strings.TrimSpace(columns[1]), strings.TrimSpace(columns[2])
+		for i := range columns {
+			columns[i] = strings.TrimSpace(columns[i])
+		}
+		noProxy, host, want := unescape(columns[0]), columns[1], columns[2]
 		got := "proxied"
-		if parseNoProxy(unescape(strings.TrimSpace(noProxy))).covers(net.JoinHostPort(host, "50051")) {
+		if parseNoProxy(noProxy).covers(net.JoinHostPort(host, "50051")) {
 			got = "direct"
 		}
 		if got != want {
-			t.Errorf("%s: got %s", strings.TrimSpace(row), got)
+			t.Errorf("%s: got %s", row, got)
 		}
 	}
 	if rows == 0 {

@@ -7,8 +7,10 @@ import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
@@ -68,6 +70,36 @@ class DashboardMetricNamesTest : StringSpec() {
   private val documented by lazy {
     exposed + snapshots.filterIsInstance<HistogramSnapshot>().map { it.metadata.name }
   }
+
+  // The name the docs and the changelog give each exposed series, a histogram's being its family's, by either name.
+  private val documentedNames by lazy {
+    snapshots.flatMap { snapshot ->
+      val family = snapshot.metadata.name
+      if (snapshot is HistogramSnapshot)
+        (exposedNames(snapshot) + family).map { it to family }
+      else
+        exposedNames(snapshot).map { it to it }
+    }.toMap()
+  }
+
+  // The changelog's sections, newest first, by version, or Unreleased.
+  private val changelog by lazy {
+    File("CHANGELOG.md").readText().split(CHANGELOG_SECTION).drop(1).associateBy { it.substringBefore(']') }
+  }
+
+  // The section of the changelog each series came in, the oldest that names it, by its place there.
+  private val arrivals by lazy {
+    changelog.values.flatMapIndexed { index, text -> METRIC_NAME.findAll(text).map { it.value to index } }.toMap()
+  }
+
+  // The proxy's and agent's series that a demo's files, and its page on the docs site, name.
+  private fun seriesOf(demo: File): Set<String> =
+    demo.walkTopDown()
+      .onEnter { it.name !in BUILD_DIRS }
+      .filter { it.isFile }
+      .plus(requireNotNull(WebsitePages.page("${demo.name}-demo")) { "The docs site has no page for ${demo.name}" })
+      .flatMap { file -> METRIC_NAME.findAll(file.readText()).mapNotNull { documentedNames[it.value] } }
+      .toSet()
 
   // A name ending in * stands for the series that start with the rest of it, and must match at least one.
   private fun isDocumented(name: String) =
@@ -209,12 +241,12 @@ class DashboardMetricNamesTest : StringSpec() {
       ALERT_RULES to ::ruleExprs,
     )
 
+  private val demos = File(DEMOS_DIR).listFiles { file -> file.isDirectory }.orEmpty().sorted()
+
   // The demos' Grafana dashboards and Prometheus rule files, with the queries each holds: every demo's, found as the
   // demos are, so a new demo's are checked too. A demo's prometheus.yml is its Prometheus's config, not a rule file.
   private val demoSources: Map<String, (String) -> List<String>> =
-    File(DEMOS_DIR)
-      .listFiles { file -> file.isDirectory }
-      .orEmpty()
+    demos
       .flatMap { demo ->
         val dashboards = File(demo, DEMO_DASHBOARDS).listFiles { file -> file.extension == "json" }.orEmpty()
         val rules =
@@ -269,6 +301,26 @@ class DashboardMetricNamesTest : StringSpec() {
     // The files are found, not listed, so a new demo's are checked too; a discovery that missed one would check none.
     "every demo dashboard and rule file that queries the proxy's or agent's series should be checked" {
       demoSources.keys shouldContainAll DEMO_SOURCES_QUERYING
+    }
+
+    // The next spec dates a series by the changelog, and can't check one the changelog doesn't name.
+    "the changelog should name every series" {
+      (documentedNames.values.toSet() - UNDATED_SERIES).filterNot { it in arrivals }.shouldBeEmpty()
+    }
+
+    // The Rust demo named 4.7.0, though its tour reads proxy_tls_handshake_failures_total, new in 4.10.0, so make up
+    // ran releases without it (December 27 #30). This is a floor, not the value: a demo can need a later release for
+    // more than its series.
+    "every demo's NEEDS_RELEASE_AFTER should be no older than the last release without a series the demo names" {
+      demos.flatMap(::seriesOf).shouldNotBeEmpty()
+      demos.forEach { demo ->
+        val release = NEEDS_RELEASE_AFTER.find(File(demo, "demo.sh").readText())?.groupValues?.get(1)
+        withClue("${demo.name} runs the releases after $release") {
+          changelog.keys shouldContain release
+          val oldestRun = changelog.keys.indexOf(release) - 1
+          seriesOf(demo).filter { (arrivals[it] ?: oldestRun) < oldestRun }.shouldBeEmpty()
+        }
+      }
     }
 
     // The website names series in its tables and in the troubleshooting steps an operator turns into a query or an
@@ -355,6 +407,20 @@ class DashboardMetricNamesTest : StringSpec() {
     private const val DEMO_DASHBOARDS = "grafana/dashboards"
     private const val DEMO_PROMETHEUS = "prometheus"
     private const val PROMETHEUS_CONFIG = "prometheus.yml"
+
+    // What a demo's build, or its Python, writes, which isn't the demo's own text
+    private val BUILD_DIRS = ["build", "target", ".gradle", ".kotlin", "__pycache__"]
+    private val NEEDS_RELEASE_AFTER = Regex("""(?m)^NEEDS_RELEASE_AFTER=(\S+)$""")
+    private val CHANGELOG_SECTION = Regex("""(?m)^## \[""")
+
+    // Series older than any the changelog names, which every demo's release has
+    private val UNDATED_SERIES: Set<String> =
+      [
+        "agent_start_time_seconds",
+        "proxy_chunk_context_map_size",
+        "proxy_cumulative_agent_backlog_size",
+        "proxy_scrape_map_size",
+      ]
 
     // The demos' files that query the proxy's or agent's series, each of which the discovery has to find
     private val DEMO_SOURCES_QUERYING =
