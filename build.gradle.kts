@@ -62,6 +62,7 @@ plugins {
   alias(libs.plugins.dokka)
   alias(libs.plugins.maven.publish)
   alias(libs.plugins.taskinfo) apply false
+  alias(libs.plugins.pambrose.advisories)   // Here only: it checks the starter and the Ktor plugin too
 }
 
 // Version and group are defined in gradle.properties; a bump also updates the files step 2 of docs/RELEASE.md lists

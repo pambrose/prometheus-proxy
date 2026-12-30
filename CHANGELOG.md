@@ -210,6 +210,11 @@ All notable changes to this project are documented in this file.
   path budgets match its path map, whatever registers, unregisters, or disconnects. `make lean-checks` checks them, and
   `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
   function and a model's copy of it differ
+- `make advisories` checks the libraries the agent, the proxy, the Spring Boot starter, and the Ktor plugin ship against
+  GitHub's advisory database and the security advisories in each library's own GitHub repository, which the database can
+  lack. It runs the `com.pambrose.advisories` 1.3.0 Gradle plugin. `make release` runs it after `make release-check`,
+  and the new Advisories workflow every Monday on `master`, so an advisory published since the last release shows up
+  before the next one
 
 ### Dependencies
 

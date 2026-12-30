@@ -36,7 +36,8 @@ Steps 1-3 are edits to merge to `develop`. After that, publish the Go and Rust a
 - the GPG setup and Maven Central credentials `publish-maven-central` needs are in place (step 6), Docker is
   running, and elan is installed, for the Lean proofs `make all-tests` checks.
 
-It then runs `make all-tests` (every test, Lincheck, the container suite, `make tla-checks-full`, the full TLA+
+It then runs `make advisories`, which fails if a security advisory covers a library the release ships, `make all-tests`
+(every test, Lincheck, the container suite, `make tla-checks-full`, the full TLA+
 checks, whose slower reconnect config CI runs only when `specs/tla/` changes, and `make lean-checks`, the Lean proofs,
 which CI doesn't run) and `make distro`, asks whether to go on, asks for the release key's passphrase (step 6),
 publishes to Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as
