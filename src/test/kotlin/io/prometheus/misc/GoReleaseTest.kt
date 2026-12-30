@@ -9,12 +9,14 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.misc.MakeRecipes.recipe
 import java.io.File
 
 // make go-release, run in a ReleaseCheckout, with a go on the PATH that answers for Go's module proxy. A Go version is
 // published by its tag, and can't be changed or taken back, so nothing may be tagged that a check refuses, or before
 // the user says yes. make release-tag, which tags as it does, is here too, as are the checks of the checkout, which
-// make rust-release shares.
+// make rust-release shares, and release-check's of the version published.
 class GoReleaseTest : StringSpec() {
   init {
     "go-release should tag HEAD, push the tag, and then have Go's module proxy fetch the version" {
@@ -101,6 +103,68 @@ class GoReleaseTest : StringSpec() {
       }
     }
 
+    // The docs make release deploys tell users to add the agent with go get, which gives the last version tagged.
+    "release-check should refuse a release whose Go agent has no version, or one that origin doesn't have" {
+      withCheckout { checkout ->
+        checkout.make(AGENT_CHECK).shouldFailWith("the Go agent has no version")
+        checkout.git("tag", TAG)
+        checkout.make(AGENT_CHECK).shouldFailWith("origin has no tag $TAG")
+
+        // The release's machine may not have the tag that another pushed
+        checkout.git("push", "-q", "origin", "refs/tags/$TAG")
+        checkout.git("tag", "-d", TAG)
+        checkout.make(AGENT_CHECK).shouldPass()
+      }
+      recipe(File("Makefile").readText(), "release-check") shouldContain "$(MAKE) --no-print-directory $AGENT_CHECK\n"
+    }
+
+    // The docs and release notes describe this checkout's agent, which go get gives a user only if it's the version's.
+    "release-check should refuse a release whose Go agent changed since its last version" {
+      withCheckout { checkout ->
+        checkout.commitFile("go/go.mod", "module $MODULE\n")
+        checkout.commitFile(SOURCE, "package agent\n")
+        checkout.git("push", "-q", "origin", "HEAD:refs/tags/$TAG")
+
+        [
+          "go/README.md",
+          "go/go.sum",
+          "go/agent/agent_test.go",
+          "go/examples/orders/main.go",
+          "go/internal/conformance/main.go",
+          "go/internal/loadfarm/testdata/body.txt",
+          "go/internal/pb/generate.sh",
+          "rust/src/lib.rs",
+        ].forEach { checkout.commitFile(it, "Nothing a program with the agent in it gets\n") }
+        checkout.make(AGENT_CHECK).shouldPass()
+
+        [SOURCE, "go/internal/pb/client.go", "go/go.mod", "go/another/package.go"].forEach { path ->
+          val published = checkout.head()
+          checkout.commitFile(path, "// Changed\n")
+          val changed = checkout.make(AGENT_CHECK)
+          changed.shouldFailWith("the Go agent has changed since $TAG")
+          changed.errors shouldContain "Change $path"
+          changed.errors shouldNotContain "Change go/README.md"
+          checkout.git("reset", "-q", "--hard", published)
+        }
+      }
+    }
+
+    // A hotfix is released from master, which has neither the agent develop has gone on to nor its version.
+    "release-check should go by the newest version HEAD has, compared by number" {
+      withCheckout { checkout ->
+        ["v0.9.0", "v0.10.0", "v0.11.0"].forEach { version ->
+          checkout.commitFile(SOURCE, "package agent // $version\n")
+          checkout.git("push", "-q", "origin", "HEAD:refs/tags/go/$version")
+        }
+        checkout.make(AGENT_CHECK).shouldPass()
+        checkout.git("reset", "-q", "--hard", "HEAD~1")
+        checkout.make(AGENT_CHECK).shouldPass()
+
+        checkout.commitFile(SOURCE, "package agent // A hotfix\n")
+        checkout.make(AGENT_CHECK).shouldFailWith("the Go agent has changed since go/v0.10.0")
+      }
+    }
+
     "release-tag should tag HEAD and push the tag, again when it's there, but never move one" {
       withCheckout { checkout ->
         repeat(2) {
@@ -122,6 +186,13 @@ class GoReleaseTest : StringSpec() {
     }
   }
 
+  private fun ReleaseCheckout.Result.shouldPass() = withClue(errors) { exitCode shouldBe 0 }
+
+  private fun ReleaseCheckout.Result.shouldFailWith(error: String) {
+    exitCode.shouldNotBeZero()
+    errors shouldContain error
+  }
+
   // A checkout that CI's go job passed for, with the stub go
   private fun withCheckout(block: (ReleaseCheckout) -> Unit) =
     ReleaseCheckout.with("go-release", "GO_VERSION") { checkout ->
@@ -134,6 +205,8 @@ class GoReleaseTest : StringSpec() {
     private const val MODULE = "github.com/pambrose/prometheus-proxy/go"
     private const val VERSION = ReleaseCheckout.VERSION
     private const val TAG = "go/$VERSION"
+    private const val SOURCE = "go/agent/agent.go"
+    private const val AGENT_CHECK = "_check-go-agent"
 
     // go list -m <module>@<version>, as go-release asks Go's module proxy for the version: it writes what it was asked,
     // where, and whether origin had the version's tag by then, and fails when the version is lost.

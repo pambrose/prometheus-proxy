@@ -792,7 +792,8 @@ can fast-forward to, on which every check, and each CI job `RELEASE_REQUIRED_JOB
 sections for the version dated the day it runs (`_check-changelogs`), so the last change before `make release` dates
 them; the version, and not the previous one, in every bumped file (`_check-version-files`); every demo's
 `NEEDS_RELEASE_AFTER` below the version (`_check-demos-pull-release`); the Rust agent's version, which the docs have
-users add, on crates.io and tagged, and the agent unchanged since (`_check-rust-crate`); not already published).
+users add, on crates.io and tagged, and the agent unchanged since (`_check-rust-crate`); the Go agent tagged, and
+unchanged since (`_check-go-agent`); not already published).
 `RELEASE_VERSION_FILES` in the `Makefile` mirrors step 2's list of hard-coded version literals, as the
 publishing-release skill's list does; keep the three in step (`ReleaseCheckTest` compares the files they name, and fails
 on a file off the list, but the changelogs' and the reviews' history, that gives the release where a bump changes it). A

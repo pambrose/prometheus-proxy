@@ -26,6 +26,8 @@ Steps 1-3 are edits to merge to `develop`. After that, publish the Go and Rust a
   `raw.githubusercontent.com` link, or a GitHub release's page or download link, as the Quick Start's JAR tab has);
 - every demo's `NEEDS_RELEASE_AFTER` is below the version, so `make up` from the release's tag pulls the release's
   images instead of building the proxy and agent from source (step 2);
+- `make go-release` has published the Go agent, which the docs have users add: `origin` has the newest `go/v<version>`
+  tag in the commit's history, and neither the agent's code nor its dependencies have changed since (step 4);
 - `make rust-release` has published the version of the Rust agent `rust/Cargo.toml` gives, which the docs have users
   add: crates.io has it, not yanked, `origin` has its tag, and neither the agent's code nor its dependencies have
   changed since (step 4);
@@ -124,9 +126,10 @@ merged to `master`, `make gh-docs` deploys it.
    Docker-based container suite, the full TLA+ checks, and the Lean proofs). Once they're merged and CI has passed, and
    just before `make release`, publish the agents that have something new, since the README, the coding-agent skill, and
    the docs site tell users to add them:
-   - `make go-release` ([The Go Agent](#the-go-agent)), if `go/` has a change its users should get since its last tag,
-     or no tag yet. `git log --oneline go/v0.1.0.. -- go`, with the last tag, lists the changes. Nothing else reminds
-     you: `make release-check` passes without it.
+   - `make go-release` ([The Go Agent](#the-go-agent)), if the agent has changed since its last tag, or has none yet.
+     `make release-check` fails without it, and lists the changes. To see them earlier, run
+     `git log --oneline go/v0.1.0.. -- go`, with the last tag, which also lists the changes to its tests, examples, and
+     README, for which no new version is needed.
    - `make rust-release` ([The Rust Agent](#the-rust-agent)), if `rust/Cargo.toml` has a version crates.io doesn't.
      `make release-check` fails without it. It also fails if the agent has changed since that version, which then needs
      a new one, merged first. `git log --oneline rust/v0.1.0.. -- rust/src rust/Cargo.toml`, with the last tag, lists
@@ -251,7 +254,8 @@ up to 30 minutes.
 - While the module is v0, a change to its API raises the minor version, and any other the patch.
 - Don't create a GitHub release for the tag: it could take **Latest** from the proxy's.
 - The docs site's Go Agent page, like every page, goes live only with the proxy's next release, so publish a version
-  just before that release (step 4 above), whose page then describes what `go get` gives.
+  just before that release (step 4 above), whose page then describes what `go get` gives. `make release-check` refuses
+  the release without it.
 
 ## The Rust Agent
 

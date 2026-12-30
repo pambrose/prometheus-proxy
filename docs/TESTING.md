@@ -2131,7 +2131,10 @@ These support helpers also live here (not test classes themselves):
   jobs and a stub `go` that answers for Go's module proxy: it tags HEAD, pushes the tag, and only then asks the module
   proxy for the version; it publishes nothing without a yes, nor a malformed version, a commit the `go` job hasn't
   passed for, a checkout that isn't `origin`'s `develop` as it is, or a version `origin` has on another commit; and a
-  run the module proxy failed can be finished. `make release-tag`, which tags as it does, never moves a tag
+  run the module proxy failed can be finished. `make release-tag`, which tags as it does, never moves a tag.
+  `_check-go-agent`, which `make release-check` runs, passes only once `origin` has a tag of the agent's in HEAD's
+  history, the newest by number, and fails when what a program gets of the module, not its tests, examples, or README,
+  has changed since
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to
