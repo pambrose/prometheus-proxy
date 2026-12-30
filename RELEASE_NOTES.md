@@ -88,6 +88,9 @@
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets
   past an address whose host takes the connection and then says nothing, in a quarter of a second, if the name has
   another address where a proxy answers.
+- **An agent no longer waits on a dead connection for good.** If the proxy's host died just after it took an agent's
+  connection, or a firewall answered for a proxy that was down, an agent with one proxy could wait on that connection
+  long after the proxy was back, until someone restarted the agent. It now makes a new one within about a minute.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
   could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always

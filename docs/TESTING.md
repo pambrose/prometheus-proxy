@@ -346,7 +346,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
   its last cause in the log, the dashboard, and the activity feed; an address that never answers given up on within a
   third of the connect call's deadline, and, with gRPC's Happy Eyeballs on, one that takes the connection and says
-  nothing not holding up the name's other address, where a proxy answers; each endpoint advance and
+  nothing not holding up the name's other address, where a proxy answers; with one endpoint, a proxy that said nothing
+  dialed again once two connects have timed out, and an attempt going on from the address the last one got to; each
+  endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
   message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer

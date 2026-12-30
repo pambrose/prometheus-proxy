@@ -476,7 +476,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   an agent with a failover list, whose every attempt starts on a new channel at the name's first address, never got past
   one that never answers. An address that takes the connection and then says nothing isn't covered by that:
   `AgentLauncher`'s comment says how the standalone agent gets past one, and why an embedded agent leaves that to its
-  host. A plaintext agent whose only address does so waits on the one connection, try after try, until it closes.
+  host. gRPC sets no limit on such a wait, and the backoff reset does nothing for it, so an agent with one endpoint
+  starts on a new channel once two connects in a row time out (`ConnectionBinding.isHeld`). Don't have it do so
+  after one: gRPC goes on through a name's addresses between attempts, and a new channel starts over at the first.
 - **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
   `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
   reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector

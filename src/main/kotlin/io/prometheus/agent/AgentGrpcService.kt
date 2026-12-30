@@ -210,6 +210,9 @@ internal class AgentGrpcService(
   // The channel's, built with it
   private lateinit var binding: ConnectionBinding
 
+  /** Whether the current channel needs replacing before the agent can connect ([ConnectionBinding.isHeld]). */
+  val isChannelHeld: Boolean get() = binding.isHeld
+
   /**
    * Whether a running agent has given up its connection, which takes no more calls, as [ConnectionBinding] does by
    * shutting the channel down. Only the agent's stop shuts it down otherwise, but for a reconnect, between connections.
@@ -542,6 +545,7 @@ internal class AgentGrpcService(
       agent.activityLog?.record(AgentActivityKind.CONNECTED, detail = proxyHost, group = proxyHost)
       true
     }.getOrElse { e ->
+      binding.connectFailed(e)
       // runCatchingNonFatal rethrows JVM Errors (OutOfMemoryError, StackOverflowError, etc.), so they propagate to
       // handleConnectionFailure() and terminate the agent instead of being collapsed into a routine "couldn't connect,
       // will retry". Only transient connection failures return false. One as the agent stops is no failed connect

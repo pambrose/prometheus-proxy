@@ -120,6 +120,7 @@ import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.security.cert.CertificateException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -426,6 +427,49 @@ class AgentGrpcServiceTest : StringSpec() {
             server.shutdownNow().awaitTermination()
           }
         }
+      }
+    }
+
+    // A host that died just after it took the connection, or that a firewall answers for, and that's back. gRPC sets no
+    // limit on how long a host it reached takes to answer, so the agent's every attempt waited on the first connection.
+    // The third now makes another.
+    "a proxy that's back after its host took a connection and said nothing should be dialed again" {
+      val proxy = InProcessProxy("agent-recovered-${System.nanoTime()}")
+      val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+      val connections = AtomicInteger()
+      try {
+        rawServer(respond = { if (connections.incrementAndGet() > 1) it.relayTo(server.port) }) { port ->
+          withService("$LOOPBACK_HOST:$port", inProcessServerName = "") { service ->
+            service.unaryDeadlineSecs = 1
+
+            service.attemptsToConnect(most = 4) shouldBe 3
+          }
+        }
+      } finally {
+        server.shutdownNow().awaitTermination()
+      }
+    }
+
+    // An attempt has time for two of the name's addresses here, and gRPC goes on through them between attempts, which a
+    // new channel on each would have start over, never getting to the proxy.
+    "an attempt should go on from the address the last one got to" {
+      val proxy = InProcessProxy("agent-fourth-address-${System.nanoTime()}")
+      val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+      try {
+        withSilentPort { first ->
+          withSilentPort { second ->
+            withSilentPort { third ->
+              withService("four-homed:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
+                service.unaryDeadlineSecs = 2
+                service.dialsEachOf(first, second, third, server.port)
+
+                service.attemptsToConnect(most = 4) shouldBe 2
+              }
+            }
+          }
+        }
+      } finally {
+        server.shutdownNow().awaitTermination()
       }
     }
 
@@ -3137,6 +3181,25 @@ class AgentGrpcServiceTest : StringSpec() {
         calls += "readRequestsFromProxy"
         awaitCancellation()
       }
+  }
+
+  // How many attempts, of [most], [this] service takes to connect, each prepared as the agent prepares it.
+  private suspend fun AgentGrpcService.attemptsToConnect(most: Int): Int {
+    val failover = EndpointFailover(this)
+    val attempts =
+      (1..most).firstOrNull {
+        failover.beforeAttempt(previousAttemptConnected = false)
+        connectAgent()
+      }
+    return checkNotNull(attempts) { "Not connected in $most attempts" }
+  }
+
+  // Passes on what [this] connection and one to [port] here send each other, until either ends.
+  private fun Socket.relayTo(port: Int) {
+    Socket(LOOPBACK_HOST, port).use { other ->
+      thread(isDaemon = true) { runCatching { other.getInputStream().copyTo(getOutputStream()) } }
+      getInputStream().copyTo(other.getOutputStream())
+    }
   }
 
   // Has the channel of [this] service, which must have one endpoint, dial [ports] here, as the addresses of its name.

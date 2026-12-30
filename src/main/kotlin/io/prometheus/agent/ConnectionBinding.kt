@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Attributes
 import io.grpc.ClientTransportFilter
 import io.grpc.ManagedChannel
+import io.grpc.Status
 import io.prometheus.Agent
 import java.io.IOException
 
@@ -16,6 +17,8 @@ import java.io.IOException
  * its transport filter on knows an agent by its connection, so it refuses the agentId on another, and counts the call
  * in `proxy_binding_mismatches_total` as one agent posing as another. gRPC runs this filter before it hands a new
  * connection any call, so the one waiting for it never goes out.
+ *
+ * It also says when a connection the channel is still making holds the channel ([isHeld]).
  */
 internal class ConnectionBinding(
   private val agent: Agent,
@@ -25,6 +28,24 @@ internal class ConnectionBinding(
 
   @Volatile
   private var isBound = false
+
+  // How many connects in a row have timed out on the channel. Only the agent's run loop reads and changes it.
+  private var timedOutConnects = 0
+
+  /**
+   * Whether the channel seems held by a host that took its connection and then said nothing, as one that died just
+   * then, or a firewall that answers for one that's down. gRPC sets no limit on that, and resetting the channel's
+   * connect backoff does nothing while it's still connecting, so each attempt would wait on that connection until it
+   * closed, though the proxy was back. It takes two timeouts: after one, gRPC may still be going through the name's
+   * addresses, which it goes on with in the next attempt, and a new channel would start over at the first.
+   */
+  val isHeld: Boolean get() = timedOutConnects >= 2
+
+  /** A connect on the channel failed with [e]. */
+  fun connectFailed(e: Throwable) {
+    val timedOut = Status.fromThrowable(e).code == Status.Code.DEADLINE_EXCEEDED
+    timedOutConnects = if (timedOut) timedOutConnects + 1 else 0
+  }
 
   /**
    * The agent has its agentId, so the channel may make no other connection. Until then any will do, as a channel
