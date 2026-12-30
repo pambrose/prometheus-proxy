@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -72,78 +73,37 @@ func (n network) isProxied(endpoint string) bool {
 	return strings.HasPrefix(target, "passthrough:")
 }
 
-// The table has NoProxyTest.kt's rows, so one value means the same to every agent, and more.
-func TestNoProxyIsReadAsTheJVMAgentDoes(t *testing.T) {
-	covers := func(noProxy, host string) bool { return parseNoProxy(noProxy).covers(net.JoinHostPort(host, "50051")) }
-	for _, host := range []string{
-		"localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1",
-	} {
-		if !covers("", host) {
-			t.Errorf("%s isn't dialed directly", host)
+func TestNoProxyIsReadAsTheTableSays(t *testing.T) {
+	table, err := os.ReadFile("testdata/no_proxy.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unescape := strings.NewReplacer(`\n`, "\n", `\r`, "\r").Replace
+	rows := 0
+	for row := range strings.Lines(string(table)) {
+		row = strings.TrimSpace(row)
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		rows++
+		columns := strings.Split(row, "|")
+		if len(columns) != 3 {
+			t.Fatalf("not a row: %s", row)
+		}
+		for i := range columns {
+			columns[i] = strings.TrimSpace(columns[i])
+		}
+		noProxy, host, want := unescape(columns[0]), columns[1], columns[2]
+		got := "proxied"
+		if parseNoProxy(noProxy).covers(net.JoinHostPort(host, "50051")) {
+			got = "direct"
+		}
+		if got != want {
+			t.Errorf("%s: got %s", row, got)
 		}
 	}
-	for _, c := range []struct {
-		noProxy, host string
-		want          bool
-	}{
-		{"", "proxy.example.com", false},
-		{"", "10.0.0.5", false},
-		{"", "localhost.example.com", false},
-		{"", "fd00::1", false},
-		{"example.com", "example.com", true},
-		{"Example.COM", "Proxy.example.com", true},
-		{"example.com", "proxy.example.com.", true},
-		{"example.com", "notexample.com", false},
-		{"example.com", "example.com.evil.net", false},
-		{".example.com", "proxy.example.com", true},
-		{".example.com", "example.com", false},
-		{"*.example.com", "proxy.example.com", true},
-		{"*.example.com", "example.com", false},
-		{"*", "proxy.example.com", true},
-		{"*", "10.0.0.5", true},
-		{"*:50051", "10.0.0.5", true},
-		{"*:443", "10.0.0.5", false},
-		{"10.0.0.5", "10.0.0.5", true},
-		{"10.0.0.5", "10.0.0.50", false},
-		{"10.0.0.5", "::ffff:10.0.0.5", true},
-		{"10.0.0.0/8", "10.200.3.4", true},
-		{"10.0.0.0/8", "11.0.0.1", false},
-		{"10.0.0.0/8:50051", "10.200.3.4", true},
-		{"10.0.0.0/8:443", "10.200.3.4", false},
-		{"10.1.2.3/8", "10.200.3.4", true},
-		{"192.168.4.0/22", "192.168.7.255", true},
-		{"192.168.4.0/22", "192.168.8.0", false},
-		{"0.0.0.0/0", "8.8.8.8", true},
-		{"10.0.0.5/32", "10.0.0.5", true},
-		{"10.0.0.5/32", "10.0.0.4", false},
-		{"fd00::/8", "fd12::1", true},
-		{"fd00::/8", "fe80::1", false},
-		{"fe80::/10", "fe80::1%eth0", true},
-		{"::/0", "fe80::1", true},
-		{"FD00::1", "fd00:0::1", true},
-		{"10.0.0.0/8", "proxy.example.com", false},
-		{"0.0.0.0/0", "fd00::1", false},
-		{"example.com:50051", "proxy.example.com", true},
-		{"example.com:443", "proxy.example.com", false},
-		{"[fd00::1]:50051", "fd00::1", true},
-		{"[fd00::1]:443", "fd00::1", false},
-		{"a.net, example.com ,b.net", "example.com", true},
-		{"a.net example.com", "example.com", true},
-		{",, ,", "example.com", false},
-		{"example.com:port,[fd00::1,10.0.0.0/99,10.0.0.0/x,junk/8", "10.0.0.1", false},
-		{"example.com:port,b.net", "b.net", true},
-		{"example.com\n", "proxy.example.com", true},
-		{"example.com\r\n", "proxy.example.com", true},
-		{"*\n", "proxy.example.com", true},
-		{"a.net,\nexample.com", "proxy.example.com", true},
-		{"a.net\nexample.com\nb.net", "proxy.example.com", true},
-		{"10.0.0.0/8\n", "10.200.3.4", true},
-		{"example.com:50051\n", "example.com", true},
-		{"\n", "example.com", false},
-	} {
-		if got := covers(c.noProxy, c.host); got != c.want {
-			t.Errorf("NO_PROXY=%q, %s: got %t, want %t", c.noProxy, c.host, got, c.want)
-		}
+	if rows == 0 {
+		t.Error("the table has no rows")
 	}
 }
 

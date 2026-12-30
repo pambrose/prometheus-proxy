@@ -1,0 +1,86 @@
+# What NO_PROXY covers, for every agent: the Go, Rust, and JVM agents' tests each read this table (dial_test.go,
+# rust/src/tests/dial.rs, and NoProxyTest.kt), so one value means the same to all three.
+#
+# Each row is a value of NO_PROXY, a host, and whether an agent dials that host directly or through the HTTP proxy, on
+# port 50051. In a value, \n is a line feed and \r a carriage return.
+
+# This machine is always dialed directly
+| localhost | direct
+| LOCALHOST | direct
+| localhost. | direct
+| 127.0.0.1 | direct
+| 127.9.9.9 | direct
+| ::1 | direct
+| ::ffff:127.0.0.1 | direct
+| proxy.example.com | proxied
+| 10.0.0.5 | proxied
+| localhost.example.com | proxied
+| fd00::1 | proxied
+
+# A name covers its host and its subdomains, whatever their case, and nothing else
+example.com | example.com | direct
+Example.COM | Proxy.example.com | direct
+example.com | proxy.example.com. | direct
+example.com | notexample.com | proxied
+example.com | example.com.evil.net | proxied
+
+# A name after a dot, or a star and a dot, covers subdomains alone
+.example.com | proxy.example.com | direct
+.example.com | example.com | proxied
+*.example.com | proxy.example.com | direct
+*.example.com | example.com | proxied
+
+# A star covers every host
+* | proxy.example.com | direct
+* | 10.0.0.5 | direct
+
+# An address, or a range, covers the addresses it holds, whatever their zone. A range is read by its prefix alone
+10.0.0.5 | 10.0.0.5 | direct
+10.0.0.5 | 10.0.0.50 | proxied
+10.0.0.5 | ::ffff:10.0.0.5 | direct
+10.0.0.0/8 | 10.200.3.4 | direct
+10.0.0.0/8 | 11.0.0.1 | proxied
+10.1.2.3/8 | 10.200.3.4 | direct
+192.168.4.0/22 | 192.168.7.255 | direct
+192.168.4.0/22 | 192.168.8.0 | proxied
+0.0.0.0/0 | 8.8.8.8 | direct
+10.0.0.5/32 | 10.0.0.5 | direct
+10.0.0.5/32 | 10.0.0.4 | proxied
+fd00::/8 | fd12::1 | direct
+fd00::/8 | fe80::1 | proxied
+::/0 | fe80::1 | direct
+fe80::/10 | fe80::1%eth0 | direct
+fe80::1 | fe80::1%eth0 | direct
+fe80::1%eth0 | fe80::1 | direct
+FD00::1 | fd00:0::1 | direct
+
+# No name is looked up, so a range covers no name, nor a range of one kind an address of the other
+10.0.0.0/8 | proxy.example.com | proxied
+0.0.0.0/0 | fd00::1 | proxied
+
+# An entry with a port covers that port alone
+example.com:50051 | proxy.example.com | direct
+example.com:443 | proxy.example.com | proxied
+*:50051 | 10.0.0.5 | direct
+*:443 | 10.0.0.5 | proxied
+10.0.0.0/8:50051 | 10.200.3.4 | direct
+10.0.0.0/8:443 | 10.200.3.4 | proxied
+[fd00::1]:50051 | fd00::1 | direct
+[fd00::1]:443 | fd00::1 | proxied
+
+# Commas or spaces separate entries, and one that can't be read covers nothing
+a.net, example.com ,b.net | example.com | direct
+a.net example.com | example.com | direct
+,, , | example.com | proxied
+example.com:port,[fd00::1,10.0.0.0/99,10.0.0.0/x,junk/8 | 10.0.0.1 | proxied
+example.com:port,b.net | b.net | direct
+
+# So does a line break: a value from a file or a YAML block ends in one, or has one between its entries
+example.com\n | proxy.example.com | direct
+example.com\r\n | proxy.example.com | direct
+*\n | proxy.example.com | direct
+a.net,\nexample.com | proxy.example.com | direct
+a.net\nexample.com\nb.net | proxy.example.com | direct
+10.0.0.0/8\n | 10.200.3.4 | direct
+example.com:50051\n | example.com | direct
+\n | example.com | proxied

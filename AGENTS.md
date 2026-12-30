@@ -247,8 +247,8 @@ document lets an agent leave out. Its rules:
   transport filter is off, and `Run` connects again.
 - The agent reads `HTTPS_PROXY` and `NO_PROXY` itself, and asks the HTTP proxy for the tunnel (`dial.go`), and every other
   connection has `grpc.WithNoProxy()`: gRPC takes an `https://` or a SOCKS URL for an `http://` one, and sends its login
-  in the clear. A value means what it does to the other two agents, whose tests share most of a table (`NoProxyTest`). No
-  error or log line quotes the URL.
+  in the clear. A value means what it does to the other two agents, whose tests read the same table
+  (`testdata/no_proxy.txt`), so a new case goes there. No error or log line quotes the URL.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
   one whose scrape has just timed out gets to return before its path counts as stuck.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
@@ -483,7 +483,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   Each address of a name, the proxy's or an HTTP proxy's, has a third of the connect call's deadline to take the
   connection (`AgentGrpcService.connectTimeout`, 10 seconds at most), since Netty's 30 seconds are that whole deadline:
   an agent with a failover list, whose every attempt starts on a new channel at the name's first address, never got past
-  one that never answers.
+  one that never answers. An address that takes the connection and then says nothing isn't covered by that:
+  `AgentLauncher`'s comment says how the standalone agent gets past one, and why an embedded agent leaves that to its
+  host. A plaintext agent whose only address does so waits on the one connection, try after try, until it closes.
 - **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
   `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
   reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector
@@ -545,8 +547,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   back on its list (`keepWaiting`), but for those that can join it there: a consolidated agent that starts a path afresh
   has the waiting consolidated ones of its identity told it's free (`PathWaiters.tellThoseThatJoin`), as a notice of who
   holds a path is ignored by an agent that never had it. An agent refused the path for the holder's identity or
-  consolidation, reclaiming it or not, waits too (`waitOn`), one of each other identity, and none in place of the
-  holder's own (`PathWaiters.of`). Told it's free, one that never had the path keeps it as a taken-over one
+  consolidation, reclaiming it or not, waits too (`waitOn`), the last to ask of each other identity, and none in place
+  of the holder's own (`PathWaiters.of`). Told it's free, one that never had the path keeps it as a taken-over one
   (`AgentPathManager.keepFreed`, its `PathEntry` with `hadIt` false), so the reclaim task asks for it at once, static or
   discovered, and only ever as a reclaim: every agent waiting is told together, and with plain registrations each of one
   identity took the path from the one before. Never tell it which agent holds the path (`tellHolder`).
@@ -809,7 +811,9 @@ on a file off the list, but the changelogs' and the reviews' history, that gives
 demo's `NEEDS_RELEASE_AFTER` isn't one: it's the newest release that lacks what the demo shows, and `make up` runs the
 release the docs give only once it's later and its images are on Docker Hub (`published`, in `bin/demo-lib.sh`, for
 every demo but the Kubernetes one, whose clusters pull the images, so its `cmd_up` asks Docker Hub alone), building from
-the checkout until then, so neither a bump nor a release changes it (`DemoReleaseGateTest`).
+the checkout until then, so neither a bump nor a release changes it (`DemoReleaseGateTest`). One older than the last
+release without a series the demo or its page names fails `DashboardMetricNamesTest`, which dates each series by the
+oldest section of `CHANGELOG.md` that names it, and so fails until the changelog names a new one.
 
 `make release` ends by pushing the release tag (`make release-tag`), which the docs' `git clone --branch` commands check
 out, creating the GitHub release on it with the JARs the Quick Start downloads, the images' digests, a `SHA256SUMS` of

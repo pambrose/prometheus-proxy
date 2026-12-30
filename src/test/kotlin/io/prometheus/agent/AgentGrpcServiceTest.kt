@@ -26,12 +26,16 @@ import io.grpc.ServerInterceptors.intercept
 import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
+import io.grpc.internal.PickFirstLoadBalancerProvider.GRPC_PF_USE_HAPPY_EYEBALLS
+import io.grpc.netty.NettyChannelBuilder
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.extensions.system.OverrideMode
+import io.kotest.extensions.system.withSystemProperty
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -68,6 +72,7 @@ import io.prometheus.common.collectInto
 import io.prometheus.common.levelsOf
 import io.prometheus.common.deadlineExceeded
 import io.prometheus.common.scrapeTracingHolder
+import io.prometheus.common.rawServer
 import io.prometheus.common.withSilentPort
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkedScrapeResponse
@@ -113,6 +118,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.cert.CertificateException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -395,6 +401,30 @@ class AgentGrpcServiceTest : StringSpec() {
           service.resetGrpcStubs()
           service.connectAgent().shouldBeFalse()
           service.connectFailuresByEndpoint.values.single().message shouldContain "timed out after 1000 ms"
+        }
+      }
+    }
+
+    // As the standalone agent has gRPC do (AgentLauncher). The host that takes the connection and then says nothing is
+    // still being tried as the other answers, so gRPC drops one connection as the agent gets its ID on another, which
+    // ConnectionBinding mustn't take for a connection that was retired.
+    "a name's address that takes a connection and says nothing should not hold up one that answers" {
+      withSystemProperty(GRPC_PF_USE_HAPPY_EYEBALLS, "true", OverrideMode.SetOrOverride) {
+        rawServer(respond = {}) { hungPort ->
+          val proxy = InProcessProxy("agent-two-addresses-${System.nanoTime()}")
+          val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+          try {
+            withService("two-homed:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
+              service.dialsEachOf(hungPort, server.port)
+
+              service.connectAgent().shouldBeTrue()
+              service.sendHeartBeat()
+
+              proxy.calls shouldBe ["connectAgent", "sendHeartBeat"]
+            }
+          } finally {
+            server.shutdownNow().awaitTermination()
+          }
         }
       }
     }
@@ -3107,6 +3137,20 @@ class AgentGrpcServiceTest : StringSpec() {
         calls += "readRequestsFromProxy"
         awaitCancellation()
       }
+  }
+
+  // Has the channel of [this] service, which must have one endpoint, dial [ports] here, as the addresses of its name.
+  @Suppress("DEPRECATION")
+  private fun AgentGrpcService.dialsEachOf(vararg ports: Int) {
+    val addresses = ports.map { InetSocketAddress(LOOPBACK_HOST, it) }
+    val route = mockk<HttpConnectProxy>()
+    every { route.routeTo(any(), any(), any()) } answers {
+      secondArg<NettyChannelBuilder>().nameResolverFactory(HttpProxyNameResolver.Factory { addresses })
+    }
+    // The mock the service holds: stubbed through agent.options, agent would get another
+    val options = agent.options
+    every { options.httpProxies } returns mapOf(currentEndpoint to route)
+    resetGrpcStubs()
   }
 
   // Has [this] mocked agent count a result updateScrapeResultCounter is given, as the Agent does, so a spec can verify
