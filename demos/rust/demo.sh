@@ -26,11 +26,11 @@ load_saved_ports
 # built from this checkout, inside Docker, either way.
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/rust-app:local)
 RELEASED_IMAGES=(pambrose/prometheus-proxy)
-# The newest release that lacks something the demo shows (the screens page). up runs the release the docs give (make
-# site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds the proxy from this
-# checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no release
-# has yet, set this to the latest release on Docker Hub.
-NEEDS_RELEASE_AFTER=4.7.0
+# The newest release that lacks something the demo shows (the proxy's count of failed TLS handshakes). up runs the
+# release the docs give (make site-version) once it's later than this and its proxy image is on Docker Hub, and
+# otherwise builds the proxy from this checkout, as up-local does, so nothing here changes with a release. When the demo
+# comes to use something no release has yet, set this to the latest release on Docker Hub.
+NEEDS_RELEASE_AFTER=4.9.0
 BUILDS="the proxy"
 
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only

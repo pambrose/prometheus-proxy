@@ -174,14 +174,25 @@ class DemoLibTest : StringSpec() {
         """
         case "$*" in
         */discovery*) echo '[{"labels": {"__metrics_path__": "/b_metrics"}}, {"labels": {"__metrics_path__": "/a"}}]' ;;
-        *query=up*) echo '{"data":{"result":[{"metric":{},"value":[1766600000.5,"12"]}]}}' ;;
+        *query=up*) echo '{"data":{"result":[{"metric":{},"value":[1766600000.5,"12.7"]}]}}' ;;
         *) echo '{"data":{"result":[]}}' ;;
         esac
         """.trimIndent()
       val urls = "PROXY_URL=http://proxy PROMETHEUS_URL=http://prometheus"
       bash("$urls; discovered_paths; prom_number up; prom_number down", stubs = mapOf("curl" to curl)).apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.trim().lines() shouldBe ["a", "b_metrics", "12", "0"]
+        output.trim().lines() shouldBe ["a", "b_metrics", "13", "0"]
+      }
+    }
+
+    // bash's printf refuses a number with a point where the locale's decimal separator is a comma, which ended the Go
+    // demo's fridge scenarios (December 27 #14). On a machine without this locale, such as CI's, bash warns of it
+    // first, and this shows only that the settings are right.
+    "a number another program printed should be read in a locale with a decimal comma" {
+      val script = $$"""printf '%.1f\n' 2.104; echo "$LC_NUMERIC $LANG ${LC_ALL-unset}""""
+      bash(script, variables = mapOf("LC_ALL" to "de_DE.UTF-8")).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim().lines().takeLast(2) shouldBe ["2.1", "C de_DE.UTF-8 unset"]
       }
     }
 
@@ -332,11 +343,12 @@ class DemoLibTest : StringSpec() {
 
   // Runs [script] in bash once it has sourced bin/demo-lib.sh, with DEMO_DIR a new directory holding [files], and
   // PORTS_FILE its docker/.env, as a compose demo sets them, and each of [stubs] a program on the PATH before the
-  // system's, a shell script. JAVA_HOME is unset, so check_jdk runs the java on the PATH.
+  // system's, a shell script. JAVA_HOME is unset, so check_jdk runs the java on the PATH, and [variables] are set.
   private fun bash(
     script: String,
     stubs: Map<String, String> = emptyMap(),
     files: Map<String, String> = emptyMap(),
+    variables: Map<String, String> = emptyMap(),
   ): Run {
     val dir = createTempDirectory("demo-lib").toFile()
     try {
@@ -366,6 +378,7 @@ class DemoLibTest : StringSpec() {
             env["DEMO_LIB"] = File(DEMO_LIB).absolutePath
             env["DEMO_DIR"] = dir.path
             env["PORTS_FILE"] = File(dir, ENV_FILE).path
+            env.putAll(variables)
           }.start()
       val output = process.inputStream.bufferedReader().use { it.readText() }
       process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()

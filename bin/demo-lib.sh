@@ -34,6 +34,15 @@
 # A demo.sh that needs another version of a function here defines its own after sourcing this file, which takes its
 # place, as the Kubernetes demo's check_tools does.
 
+# curl, Prometheus, and Docker print a number with a point, which bash's printf refuses where the locale's decimal
+# separator is a comma. So a demo reads and prints numbers as the C locale does, and leaves the rest of the locale the
+# user's: LC_ALL, which would override LC_NUMERIC, goes to LANG, the default of every category.
+if [[ -n "${LC_ALL:-}" ]]; then
+  export LANG="$LC_ALL"
+  unset LC_ALL
+fi
+export LC_NUMERIC=C
+
 # This file is in the repository's bin/.
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The make that runs the repository's targets: the one that ran the demo's script, which the Makefile beside it exports

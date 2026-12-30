@@ -25,9 +25,9 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub. 4.8.0 lacks the proxy's record of how long each agent
-# was connected, which Grafana's 'Connection age at removal, p50 by proxy and reason' shows, and which comes after it.
-NEEDS_RELEASE_AFTER=4.8.0
+# release has yet, set this to the latest release on Docker Hub. 4.11.0's proxy dashboard gives a scrape's size in
+# characters, where the tour gives it in KB, as the release after it does.
+NEEDS_RELEASE_AFTER=4.11.0
 # What it builds from this checkout until then
 BUILDS="the proxy and agent"
 AGENTS=(agent-hq agent-branch)
@@ -600,7 +600,7 @@ main() {
       "https://prometheus-proxy.com/configuration/agent/#metric-filtering"
     watch_for
     point "The restart makes a new connection, so click agent-branch on the primary's dashboard again, the row with" \
-      "paths, and its 'Recent scrapes' show the inventory at about 199,000 characters, down from about 496,000:" \
+      "paths, and its 'Recent scrapes' show the inventory at about 195 KB, down from about 485 KB:" \
       "${SCREENS_URL}#primary"
     point "With thin's limit on the link, the inventory, now about 21 KB gzipped, takes about 3 seconds a scrape," \
       "inside Prometheus's 4, so every path is green again within about 5 seconds. Grafana's 'Filter bytes saved at" \
@@ -619,7 +619,7 @@ main() {
     how_it_works "This recreates agent-branch's container with config/agent-branch.conf, which has no filter."
     watch_for
     point "The restart makes a new connection, so click agent-branch on the primary's dashboard again, and its" \
-      "'Recent scrapes' show the inventory back at about 496,000 characters: ${SCREENS_URL}#primary"
+      "'Recent scrapes' show the inventory back at about 485 KB: ${SCREENS_URL}#primary"
     ;;
   proxy-down)
     local proxy agent on_standby=() back=()

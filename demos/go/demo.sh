@@ -468,9 +468,9 @@ cmd_tour() {
     step "Unplug the taco truck's sensor, which makes its handler panic. Watch 'Scrape up, by path', at the bottom of" \
       "Grafana's Food Trucks dashboard: ${SCREENS_URL}#grafana" -- fridge panic
     step "Make the sensor hang instead." -- fridge hang
-    instruct "Open the proxy dashboard's Paths view: ${SCREENS_URL}#proxy/paths" \
-      "The taco truck's fridge path is failing, and its orders path isn't. Select the fridge's path to see its recent" \
-      "scrapes, with the status each got and why."
+    instruct "Open the proxy dashboard's Agents view, and click taco-truck: ${SCREENS_URL}#proxy" \
+      "Its recent scrapes show the fridge's path failing, with the status each one got and why, and the orders path" \
+      "answering as before."
     step "Fix the sensor." -- fridge fix
   fi
 

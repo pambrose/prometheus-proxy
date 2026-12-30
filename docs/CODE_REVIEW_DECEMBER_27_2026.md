@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 26 resolved, 7 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 31 resolved, 2 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898; #18 and #19 in #899.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898; #18 and #19 in #899; #13, #14, and #28–#30 in #900.
 
 **Date:** 2026-12-27
 
@@ -28,8 +28,8 @@
 | 10 | An address that accepts and then fails is the only one ever tried | Rust Agent | correctness | low | ✅ |
 | 11 | A certificate the agent trusts is refused when the proxy also sends an expired issuer | Rust Agent | correctness | low | ✅ |
 | 12 | A first call refused with `REFUSED_STREAM` is never sent again | Rust Agent | correctness | low | ✅ |
-| 13 | The Go demo's Squid config leaves out two things the packaged one has | Docker Examples & Demos | correctness | medium | ⬜ |
-| 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ⬜ |
+| 13 | The Go demo's Squid config leaves out two things the packaged one has | Docker Examples & Demos | correctness | medium | ✅ |
+| 14 | `fridge` scenarios of the Go demo die in a locale with a decimal comma | Docker Examples & Demos | correctness | medium | ✅ |
 | 15 | The daily cleanup deletes required checks of the owner's open pull requests | CI & Releases | correctness | medium | ✅ |
 | 16 | A handler's error body is dropped and logged nowhere | Go Agent | correctness | medium | ✅ |
 | 17 | A proxy given as an IPv6 address with a zone passes `New` and can't be dialed | Go Agent | correctness | low | ✅ |
@@ -43,9 +43,9 @@
 | 25 | `servesNothing` reads its two collections in the order that lets a freed path slip between them | Proxy & JVM Agent | correctness | low | ✅ |
 | 26 | Two docs overstate which waiting agents are told that a path is free | Proxy & JVM Agent | docs | low | ✅ |
 | 27 | A waiting CI run on `develop` can be cancelled, and the full TLA+ check with it | CI & Releases | correctness | low | ✅ |
-| 28 | The Go tour has the reader select a path in a view that has no selection | Docker Examples & Demos | docs | low | ⬜ |
-| 29 | Two demos give sizes in characters where the dashboard shows KB | Docker Examples & Demos | docs | low | ⬜ |
-| 30 | The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release | Docker Examples & Demos | correctness | low | ⬜ |
+| 28 | The Go tour has the reader select a path in a view that has no selection | Docker Examples & Demos | docs | low | ✅ |
+| 29 | Two demos give sizes in characters where the dashboard shows KB | Docker Examples & Demos | docs | low | ✅ |
+| 30 | The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release | Docker Examples & Demos | correctness | low | ✅ |
 | 31 | The home page and Getting Started count six more demos where there are eight | Docs, Proofs & Tests | docs | low | ⬜ |
 | 32 | Five Lean models build in code that no copy ties to the source | Docs, Proofs & Tests | tests | low | ⬜ |
 | 33 | Two new test files spell out port 50051 | Docs, Proofs & Tests | tests | low | ✅ |
@@ -79,7 +79,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 5 | #4, #33 | Every address of an HTTP proxy, and the test ports | `HttpConnectProxy.kt`, `HttpProxyNameResolver.kt` (new), `AgentGrpcService.kt`, `HttpConnectProxyTest.kt`, `NoProxyTest.kt` | B, after 1 | ✅ |
 | 6 | #24, #25, #26 | The JVM agent's path records, and the docs on waiting agents | `AgentPathManager.kt`, the Architecture, proxy configuration, upgrade, and Troubleshooting pages, `docs/AGENT_PROTOCOL.md`, `RELEASE_NOTES.md` | B, after 1 | ✅ |
 | 7 | #5 | Docker's HTTP proxy in the examples | `etc/compose/proxy.yml`, `bin/docker-agent.sh`, `README.md`, the Docker page, the Quick Start | A | ✅ |
-| 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh` | A | ⬜ |
+| 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh`, `bin/demo-lib.sh`, the Basics Demo and Network Demo pages | A | ✅ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `cache-cleanup.yml`, `ci.yml`, `container-tests.yml`, `security.yml`, `zizmor.yml`, `docs.yml`, `CiHygieneTest.kt` | A | ✅ |
 | 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ✅ |
 | 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `specs/lean/` | A | ⬜ |
@@ -480,7 +480,7 @@ The review changed nothing in the repository.
 
 **Resolution:** Fixed in #894. Each example whose agent shares a Docker network with its proxy sets `NO_PROXY` to the proxy's name: `etc/compose/proxy.yml`, `bin/docker-agent.sh`, the README, `llms.txt`, and the Docker page's Basic Usage, background, and compose examples. One variable is enough, since the agent reads the capitals first, where blanking `HTTPS_PROXY` takes both cases. The script leaves a `PROXY_HOSTNAME` that's set to Docker's config, and an example whose proxy is on another host sets nothing, since the HTTP proxy may be its only way there. The Docker page's new section, Docker's HTTP Proxy, says what Docker sets and when to add `NO_PROXY`, and the Quick Start, Troubleshooting, the upgrade notes, and the coding-agent skill link to it. With an HTTP proxy in Docker's config, the compose example's agent never connected before, and connects at once now.
 
-### 13. ⬜ The Go demo's Squid config leaves out two things the packaged one has
+### 13. ✅ The Go demo's Squid config leaves out two things the packaged one has
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -494,7 +494,9 @@ The review changed nothing in the repository.
 
 **Fix:** Add `max_filedescriptors 1024`, and allow every client, since Squid's port isn't published.
 
-### 14. ⬜ `fridge` scenarios of the Go demo die in a locale with a decimal comma
+**Resolution:** Fixed in #900. The config sets `max_filedescriptors 1024` and lets in every client, still to port 443 alone. In Docker with a limit of 1073741816 files, the old config's Squid ran out of memory and was killed, and with its network in 100.64.0.0/10 it answered a client 403; the new one opens the tunnel in both.
+
+### 14. ✅ `fridge` scenarios of the Go demo die in a locale with a decimal comma
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -507,7 +509,9 @@ The review changed nothing in the repository.
 
 **Fix:** Format the time with `LC_ALL=C awk`, or cut the string. A `LC_ALL=C` prefix on `printf` does nothing in macOS's bash 3.2.
 
-### 28. ⬜ The Go tour has the reader select a path in a view that has no selection
+**Resolution:** Fixed in #900. `bin/demo-lib.sh`, which every demo's script sources, sets `LC_NUMERIC=C`, and moves `LC_ALL`, which would override it, to `LANG`. So `show_scrape` and `prom_number`, which failed the same way on a value that isn't whole, read a number in any locale, and the network demo's `kb` prints 7.5 where it printed 7,5. With `LC_ALL=de_DE.UTF-8`, the three scenarios and the tour's part 5 now run to their end.
+
+### 28. ✅ The Go tour has the reader select a path in a view that has no selection
 
 **Severity:** low · **Kind:** docs · **Confidence:** confirmed
 
@@ -520,7 +524,9 @@ The review changed nothing in the repository.
 
 **Fix:** Send the reader to the Agents view, and have them select `taco-truck`.
 
-### 29. ⬜ Two demos give sizes in characters where the dashboard shows KB
+**Resolution:** Fixed in #900. The step sends the reader to the Agents view, to click taco-truck, whose recent scrapes list each of the fridge's with its status and outcome.
+
+### 29. ✅ Two demos give sizes in characters where the dashboard shows KB
 
 **Severity:** low · **Kind:** docs · **Confidence:** confirmed
 
@@ -536,7 +542,9 @@ The review changed nothing in the repository.
 
 **Fix:** Give the sizes as the dashboard shows them.
 
-### 30. ⬜ The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release
+**Resolution:** Fixed in #900. The tours and READMEs give about 195 KB, 485 KB, and 469 KB, as do the site's Basics Demo and Network Demo pages, which gave characters too. 4.11.0's dashboard still shows characters, so both demos' `NEEDS_RELEASE_AFTER` is now 4.11.0, and until the next release their `make up` builds the proxy and agents from the checkout.
+
+### 30. ✅ The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -548,6 +556,8 @@ The review changed nothing in the repository.
 **Impact:** None today, since the docs give 4.11.0. AGENTS.md defines the value, and nothing checks this one.
 
 **Fix:** Set it to 4.9.0, and name the handshake count in the comment.
+
+**Resolution:** Fixed in #900. It's 4.9.0, and the comment names the count of failed TLS handshakes. No other demo uses a metric that the first release its `make up` would run lacks.
 
 ---
 

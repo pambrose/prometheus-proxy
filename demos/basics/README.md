@@ -155,8 +155,8 @@ Open the proxy's dashboard on the **Agents** view: <http://localhost:8094/screen
 
 - Three agents are connected, each with its address and number of paths.
 - Click **agent-east**. It shows its host, uptime, and idle time, the paths it registered with their labels, and the
-  scrapes flowing through it live: status, time, and size. The catalog payload is about 480,000 characters, large
-  enough that the agent sends it to the proxy in chunks.
+  scrapes flowing through it live: status, time, and size. The catalog payload is about 469 KB, large enough that the
+  agent sends it to the proxy in chunks.
 - `/proxy_metrics` is the proxy's own metrics. They leave the proxy, go through an agent, and come back through the
   proxy to Prometheus, so the proxy monitors itself with the same path as everything else.
 - Switch to **Paths**: every path, the agent serving it, its target, its last scrape, and its status.
