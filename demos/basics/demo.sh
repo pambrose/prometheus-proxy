@@ -25,9 +25,9 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub. 4.9.0 lacks the proxy's estimate of what each
-# identity's paths hold, which Grafana's 'Path memory at the proxy, by identity' shows, and which comes after it.
-NEEDS_RELEASE_AFTER=4.9.0
+# release has yet, set this to the latest release on Docker Hub. 4.11.0's proxy dashboard gives a scrape's size in
+# characters, where the tour gives it in KB, as the release after it does.
+NEEDS_RELEASE_AFTER=4.11.0
 # What it builds from this checkout until then
 BUILDS="the proxy and agent"
 # The dashboard password the login scenario gives the proxy. A demo's, in a public file, as Grafana's admin password
@@ -283,8 +283,8 @@ cmd_tour() {
       "paths it registered, with their labels; and its scrapes as they happen, with each one's status, time, and" \
       "size."
     instruct "Find the scrapes of /catalog_metrics in agent-east's list." \
-      "Each payload is about 480,000 characters, large enough that the agent sends it to the proxy in chunks, so" \
-      "however large a service's metrics, no one gRPC message has to hold them."
+      "Each payload is about 469 KB, large enough that the agent sends it to the proxy in chunks, so however large a" \
+      "service's metrics, no one gRPC message has to hold them."
     instruct "Find /proxy_metrics among agent-east's paths." \
       "These are the proxy's own metrics. They leave the proxy, go through agent-east, and come back through the" \
       "proxy to Prometheus, so the proxy is monitored the same way as everything else."

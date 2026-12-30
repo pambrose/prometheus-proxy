@@ -7,6 +7,8 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.prometheus.evals.resolved
@@ -37,6 +39,14 @@ class DemoHttpProxyTest : StringSpec() {
           }
         }
       }
+    }
+
+    // The Go demo's config replaces the image's, and says why it needs each of these (December 27 #13).
+    "the Go demo's Squid should set its file limit, and take a client from any address" {
+      val config = File("demos/go/squid/squid.conf").readLines()
+      config shouldContain "max_filedescriptors 1024"
+      config.filter { it.startsWith("http_access") } shouldContainExactly
+        ["http_access deny tunnel !tls_port", "http_access allow all"]
     }
   }
 

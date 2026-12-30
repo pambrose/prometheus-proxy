@@ -2026,7 +2026,8 @@ These support helpers also live here (not test classes themselves):
   compilation, and native memory export flags each turn on only their own MetricsConfig field
 - **DemoHttpProxyTest** — an HTTP proxy that Docker's own config names for its containers reaches none of the compose
   demos': `demos/no-http-proxy.env` blanks its variables, in capitals and in lowercase, and every service of each demo
-  has it as its `env_file`
+  has it as its `env_file`. The Go demo's Squid, an HTTP proxy the demo does use, sets its file limit and takes a client
+  from any address
 - **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the `PATH`:
   `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no version;
   `load_saved_ports` reads a `docker/.env` port as compose does (a CR, `export`, quotes, a comment) and refuses one with
@@ -2035,11 +2036,12 @@ These support helpers also live here (not test classes themselves):
   demo's page its `TOUR_PARTS` entry names, which neither its title nor the contents show; `wrap` passes over an empty
   argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the demo back
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
-  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `print_sockets` lists what a
-  service listens on and the connections it has open, but for Docker's DNS server's; `wait_until` stops at its time;
-  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks;
-  `bring_up` notes the images and the Grafana a demo's start replaces before it runs, and ends the script when it fails;
-  and `check_docker` gives `docker info`'s reason
+  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; a number another program
+  printed is read in a locale with a decimal comma; `print_sockets` lists what a service listens on and the connections
+  it has open, but for Docker's DNS server's; `wait_until` stops at its time; `cmd_down` removes a demo's volumes and
+  its on-demand services; `pull_images` pulls only the images Docker lacks; `bring_up` notes the images and the Grafana
+  a demo's start replaces before it runs, and ends the script when it fails; and `check_docker` gives `docker info`'s
+  reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
