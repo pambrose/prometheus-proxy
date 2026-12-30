@@ -60,6 +60,14 @@ private fun HashMap<String, Int>.addTo(
 ): Int = ((this[key] ?: 0) + delta).also { if (it > 0) this[key] = it else remove(key) }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathCounts.kt of
+fun of(agentId: String): Int = agentCounts[agentId] ?: 0
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/PathCounts.kt identityOf
+fun identityOf(agentId: String): String? = countedIdentities[agentId]
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/PathBytes.kt add
 fun add(
   identity: String,
@@ -166,6 +174,18 @@ fun charged(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/proxy/FreedPaths.kt chargeOf
+fun chargeOf(path: String): Pair<String, Long>? = freed[path]?.let { it.identity to it.bytes }
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/FreedPaths.kt takeBack
+fun takeBack(path: String): List<AgentContext> {
+  val entry = freed.remove(path) ?: return []
+  pathBytes.release(entry.identity, entry.bytes)
+  return entry.waiting
+}
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ConsolidatedJoin.kt val dropped
 val dropped: List<AgentContext> get() = gone + stale
 -/
@@ -215,6 +235,13 @@ fun serves(agentContext: AgentContext) = agentContexts.any { it.agentId == agent
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt bytesOf
 fun bytesOf(agentId: String): Long = agentTargets[agentId]?.bytes ?: 0L
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt showingFirstAgent
+fun showingFirstAgent(): AgentContextInfo {
+  val target = agentContexts.firstOrNull()?.let { agentTargets[it.agentId] } ?: return this
+  return copy(targetUrl = target.targetUrl, pathSource = target.pathSource)
+}
 -/
 
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt countPaths
@@ -439,6 +466,20 @@ private fun settleDisplaced(
       "set agent.consolidated = true on each$toldHint"
   }
   return false
+}
+-/
+
+/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt keepWaiting
+private fun keepWaiting(
+  path: String,
+  agentContext: AgentContext,
+  registered: AgentContextInfo,
+): AgentContextInfo {
+  val waiting = PathWaiters.tellThoseThatJoin(path, agentContext, freedPaths.takeBack(path))
+  if (waiting.isEmpty())
+    return registered
+  PathWaiters.tellHolder(path, agentContext, waiting)
+  return registered.copy(waiting = waiting)
 }
 -/
 

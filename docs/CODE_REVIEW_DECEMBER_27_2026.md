@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 27, 2026
 
-**Status:** 33 issues — 31 resolved, 2 open (1 high, 12 medium, 20 low).
+**Status:** 33 issues — 33 resolved, 0 open (1 high, 12 medium, 20 low).
 
-**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898; #18 and #19 in #899; #13, #14, and #28–#30 in #900.
+**Progress:** resolved #1, #2, and #3 in #890; #6, #8, and #16 in #891; #7, #17, and #20–#22 in #892; #9–#12 and #23 in #893; #5 in #894; #4 and #33 in #895; #24–#26 in #897; #15 and #27 in #898; #18 and #19 in #899; #13, #14, and #28–#30 in #900; #31 and #32 in #903.
 
 **Date:** 2026-12-27
 
@@ -46,8 +46,8 @@
 | 28 | The Go tour has the reader select a path in a view that has no selection | Docker Examples & Demos | docs | low | ✅ |
 | 29 | Two demos give sizes in characters where the dashboard shows KB | Docker Examples & Demos | docs | low | ✅ |
 | 30 | The Rust demo's `NEEDS_RELEASE_AFTER` names too old a release | Docker Examples & Demos | correctness | low | ✅ |
-| 31 | The home page and Getting Started count six more demos where there are eight | Docs, Proofs & Tests | docs | low | ⬜ |
-| 32 | Five Lean models build in code that no copy ties to the source | Docs, Proofs & Tests | tests | low | ⬜ |
+| 31 | The home page and Getting Started count six more demos where there are eight | Docs, Proofs & Tests | docs | low | ✅ |
+| 32 | Five Lean models build in code that no copy ties to the source | Docs, Proofs & Tests | tests | low | ✅ |
 | 33 | Two new test files spell out port 50051 | Docs, Proofs & Tests | tests | low | ✅ |
 
 ---
@@ -82,7 +82,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh`, `bin/demo-lib.sh`, the Basics Demo and Network Demo pages | A | ✅ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `cache-cleanup.yml`, `ci.yml`, `container-tests.yml`, `security.yml`, `zizmor.yml`, `docs.yml`, `CiHygieneTest.kt` | A | ✅ |
 | 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ✅ |
-| 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `specs/lean/` | A | ⬜ |
+| 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `DemoTourTablesTest.kt`, `specs/lean/` | A | ✅ |
 
 Step 1 went first because it holds the only High and the regressions with the smallest fixes. Of the rest, steps 2 and 7 are worth having before the next release: step 2 before `go/v0.1.0` is tagged, since a Go version can't be taken back, and step 7 because the release is what sets #5 off. The same goes for step 4 and the Rust agent's first version. In step 9, #27's fix works as soon as it's merged, while #15's, in `cache-cleanup.yml`, waits for `master`, where scheduled workflows run from.
 
@@ -632,7 +632,7 @@ The review changed nothing in the repository.
 
 ## 📚 Docs, Proofs & Tests
 
-### 31. ⬜ The home page and Getting Started count six more demos where there are eight
+### 31. ✅ The home page and Getting Started count six more demos where there are eight
 
 **Severity:** low · **Kind:** docs · **Confidence:** confirmed
 
@@ -646,7 +646,9 @@ The review changed nothing in the repository.
 
 **Fix:** Correct both counts.
 
-### 32. ⬜ Five Lean models build in code that no copy ties to the source
+**Resolution:** Fixed in #903. Both pages say `eight more`, five of them apps. `DemoTourTablesTest` now compares both counts, and the Demos page's count of them all, with the demos there are, so the next new demo can't leave them behind.
+
+### 32. ✅ Five Lean models build in code that no copy ties to the source
 
 **Severity:** low · **Kind:** tests · **Confidence:** confirmed
 
@@ -662,6 +664,8 @@ The review changed nothing in the repository.
 **Impact:** A change to one of them would leave a proof about the old value, with every check green.
 
 **Fix:** Add the copies.
+
+**Resolution:** Fixed in #903. The five models copy `isTrusted` and `BYTE_MASK`; `forWarnings` and `MAX_WARNINGS_PER_WINDOW`; `Exposition.firstNonBlank`; `EOF_MARKER`; and `MAX_NEXT_LENGTH`. A check of the other eight, against every function and constant their copies name, found four more with the same gap: `RelayFeed` (`RelayLimits.FEED`, which the model takes to be `RelayCodec.MAX_FEED`), `RelayRows` (`worse`), `RelayBatches` (`pathsUpdate`), and `PathLedger` (`of`, `identityOf`, `chargeOf`, `takeBack`, `showingFirstAgent`, and `keepWaiting`). They have their copies too. Every model already matched its source, so no proof changed.
 
 ### 33. ✅ Two new test files spell out port 50051
 

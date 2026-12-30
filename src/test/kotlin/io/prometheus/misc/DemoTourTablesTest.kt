@@ -105,6 +105,24 @@ class DemoTourTablesTest : StringSpec() {
         }.map { "$DEMOS_PAGE: ${it.value}" } shouldBe []
     }
 
+    // The home page and Getting Started count the demos beside the Basics Demo, and the apps among them that embed the
+    // agent: the demos that build an image of their app, where the rest run a script as the services their agents
+    // scrape. The Demos page counts them all. The Go and Rust demos were added with the first two still at six more,
+    // three of them apps.
+    "every page that counts the demos should count the ones there are" {
+      val apps = demos.count { File(it.dir, "app/Dockerfile").isFile }
+      ["index.md", "getting-started.md"].forEach { page ->
+        withClue(page) {
+          MORE_DEMOS.find(File(SITE_DIR, page).readText())?.destructured?.toList() shouldBe
+            [NUMBERS[demos.size - 1], NUMBERS[apps]]
+        }
+      }
+      withClue(DEMOS_PAGE) {
+        ALL_DEMOS.find(File(SITE_DIR, DEMOS_PAGE).readText())?.groupValues?.get(1)?.lowercase() shouldBe
+          NUMBERS[demos.size]
+      }
+    }
+
     // The section is the part's: its heading is the part's name, title-cased, so a part renamed in TOUR_PARTS and both
     // tables fails here until its README section follows, as does a row linked to another part's section.
     "each part in a README's table should link to the part's section of its Guided Tour" {
@@ -232,5 +250,11 @@ class DemoTourTablesTest : StringSpec() {
     private val DEMOS_PAGE_PART =
       Regex("""\[(\d+)]\(\.\./([a-z-]+)-demo\.md#([a-z0-9-]+)\)\{ \.pp-part aria-label="([^"]+)" }""")
     private val ROW = Regex("""^\| (\d+)\. (?:\[(.+?)]\(#([^)]+)\)|([^|\[]+?)) \|""", RegexOption.MULTILINE)
+
+    // The Demos page's count of the demos, and another page's of those beside the Basics Demo and the apps among them
+    private val ALL_DEMOS = Regex("""^(\w+) self-contained demos """, RegexOption.MULTILINE)
+    private val MORE_DEMOS = Regex("""the Demos page lists (\w+) more:[^.]*? and (\w+) apps that embed\s+the""")
+    private val NUMBERS =
+      ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
   }
 }

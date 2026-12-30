@@ -2088,12 +2088,13 @@ These support helpers also live here (not test classes themselves):
   Guided Tour, each headed with its part's name; a page's rows, where they link, link only to sections below the table;
   each tour part links, through the `#<section>` its `TOUR_PARTS` entry ends with, to the section its page's row links
   to, and a part whose row links nowhere to none; each link of the docs site's Demos page to a demo's part lands on that
-  part's section, or on the What This Demo Shows table for a part with none; each `demo.sh`'s `PAGE_URL`, which
-  `make up` and `make tour` print, is its page, and every section of the page it or the `bin/demo-lib.sh` it sources
-  links to (`${PAGE_URL}#running-it`) is one the page has, as is every other page of the docs site it links to, with the
-  section the link names; a step of a demo's `bin/screenshots.sh` that names a tour part, `Part <n>: <name>`, names that
-  part as `TOUR_PARTS` does; and no `demo.sh`, nor `bin/demo-lib.sh`, prints a Markdown file's path, only a comment may
-  name one, since a raw `.md` file isn't readable without a viewer
+  part's section, or on the What This Demo Shows table for a part with none; the Demos page, the home page, and Getting
+  Started count the demos, and the apps among them that embed the agent, as `demos/` has them; each `demo.sh`'s
+  `PAGE_URL`, which `make up` and `make tour` print, is its page, and every section of the page it or the
+  `bin/demo-lib.sh` it sources links to (`${PAGE_URL}#running-it`) is one the page has, as is every other page of the
+  docs site it links to, with the section the link names; a step of a demo's `bin/screenshots.sh` that names a tour
+  part, `Part <n>: <name>`, names that part as `TOUR_PARTS` does; and no `demo.sh`, nor `bin/demo-lib.sh`, prints a
+  Markdown file's path, only a comment may name one, since a raw `.md` file isn't readable without a viewer
 - **DocsCodeBlocksTest** — the fenced blocks of the docs site's pages, the maintainer docs, and the READMEs: every
   HOCON block that has an agent scrape its own metrics port, `localhost:8083`, turns the port on too, as it's off by
   default; no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken at

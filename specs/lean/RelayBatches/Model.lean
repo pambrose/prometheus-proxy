@@ -50,6 +50,13 @@ private fun batches(rows: List<RelayPath>): List<DashboardUpdate> {
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/agent/relay/RelayDiffer.kt pathsUpdate
+private fun pathsUpdate(rows: List<RelayPath>): DashboardUpdate =
+  update {
+    paths = relayPaths { this.paths.addAll(rows) }
+  }
+-/
+
 namespace RelayBatches
 
 variable {β : Type}

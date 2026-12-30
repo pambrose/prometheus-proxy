@@ -34,6 +34,10 @@ internal fun safeNext(
 }
 -/
 
+/- kotlin: src/main/kotlin/io/prometheus/common/dashboard/DashboardServer.kt internal const val MAX_NEXT_LENGTH
+internal const val MAX_NEXT_LENGTH = 2_048
+-/
+
 /- kotlin: src/main/kotlin/io/prometheus/common/dashboard/DashboardServer.kt isPlainPath
 private fun isPlainPath(path: String): Boolean {
   val shaped = path.length <= MAX_NEXT_LENGTH && path.startsWith("/") && !path.startsWith("//")
@@ -78,6 +82,7 @@ def startsWith (s pre : Text) : Bool := pre.isPrefixOf s
 /-- `c.isISOControl()` -/
 def isISOControl (c : Char) : Bool := c.toNat ≤ 0x1F || (0x7F ≤ c.toNat && c.toNat ≤ 0x9F)
 
+/-- `MAX_NEXT_LENGTH` -/
 def maxNextLength : Nat := 2048
 
 def isPlainPath (isWhitespace : Char → Bool) (path : Text) : Bool :=
