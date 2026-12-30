@@ -105,21 +105,13 @@ class DemoTourTablesTest : StringSpec() {
         }.map { "$DEMOS_PAGE: ${it.value}" } shouldBe []
     }
 
-    // The home page and Getting Started count the demos beside the Basics Demo, and the apps among them that embed the
-    // agent: the demos that build an image of their app, where the rest run a script as the services their agents
-    // scrape. The Demos page counts them all. The Go and Rust demos were added with the first two still at six more,
-    // three of them apps.
-    "every page that counts the demos should count the ones there are" {
-      val apps = demos.count { File(it.dir, "app/Dockerfile").isFile }
-      ["index.md", "getting-started.md"].forEach { page ->
-        withClue(page) {
-          MORE_DEMOS.find(File(SITE_DIR, page).readText())?.destructured?.toList() shouldBe
-            [NUMBERS[demos.size - 1], NUMBERS[apps]]
+    // No page gives the number of demos, which each new demo left behind on the pages that did.
+    "the Demos page and the README should each list every demo" {
+      [File(SITE_DIR, DEMOS_PAGE), File("README.md")].forEach { file ->
+        withClue(file.path) {
+          DEMO_ROW.findAll(file.readText()).map { it.groupValues[1] }.sorted().toList() shouldContainExactly
+            demos.map { it.name }
         }
-      }
-      withClue(DEMOS_PAGE) {
-        ALL_DEMOS.find(File(SITE_DIR, DEMOS_PAGE).readText())?.groupValues?.get(1)?.lowercase() shouldBe
-          NUMBERS[demos.size]
       }
     }
 
@@ -251,10 +243,8 @@ class DemoTourTablesTest : StringSpec() {
       Regex("""\[(\d+)]\(\.\./([a-z-]+)-demo\.md#([a-z0-9-]+)\)\{ \.pp-part aria-label="([^"]+)" }""")
     private val ROW = Regex("""^\| (\d+)\. (?:\[(.+?)]\(#([^)]+)\)|([^|\[]+?)) \|""", RegexOption.MULTILINE)
 
-    // The Demos page's count of the demos, and another page's of those beside the Basics Demo and the apps among them
-    private val ALL_DEMOS = Regex("""^(\w+) self-contained demos """, RegexOption.MULTILINE)
-    private val MORE_DEMOS = Regex("""the Demos page lists (\w+) more:[^.]*? and (\w+) apps that embed\s+the""")
-    private val NUMBERS =
-      ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+    // A row of a table of the demos, whose first cell links to the demo's page, or, in the README, to its directory
+    private val DEMO_ROW =
+      Regex("""^\| \[[^]]+]\((?:\.\./|demos/)([a-z-]+?)(?:-demo\.md)?\) +\|""", RegexOption.MULTILINE)
   }
 }

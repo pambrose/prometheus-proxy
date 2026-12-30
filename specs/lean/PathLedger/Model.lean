@@ -237,13 +237,6 @@ fun serves(agentContext: AgentContext) = agentContexts.any { it.agentId == agent
 fun bytesOf(agentId: String): Long = agentTargets[agentId]?.bytes ?: 0L
 -/
 
-/- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt showingFirstAgent
-fun showingFirstAgent(): AgentContextInfo {
-  val target = agentContexts.firstOrNull()?.let { agentTargets[it.agentId] } ?: return this
-  return copy(targetUrl = target.targetUrl, pathSource = target.pathSource)
-}
--/
-
 /- kotlin: src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt countPaths
 private fun countPaths(
   agentId: String,

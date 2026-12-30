@@ -82,7 +82,7 @@ Eleven steps, each sized for one pull request into `develop`. Steps in the same 
 | 8 | #13, #14, #28, #29, #30 | The demos | `demos/go/`, `demos/network/`, `demos/basics/`, `demos/rust/demo.sh`, `bin/demo-lib.sh`, the Basics Demo and Network Demo pages | A | ✅ |
 | 9 | #15, #27 | Skipped and cancelled CI runs | `cache-cleanup.yml`, `ci.yml`, `container-tests.yml`, `security.yml`, `zizmor.yml`, `docs.yml`, `CiHygieneTest.kt` | A | ✅ |
 | 10 | #18, #19 | The Rust agent's release steps | `docs/RELEASE.md`, the `Makefile`, `RustReleaseTest.kt` | A | ✅ |
-| 11 | #31, #32 | The demo counts, and the Lean copies | `index.md`, `getting-started.md`, `DemoTourTablesTest.kt`, `specs/lean/` | A | ✅ |
+| 11 | #31, #32 | The demo counts, and the Lean copies | the home page, Getting Started, the Demos page, `README.md`, `llms.txt`, `DemoTourTablesTest.kt`, `specs/lean/` | A | ✅ |
 
 Step 1 went first because it holds the only High and the regressions with the smallest fixes. Of the rest, steps 2 and 7 are worth having before the next release: step 2 before `go/v0.1.0` is tagged, since a Go version can't be taken back, and step 7 because the release is what sets #5 off. The same goes for step 4 and the Rust agent's first version. In step 9, #27's fix works as soon as it's merged, while #15's, in `cache-cleanup.yml`, waits for `master`, where scheduled workflows run from.
 
@@ -646,7 +646,7 @@ The review changed nothing in the repository.
 
 **Fix:** Correct both counts.
 
-**Resolution:** Fixed in #903. Both pages say `eight more`, five of them apps. `DemoTourTablesTest` now compares both counts, and the Demos page's count of them all, with the demos there are, so the next new demo can't leave them behind.
+**Resolution:** Fixed in #903, by giving no count: both pages say the Demos page lists the rest, apps that embed the agent among them. The README, `llms.txt`, and the Demos page counted the demos too, and no longer do. `DemoTourTablesTest` now checks that the Demos page and the README each list every demo.
 
 ### 32. ✅ Five Lean models build in code that no copy ties to the source
 
@@ -665,7 +665,7 @@ The review changed nothing in the repository.
 
 **Fix:** Add the copies.
 
-**Resolution:** Fixed in #903. The five models copy `isTrusted` and `BYTE_MASK`; `forWarnings` and `MAX_WARNINGS_PER_WINDOW`; `Exposition.firstNonBlank`; `EOF_MARKER`; and `MAX_NEXT_LENGTH`. A check of the other eight, against every function and constant their copies name, found four more with the same gap: `RelayFeed` (`RelayLimits.FEED`, which the model takes to be `RelayCodec.MAX_FEED`), `RelayRows` (`worse`), `RelayBatches` (`pathsUpdate`), and `PathLedger` (`of`, `identityOf`, `chargeOf`, `takeBack`, `showingFirstAgent`, and `keepWaiting`). They have their copies too. Every model already matched its source, so no proof changed.
+**Resolution:** Fixed in #903. The five models have their copies. A check of the other eight found the same gap in four, which have theirs too: `RelayFeed` (`RelayLimits.FEED`), `RelayRows` (`worse`), `RelayBatches` (`pathsUpdate`), and `PathLedger` (`of`, `identityOf`, `chargeOf`, `takeBack`, and `keepWaiting`). Every model already matched its source, so no proof changed.
 
 ### 33. ✅ Two new test files spell out port 50051
 

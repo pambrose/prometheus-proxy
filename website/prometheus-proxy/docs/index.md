@@ -134,8 +134,7 @@ its target URL, and how its recent scrapes went.
 - [Try a demo](demos/index.md)
 
     One `make up` runs the proxy, its agents, and Prometheus on your laptop, in Docker, with a guided tour. Start with
-    the Basics Demo; the Demos page lists eight more: a simulated WAN, nginx, Kubernetes, and five apps that embed the
-    agent.
+    the Basics Demo; the Demos page lists the rest: a simulated WAN, nginx, Kubernetes, and apps that embed the agent.
 
 - [Embed the agent in a JVM, Go, or Rust app](embed/index.md)
 
