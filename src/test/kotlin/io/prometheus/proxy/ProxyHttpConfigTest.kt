@@ -20,6 +20,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -416,9 +417,10 @@ class ProxyHttpConfigTest : StringSpec() {
     // The scrape server's call log: Ktor's CallLogging, with the proxy's filter and format, installed outside test mode
     // only while proxy.http.requestLoggingEnabled is on. A scrape and an unknown path are each logged once, at DEBUG,
     // as getFormattedLog formats it. CallLogging writes a call's line once its response is sent, which can be after the
-    // client has read it, and HttpRequestLifecycle cancels a call whose client has closed the connection by then, so
-    // the line is never written. Ktor's client closes each connection as it reads the response, which lost a line now
-    // and then in CI, so the requests send Connection: close (rawStatusLine), after which CIO stops watching for one.
+    // client has read it and made its next request, so the two lines come in either order. HttpRequestLifecycle cancels
+    // a call whose client has closed the connection by then, so the line is never written. Ktor's client closes each
+    // connection as it reads the response, which lost a line now and then in CI, so the requests send Connection: close
+    // (rawStatusLine), after which CIO stops watching for one.
     "the call log should log a scrape and another request at DEBUG, as getFormattedLog formats them" {
       val proxy = createTestProxy(["-Dproxy.http.requestLoggingEnabled=true"])
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
@@ -441,7 +443,7 @@ class ProxyHttpConfigTest : StringSpec() {
           }.filter(::isRequestLine)
 
         logged.map { it.level } shouldBe [LogbackLevel.DEBUG, LogbackLevel.DEBUG]
-        logged.map { it.formattedMessage } shouldBe
+        logged.map { it.formattedMessage } shouldContainExactlyInAnyOrder
           ["200 OK: GET - /metrics - $LOOPBACK_HOST", "404 Not Found: GET - /unknown - $LOOPBACK_HOST"]
       } finally {
         server.stop(0, 0)
