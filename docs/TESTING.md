@@ -2026,7 +2026,8 @@ These support helpers also live here (not test classes themselves):
   compilation, and native memory export flags each turn on only their own MetricsConfig field
 - **DemoHttpProxyTest** — an HTTP proxy that Docker's own config names for its containers reaches none of the compose
   demos': `demos/no-http-proxy.env` blanks its variables, in capitals and in lowercase, and every service of each demo
-  has it as its `env_file`
+  has it as its `env_file`. The Go demo's Squid, an HTTP proxy the demo does use, sets its file limit and takes a client
+  from any address
 - **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the `PATH`:
   `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no version;
   `load_saved_ports` reads a `docker/.env` port as compose does (a CR, `export`, quotes, a comment) and refuses one with
@@ -2046,7 +2047,7 @@ These support helpers also live here (not test classes themselves):
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. A Docker demo that
   builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs'
-- **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
+- **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, Go, and Rust demos' own scenarios, each `demo.sh`
   sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
   Ktor demo's knobs work with a `curl` that has no `--fail-with-body`, and say why the shop refused, its `debug` shows
@@ -2057,7 +2058,9 @@ These support helpers also live here (not test classes themselves):
   its wait gives up, showing the oven's last lines, or compose can't start it, whose error it keeps; the Rust demo's
   thief is removed once too, even when its wait gives up or a Ctrl-C ends the script; its scenario shows what the proxy
   that refused it logged, the standby when the primary is stopped; and sending the Rust demo's machines home starts a
-  stopped primary before it restarts the standby, and does nothing when they're on the primary already
+  stopped primary before it restarts the standby, and does nothing when they're on the primary already. Where a
+  locale's decimal separator is a comma, a demo reads curl's times and Prometheus's values all the same (skipped on a
+  machine with no such locale)
 - **DemoScreensLinksTest** — for each demo whose tour runs in a proxy's screens page (its `DEMOS`), every link into the
   page in its `demo.sh` (`$SCREENS_URL#…`), README, and docs page (the page's address at the default port, such as
   `http://localhost:8094/screens#…`) parses as the page parses it and names only the proxy's tab, the grid, or a screen

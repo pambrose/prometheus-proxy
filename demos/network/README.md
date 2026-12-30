@@ -91,7 +91,7 @@ password, so this setup is for a laptop, not for anything shared.
 | `proxy-standby` | The standby: the same config, with a separate dashboard. Each agent lists its link to the standby second, so the standby serves nothing until an agent can't connect to the primary. |
 | `wan` | Toxiproxy, the WAN between the firewall and the proxies: four links, one per agent per proxy, each reached by a separate name. `demo.sh` degrades them with Toxiproxy's toxics, and takes them down and up. |
 | `agent-hq` | The agent at headquarters. It scrapes the orders and payments services and its own metrics. The scenarios that degrade one agent's links leave its links alone unless they're given its name, so it is the steady reference. Its [direct dashboard](https://prometheus-proxy.com/agent-dashboard/) is on, on port 8196. |
-| `agent-branch` | The agent at a branch office. It scrapes the inventory service, whose payload is about 496,000 characters (about 56 KB gzipped, so the agent sends it in chunks), the shipping service, and its own metrics. Its direct dashboard is on, on port 8197, and shows the agent's side of each scenario: its connection, each proxy endpoint's last error, and what has happened, newest first. |
+| `agent-branch` | The agent at a branch office. It scrapes the inventory service, whose payload is about 485 KB (about 56 KB gzipped, so the agent sends it in chunks), the shipping service, and its own metrics. Its direct dashboard is on, on port 8197, and shows the agent's side of each scenario: its connection, each proxy endpoint's last error, and what has happened, newest first. |
 | `network-app` | The simulated services (`app/network_app.py`). Traffic follows a 5-minute "day", so the graphs move. |
 | `prometheus` | Scrapes every agent's paths through whichever proxy advertises them, every 5s with a 4s timeout, and both proxies' own metrics directly, from this side of the WAN. It loads the demo's fast alerts (`prometheus/network-alerts.yml`). |
 | `grafana` | Opens on the **Network Demo** dashboard. |
@@ -174,8 +174,8 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
 
 - The filter (`config/agent-branch-filtered.conf`) drops the per-item price family, which no dashboard uses, at the
   agent, before the payload is compressed and chunked. The restart makes a new connection, so click agent-branch on
-  the primary's dashboard again, the row with paths: its **Recent scrapes** show the inventory at about 199,000
-  characters, down from about 496,000. It's now about 21 KB gzipped, which takes about 3 seconds on the thin link.
+  the primary's dashboard again, the row with paths: its **Recent scrapes** show the inventory at about 195 KB, down
+  from about 485 KB. It's now about 21 KB gzipped, which takes about 3 seconds on the thin link.
 - Every path is green again within about 5 seconds, and **Filter bytes saved at the agent** climbs to about 60 KB/s.
   What never crosses the WAN costs nothing to send, store, or query.
 - The restarted agent connects at once. Its old connection stays on the proxy dashboard's agent list, with no paths,

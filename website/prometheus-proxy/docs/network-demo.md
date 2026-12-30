@@ -127,7 +127,7 @@ password, so this setup is for a laptop, not for anything shared.
 | `proxy-standby` | The standby: the same config, with a separate dashboard. It serves nothing until an agent can't connect to the primary. |
 | `wan` | Toxiproxy: the four links, `hq-to-proxy`, `hq-to-standby`, `branch-to-proxy`, and `branch-to-standby`. The proxies see every agent at the WAN's address, as they would behind a NAT. |
 | `agent-hq` | The agent at headquarters: two small services and its own metrics. The scenarios that degrade one agent's links leave its links alone, so it is the steady reference. Its [direct dashboard](agent-dashboard.md) is on, on port 8196. |
-| `agent-branch` | The agent at a branch office: a small shipping service, its own metrics, and an inventory service whose payload is about 496,000 characters, about 56 KB gzipped, so the agent sends it in chunks. Its [direct dashboard](agent-dashboard.md) is on, on port 8197, and shows the agent's side of each scenario. |
+| `agent-branch` | The agent at a branch office: a small shipping service, its own metrics, and an inventory service whose payload is about 485 KB, about 56 KB gzipped, so the agent sends it in chunks. Its [direct dashboard](agent-dashboard.md) is on, on port 8197, and shows the agent's side of each scenario. |
 | `network-app` | The simulated services. Their traffic follows a 5-minute "day", so the graphs move. |
 | `prometheus` | Scrapes every agent's paths through whichever proxy advertises them, every 5 seconds with a 4-second timeout, and both proxies' own metrics directly, from its side of the WAN. It loads a few fast demo alerts. |
 | `grafana` | Opens on the demo's dashboard: scrape time per agent, target health, payload size, connects, connected agents per proxy, evictions, bytes a filter saved, and firing alerts. |
@@ -199,14 +199,14 @@ a fraction of a second. The targets are fine; the time goes on the link.
 <figure markdown="span">
   ![agent-branch's recent scrapes, with the inventory filtered](images/network-demo/filtered.webp#only-dark){ loading=lazy }
   ![agent-branch's recent scrapes, with the inventory filtered](images/network-demo/filtered-light.webp#only-light){ loading=lazy }
-  <figcaption>The filtered inventory, about 199,000 characters, crossing the thin link in about 3 seconds</figcaption>
+  <figcaption>The filtered inventory, about 195 KB, crossing the thin link in about 3 seconds</figcaption>
 </figure>
 
 Most of the inventory's payload is a per-item price list no dashboard uses. The
 [filter](configuration/agent.md#metric-filtering) drops that family at the agent, before the payload is compressed and
-chunked, so the inventory falls from about 496,000 characters to about 199,000, 21 KB gzipped. Each scrape takes about 3
-seconds on the thin link, inside Prometheus's 4, and every path is green again within about 5 seconds. Grafana's
-**Filter bytes saved at the agent**, from `agent_filter_bytes_saved_total`, climbs to about 60 KB a second: what never
+chunked, so the inventory falls from about 485 KB to about 195 KB, 21 KB gzipped. Each scrape takes about 3 seconds on
+the thin link, inside Prometheus's 4, and every path is green again within about 5 seconds. Grafana's **Filter bytes
+saved at the agent**, from `agent_filter_bytes_saved_total`, climbs to about 60 KB a second: what never
 crosses the WAN costs nothing to send, store, or query. The restarted agent connects at once; its old connection stays
 on the agent list, with no paths, for about 10 seconds more, until what it had queued drains through the thin link. On
 agent-branch's direct dashboard, which reconnects to the restarted agent by itself, the inventory path's page shows the

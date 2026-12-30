@@ -160,8 +160,8 @@ and one of its settings. Select any screenshot on this page to see the whole vie
 </figure>
 
 Selecting an agent shows its address, host, uptime, idle time, and eviction countdown; the paths it registered, with
-their labels; and its scrapes as they happen, with status, time, and size. The catalog payload is about 480,000
-characters, large enough that the agent sends it to the proxy in chunks.
+their labels; and its scrapes as they happen, with status, time, and size. The catalog payload is about 469 KB, large
+enough that the agent sends it to the proxy in chunks.
 
 `/proxy_metrics` is the proxy's own metrics. They leave the proxy, pass through agent-east, and come back through the
 proxy to Prometheus, so the proxy monitors itself the same way it serves everything else.
