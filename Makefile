@@ -11,7 +11,8 @@
         coverage-open coverage-packages coverage-clean reports site-version gh-docs \
         gh-status tsconfig distro docker-push docker-verify homebrew-formulae release release-check _confirm-release \
         go-release go-release-check _confirm-go-release rust-release rust-release-check _confirm-rust-release \
-        _check-agent-release _check-release-checkout _check-release-tag _check-ci-jobs _check-rust-crate \
+        _check-agent-release _fetch-agent-tags _check-release-checkout _check-release-tag _check-ci-jobs \
+        _check-rust-crate _check-go-agent \
         _tag-head \
         release-tag tree depends lint detekt detekt-baseline \
         versions versions-all kdocs clean-site check-site upgrade-site build-site site readme-diagram \
@@ -159,6 +160,11 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 GO_DIR := go
 # The module go-release publishes
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
+# What of the module a program with the agent in it gets, as git's pathspecs: all but its tests, the programs that test
+# it, the examples, which are a module of their own, and the files Go doesn't build a dependency from
+GO_AGENT_FILES := $(GO_DIR) ':(exclude,glob)$(GO_DIR)/**/*_test.go' ':!$(GO_DIR)/internal/conformance' \
+	':!$(GO_DIR)/internal/loadfarm' ':!$(GO_DIR)/examples' ':!$(GO_DIR)/internal/pb/generate.sh' \
+	':!$(GO_DIR)/README.md' ':!$(GO_DIR)/go.sum'
 RUST_DIR := rust
 # The crate rust-release publishes, and crates.io's index, whose file on it _check-rust-crate reads
 RUST_CRATE := prometheus-proxy-agent
@@ -1007,6 +1013,7 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 	[ -z "$$failed" ] || { printf 'ERROR: CI has not passed for HEAD:\n%s\n' "$$failed" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='$(RELEASE_REQUIRED_JOBS)'
 	@$(MAKE) --no-print-directory _check-rust-crate
+	@$(MAKE) --no-print-directory _check-go-agent
 	@for a in $(MAVEN_ARTIFACTS); do \
 		! curl -fsI "$(MAVEN_CENTRAL_URL)/$$a/$(VERSION)/$$a-$(VERSION).pom" >/dev/null 2>&1 \
 			|| { echo "ERROR: com.pambrose:$$a:$(VERSION) is already on Maven Central; bump the version" >&2; exit 1; }; \
@@ -1052,6 +1059,29 @@ _check-rust-crate:
 		|| { echo "ERROR: the Rust agent has changed since rust/v$$version, which the docs have users add; give it a new" \
 			"version (docs/RELEASE.md's The Rust Agent), and publish that first. The changes:" >&2; \
 			git log --format='  %h %s' FETCH_HEAD..HEAD -- $(RUST_DIR)/src $(RUST_DIR)/Cargo.toml >&2; exit 1; }
+
+# Fails unless make go-release has published the Go agent as it is in this checkout, which the docs and the release notes
+# describe: its last version, the newest tag HEAD has, is on origin, where go get finds it, and what a program gets of
+# the module hasn't changed since. The module gives its version nowhere but in the tag. A tag HEAD doesn't have is of
+# work a hotfix, released from master, doesn't have either.
+_check-go-agent:
+	@$(MAKE) --no-print-directory _fetch-agent-tags AGENT=go
+	@tag=$$(git tag --list 'go/v*' --merged HEAD --sort=-version:refname | head -1); \
+	[ -n "$$tag" ] \
+		|| { echo "ERROR: the Go agent has no version, and the docs have users add it; publish one first with" \
+			"make go-release GO_VERSION=v0.1.0" >&2; exit 1; }; \
+	git ls-remote --exit-code origin "refs/tags/$$tag" >/dev/null \
+		|| { echo "ERROR: origin has no tag $$tag, which this checkout has and make go-release pushes; run that again" \
+			"with GO_VERSION=$${tag#go/}" >&2; exit 1; }; \
+	git diff --quiet "$$tag" HEAD -- $(GO_AGENT_FILES) \
+		|| { echo "ERROR: the Go agent has changed since $$tag, the version go get gives users; publish it as a new" \
+			"version first (docs/RELEASE.md's The Go Agent). The changes:" >&2; \
+			git log --format='  %h %s' "$$tag"..HEAD -- $(GO_AGENT_FILES) >&2; exit 1; }
+
+# Fetches origin's tags of the go or rust AGENT.
+_fetch-agent-tags:
+	@git fetch -q origin 'refs/tags/$(AGENT)/v*:refs/tags/$(AGENT)/v*' \
+		|| { echo "ERROR: could not fetch the $(AGENT) agent's tags from origin" >&2; exit 1; }
 
 # Fails unless each of REQUIRED_JOBS, a list as RELEASE_REQUIRED_JOBS is, has run for HEAD and passed.
 _check-ci-jobs:
@@ -1257,9 +1287,7 @@ go-release-check: _go  ## Fail unless this checkout is fit to publish the Go age
 # Fails unless the go or rust AGENT can be released from this checkout as AGENT_VERSION: the checkout is what origin's
 # RELEASE_BRANCH has, no other commit has the version's tag, here or on origin, and CI's job for the agent, which runs
 # its checks and its conformance suite, passed for the commit.
-_check-agent-release: _check-release-checkout
-	@git fetch -q origin 'refs/tags/$(AGENT)/v*:refs/tags/$(AGENT)/v*' \
-		|| { echo "ERROR: could not fetch the $(AGENT) agent's tags from origin" >&2; exit 1; }
+_check-agent-release: _check-release-checkout _fetch-agent-tags
 	@$(MAKE) --no-print-directory _check-release-tag TAG='$(AGENT)/$(AGENT_VERSION)'
 	@$(MAKE) --no-print-directory _check-ci-jobs REQUIRED_JOBS='ci.yml/$(AGENT)'
 

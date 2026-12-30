@@ -83,6 +83,16 @@ internal class ReleaseCheckout private constructor(
     git("commit", "-q", "--allow-empty", "-m", message)
   }
 
+  // Commits this text as the file at [path], under the message "Change <path>".
+  fun commitFile(
+    path: String,
+    text: String,
+  ) {
+    File(dir, path).apply { parentFile.mkdirs() }.writeText(text)
+    git("add", path)
+    commit("Change $path")
+  }
+
   fun git(vararg args: String): String {
     val result = run(["git"] + args)
     withClue(result.errors) { result.exitCode shouldBe 0 }

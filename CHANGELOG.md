@@ -176,7 +176,7 @@ All notable changes to this project are documented in this file.
   `AgentConformanceTest` checks one against a real proxy: the JVM's in the build, and the Go and Rust agents with
   `make go-conformance` and `make rust-conformance`, in CI's new `go` and `rust` jobs
 - `make go-release` and `make rust-release` publish the Go and Rust agents, once their job has passed for the commit.
-  `make release-check` fails until the Rust agent's version is published, or once the agent has changed since
+  `make release-check` fails until each is published, or once it has changed since
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is

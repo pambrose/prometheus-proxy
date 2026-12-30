@@ -189,16 +189,6 @@ class RustReleaseTest : StringSpec() {
     }
   }
 
-  // Commits this text as the file at [path], under the message "Change <path>".
-  private fun ReleaseCheckout.commitFile(
-    path: String,
-    text: String,
-  ) {
-    File(dir, path).apply { parentFile.mkdirs() }.writeText(text)
-    git("add", path)
-    commit("Change $path")
-  }
-
   // Runs the make command that [errors] give, which tags the commit and pushes the tag.
   private fun ReleaseCheckout.shouldTagWithCommandIn(errors: String) {
     val command = Regex("""^ {2}make (_tag-head TAG=\S+)$""", RegexOption.MULTILINE).find(errors)!!
