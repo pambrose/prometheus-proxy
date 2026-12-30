@@ -318,7 +318,7 @@ show_scrape() {
   if [[ "$status" == 200* ]]; then
     line="  $(grep "^$2" <<<"$answer" | head -1)"
   fi
-  printf '  /%-22s %s in %ss%s\n' "$1" "${status% *}" "$(rounded 1 "${status#* }")" "$line"
+  printf '  /%-22s %s in %.1fs%s\n' "$1" "${status% *}" "${status#* }" "$line"
 }
 
 # Scrapes both of the taco truck's paths, its fridge's first.

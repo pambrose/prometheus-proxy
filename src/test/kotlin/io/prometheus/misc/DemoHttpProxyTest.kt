@@ -41,9 +41,7 @@ class DemoHttpProxyTest : StringSpec() {
       }
     }
 
-    // The Go demo's config replaces the image's. With no limit set, Squid sizes a table by the container's, which
-    // Debian's Docker packages leave at a billion, and dies; and Docker's networks can have any address its config
-    // names, not only a private range's (December 27 #13).
+    // The Go demo's config replaces the image's, and says why it needs each of these (December 27 #13).
     "the Go demo's Squid should set its file limit, and take a client from any address" {
       val config = File("demos/go/squid/squid.conf").readLines()
       config shouldContain "max_filedescriptors 1024"

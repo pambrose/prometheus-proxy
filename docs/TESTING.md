@@ -2036,18 +2036,19 @@ These support helpers also live here (not test classes themselves):
   demo's page its `TOUR_PARTS` entry names, which neither its title nor the contents show; `wrap` passes over an empty
   argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the demo back
   first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks only on the
-  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; `print_sockets` lists what a
-  service listens on and the connections it has open, but for Docker's DNS server's; `wait_until` stops at its time;
-  `cmd_down` removes a demo's volumes and its on-demand services; `pull_images` pulls only the images Docker lacks;
-  `bring_up` notes the images and the Grafana a demo's start replaces before it runs, and ends the script when it fails;
-  and `check_docker` gives `docker info`'s reason
+  `PATH`; `discovered_paths` and `prom_number` read the proxy's and Prometheus's answers; a number another program
+  printed is read in a locale with a decimal comma; `print_sockets` lists what a service listens on and the connections
+  it has open, but for Docker's DNS server's; `wait_until` stops at its time; `cmd_down` removes a demo's volumes and
+  its on-demand services; `pull_images` pulls only the images Docker lacks; `bring_up` notes the images and the Grafana
+  a demo's start replaces before it runs, and ends the script when it fails; and `check_docker` gives `docker info`'s
+  reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. A Docker demo that
   builds says what the build takes. Each demo's `NEEDS_RELEASE_AFTER` is a release no later than the docs'
-- **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, Go, and Rust demos' own scenarios, each `demo.sh`
+- **DemoScenariosTest** — the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos' own scenarios, each `demo.sh`
   sourced in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
   agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
   Ktor demo's knobs work with a `curl` that has no `--fail-with-body`, and say why the shop refused, its `debug` shows
@@ -2058,9 +2059,7 @@ These support helpers also live here (not test classes themselves):
   its wait gives up, showing the oven's last lines, or compose can't start it, whose error it keeps; the Rust demo's
   thief is removed once too, even when its wait gives up or a Ctrl-C ends the script; its scenario shows what the proxy
   that refused it logged, the standby when the primary is stopped; and sending the Rust demo's machines home starts a
-  stopped primary before it restarts the standby, and does nothing when they're on the primary already. Where a
-  locale's decimal separator is a comma, a demo reads curl's times and Prometheus's values all the same (skipped on a
-  machine with no such locale)
+  stopped primary before it restarts the standby, and does nothing when they're on the primary already
 - **DemoScreensLinksTest** — for each demo whose tour runs in a proxy's screens page (its `DEMOS`), every link into the
   page in its `demo.sh` (`$SCREENS_URL#…`), README, and docs page (the page's address at the default port, such as
   `http://localhost:8094/screens#…`) parses as the page parses it and names only the proxy's tab, the grid, or a screen

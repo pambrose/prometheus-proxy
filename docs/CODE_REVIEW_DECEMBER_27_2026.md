@@ -509,7 +509,7 @@ The review changed nothing in the repository.
 
 **Fix:** Format the time with `LC_ALL=C awk`, or cut the string. A `LC_ALL=C` prefix on `printf` does nothing in macOS's bash 3.2.
 
-**Resolution:** Fixed in #900. `rounded`, in `bin/demo-lib.sh`, formats a number with `LC_ALL=C awk`. `show_scrape` uses it, and so does `prom_number`, which every compose demo's script has and which failed the same way on a value that isn't whole. With `LC_ALL=de_DE.UTF-8`, the three scenarios and the tour's part 5 now run to their end.
+**Resolution:** Fixed in #900. `bin/demo-lib.sh`, which every demo's script sources, sets `LC_NUMERIC=C`, and moves `LC_ALL`, which would override it, to `LANG`. So `show_scrape` and `prom_number`, which failed the same way on a value that isn't whole, read a number in any locale, and the network demo's `kb` prints 7.5 where it printed 7,5. With `LC_ALL=de_DE.UTF-8`, the three scenarios and the tour's part 5 now run to their end.
 
 ### 28. ✅ The Go tour has the reader select a path in a view that has no selection
 

@@ -15,10 +15,9 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
-// The scenarios of the basics, Ktor, Spring Boot, plain Kotlin, Go, and Rust demos, each demo.sh's own functions, run
-// in bash with docker and curl stubbed on the PATH, for what the November 28 review of the demo scripts found the first
-// four getting wrong, for a number the Go demo's couldn't print, and for what the Rust demo's have to put back. Nothing
-// reaches a real Docker or a port.
+// The scenarios of the basics, Ktor, Spring Boot, plain Kotlin, and Rust demos, each demo.sh's own functions, run in
+// bash with docker and curl stubbed on the PATH, for what the November 28 review of the demo scripts found the first
+// four getting wrong, and for what the Rust demo's have to put back. Nothing reaches a real Docker or a port.
 class DemoScenariosTest : StringSpec() {
   // How the script ended, what it printed, and the docker commands it ran, each as docker was given it.
   private class Run(
@@ -158,18 +157,6 @@ class DemoScenariosTest : StringSpec() {
         called("rm --stop --force oven-bad-cert").shouldBeTrue()
       }
     }
-
-    // bash's printf refuses a number with a point where the locale's decimal separator is a comma, which ended the
-    // script (December 27 #14).
-    "a demo should read curl's times and Prometheus's values in a locale with a decimal comma"
-      .config(enabled = COMMA_LOCALE != null) {
-        val script = "export LC_ALL=$COMMA_LOCALE; show_scrape taco_truck_fridge truck_fridge; prom_number up"
-        runDemo("go", script, curl = FRACTIONS).apply {
-          withClue(output) { exitCode shouldBe 0 }
-          output.lines().filter { it.isNotEmpty() } shouldBe
-            ["  /taco_truck_fridge      200 in 2.1s  truck_fridge_celsius 3.5", "13"]
-        }
-      }
 
     "a thief whose scenario gives up should be removed, its last lines shown" {
       val script = "wait_until() { return 1; }; main thief office"
@@ -316,21 +303,6 @@ class DemoScenariosTest : StringSpec() {
     // A curl that reaches nothing, as with the demo down, and one that every URL answers.
     private const val REFUSED = "exit 7"
     private const val ANSWERS = "printf ok"
-
-    // A locale this machine has whose decimal separator is a comma, if it has any, as CI's Linux doesn't
-    private val COMMA_LOCALE =
-      ProcessBuilder("locale", "-a").start().inputStream.bufferedReader().useLines { names ->
-        names.firstOrNull { it.matches(Regex("""(de_DE|es_ES|fr_FR)\.(utf8|UTF-8)""")) }
-      }
-
-    // A fridge's scrape, with the status and time -w adds, and a query's value
-    private val FRACTIONS =
-      """
-      case "$*" in
-      */taco_truck_fridge) printf 'truck_fridge_celsius 3.5\n\n200 2.104321' ;;
-      *) echo '{"data":{"result":[{"metric":{},"value":[1766600000.5,"12.7"]}]}}' ;;
-      esac
-      """.trimIndent()
 
     // The basics tour's steps that run a scenario, stubbed so the tour goes on without one, and its check that the
     // demo is running.

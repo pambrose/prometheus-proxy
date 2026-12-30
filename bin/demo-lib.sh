@@ -34,6 +34,15 @@
 # A demo.sh that needs another version of a function here defines its own after sourcing this file, which takes its
 # place, as the Kubernetes demo's check_tools does.
 
+# curl, Prometheus, and Docker print a number with a point, which bash's printf refuses where the locale's decimal
+# separator is a comma. So a demo reads and prints numbers as the C locale does, and leaves the rest of the locale the
+# user's: LC_ALL, which would override LC_NUMERIC, goes to LANG, the default of every category.
+if [[ -n "${LC_ALL:-}" ]]; then
+  export LANG="$LC_ALL"
+  unset LC_ALL
+fi
+export LC_NUMERIC=C
+
 # This file is in the repository's bin/.
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The make that runs the repository's targets: the one that ran the demo's script, which the Makefile beside it exports
@@ -310,13 +319,8 @@ prom_number() {
   local value
   value="$(curl -fsS --get --data-urlencode "query=$1" "$PROMETHEUS_URL/api/v1/query" 2>/dev/null |
     grep -oE '"value":\[[0-9.]+,"[^"]*"\]' | head -1 | sed -E 's/.*,"([^"]*)"\]$/\1/' || true)"
-  rounded 0 "${value:-0}"
+  printf '%.0f\n' "${value:-0}"
 }
-
-# A number another program printed, such as curl, to so many decimal places. bash's printf takes one only with the
-# locale's decimal separator, so where that's a comma it refuses 0.5, and an LC_ALL=C before it does nothing in macOS's
-# bash 3.2: rounded <places> <number>
-rounded() { LC_ALL=C awk -v number="$2" "BEGIN { printf \"%.$1f\n\", number }"; }
 
 # Prometheus's targets whose scrape URL has this in it, each with whether its last scrape succeeded, from its targets
 # API: print_targets <text>

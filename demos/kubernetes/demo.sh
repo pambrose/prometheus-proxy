@@ -408,12 +408,12 @@ lists_agent() {
 # Whether a scrape of a path through the proxy succeeds, as Prometheus's would.
 scrapes() { curl -fsS -m 3 -o /dev/null "$PROXY_URL/$1" 2>/dev/null; }
 
-# The time now in milliseconds, for timing a gap of a second or two: bash 5's EPOCHREALTIME, read whichever decimal
-# separator the locale gives it, or, in bash 3.2, macOS's, which has none, SECONDS, to the second.
+# The time now in milliseconds, for timing a gap of a second or two: bash 5's EPOCHREALTIME, or, in bash 3.2, macOS's,
+# which has none, SECONDS, to the second.
 now_ms() {
   local micros="${EPOCHREALTIME:-}"
   if [[ -n "$micros" ]]; then
-    micros="${micros//[!0-9]/}"
+    micros="${micros/./}"
     echo $((10#$micros / 1000))
   else
     echo $((SECONDS * 1000))
