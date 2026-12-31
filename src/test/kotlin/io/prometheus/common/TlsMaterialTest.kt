@@ -4,9 +4,11 @@ package io.prometheus.common
 
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -17,25 +19,47 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
 import io.prometheus.common.TestCerts.CLIENT_KEY
+import io.prometheus.common.TestCerts.EC_P256_CERT
+import io.prometheus.common.TestCerts.EC_P256_KEY
+import io.prometheus.common.TestCerts.EC_P384_CERT
+import io.prometheus.common.TestCerts.EC_P384_KEY
+import io.prometheus.common.TestCerts.OTHER_CA_CLIENT_KEY
+import io.prometheus.common.TestCerts.SERVER_AUTHORITY
 import io.prometheus.common.TestCerts.SERVER_CERT
 import io.prometheus.common.TestCerts.SERVER_KEY
+import io.prometheus.common.TestCerts.SERVER_KEY_PKCS1
 import io.prometheus.common.TestCerts.STAGGERED_CHAIN
 import io.prometheus.common.TestCerts.STAGGERED_CHAIN_EARLIEST
 import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
 import io.prometheus.common.TestCerts.base64
 import io.prometheus.common.TestCerts.read
 import io.prometheus.common.Utils.causeChain
+import com.pambrose.common.utils.TlsContext
 import com.typesafe.config.ConfigFactory
 import io.grpc.netty.GrpcSslContexts
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.netty.bootstrap.Bootstrap
+import io.netty.bootstrap.ServerBootstrap
+import io.netty.channel.Channel
+import io.netty.channel.ChannelInitializer
+import io.netty.channel.DefaultEventLoopGroup
+import io.netty.channel.local.LocalAddress
+import io.netty.channel.local.LocalChannel
+import io.netty.channel.local.LocalServerChannel
 import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.SslHandler
+import io.netty.util.concurrent.Future
 import io.prometheus.Agent
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.security.KeyPair
+import java.security.KeyPairGenerator
 import java.util.Base64
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlin.io.path.createTempFile
 
@@ -262,6 +286,185 @@ class TlsMaterialTest : StringSpec() {
       }
     }
 
+    // ==================== Private keys ====================
+
+    // cert-manager's default for an RSA or EC certificate, and what openssl's genrsa, ecparam, and ec write, or wrote.
+    // Netty reads only PKCS#8.
+    "a key in its older form works on both sides, as a file, as PEM, and as the base64 of PEM" {
+      [
+        Triple(SERVER_CERT, SERVER_KEY_PKCS1, CA_CERT),
+        Triple(EC_P256_CERT, EC_P256_KEY, EC_P256_CERT),
+        Triple(EC_P384_CERT, EC_P384_KEY, EC_P384_CERT),
+      ].forEach { (cert, key, trusted) ->
+        val certChain = pemSource("certChain", cert)
+        val trust = pemSource("trustCertCollection", trusted)
+        [
+          TlsSource("privateKey", key, ""),
+          TlsSource("privateKey", "", read(key)),
+          pemSource("privateKey", key),
+        ].forEach { privateKey ->
+          withClue("$key by ${privateKey.givenFrom}") {
+            handshake(
+              TlsMaterial.serverContext(certChain, privateKey, trust),
+              TlsMaterial.clientContext(certChain, privateKey, trust),
+            ).shouldBeNull()
+          }
+        }
+      }
+    }
+
+    // Netty takes the first, however its header is spaced, so a file that worked still does, whatever follows
+    "the first key of a text that holds several is the one used" {
+      val certChain = TlsSource("certChain", SERVER_CERT, "")
+      [
+        read(SERVER_KEY) + read(EC_P256_KEY),
+        read(SERVER_KEY).replace("BEGIN PRIVATE KEY-----", "BEGIN  PRIVATE KEY ---") + read(OTHER_CA_CLIENT_KEY),
+        read(SERVER_KEY_PKCS1) + read(OTHER_CA_CLIENT_KEY),
+        read(SERVER_CERT) + read(SERVER_KEY_PKCS1),
+      ].forEach { keys ->
+        val context =
+          TlsMaterial.serverContext(certChain, TlsSource("privateKey", "", keys), none("trustCertCollection"))
+        handshake(
+          context,
+          TlsMaterial.clientContext(none("certChain"), none("privateKey"), pemSource("trust", CA_CERT)),
+        )
+          .shouldBeNull()
+      }
+    }
+
+    "a key that can't be used is refused on both sides, naming its setting and why, without the key" {
+      val certChain = TlsSource("certChain", SERVER_CERT, "")
+      val encryptedLines = "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\n"
+      val file = createTempFile("tls", ".key").toFile()
+      try {
+        [
+          read(SERVER_CERT) to "it holds no complete private key in PEM",
+          read(SERVER_KEY).substringBefore("-----END") to "it holds no complete private key in PEM",
+          pem("ENCRYPTED PRIVATE KEY", ByteArray(100) { 1 }) to ENCRYPTED_KEY,
+          read(SERVER_KEY_PKCS1).replaceFirst("KEY-----\n", "KEY-----\n$encryptedLines") to ENCRYPTED_KEY,
+          read(EC_P384_KEY).replace("EC PRIVATE", "RSA PRIVATE") to "it isn't an RSA or EC key that can be read",
+          pem("PRIVATE KEY", generated("Ed25519").private.encoded) to "it isn't an RSA or EC key that can be read",
+        ].forEach { (text, why) ->
+          file.writeText(text)
+          [
+            TlsSource("privateKey", file.path, "") to "privateKeyFilePath \"${file.path}\"",
+            TlsSource("privateKey", "", text) to "privateKeyPem",
+          ].forEach { (privateKey, given) ->
+            val noTrust = none("trustCertCollection")
+            val failures =
+              [
+                shouldThrow<IllegalArgumentException> { TlsMaterial.serverContext(certChain, privateKey, noTrust) },
+                shouldThrow<IllegalArgumentException> { TlsMaterial.clientContext(certChain, privateKey, noTrust) },
+              ]
+            failures.forEach { e ->
+              e.message shouldBe "Unable to use the private key in $given: $why"
+              val messages = e.causeChain().joinToString { it.message.orEmpty() }
+              text.lines().filter { it.length > KEY_LINE_LENGTH }.forEach { messages shouldNotContain it }
+            }
+          }
+        }
+      } finally {
+        file.delete()
+      }
+    }
+
+    // Netty reads the certificates first, so a failure over them says nothing of the key
+    "a certificate chain that can't be used isn't blamed on the key" {
+      val bogus = TlsSource("certChain", "", pem("CERTIFICATE", byteArrayOf(1)))
+      [SERVER_KEY, SERVER_CERT].forEach { key ->
+        val e =
+          shouldThrow<IllegalArgumentException> {
+            TlsMaterial.serverContext(bogus, pemSource("privateKey", key), none("trustCertCollection"))
+          }
+        e.message.orEmpty() shouldNotContain "private key"
+      }
+    }
+
+    // Neither Netty provider checks this, so the proxy started, reported itself healthy, and failed every handshake
+    "a server's key that isn't its certificate's is refused, naming both and neither's content" {
+      [
+        SERVER_CERT to read(OTHER_CA_CLIENT_KEY),
+        SERVER_CERT to pem("PRIVATE KEY", generated("RSA", RSA_BITS).private.encoded),
+        SERVER_CERT to read(EC_P256_KEY),
+        EC_P256_CERT to read(SERVER_KEY),
+        STAGGERED_CHAIN to read(SERVER_KEY),
+        EC_P256_CERT to read(EC_P384_KEY),
+        EC_P256_CERT to pem("PRIVATE KEY", generated("EC", P256_BITS).private.encoded),
+      ].forEach { (cert, key) ->
+        val e =
+          shouldThrow<IllegalArgumentException> {
+            TlsMaterial.serverContext(
+              TlsSource("certChain", cert, ""),
+              TlsSource("privateKey", "", key),
+              none("trustCertCollection"),
+            )
+          }
+        e.message shouldBe
+          "The private key in privateKeyPem isn't the one of the certificate in certChainFilePath \"$cert\""
+      }
+    }
+
+    // It connects to a proxy that asks for no client certificate, and always has
+    "a client's key that isn't its certificate's isn't refused" {
+      val client =
+        TlsMaterial.clientContext(
+          pemSource("certChain", CLIENT_CERT),
+          pemSource("privateKey", SERVER_KEY),
+          pemSource("trustCertCollection", CA_CERT),
+        )
+      val server =
+        TlsMaterial.serverContext(
+          pemSource("certChain", SERVER_CERT),
+          pemSource("privateKey", SERVER_KEY),
+          none("trustCertCollection"),
+        )
+      handshake(server, client).shouldBeNull()
+    }
+
+    // Netty's reader skips what's around a certificate's content, and a certificate whose END line has another kind
+    "a server's key that Netty takes with its chain isn't refused, however the chain is written" {
+      val cert = read(SERVER_CERT)
+      val begin = "-----BEGIN CERTIFICATE-----"
+      val end = "-----END CERTIFICATE-----"
+      val issuer = read(CA_CERT)
+      val other = read(EC_P256_CERT)
+      [
+        cert + issuer,
+        cert.replace(begin, "-----BEGIN CERTIFICATE ---") + issuer,
+        cert.replace(begin, "$begin\n**") + issuer,
+        cert.replace(end, " *\n$end") + issuer,
+        other.replace(end, "-----END TRUSTED CERTIFICATE-----") + cert,
+        other.replace("CERTIFICATE", "TRUSTED CERTIFICATE") + cert,
+        read(SERVER_KEY) + cert + issuer,
+      ].forEach { chain ->
+        withClue(chain.lines().filter { it.startsWith("--") || '*' in it }) {
+          handshake(
+            TlsMaterial.serverContext(
+              TlsSource("certChain", "", chain),
+              pemSource("privateKey", SERVER_KEY),
+              none("trustCertCollection"),
+            ),
+            TlsMaterial.clientContext(none("certChain"), none("privateKey"), pemSource("trust", CA_CERT)),
+          ).shouldBeNull()
+        }
+      }
+    }
+
+    "a certificate that can't be read, or a kind of key that can't be compared, refuses nothing" {
+      val unreadable = pem("X509 CERTIFICATE", byteArrayOf(1))
+      TlsMaterial.serverContext(
+        TlsSource("certChain", "", unreadable + read(SERVER_CERT)),
+        pemSource("privateKey", OTHER_CA_CLIENT_KEY),
+        none("trustCertCollection"),
+      ).sslContext.shouldNotBeNull()
+
+      val ed25519 = generated("Ed25519")
+      PrivateKeyPem(read(SERVER_KEY)).isNotThatOf(ed25519.public).shouldBeFalse()
+      PrivateKeyPem(read(EC_P256_KEY)).isNotThatOf(ed25519.public).shouldBeFalse()
+      PrivateKeyPem(pem("PRIVATE KEY", ed25519.private.encoded)).isNotThatOf(generated("RSA", RSA_BITS).public)
+        .shouldBeFalse()
+    }
+
     // ==================== Certificate expiry ====================
 
     "a file source's earliest expiry is its certificate's NotAfter" {
@@ -475,6 +678,13 @@ class TlsMaterialTest : StringSpec() {
   companion object {
     private const val MISSING_FILE = "/no/such/dir/missing.pem"
     private const val GARBAGE = "definitely-not-a-certificate"
+    private const val ENCRYPTED_KEY = "the key is encrypted, and it has to be given without a passphrase"
+    private const val KEY_LINE_LENGTH = 40
+    private const val P256_BITS = 256
+    private const val HANDSHAKE_SECS = 10L
+
+    // Not the size of the fixtures' keys, which a check that signs with one key and verifies with the other needs
+    private const val RSA_BITS = 1024
 
     private val CA_PEM = read(CA_CERT).trim()
 
@@ -487,5 +697,53 @@ class TlsMaterialTest : StringSpec() {
     ) = TlsSource(name, "", TlsMaterial.pemText("${name}Pem", read(file)))
 
     private fun none(name: String) = TlsSource(name, "", "")
+
+    private fun pem(
+      kind: String,
+      content: ByteArray,
+    ) = "-----BEGIN $kind-----\n${Base64.getMimeEncoder().encodeToString(content)}\n-----END $kind-----\n"
+
+    private fun generated(
+      algorithm: String,
+      bits: Int? = null,
+    ): KeyPair = KeyPairGenerator.getInstance(algorithm).apply { bits?.let(::initialize) }.generateKeyPair()
+
+    // What ended a TLS handshake between [server] and [client], over an in-memory channel, or null when it finished
+    private fun handshake(
+      server: TlsContext,
+      client: TlsContext,
+    ): Throwable? {
+      val group = DefaultEventLoopGroup(2)
+      val finished = ConcurrentLinkedQueue<Future<Channel>>()
+
+      fun handler(newHandler: (Channel) -> SslHandler) =
+        object : ChannelInitializer<Channel>() {
+          override fun initChannel(channel: Channel) {
+            channel.pipeline().addLast(newHandler(channel).also { finished += it.handshakeFuture() })
+          }
+        }
+
+      try {
+        val serverSide = handler { server.sslContext.shouldNotBeNull().newHandler(it.alloc()) }
+        val clientSide = handler { client.sslContext.shouldNotBeNull().newHandler(it.alloc(), SERVER_AUTHORITY, 443) }
+        val listener =
+          ServerBootstrap()
+            .group(group)
+            .channel(LocalServerChannel::class.java)
+            .childHandler(serverSide)
+            .bind(LocalAddress.ANY)
+            .sync()
+            .channel()
+        Bootstrap().group(group).channel(LocalChannel::class.java).handler(clientSide)
+          .connect(listener.localAddress())
+          .sync()
+        finished.first().await(HANDSHAKE_SECS, TimeUnit.SECONDS).shouldBeTrue()
+        finished.last().await(HANDSHAKE_SECS, TimeUnit.SECONDS).shouldBeTrue()
+        finished shouldHaveSize 2
+        return finished.firstNotNullOfOrNull { it.cause() }
+      } finally {
+        group.shutdownGracefully(0, 0, TimeUnit.SECONDS)
+      }
+    }
   }
 }

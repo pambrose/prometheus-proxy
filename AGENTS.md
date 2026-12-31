@@ -627,7 +627,13 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
 - **Shared metrics**: `AgentMetrics` / `ProxyMetrics` build their collectors once per JVM in their companion objects and share them through `SharedCollectors`, since the default registry rejects a second collector with the same name and label names, which kept a second agent in a JVM from connecting. Add a new metric to its companion's `SHARED` list (the agent's `COLLECTORS`, whose names `agent.metrics.proxyPath` serves and a registry source of the default registry leaves out); an agent metric takes `launch_id` as its first label and goes in `PER_LAUNCH`, which `COLLECTORS` includes, so a stopped agent's series are removed (and, given the label values, start at zero).
 - **TLS material**: each certificate, key, or trust collection is a file (`tls.*FilePath`) or PEM text or its base64
   (`tls.*Pem`, `*_PEM` env vars, no CLI flags), never both (`TlsSource.requireOneSource`); `TlsMaterial` builds the
-  gRPC TLS context from either with `GrpcSslContexts`. Never log a PEM value, only whether it's set.
+  gRPC TLS context from either with `GrpcSslContexts`. Netty takes only a PKCS#8 key, so `PrivateKeyPem` wraps an older
+  RSA or EC form as one, and finds the key with Netty's own leniency, so that it judges the one Netty uses. The proxy
+  refuses a key that isn't its certificate's, and only when it's sure, since a pair that works must never be refused: a
+  key that belongs to any certificate of the chain passes, whichever of them Netty takes as the first, and so does a
+  kind it can't compare, or any key when it can't read a certificate of the chain. The agent's isn't checked, since one
+  with the wrong key still connects to a proxy that asks for no certificate. Never log a PEM value, only whether it's
+  set, or put any of a key in a message.
 - **Tracing**: `ScrapeTracing` (common) is each process's Brave tracing, owned by `Proxy.tracing` / `Agent.tracing`
   and built on first use (the reporter is assigned after the gRPC server and channel are built). It samples gRPC calls
   with an `RpcRuleSampler` that never samples `sendHeartBeat` or `readPathNoticesFromProxy`, and samples each call it
@@ -786,6 +792,16 @@ logs its last cause (`shownRootCause`), since Typesafe wraps all but a 404 as "C
 timeout has no cause. Both shipped Logback configs keep `sun.net.www.protocol.http.HttpURLConnection` at INFO
 (`LogbackConfigTest`): at FINE it logs each request's headers, the `Authorization` header among them, which
 `LevelChangePropagator` and the launchers' bridge pass on with the root at DEBUG.
+
+A config's includes are read by `LoggingIncluder`, given to every parse of a file or URL, which has Typesafe read each
+and logs a plain one it leaves out, at WARN when it's there but can't be read and at INFO when it isn't there; Typesafe
+says nothing of either. It reads a plain one as a required one, to learn why it fails, and only once, since a server's
+second answer could hide the first's failure. A load that failed must still fail, so it throws what Typesafe doesn't
+skip (`isSkipped`): the failure of an include the included file requires, or an answer that breaks off. It has a name
+with no extension read once in each syntax, through the include's options, never as `other.properties`, a name whose
+file Typesafe reads as HOCON. Hand Typesafe a config or included file by its absolute path (`parseConfigFile`,
+`includeFile`): it finds a file's plain includes in its parent directory, which a `File` of a bare name has none of, so
+it skipped them.
 
 The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`). The build also copies
 `config/config.conf` into the jar as `io/prometheus/common/settings-schema.conf` (`configureSettingsSchema`), from which

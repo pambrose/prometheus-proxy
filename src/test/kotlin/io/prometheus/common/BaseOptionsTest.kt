@@ -4,6 +4,7 @@ package io.prometheus.common
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -439,8 +440,86 @@ class BaseOptionsTest : StringSpec() {
       val result = runCliMain("io.prometheus.Proxy", "-c", "/no/such/config.conf")
 
       result.exitCode shouldBe 1
-      result.output shouldContain "Invalid config filename"
+      result.output shouldContain
+        "Invalid config filename: /no/such/config.conf: " +
+        "FileNotFoundException: /no/such/config.conf (No such file or directory)"
       result.output shouldNotContain "Exception in thread"
+    }
+
+    // The line named the config alone, so a file the process may not read, a directory, as Docker makes in place of a
+    // bind mount's missing file, and a missing include all looked like a mistyped name
+    "a config file that can't be read is named with the reason, or with the file it requires" {
+      val directory = createTempDirectory("unread-config").toFile()
+      try {
+        val config = File(directory, "agent.conf").apply { writeText("agent.name = a") }
+        val closed = File(directory, "closed.conf").apply { writeText("agent.name = a") }
+        val requiring = File(directory, "requiring.conf").apply { writeText("""include required("closed.conf")""") }
+
+        fun reasonFor(file: File): String {
+          val events =
+            captureLogs<BaseOptions> {
+              shouldThrow<ConfigLoadException> { agentOptions(["--config", file.path], exitOnMissingConfig = false) }
+            }
+          return events.single { it.level == Level.ERROR }.formattedMessage
+            .substringAfter("Invalid config filename: ${file.path}: FileNotFoundException: ")
+        }
+
+        val made = File(directory, "made.conf").apply { mkdir() }
+        reasonFor(made) shouldBe "$made (Is a directory)"
+        reasonFor(File(directory, "gone.conf")) shouldBe "$directory/gone.conf (No such file or directory)"
+        closed.setReadable(false, false)
+        // Root reads any file, so the case can't arise for it.
+        if (!closed.canRead()) {
+          reasonFor(closed) shouldBe "$closed (Permission denied)"
+          reasonFor(requiring) shouldBe "$closed (Permission denied)"
+        }
+        agentOptions(["--config", config.path], exitOnMissingConfig = false).configVals.agent.name shouldBe "a"
+      } finally {
+        directory.deleteRecursively()
+      }
+    }
+
+    // Typesafe finds a file's plain includes in the directory its File names, which a bare name has none of, so they
+    // were skipped without a word. The included files' own keys, which the settings schema lacks, are logged as the
+    // config loads, and the bad port or timeout then ends the process, whether or not they were read.
+    "a config given by its bare name has its includes read, and theirs" {
+      val directory = createTempDirectory("bare-config").toFile()
+      try {
+        ["agent" to "scrapeTimeoutSecs", "proxy" to "http.port"].forEach { (role, number) ->
+          File(directory, "$role.conf").writeText(
+            """
+            include "$role-plain.conf"
+            include file("$role-mid.conf")
+            $role.$number = none
+            """.trimIndent(),
+          )
+          File(directory, "$role-plain.conf").writeText("$role.fromPlainInclude = 1")
+          File(directory, "$role-mid.conf").writeText("include \"$role-last.conf\"")
+          File(directory, "$role-last.conf").writeText("$role.fromNestedInclude = 1")
+        }
+
+        val runs =
+          [
+            runCliMain("io.prometheus.Proxy", "--config", "proxy.conf", directory = directory),
+            runCliMain("io.prometheus.Proxy", "--config", "proxy", directory = directory),
+            runCliMain(
+              "io.prometheus.Proxy",
+              directory = directory,
+              environment = mapOf("PROXY_CONFIG" to "proxy.conf"),
+            ),
+            runCliMain("io.prometheus.Agent", "--config", "agent.conf", directory = directory),
+          ]
+
+        assertSoftly {
+          runs.forEach { result ->
+            result.exitCode shouldBe 1
+            result.output shouldContain "fromPlainInclude"
+            result.output shouldContain "fromNestedInclude"
+          }
+        }
+      } finally {
+        directory.deleteRecursively()
+      }
     }
 
     // November #8: a config that loads but holds a setting the process can't use escaped main() as an uncaught
@@ -775,10 +854,13 @@ class BaseOptionsTest : StringSpec() {
   // way to assert an exitProcess() path: calling it in-process would terminate the test worker. The output
   // goes to a file rather than a pipe, so a process that never exits, such as one left running by a
   // non-daemon thread after main() throws, fails the test at the timeout instead of blocking the read. The fork's
-  // environment leaves out every variable EnvVars reads, so a developer's own settings can't change what it does.
+  // environment leaves out every variable EnvVars reads, so a developer's own settings can't change what it does, and
+  // takes [environment]'s. It runs in [directory], or in this process's.
   private fun runCliMain(
     mainClass: String,
     vararg args: String,
+    directory: File? = null,
+    environment: Map<String, String> = emptyMap(),
   ): CliResult {
     val javaBin =
       ProcessHandle.current().info().command()
@@ -789,7 +871,11 @@ class BaseOptionsTest : StringSpec() {
         ProcessBuilder([javaBin, "-cp", System.getProperty("java.class.path"), mainClass] + args)
           .redirectErrorStream(true)
           .redirectOutput(outputFile)
-          .apply { environment().keys.removeAll(EnvVars.entries.map { it.name }.toSet()) }
+          .directory(directory)
+          .apply {
+            environment().keys.removeAll(EnvVars.entries.map { it.name }.toSet())
+            environment().putAll(environment)
+          }
           .start()
       val exited = process.waitFor(CLI_TIMEOUT_SECS, TimeUnit.SECONDS)
       if (!exited)

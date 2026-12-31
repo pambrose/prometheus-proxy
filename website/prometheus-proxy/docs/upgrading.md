@@ -102,6 +102,23 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     `proxy.transportFilterDisabled = true` on the proxy and `agent.transportFilterDisabled = true` on every agent that
     uses it, one that connects directly included, at the same time, since the proxy refuses an agent whose setting
     differs. With no agent behind such a thing, or with nginx, which already needs this, there's nothing to change.
+    The proxy and the agents:
+
+    - Read the files a config includes when it's given by its name alone, as in `--config proxy.conf` or
+      `PROXY_CONFIG=proxy.conf`. 4.11.0 skipped them without a word, unless the name had a directory, as `./proxy.conf`
+      does. However the config was given, it also skipped those of a file the config includes as
+      `include file("other.conf")`, by its name alone, which are read now too. Settings that never applied now do:
+      tokens in an included file refuse the agents that don't send them, TLS refuses those without it, and an error in
+      the file stops the proxy or agent from starting. Before you upgrade, look for `include` in each config and file
+      named either way, and read what it names. Giving 4.11.0 the same names as `./proxy.conf` and
+      `include file("./other.conf")` shows what will change.
+    - Log each included file they skip: at WARN one they can't read, and at INFO one that isn't there. For a file that
+      has to be read, write [`include required("other.conf")`](configuration/index.md#hocon-basics).
+
+    The proxy:
+
+    - Refuses to start with a private key that isn't its certificate's. 4.11.0 started, and failed every agent's TLS
+      handshake.
 
     The agents:
 

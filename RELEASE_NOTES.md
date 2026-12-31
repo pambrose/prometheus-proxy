@@ -63,6 +63,15 @@
   agent that reaches its proxy by such a name needs `NO_PROXY` set to it, as `NO_PROXY: proxy`, or it can't connect once
   it's upgraded. If you started from `etc/compose/proxy.yml` or the docs' Docker commands, add it: they now have it. See
   [Docker's HTTP Proxy](https://prometheus-proxy.com/docker/#dockers-http-proxy).
+- **Settings in included files may start to apply.** When a config was given by its name alone, as in
+  `--config proxy.conf` or `PROXY_CONFIG=proxy.conf`, earlier releases skipped the files it includes, without a word.
+  However the config was given, they also skipped those of a file it includes as `include file("other.conf")`, by its
+  name alone. Now they're all read. Tokens in one then refuse the agents that don't send them, TLS settings refuse those
+  without TLS, and an error in one stops the proxy or agent from starting. Before you upgrade, look for `include` in
+  each config and file named either way, and read what it names. To see what will change, give the release you run now
+  the same names as `./proxy.conf` and `include file("./other.conf")`. Every other include is read as it was.
+- **The proxy refuses to start with a private key that isn't its certificate's.** Such a proxy started before, but no
+  agent could connect to it. The log names both settings.
 - **The agent's `Cannot connect to proxy` line ends differently.** It gives the cause, such as
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
@@ -157,6 +166,18 @@
   line and on its dashboard, with the cause only in the log's stack trace. Both now name the cause, and the docs site's
   Troubleshooting page says what to do about each. When the cause changes, such as a proxy that comes back with a bad
   certificate, the agent logs a warning at once, not up to 10 minutes later.
+- **A config's includes are read, and logged when they aren't.** The files a config includes were skipped when it was
+  given by its name alone, as in `--config proxy.conf`. They're now read. An included file that can't be read, such as
+  one a container's user has no access to, is logged as a warning that says why, and one that isn't there gets an
+  informational line; before, neither was mentioned. If the proxy or agent mustn't run without a file, write
+  `include required("other.conf")`.
+- **A config file that can't be read says why.** The error named only the config, whether its name was wrong, its user
+  had no access to it, Docker had made a directory in its place, or a file it requires couldn't be read. It now names
+  the file and the reason.
+- **Private keys work in their older forms.** The proxy and the agent refused a key that begins with
+  `BEGIN RSA PRIVATE KEY` or `BEGIN EC PRIVATE KEY`, which cert-manager writes by default, and now take it, as a file or
+  as an environment variable. A key they still can't use, such as one with a passphrase, is named by its setting, with
+  the reason.
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets

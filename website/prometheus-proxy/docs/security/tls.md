@@ -87,6 +87,29 @@ collection they were given (see [Monitoring](../monitoring.md#proxy-metrics)), a
 [alerting rules](../grafana.md#alerting-rules)' `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days
 ahead.
 
+### Private Keys { #private-keys }
+
+The commands above write private keys the proxy and the agents can use. One from another tool has to be:
+
+- an RSA key, or an EC key on the P-256 or P-384 curve;
+- in PEM, as PKCS#8, which begins with `-----BEGIN PRIVATE KEY-----`, or in the older form,
+  `-----BEGIN RSA PRIVATE KEY-----` or `-----BEGIN EC PRIVATE KEY-----`, which cert-manager writes by default;
+- without a passphrase. To take one off, which asks for it:
+
+```bash
+openssl pkcs8 -topk8 -nocrypt -in encrypted.key -out server.key
+```
+
+The proxy refuses to start with a key that isn't its certificate's. An agent doesn't check its own, and a proxy that
+asks for a client certificate then refuses its connection.
+
+??? note "Through 4.11.0"
+
+    Only PKCS#8 worked: the proxy and the agents refused to start with an older form, as `Input stream does not contain
+    valid private key`. The command above converts one, and cert-manager writes PKCS#8 for a `Certificate` with
+    `privateKey.encoding: PKCS8`. A proxy whose key wasn't its certificate's started, and every agent's TLS handshake
+    failed.
+
 ## Configuration
 
 ### Without Mutual Authentication

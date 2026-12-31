@@ -853,7 +853,7 @@ scaling-soak:  ## Scaling preset: every dimension at once (broad mixed-load soak
 
 all-scaling: scaling-paths scaling-agents scaling-payload scaling-consolidated scaling-concurrency scaling-soak  ## Run all scaling presets
 
-regen-certs:  ## Regenerate the testing/certs TLS fixtures (CA + server + client, and another CA's client; 2048-bit, 100-year validity)
+regen-certs:  ## Regenerate the testing/certs TLS fixtures (CA + server + client, another CA's client, and older key forms; 100-year validity)
 	@command -v openssl >/dev/null 2>&1 || { echo "Error: openssl not found on PATH" >&2; exit 1; }
 	@echo "Regenerating TLS fixtures in testing/certs ..."
 	@cd testing/certs && \
@@ -876,11 +876,20 @@ regen-certs:  ## Regenerate the testing/certs TLS fixtures (CA + server + client
 	openssl x509 -req -in other-ca-client.csr -CA other-ca.pem -CAkey other-ca.key -CAcreateserial -days 36500 \
 		-extfile client.ext -out other-ca-client.pem && \
 	openssl verify -CAfile other-ca.pem other-ca-client.pem && \
+	openssl rsa -in server1.key -traditional -out server1-pkcs1.key && \
+	openssl ecparam -name prime256v1 -genkey -out ec-p256.key && \
+	openssl ecparam -name secp384r1 -genkey -noout -out ec-p384.key && \
+	for curve in p256 p384; do \
+		openssl req -x509 -new -key ec-$$curve.key -out ec-$$curve.pem -days 36500 \
+			-subj "/C=US/ST=Illinois/L=Chicago/O=Example, Co./CN=ec-$$curve" \
+			-addext "subjectAltName=DNS:*.test.google.fr" || exit 1; \
+	done && \
 	rm -f ca.key ca.srl server1.csr server1.ext client.csr client.ext \
 		other-ca.key other-ca.pem other-ca.srl other-ca-client.csr && \
 	openssl verify -CAfile ca.pem server1.pem client.pem && \
-	echo "Regenerated ca.pem, server1.pem, server1.key, client.pem, client.key, other-ca-client.pem," \
-		"other-ca-client.key in testing/certs/"
+	echo "Regenerated ca.pem, server1.pem, server1.key, server1-pkcs1.key, client.pem, client.key," \
+		"other-ca-client.pem, other-ca-client.key, ec-p256.pem, ec-p256.key, ec-p384.pem, ec-p384.key in" \
+		"testing/certs/"
 
 coverage: coverage-html coverage-xml  ## Generate HTML and XML coverage reports
 

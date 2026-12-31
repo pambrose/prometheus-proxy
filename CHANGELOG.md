@@ -70,6 +70,22 @@ All notable changes to this project are documented in this file.
   start instead. When the cause changes, such as a proxy that comes back with a bad certificate, the agent logs it at
   WARN at once, where the repeat went to DEBUG for up to 10 minutes. Connects that by turns time out and are refused are
   a WARN each every 10 minutes, not at every change
+- The proxy and the agent read the files a config includes when it's given by its name alone, as in
+  `--config proxy.conf`. They skipped them, as they did those of a file included as `include file("other.conf")`, unless
+  the name had a directory. **Settings in such a file start to apply with the upgrade**, tokens and TLS included, and an
+  error in one now stops startup. A config from a URL, or given with a directory, already had its includes read
+- An include that's skipped is logged: at WARN with the reason when it's there but can't be read, or is a file without a
+  `.conf`, `.json`, or `.properties` extension, and at INFO when it isn't there. Nothing said so before. An
+  `include required(...)` still fails startup, and an included URL's login is masked
+- `Invalid config filename: …` says why, and names the file: no such file, permission denied, or a directory in its
+  place, as Docker makes for a bind mount whose file is missing. It named only the config, even when the file that
+  couldn't be read was one the config requires
+- The proxy and the agent take an RSA or EC private key in its older form, `BEGIN RSA PRIVATE KEY` or
+  `BEGIN EC PRIVATE KEY`, as cert-manager writes one by default, from a file or as PEM. They took only PKCS#8, and
+  refused any other as `Input stream does not contain valid private key`. A key they can't use is now named by its
+  setting and file, with the reason, such as a passphrase
+- The proxy refuses to start with a private key that isn't its certificate's, and names both settings. It started,
+  reported itself healthy, and failed every agent's TLS handshake
 - An agent gets past an address of its proxy's name that never answers, as a gone host's doesn't, to the next one. Each
   has a third of `agent.grpc.unaryDeadlineSecs` to take the connection, 10 seconds at most, where the first could take
   all 30: with one endpoint the agent connected on its second attempt, and with a failover list, never. An endpoint

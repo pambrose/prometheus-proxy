@@ -46,6 +46,11 @@ your app's agent connects to, and the standalone agents beside it, see
   port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host to the app's `NO_PROXY`. In a
   container, [Docker may have set `HTTPS_PROXY`](docker.md#dockers-http-proxy). The JVM's own proxy settings,
   `-Dhttps.proxyHost` or the app's default `ProxySelector`, take precedence over the variable.
+- `startAsyncAgent` and `startSyncAgent` read the files a config includes when it's given by its name alone, as
+  `"agent.conf"`, where they skipped them without a word, and, however it's given, those of a file it includes by its
+  name alone, as `include file("other.conf")`. Settings in an included file that never applied now do, and an error in
+  the file fails the start: look for `include` in such a config or file before you upgrade. An included file that's
+  skipped, as one that can't be read, is now logged.
 - `agent.proxy.httpProxy` names an HTTP proxy for the agent alone, with a login in its URL if it takes one
   ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)). A Spring Boot app whose
   Actuator endpoints show values has to mask that login itself

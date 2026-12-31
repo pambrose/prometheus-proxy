@@ -887,7 +887,9 @@ abstract class BaseOptions protected constructor(
       suppliedConfig?.withFallback(fallback) ?: readConfig(
         configName,
         envConfig,
-        ConfigParseOptions.defaults().setAllowMissing(false),
+        ConfigParseOptions.defaults()
+          .setAllowMissing(false)
+          .prependIncluder(LoggingIncluder(configShow(configName))),
         fallback,
         exitOnMissingConfig,
       )
@@ -932,11 +934,14 @@ abstract class BaseOptions protected constructor(
   // agent.properties, whichever are there. Typesafe's parseFileAnySyntax alone takes every name without one of those
   // three extensions for a basename, so a file named agent.hocon, or a mounted secret with no extension, couldn't be
   // read (December 16 review, #49).
+  //
+  // By its absolute path, since Typesafe looks for a plain include in the parent directory of the File it's given, and
+  // one of a bare name, as in --config agent.conf, has none, so the config's includes were skipped.
   private fun parseConfigFile(
     configName: String,
     configParseOptions: ConfigParseOptions,
   ): Config {
-    val file = File(configName)
+    val file = File(configName).absoluteFile
     return if (file.isFile)
       ConfigFactory.parseFile(file, configParseOptions.setSyntax(getConfigSyntax(configName)))
     else
@@ -1020,7 +1025,7 @@ abstract class BaseOptions protected constructor(
           // exception keeps the stack trace and the causes, such as why an include couldn't be read.
           val cause = redacted(e, show)
           if (e.cause is FileNotFoundException)
-            logger.error { "Invalid config filename: $configName" }
+            logger.error { "Invalid config filename: $configName: ${e.shownRootCause(show)}" }
           else
             logger.error(cause) { "Exception: ${e.simpleClassName} - ${show(e.message.orEmpty())}" }
           fail(show(configName), cause)
