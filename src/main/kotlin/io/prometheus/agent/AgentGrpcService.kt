@@ -901,13 +901,13 @@ internal class AgentGrpcService(
         val received = TimeSource.Monotonic.markNow()
         try {
           connectionContext.sendScrapeRequestAction {
-            // How long it waited for one of maxConcurrentHttpClients; a dashboard's scrape is left out, as from the
-            // agent's other scrape metrics.
-            if (!grpcRequest.dashboardScrape) {
-              val waited = received.elapsedNow().toDouble(DurationUnit.SECONDS)
-              agent.metrics { scrapeQueueWait.labelValues(agent.launchId).observe(waited) }
-            }
-            agentHttpService.fetchScrapeUrl(grpcRequest)
+            // How long it waited for one of maxConcurrentHttpClients; a dashboard's scrape is left out of the metric,
+            // as from the agent's other scrape metrics.
+            val waited = received.elapsedNow()
+            val waitedSecs = waited.toDouble(DurationUnit.SECONDS)
+            if (!grpcRequest.dashboardScrape)
+              agent.metrics { scrapeQueueWait.labelValues(agent.launchId).observe(waitedSecs) }
+            agentHttpService.fetchScrapeUrl(grpcRequest, waited)
           }
         } catch (e: Exception) {
           agent.decrementBacklog(1)

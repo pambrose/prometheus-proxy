@@ -562,8 +562,9 @@ main() {
     watch_for
     point "On the proxy dashboard's Agents view, click $agent: its 'idle' time climbs, and its 'evicted in' countdown" \
       "runs. The view is at ${SCREENS_URL}#proxy"
-    [[ -z "$other" ]] || point "/shipping_metrics stalls while $agent is frozen, because the proxy waits for every" \
-      "agent of a consolidated path."
+    [[ -z "$other" ]] || point "/shipping_metrics takes almost 4 seconds to answer while $agent is frozen: the proxy" \
+      "waits for every agent of a consolidated path, and gives up on one just before Prometheus's 4-second timeout," \
+      "so $other's series still arrive."
     if [[ -n "$other" ]]; then
       point "After 30 seconds of silence the proxy evicts $agent, and the DemoAgentEvicted alert fires. Its own path," \
         "/${agent//-/_}_metrics, shows as 'gone' on the Paths view, and Grafana's 'Agent disconnects at the proxy," \

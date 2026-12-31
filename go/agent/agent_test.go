@@ -343,6 +343,30 @@ func TestTheTokenGoesOnlyToTheProxy(t *testing.T) {
 	})
 }
 
+// A scrape's time runs from when the agent takes it off the stream, so one left there behind a full queue would have all
+// of it again, and hold up the others for as long.
+func TestScrapesThatTimeOutWaitingHoldNoneUp(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		a := start(t, network, func(c *Config) {
+			c.MaxConcurrentScrapes = 1
+			c.Paths = append(c.Paths, Path{Path: "hangs", Handler: http.HandlerFunc(
+				func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+			)})
+		})
+		defer a.stop()
+		for id := range 500 {
+			proxy.requests <- &pb.ScrapeRequest{ScrapeId: int64(id), Path: "hangs", ScrapeTimeoutMillis: 1000}
+		}
+		proxy.requests <- &pb.ScrapeRequest{ScrapeId: 500, Path: "metrics"}
+		elapse(10 * second)
+		answers := proxy.seen(writeResponses)
+		last := answers[len(answers)-1]
+		if id := last.message.(*pb.ScrapeResponse).GetScrapeId(); id != 500 || last.at != second {
+			t.Errorf("the last of %d answers was to scrape %d, after %v, want 500, after 1s", len(answers), id, last.at)
+		}
+	})
+}
+
 func TestOnlySoManyScrapesRunAtOnce(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		var now, most atomic.Int32

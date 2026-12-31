@@ -37,12 +37,16 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.calllogging.CallLoggingConfig
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.path
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.mockk.every
@@ -51,8 +55,13 @@ import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.startAndAwaitReady
 import io.ktor.util.cio.ChannelWriteException
+import io.ktor.utils.io.ClosedByteChannelException
 import io.ktor.utils.io.ClosedWriteChannelException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
@@ -560,6 +569,58 @@ class ProxyHttpConfigTest : StringSpec() {
       events.map { it.formattedMessage }.filter { "CancellationException" in it }.shouldNotBeEmpty()
       events.filter { it.level == LogbackLevel.WARN }.shouldBeEmpty()
     }
+
+    // The same, on a real connection, with the call log on, as it is by default, or off, as the dashboards have it, and
+    // what Ktor logs too: it answered a call its client had left, which failed, and logged an ERROR with a stack trace
+    // for each scrape Prometheus gave up on.
+    "a call whose client hangs up should leave one line, at DEBUG, and none of Ktor's" {
+      [true, false].forEach { isLoggingEnabled ->
+        withClue("with the call log ${if (isLoggingEnabled) "on" else "off"}") {
+          val events = logsOfHangUp(isLoggingEnabled) { awaitCancellation() }
+
+          events.single().apply {
+            loggerName shouldBe ProxyHttpConfig::class.java.name
+            level shouldBe LogbackLevel.DEBUG
+            formattedMessage shouldStartWith "Call to /gone ended by the client: CancellationException"
+          }
+        }
+      }
+    }
+
+    // Ktor logged the call's cancellation in the failure's place, which said nothing of what had gone wrong.
+    "a failure thrown as its client hangs up should be logged, a JVM Error at ERROR" {
+      suspend fun logged(failure: Throwable): List<Pair<LogbackLevel, String?>> =
+        logsOfHangUp {
+          try {
+            awaitCancellation()
+          } catch (_: CancellationException) {
+            throw failure
+          }
+        }.filter { it.level.isGreaterOrEqual(LogbackLevel.WARN) }
+          .map { it.level to it.throwableProxy?.className }
+
+      logged(IllegalStateException("Test error")) shouldBe
+        [LogbackLevel.WARN to IllegalStateException::class.java.name]
+      logged(OutOfMemoryError("Test error")) shouldBe [LogbackLevel.ERROR to OutOfMemoryError::class.java.name]
+      // The client's fault, which any client can repeat at will, so at DEBUG, as when it waits for the answer
+      logged(BadRequestException("Test error")).shouldBeEmpty()
+    }
+
+    "a call cancelled while its client still waits should be answered with a 500" {
+      captureProxyHttpConfigLogs { client, baseUrl ->
+        client.get("$baseUrl/cancelled").status shouldBe HttpStatusCode.InternalServerError
+      }
+    }
+
+    // A compressed response is written through a channel of Ktor's own, which is closed, not failed, once the client's
+    // connection is, and so logged a WARN with a stack trace. A failure of the response's own closes it too.
+    "a compressed write to a disconnected client should be logged at DEBUG, and a failed response still at WARN" {
+      suspend fun levelsFor(route: String): Set<LogbackLevel> =
+        captureProxyHttpConfigLogs { client, baseUrl -> client.get("$baseUrl$route") }.map { it.level }.toSet()
+
+      levelsFor("/compressed-write-failed") shouldBe setOf(LogbackLevel.DEBUG)
+      levelsFor("/response-failed") shouldBe setOf(LogbackLevel.WARN)
+    }
   }
 
   // The routes captureProxyHttpConfigLogs serves, each failing with the exception built here.
@@ -567,8 +628,58 @@ class ProxyHttpConfigTest : StringSpec() {
     mapOf(
       "/cancelled" to { CancellationException("Call context was cancelled by `HttpRequestLifecycle` plugin") },
       "/write-failed" to { ChannelWriteException(exception = ClosedWriteChannelException(IOException("Broken pipe"))) },
+      "/compressed-write-failed" to { ClosedByteChannelException(IOException("Broken pipe")) },
+      "/response-failed" to { ClosedByteChannelException(IllegalStateException("Test error")) },
       "/throw" to { IllegalStateException("Test error") },
     )
+
+  // Serves [route] at /gone with the scrape port's plugins, hangs up on it as it runs, and returns what the call left
+  // in Ktor's log and ProxyHttpConfig's, DEBUG and up, once it has ended.
+  private suspend fun logsOfHangUp(
+    isLoggingEnabled: Boolean = true,
+    route: suspend RoutingContext.() -> Unit,
+  ): List<ILoggingEvent> {
+    // The whole call's job, which ends after all that handles its failure; the route's own ends before
+    val called = CompletableDeferred<Job>()
+    val running = CompletableDeferred<Unit>()
+    val probe =
+      createApplicationPlugin("CallProbe") {
+        onCall { call -> if (call.request.path() == "/gone") called.complete(call.coroutineContext.job) }
+      }
+    val server =
+      embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        configureKtorServer(isLoggingEnabled)
+        install(probe)
+        routing {
+          get("/gone") {
+            running.complete(Unit)
+            route()
+          }
+        }
+      }
+
+    return try {
+      val port = server.startAndAwaitReady()
+      var events: List<ILoggingEvent> = []
+      val byKtor =
+        captureLogs(CALL_LOGGER, LogbackLevel.DEBUG) {
+          events =
+            captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) {
+              withContext(Dispatchers.IO) {
+                Socket(LOOPBACK_HOST, port).use { socket ->
+                  socket.getOutputStream().write("GET /gone HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
+                  running.await()
+                }
+              }
+              called.await().join()
+            }
+        }
+      // Less the readiness probe's, whose line can be written late
+      (events + byKtor).filter { "/__readiness__" !in it.formattedMessage }
+    } finally {
+      server.stop(0, 0)
+    }
+  }
 
   // Runs [block] with a client and the base URL of a proxy-configured server that serves [failingRoutes], and returns
   // what ProxyHttpConfig logged at DEBUG and above. The server's handlers finish before the response is sent, so the

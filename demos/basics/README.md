@@ -254,7 +254,9 @@ In the Paths view, a removed path that had been scraped stays listed as `gone`, 
 
 - On the proxy dashboard's **Agents** view, click agent-west-2: its **idle** time climbs and the **evicted in**
   countdown runs. The view is at <http://localhost:8094/screens#proxy>
-- A consolidated path waits for all of its agents, so `/shipping_metrics` stalls while agent-west-2 is frozen.
+- `/shipping_metrics` takes almost 4 seconds to answer while agent-west-2 is frozen: the proxy waits for every agent of
+  a consolidated path, and gives up on one just before Prometheus's 4-second timeout, so agent-west-1's series still
+  arrive.
 - After 30 seconds the proxy evicts it. **DemoAgentEvicted** fires, its own `/agent_west_2_metrics` path shows as
   `gone` (the status bar counts it as departed), Grafana's **Agent disconnects at the proxy, by reason** shows it as
   an `eviction`, and agent-west-1 carries shipping alone.

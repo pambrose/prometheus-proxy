@@ -532,9 +532,10 @@ If you get anything else, it says which hop failed:
   reach the target, or it was disconnected. Check the `url` with `curl` from the agent's host. See
   [503 Service Unavailable](troubleshooting.md#503-service-unavailable).
 - <span class="pp-status pp-status--crit">408 Request Timeout</span>: the target didn't answer within the agent's
-  scrape timeout: `agent.scrapeTimeoutSecs`, 15 seconds by default, or Prometheus's `scrape_timeout` if that's
-  shorter. Time the `url` with `curl` from the agent's host. If the target is slow but working, raise the timeouts, as
-  in [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out).
+  scrape timeout, `agent.scrapeTimeoutSecs`, 15 seconds by default. Prometheus gives up sooner by default, at its
+  10-second `scrape_timeout`, and shows `context deadline exceeded` for the target instead. Time the `url` with `curl`
+  from the agent's host. If the target is slow but working, raise the timeouts, as in
+  [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out).
 
 [Troubleshooting](troubleshooting.md#prometheus-scrape-returns-an-error) covers every status.
 

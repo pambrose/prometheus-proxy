@@ -687,11 +687,8 @@ class AgentOptions internal constructor(
     // rejectedPathRetryMaxSecs caps that backoff (see AgentPathManager); a cap of zero or less has no meaning.
     logger.requirePositive("agent.internal.rejectedPathRetryMaxSecs", internal.rejectedPathRetryMaxSecs)
 
-    // scrapeRequestBacklogUnhealthySize * 2 is the AgentConnectionContext channel capacity: 0 makes it
-    // a rendezvous channel (every send blocks). A negative value is worse than it looks -- -1 yields
-    // Channel(-2), which kotlinx maps to BUFFERED, i.e. a silent 64-slot channel rather than an error,
-    // and the health check then compares the backlog against a negative threshold and reports
-    // unhealthy from startup. Only values <= -2 actually throw at connect time (finding 11).
+    // scrapeRequestBacklogUnhealthySize is the backlog at which the health check turns unhealthy, so at zero or
+    // less it would report an agent with nothing waiting as unhealthy from startup (finding 11).
     logger.requirePositive(
       "agent.internal.scrapeRequestBacklogUnhealthySize",
       internal.scrapeRequestBacklogUnhealthySize,

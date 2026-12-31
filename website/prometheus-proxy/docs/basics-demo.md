@@ -261,13 +261,14 @@ its config, and Grafana's **Discovered services** panel fills. `./demo.sh undisc
 <figure class="pp-shot-excerpt" style="--pp-shot-px: 905" markdown="span">
   ![agent-west-2's idle time, about 18 seconds, and its eviction countdown, about 12 seconds to go, over its recent scrapes: its last scrapes of agent_west_2_metrics and shipping_metrics failed with a 499, and the ones before them answered 200](images/demo/evicting-rows.webp#only-dark){ loading=lazy data-src="images/demo/evicting.webp#only-dark" data-title="agent-west-2 frozen, counting down to its eviction" }
   ![agent-west-2's idle time, about 18 seconds, and its eviction countdown, about 12 seconds to go, over its recent scrapes: its last scrapes of agent_west_2_metrics and shipping_metrics failed with a 499, and the ones before them answered 200](images/demo/evicting-rows-light.webp#only-light){ loading=lazy data-src="images/demo/evicting-light.webp#only-light" data-title="agent-west-2 frozen, counting down to its eviction" }
-  <figcaption>A frozen agent, counting down to its eviction, its scrapes failing with a 499</figcaption>
+  <figcaption>A frozen agent, counting down to its eviction, its scrapes failing</figcaption>
 </figure>
 
 The frozen agent's idle time climbs and its eviction countdown runs; the demo evicts an agent after 30 seconds of
-silence ([`proxy.internal.maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), 60 by default). A
-consolidated path waits for every agent that serves it, so `/shipping_metrics` stalls too, and Prometheus's
-scrapes of both paths give up at its 4-second timeout, recorded as 499 (`client_cancelled`).
+silence ([`proxy.internal.maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), 60 by default).
+Prometheus's scrapes of `/agent_west_2_metrics` give up at its 4-second timeout, recorded as 499 (`client_cancelled`).
+A consolidated path waits for every agent that serves it, so `/shipping_metrics` is slow too, but the proxy gives up on
+agent-west-2 just before that timeout, recorded as 503 (`timed_out`), and answers with agent-west-1's series.
 
 <figure class="pp-shot-excerpt" style="--pp-shot-px: 1187" markdown="span">
   ![Twelve rows of the proxy's Paths view after the eviction, each a path with the agents serving it: agent_west_2_metrics in red, its agent, agent-west-2, tagged gone, and shipping_metrics served by agent-west-1 alone](images/demo/evicted-rows.webp#only-dark){ loading=lazy data-src="images/demo/evicted.webp#only-dark" data-title="The Paths view after the eviction" }

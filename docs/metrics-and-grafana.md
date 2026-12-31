@@ -106,7 +106,7 @@ Three more groups are off by default:
 | Value                   | Meaning                                                                      |
 |-------------------------|------------------------------------------------------------------------------|
 | `success`               | Scrape completed successfully                                                |
-| `timed_out`             | Agent did not answer within the proxy's `scrapeRequestTimeoutSecs`           |
+| `timed_out`             | Agent did not answer, and the proxy stopped waiting for it (503)             |
 | `upstream_timed_out`    | Agent answered, but its fetch exceeded `agent.scrapeTimeoutSecs`, or Prometheus's shorter scrape timeout, or the target answered 408 or 504 |
 | `invalid_path`          | No agent has registered the requested path                                   |
 | `missing_path`          | The request had no path (a scrape of `/`)                                    |
@@ -130,10 +130,12 @@ Three more groups are off by default:
 Several values come in proxy-side / agent-side pairs, and the distinction determines where to look:
 
 - `timed_out` is the proxy giving up on an unresponsive agent; `upstream_timed_out` is the agent
-  reporting promptly that the *target* was slow. Under stock config the agent's 15s timeout trips
-  well before the proxy's 90s, so `upstream_timed_out` is the common case — raise
-  `agent.scrapeTimeoutSecs` (and Prometheus's `scrape_timeout`, which the agent also honors) or fix the slow target,
-  rather than touching the proxy timeout.
+  reporting that the *target* was slow. The proxy gives up just before Prometheus's `scrape_timeout` on a consolidated
+  path, a second after it on any other, and after `scrapeRequestTimeoutSecs` (90s) for a client that sends no timeout.
+  Under stock config a target that never answers an exclusive path is neither: Prometheus's 10s come before the agent's
+  15s, so it hangs up first, and the scrape is a `client_cancelled`. Set `agent.scrapeTimeoutSecs` below the job's
+  `scrape_timeout` to see `upstream_timed_out` instead. Either way, fix the slow target or raise both timeouts, rather
+  than touching the proxy's.
 - `content_too_large` is the agent's own `maxContentLengthMBytes` limit rejecting the target
   response, or the target's own 413; `payload_too_large` is the proxy's unzip limit. Both surface as HTTP 413.
 - The target's own non-2xx status passes through, so each agent-side label is the agent's own condition or the
@@ -239,9 +241,9 @@ is 0, none, unless the transport filter is disabled (`ProxyMetrics.LIMITS`).
 | `agent_dashboard_relay_failures_total` | `launch_id`               | Dashboard relay failures, each retried while connected                 |
 
 **`agent_scrape_request_count_total` type labels:** `success`, `unsuccessful` (the target answered with a non-2xx
-status or a response over `agent.http.maxContentLengthMBytes`), `timed_out` (the target didn't answer within the
-agent's scrape timeout), `failure` (the fetch failed without an answer, such as a refused connection or a DNS
-failure), `invalid_path` (the proxy asked for a path this agent doesn't serve)
+status or a response over `agent.http.maxContentLengthMBytes`), `timed_out` (the scrape ran out of time, its wait for a
+turn included), `failure` (the fetch failed without an answer, such as a refused connection or a DNS failure),
+`invalid_path` (the proxy asked for a path this agent doesn't serve)
 
 **`agent_scrape_result_count_total` type labels:** `non-gzipped`, `gzipped`, `chunked`, `dropped` (a result lost
 because the connection to the proxy closed before it was sent)

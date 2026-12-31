@@ -824,7 +824,8 @@ type ScrapeRequest struct {
 	EncodedQueryParams string                 `protobuf:"bytes,6,opt,name=encodedQueryParams,proto3" json:"encodedQueryParams,omitempty"`
 	AuthHeader         string                 `protobuf:"bytes,7,opt,name=authHeader,proto3" json:"authHeader,omitempty"`
 	// How long the scraping client will wait, in milliseconds, from Prometheus's X-Prometheus-Scrape-Timeout-Seconds
-	// header. 0 means the client sent none, and the agent uses only its own scrapeTimeoutSecs.
+	// header, less up to half a second on a consolidated path. 0 means the client sent none, and the agent uses only its
+	// own scrapeTimeoutSecs.
 	ScrapeTimeoutMillis int64 `protobuf:"varint,8,opt,name=scrape_timeout_millis,json=scrapeTimeoutMillis,proto3" json:"scrape_timeout_millis,omitempty"`
 	// Whether someone asked for the scrape from the proxy's dashboard (its scrape-now) rather than Prometheus. The agent
 	// counts such a scrape in agent_dashboard_scrapes_total instead of its agent_scrape_* metrics, so those stay a record

@@ -259,8 +259,8 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   disconnected, was evicted, or lost the path to another agent. It's expected, and brief, while an agent restarts.
   Consolidated mode keeps a path answering while one of its agents is down, when each agent scrapes a separate instance
   of the service; see [Consolidated Mode](advanced.md#consolidated-mode).
-- **Agent didn't answer in time** (`timed_out`): the proxy waited `proxy.internal.scrapeRequestTimeoutSecs` (90s)
-  for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
+- **Agent didn't answer in time** (`timed_out`): the proxy stopped waiting for the agent; see
+  [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
 - **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`, `proxy_identity_in_flight_limit`,
   `proxy_result_bytes_limit`): the agent's queue already holds twice `proxy.internal.scrapeRequestBacklogUnhealthySize`
   scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the scrapes counted
@@ -299,31 +299,38 @@ The scrape body exceeded a configured size limit.
 
 ### `408 Request Timeout` and Other Timeouts { #scrape-hangs-then-times-out }
 
-A scrape that hangs ends at the agent's timeout, the proxy's, or Prometheus's, and its status says which. Because
-the agent's `scrapeTimeoutSecs` (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target
-normally ends at the agent's, as a 408.
+A scrape that hangs ends at the agent's timeout, Prometheus's, or the proxy's, whichever is first, and its status says
+which. The agent's `scrapeTimeoutSecs` is 15 seconds by default, and Prometheus's `scrape_timeout` is 10, so by default
+a target that never answers ends at Prometheus's, as a `client_cancelled`. To see a 408 for it instead, set
+`scrapeTimeoutSecs` below the job's `scrape_timeout`.
 
 - <span class="pp-status pp-status--crit">408 Request Timeout</span> (`upstream_timed_out`): the agent answered in time,
   to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it never
   completed. A 408 or 504 the target answers itself passes through, with the same label. Fix the target, or raise the
-  agent's `scrapeTimeoutSecs` (default `15`). The agent also stops at Prometheus's `scrape_timeout`, which the proxy
-  forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that too. The agent passes the timeout it enforces on to
+  agent's `scrapeTimeoutSecs` (default `15`). The agent also stops at Prometheus's `scrape_timeout`, which Prometheus
+  sends in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that too. The agent passes the timeout it enforces on to
   the target in the same header, so exporters that size their work by it, such as blackbox_exporter, finish within it.
-- <span class="pp-status pp-status--crit">503 Service Unavailable</span> (`timed_out`): the agent never answered the
-  proxy at all, because it's unresponsive or the link to it is broken. Check the agent is still connected
-  (`proxy_agent_map_size`), and raise `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs
-  longer than 90s.
 - <span class="pp-status pp-status--crit">499</span> (`client_cancelled`), on the dashboard and in the proxy's
   metrics only: Prometheus hung up at its `scrape_timeout`, before the agent answered, so no status reached it,
-  and Prometheus records a timeout. A frozen or saturated agent ends this way, and so can a target slower than
-  that timeout.
+  and Prometheus records a timeout. A target slower than that timeout ends this way, and so does a frozen or saturated
+  agent.
+- <span class="pp-status pp-status--crit">503 Service Unavailable</span> (`timed_out`): the agent never answered the
+  proxy at all, because it's unresponsive or the link to it is broken, and the proxy stopped waiting: a second after
+  the client's timeout, for a client the proxy didn't see hang up, or after
+  `proxy.internal.scrapeRequestTimeoutSecs` (90s) for one that sends no timeout, as `curl` doesn't. Check the agent is
+  still connected (`proxy_agent_map_size`).
+- **On a [consolidated](advanced.md#consolidated-mode) path**, each agent's part of the scrape ends up to half a second
+  before Prometheus's timeout, so Prometheus still gets the other agents' metrics. A target that never answers counts as
+  `upstream_timed_out`, and an agent that never does as `timed_out`. The path answers with an error only when none of
+  its agents has metrics to give.
 - Any of them can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
-  [Performance Tuning](advanced.md#performance-tuning).
+  [Performance Tuning](advanced.md#performance-tuning). A scrape's wait for its turn counts toward Prometheus's
+  timeout, so the agent answers one that ran out of time as it waited with a 408, without asking the target, and logs
+  that it `waited … for its turn`.
 - For a [Go agent](go-agent.md#settings), the settings are the `ScrapeTimeout` (15 seconds by default) and
   `MaxConcurrentScrapes` (4) of its `Config`, and for a [Rust agent](rust-agent.md#settings), its builder's
-  `scrape_timeout` and `max_concurrent_scrapes`, with the same defaults. A scrape's wait for its turn counts toward its
-  timeout, so either answers 408 when it's saturated too, and logs each as `A scrape failed`.
+  `scrape_timeout` and `max_concurrent_scrapes`, with the same defaults. Either logs each 408 as `A scrape failed`.
 
 ## Registration Is Rejected
 

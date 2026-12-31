@@ -167,9 +167,32 @@ All notable changes to this project are documented in this file.
   three that got no answer in time had the agent drop the connection, and fail the scrape, though chunks of it still
   went out. A result of 2.3 MB gzipped now gets through at 100 KB/s. Below about 50 KB/s, a result of over 1 MiB gzipped
   can still end the connection
+- An agent counts a scrape's wait for its turn toward Prometheus's timeout, and answers one that has run out of time as
+  it waited with a 408, without asking its target. It fetched for scrapes Prometheus had given up on, one after another,
+  so at the defaults two targets that never answered, scraped every 15 seconds, had every other path of the agent fail
+  too. Its queue now has room for 1,000 scrapes, not 50, since the wait of one it hasn't read yet can't be counted. Only
+  the agent needs the upgrade
+- A consolidated path answers with its other agents' metrics when one agent, or its target, never answers. The proxy
+  waited for that one until Prometheus had given up, so at the default timeouts the path lost every agent's. It now
+  stops waiting just before Prometheus does, and gives each agent half a second less than Prometheus's timeout, or a
+  fifth less of one under two and a half seconds. **The series of a consolidated path's target that takes nearly the
+  whole `scrape_timeout` now go missing**, though the path's scrape succeeds with the other agents': raise the timeout.
+  And the path's `up` stays 1 while one of its targets hangs, so alert on `proxy_scrape_requests_total`'s
+  `upstream_timed_out` and `timed_out` instead. Only the proxy needs the upgrade
+- The proxy waits for a scrape at most a second longer than its client said it would, and then counts it as `timed_out`.
+  Behind a reverse proxy through which the proxy can't see a client hang up, as nginx before 1.29.7 is by default, a
+  scrape Prometheus had given up on kept its place among those in flight for up to 90 seconds, so an agent that stopped
+  responding, with a few hundred paths, could have other agents' scrapes answered 503
+- A client that hangs up on a scrape, as Prometheus does at its timeout, leaves one line in the proxy's log, at DEBUG,
+  where Ktor logged an ERROR with a stack trace each time, unless `proxy.http.requestLoggingEnabled` was off. One that
+  leaves partway through a compressed response no longer logs a WARN. A real failure as the client leaves is now logged
+  for what it is, where the log gave only the client's leaving
 
 ### Documentation
 
+- The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
+  hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
+  `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path
 - Add the December 27, 2026 code review of the changes since 4.11.0 (`docs/CODE_REVIEW_DECEMBER_27_2026.md`): 33
   findings (1 high, 12 medium, 20 low), each with a status, and an 11-step fix plan in waves. The December 16 code
   review moves to `docs/archive/`, since each of its findings is resolved

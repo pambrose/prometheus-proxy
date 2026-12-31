@@ -14,6 +14,7 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
 | 502    | The target answered 502, or the agent sent a response the proxy can't serve                               | Check the target, and the proxy's log, which names the problem                            |
 | 413    | The response is past a size limit                                                                         | Raise `agent.http.maxContentLengthMBytes` (10 MB) or `proxy.internal.maxUnzippedContentSizeMBytes` (10 MB), or filter the path's metrics at the agent |
 | 408    | The agent's fetch of the target ran out of time, `agent.scrapeTimeoutSecs` (15 seconds)                   | Fix the slow target, or raise `agent.scrapeTimeoutSecs` and Prometheus's `scrape_timeout` together |
+| None: `context deadline exceeded` | Prometheus gave up at its `scrape_timeout` (10 seconds by default) before the agent answered: a target that never answers, a busy agent, or one that's stopped responding | As for a 408, and for a busy agent, raise `agent.http.maxConcurrentClients`. Set `agent.scrapeTimeoutSecs` below `scrape_timeout` to get a 408 for a target that never answers |
 
 ## The Agent Doesn't Connect or Register
 

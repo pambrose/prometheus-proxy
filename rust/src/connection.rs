@@ -57,8 +57,9 @@ const MAX_HEARTBEAT_FAILURES: u32 = 3;
 const KEEPALIVE_GRACE: Duration = Duration::from_secs(60);
 /// How long a stream may be quiet when the proxy sends no keepalives: longer than any lasts, and a time the clock can hold.
 const FOR_EVER: Duration = Duration::from_secs(100 * 365 * 24 * 60 * 60);
-/// How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
-const MAX_WAITING_SCRAPES: usize = 64;
+/// How many scrapes wait for one to end: as many as the proxy has in flight at once by default. One left on the stream
+/// passes for new when it's read, though its client may have given up.
+const MAX_WAITING_SCRAPES: usize = 1000;
 /// The most characters of an agent's ID the agent takes.
 const MAX_AGENT_ID_LENGTH: usize = 64;
 

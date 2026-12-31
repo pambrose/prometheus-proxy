@@ -139,13 +139,24 @@ internal class AgentConnectionContext(
   }
 }
 
-// The connection's scrape-request channel is sized at 2x the backlog-unhealthy threshold so the
-// health check can fire (backlog >= threshold) before the channel actually blocks senders (finding 28).
+// The fewest scrape requests a connection's channel holds: as many as a proxy has in flight at once by default
+// (proxy.internal.maxInFlightScrapeRequests). A request's wait is timed from when the agent reads it off the stream, so
+// one left there behind a full channel passed for new when it was read, though its client had given up, and an agent of
+// 200 paths, 4 of whose targets never answered, lost all the others when the channel held 50. It still has a limit, so
+// a proxy that sends requests without end can't fill the heap with them.
+private const val MIN_BACKLOG_CAPACITY = 1_000
+
+// The channel is sized at 2x the backlog-unhealthy threshold, if that's more, so the health check can fire
+// (backlog >= threshold) before the channel actually blocks senders (finding 28).
 private const val BACKLOG_CAPACITY_MULTIPLIER = 2
 
 /** A connection's channels for this agent, which count a result the connection can't send as dropped (November #6). */
 internal fun Agent.newConnectionContext() =
   AgentConnectionContext(
-    backlogCapacity = agentConfigVals.internal.scrapeRequestBacklogUnhealthySize * BACKLOG_CAPACITY_MULTIPLIER,
+    backlogCapacity =
+      maxOf(
+        MIN_BACKLOG_CAPACITY,
+        agentConfigVals.internal.scrapeRequestBacklogUnhealthySize * BACKLOG_CAPACITY_MULTIPLIER,
+      ),
     onUndeliveredResult = { updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) },
   )

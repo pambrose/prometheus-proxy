@@ -296,7 +296,7 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 | `proxy.internal.staleAgentCheckEnabled`               | true    | Enable periodic stale agent cleanup                                                                                    |
 | `proxy.internal.maxAgentInactivitySecs`               | 60      | Seconds an agent may go without contacting the proxy before the proxy evicts it                                        |
 | `proxy.internal.staleAgentCheckPauseSecs`             | 10      | Interval between cleanup checks                                                                                        |
-| `proxy.internal.scrapeRequestTimeoutSecs`             | 90      | Timeout for individual scrape requests                                                                                 |
+| `proxy.internal.scrapeRequestTimeoutSecs`             | 90      | Longest the proxy waits for an agent to answer a scrape; it waits less when Prometheus sends its timeout               |
 | `proxy.internal.scrapeRequestBacklogUnhealthySize`    | 25      | Backlog that marks the proxy unhealthy; each agent's queue is capped at twice this                                     |
 | `proxy.internal.maxInFlightScrapeRequests`            | 1000    | Max scrapes in flight across all agents; more get a 503                                                                |
 | `proxy.internal.maxInFlightScrapeRequestsPerIdentity` | 0       | Max scrapes in flight for one identity's paths; more get a 503 (0 = half the total with 2+ identities)                 |

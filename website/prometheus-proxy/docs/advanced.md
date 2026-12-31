@@ -169,12 +169,16 @@ In **consolidated mode**, multiple agents can register the same path:
 agent.consolidated = true
 ```
 
-When a scrape request arrives for a consolidated path, the proxy sends it to every agent serving the
-path, waits for all of them, and merges their responses into one. If one agent disconnects, the
-remaining agents continue serving the path. An agent that reconnects before the proxy has seen its old
-connection close, as when a NAT drops it, takes the old connection's place on each path it registers, so no
-scrape waits on a connection the agent has left, and the old connection is disconnected once it serves no
-path. At most `proxy.internal.maxAgentsPerPath` (100) live agents may serve
+When a scrape request arrives for a consolidated path, the proxy sends it to every agent serving the path, waits for
+all of them, and merges their responses into one. It stops waiting just before Prometheus's `scrape_timeout`, so an
+agent, or a target, that never answers costs the path only its own series, though each scrape then takes almost that
+long. To leave time for the others' answers, each target gets up to half a second less than Prometheus's timeout. The
+path's `up` stays 1 meanwhile, so to hear of the missing series, alert on the `upstream_timed_out` and `timed_out`
+types of [`proxy_scrape_requests_total`](monitoring.md#counters). If one agent disconnects, the remaining agents
+continue serving the path. An agent that reconnects before the proxy has seen its old connection close, as when a NAT
+drops it, takes the old connection's place on each path it registers, so no scrape waits on a connection the agent has
+left, and the old connection is disconnected once it serves no path.
+At most `proxy.internal.maxAgentsPerPath` (100) live agents may serve
 one path; another is refused until one of them leaves, and retries until then (see
 [Internal Settings](configuration/proxy.md#internal-settings)). The agents' bodies are held to
 `proxy.internal.maxUnzippedContentSizeMBytes` together, so an agent whose body is past what the others' leave answers
@@ -215,7 +219,7 @@ A consolidated path's agents are asked for text, so Prometheus gets classic hist
     may join. Another identity's registration is rejected and retried, so it joins once the agents
     serving the path disconnect. Agents that share an identity — all of them, when agent auth is off --
     can still join each other's consolidated paths, and a joining agent's output is merged into every
-    scrape of the path, so one that never answers holds each scrape until it times out.
+    scrape of the path, so one that never answers makes each scrape take almost as long as Prometheus waits.
 
 ## gRPC Reflection
 

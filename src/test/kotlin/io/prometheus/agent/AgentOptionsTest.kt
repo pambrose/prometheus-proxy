@@ -295,7 +295,7 @@ class AgentOptionsTest : StringSpec() {
 
     // Finding 11: config values used in arithmetic/capacity must be validated. reconnectPauseSecs feeds
     // RateLimiter.create(1.0 / reconnectPauseSecs) (0 -> infinite rate), scrapeRequestBacklogUnhealthySize
-    // * 2 is the connection channel capacity (0 -> rendezvous channel), and a negative minGzipSizeBytes
+    // is the backlog that marks the agent unhealthy (0 -> always unhealthy), and a negative minGzipSizeBytes
     // would gzip everything.
     "Finding 11: reconnectPauseSecs of 0 should be rejected" {
       shouldBeRejected {

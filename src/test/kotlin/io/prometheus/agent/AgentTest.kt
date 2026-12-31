@@ -727,6 +727,17 @@ class AgentTest : StringSpec() {
       }
     }
 
+    // A request's wait is timed from when the agent reads it, so one left on the stream behind a full queue passed for
+    // new, and targets that never answered took down an agent's other paths when it had enough of them.
+    "a connection should have room for every scrape a proxy has in flight, and for twice the unhealthy backlog" {
+      val agent = createTestAgent()
+      val inFlight = agent.options.configVals.proxy.internal.maxInFlightScrapeRequests
+      agent.newConnectionContext().backlogCapacity shouldBe inFlight
+
+      createTestAgent("-Dagent.internal.scrapeRequestBacklogUnhealthySize=600")
+        .newConnectionContext().backlogCapacity shouldBe 1200
+    }
+
     // ==================== serviceName Tests ====================
 
     "serviceName should return Agent agentName format" {

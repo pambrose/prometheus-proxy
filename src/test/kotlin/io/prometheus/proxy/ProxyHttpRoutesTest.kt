@@ -47,8 +47,10 @@ import io.prometheus.common.proxyOptions
 import io.prometheus.common.startAndAwaitReady
 import ch.qos.logback.classic.Level
 import io.prometheus.grpc.ScrapeRequest
+import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
+import io.prometheus.proxy.ScrapeHeaders.Companion.SCRAPE_TIMEOUT_HEADER
 import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -62,6 +64,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 
 @Suppress("LargeClass")
 class ProxyHttpRoutesTest : StringSpec() {
@@ -467,6 +470,64 @@ class ProxyHttpRoutesTest : StringSpec() {
       verify(exactly = 1) {
         proxy.recordScrape(match { it.path == "test-metrics" && it.outcome == ProxyHttpRoutes.CLIENT_CANCELLED_LABEL })
       }
+    }
+
+    // Ktor doesn't watch a request that says Connection: close, as nginx sent every one until 1.29.7, for its client
+    // hanging up, so the scrape kept its place among those in flight for as long as the proxy waits for an agent, 90
+    // seconds. It ends a second after the timeout the client sent instead, as one the agent never answered.
+    "a scrape whose client's hanging up Ktor doesn't see should end a second after that client's timeout" {
+      val proxy = createSpyProxyForRoutes()
+      val (metrics, _) = recordEverything(proxy)
+      val agentContext = AgentContext("test-remote")
+      proxy.pathManager.addPath("test-metrics", "", agentContext)
+      val timedOut = metrics.scrapeRequestCount.labelValues(ScrapeDispatch.PROXY_TIMEOUT_LABEL)
+
+      withScrapeRoutes(proxy, configured = true) { port, _ ->
+        Socket(LOOPBACK_HOST, port).use { socket ->
+          socket.sendGet("/test-metrics", "Connection: close\r\n$SCRAPE_TIMEOUT_HEADER: 1\r\n")
+          eventually(5.seconds) { proxy.scrapeRequestManager.scrapeMapSize shouldBe 1 }
+        }
+        eventually(10.seconds) { timedOut.get() shouldBe 1.0 }
+      }
+
+      proxy.scrapeRequestManager.scrapeMapSize shouldBe 0
+      // Not before the client's timeout, with time for one Ktor does watch to hang up first
+      agentContext.readScrapeRequest()!!.scrapeRequest.scrapeTimeoutMillis shouldBe 1_000L
+      verify(exactly = 1) {
+        metrics.observeLatency("test-metrics", ScrapeDispatch.PROXY_TIMEOUT_LABEL, match { it >= 2.0 })
+      }
+    }
+
+    // The path's answer waits for each of its agents, so one that never answers has to be given up on while Prometheus
+    // still waits, or its timeout costs the path every agent's metrics.
+    "a consolidated path should answer with its other agents' metrics in time, though one never answers" {
+      val proxy = createSpyProxyForRoutes()
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+      val (silent, answering) =
+        List(2) { number ->
+          val registration =
+            registerAgentRequest {
+              launchId = "launch-$number"
+              consolidated = true
+            }
+          AgentContext("remote-$number").apply { assignProperties(registration) }
+        }
+      [silent, answering].forEach { proxy.pathManager.addPath("test-metrics", "", it) }
+      val sent = answerScrapes(proxy, answering, 1)
+
+      withScrapeRoutes(proxy) { port, client ->
+        // Far less than the proxy's own limit; ScrapeDispatchTest has the wait itself
+        withTimeout(10.seconds) {
+          val response = client.get("http://localhost:$port/test-metrics") { header(SCRAPE_TIMEOUT_HEADER, 1) }
+          response.status shouldBe HttpStatusCode.OK
+          response.bodyAsText() shouldBe "metric_value 1.0"
+        }
+      }
+
+      // Less than the client's second, as only a consolidated path's agents are told, so the answer can be in time
+      sent.await().single().scrapeTimeoutMillis shouldBe 800L
+      counts.scrapeRequests.labelValues("success").get() shouldBe 1.0
+      counts.scrapeRequests.labelValues(ScrapeDispatch.PROXY_TIMEOUT_LABEL).get() shouldBe 1.0
     }
 
     // Ktor skips empty segments when it matches a route, so "//test-metrics" reaches the one-segment scrape route just

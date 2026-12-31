@@ -62,6 +62,7 @@ And these its operator can change:
 | `proxy.internal.maxLabelsPerPath` | 64 | How many labels a path has |
 | `proxy.internal.maxAgentInactivitySecs` | 60 | Seconds without a word from an agent before the proxy evicts it |
 | `proxy.internal.scrapeRequestBacklogUnhealthySize` | 25 | Half the scrape requests the proxy queues for an agent |
+| `proxy.internal.maxInFlightScrapeRequests` | 1000 | The scrapes in flight at once, all agents' together |
 
 ### The JVM Agent's Timings and Sizes
 
@@ -172,8 +173,12 @@ themselves.
 - **Skip a `ScrapeRequest` with `keepalive` set.** It names no scrape.
 - Answer several at once, up to a limit, so one slow path doesn't hold up the others. The proxy queues only so many for
   an agent, and answers a scrape past them with a 503.
-- Stop a scrape after the agent's own timeout, or `scrape_timeout_millis` when it's set and shorter. Past that, nobody
-  is waiting.
+- Stop a scrape after the agent's own timeout, or `scrape_timeout_millis` when it's set and shorter. Count
+  `scrape_timeout_millis` from when the request arrived, any wait for its turn included: past it, nobody is waiting. A
+  scrape whose wait used it up gets a 408 at once, without a fetch, or a few targets that never answer hold up every
+  other path's scrapes. When it isn't set, the client sent no timeout, and the agent's own is the only one.
+- Go on reading the stream while scrapes wait their turn, since the wait of a request the agent hasn't read isn't
+  counted. The JVM, Go, and Rust agents each have room for 1,000 waiting, the most the proxy has in flight by default.
 - `encodedQueryParams` is the scrape's query string, still encoded. Pass its `name[]` parameters on.
 - `accept` is the scrape's `Accept` header, Prometheus's or any other client's. **Unless the request has `protobuf` set,
   keep only its entries for `text/plain`, `application/openmetrics-text`, and `*/*`, and of those none that names

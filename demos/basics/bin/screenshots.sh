@@ -295,7 +295,7 @@ refuse "localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}"
 wait_until "agent-west-2 to be idle for 16 seconds" page_has "$DASHBOARD_URL/agents/$west2" 'idle (1[6-9]|2[0-9])s'
 shoot_dashboard evicting "proxy/agents/$west2"
 # The detail's idle time and eviction countdown, the end of the line under its name, over its Recent scrapes' first
-# seven rows, their time, path, and status: the 499s of both its paths, and the 200s before them.
+# seven rows, their time, path, and status: its path's 499s and the shared path's 503s, and the 200s before them.
 crop_shot evicting evicting-countdown 811x102+2639+470
 excerpt_shot evicting evicting-scrapes 757x832+838+892 148x832+1757+892
 stack_shot evicting-rows evicting-countdown evicting-scrapes

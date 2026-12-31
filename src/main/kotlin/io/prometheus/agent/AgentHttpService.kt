@@ -6,6 +6,7 @@
 package io.prometheus.agent
 
 import brave.Span
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownTargetUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
@@ -162,11 +163,18 @@ internal class AgentHttpService(
   /** How many sources have a call that outlived its scrape's timeout and hasn't returned, which fails their scrapes. */
   val stuckSourceCount: Int get() = stuckSources.size
 
-  suspend fun fetchScrapeUrl(scrapeRequest: ScrapeRequest): ScrapeResults {
+  /**
+   * The results of the scrape [scrapeRequest] asks for, which [waited] for its turn since the request came, in all of
+   * which the scraping client was waiting too: see [fetchInTimeLeft].
+   */
+  suspend fun fetchScrapeUrl(
+    scrapeRequest: ScrapeRequest,
+    waited: Duration = Duration.ZERO,
+  ): ScrapeResults {
     val pathContext = agent.pathManager[scrapeRequest.path]
     val span = fetchSpan(scrapeRequest, pathContext)
     return span.traced(ended = { tagged(it) }) {
-      fetchAndRecord(scrapeRequest, pathContext, span)
+      fetchAndRecord(scrapeRequest, waited, pathContext, span)
     }
   }
 
@@ -202,13 +210,14 @@ internal class AgentHttpService(
   // the path's history.
   private suspend fun fetchAndRecord(
     scrapeRequest: ScrapeRequest,
+    waited: Duration,
     pathContext: AgentPathManager.PathContext?,
     span: Span?,
   ): ScrapeResults {
     val started = TimeSource.Monotonic.markNow()
     val fetched =
       if (pathContext != null)
-        fetchContentFromUrl(scrapeRequest, pathContext, span)
+        fetchInTimeLeft(scrapeRequest, waited, pathContext, span)
       else
         handleInvalidPath(scrapeRequest, invalidPathWarnings)
     // Counted here, so every scrape the proxy asks for is counted under its type, however it ends. A scrape the proxy's
@@ -257,6 +266,46 @@ internal class AgentHttpService(
         dashboardScrape = true
       }
     return fetchGuarded(ScrapeTarget(url, source), request, filter)
+  }
+
+  // Fetches the scrape in what's left of the timeout the client sent, after the time it [waited] for its turn. The
+  // target is told, and gets, only that, and with none left it isn't asked: nobody is waiting for the answer, and
+  // fetching it anyway held up the scrapes behind it, which ran out of time in turn. A request that carries no timeout,
+  // from a client that sent none or an older proxy, has the agent's whole scrapeTimeoutSecs from here.
+  private suspend fun fetchInTimeLeft(
+    scrapeRequest: ScrapeRequest,
+    waited: Duration,
+    pathContext: AgentPathManager.PathContext,
+    span: Span?,
+  ): ScrapeResults {
+    val timeout = scrapeRequest.scrapeTimeoutMillis
+    val left = timeout - waited.inWholeMilliseconds
+    return when {
+      timeout <= 0 -> fetchContentFromUrl(scrapeRequest, pathContext, span)
+      left <= 0 -> ranOutOfTime(scrapeRequest, waited, sanitizeUrl(pathContext.target.url))
+      else -> fetchContentFromUrl(scrapeRequest.copy { scrapeTimeoutMillis = left }, pathContext, span)
+    }
+  }
+
+  // The results of a scrape of [logUrl] whose timeout passed while it [waited] for its turn: a timeout, as one whose
+  // target is too slow is.
+  private fun ranOutOfTime(
+    req: ScrapeRequest,
+    waited: Duration,
+    logUrl: String,
+  ): ScrapeResults {
+    val msg =
+      "The scrape waited ${waited.inWholeMilliseconds.milliseconds} for its turn, " +
+        "past its timeout of ${req.scrapeTimeoutMillis.milliseconds}"
+    logger.warn { "Scrape of ${shownMessage(logUrl)} timed out [$msg]" }
+    return ScrapeResults(
+      srAgentId = req.agentId,
+      srScrapeId = req.scrapeId,
+      srStatusCode = HttpStatusCode.RequestTimeout.value,
+      srFailureReason = msg,
+      srUrl = if (req.debugEnabled) logUrl else "",
+      scrapeCounterMsg = AgentMetrics.TIMED_OUT,
+    )
   }
 
   private suspend fun fetchContentFromUrl(
@@ -415,7 +464,8 @@ internal class AgentHttpService(
 
   // A scrape stops at the agent's scrapeTimeoutSecs, or sooner when the proxy forwards a shorter timeout from the
   // scraping client (Prometheus's X-Prometheus-Scrape-Timeout-Seconds), so the agent does not finish a scrape nobody is
-  // still waiting for. 0 means the client sent none, or the proxy predates the field.
+  // still waiting for. A request here carries what fetchInTimeLeft found left of that one. 0 means the client sent
+  // none, or the proxy predates the field.
   internal fun scrapeTimeout(request: ScrapeRequest): Duration {
     val configured = agent.options.scrapeTimeoutSecs.seconds
     return if (request.scrapeTimeoutMillis > 0)
