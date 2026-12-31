@@ -14,10 +14,7 @@ use std::{
 
 use base64::prelude::*;
 use futures_util::future::{BoxFuture, ready};
-use hyper_util::{
-    client::legacy::connect::{HttpConnector, dns::Name},
-    rt::TokioIo,
-};
+use hyper_util::client::legacy::connect::{HttpConnector, dns::Name};
 use percent_encoding::percent_decode_str;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -206,7 +203,7 @@ pub(crate) fn dialer(
     to: Address,
     first: Box<dyn Io>,
     redials: Arc<Redials>,
-) -> impl Service<Uri, Response = TokioIo<Box<dyn Io>>, Error = BoxError, Future: Send> + Send {
+) -> impl Service<Uri, Response = Box<dyn Io>, Error = BoxError, Future: Send> + Send {
     let mut first = Some(first);
     service_fn(move |_| {
         let dialing = match first.take() {
@@ -218,7 +215,7 @@ pub(crate) fn dialer(
                 Err(TakesNoCalls)
             }
         };
-        async move { Ok(TokioIo::new(dialing?.await?)) }
+        async move { dialing?.await }
     })
 }
 

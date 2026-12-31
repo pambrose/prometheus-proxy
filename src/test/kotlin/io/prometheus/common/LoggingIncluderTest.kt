@@ -10,6 +10,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.prometheus.common.Utils.causeChain
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
@@ -332,7 +333,7 @@ class LoggingIncluderTest : StringSpec() {
       captureLogs<BaseOptions> {
         val e =
           shouldThrow<ConfigLoadException> { agentOptions(["--config", path(name)], exitOnMissingConfig = false) }
-        messages = generateSequence<Throwable>(e) { it.cause }.joinToString { it.message.orEmpty() }
+        messages = e.causeChain().joinToString { it.message.orEmpty() }
       }
       return messages
     }
@@ -346,22 +347,11 @@ class LoggingIncluderTest : StringSpec() {
       "WARN The config's include \"$what\" can't be read, so its settings are left out: " +
         "FileNotFoundException: ${path(file)} ($reason)"
 
-    // Runs [block] with the file or directory [name] closed to everyone, or not at all as root, which reads any file
+    // Runs [block] with the file or directory [name] closed to everyone
     fun withoutAccess(
       name: String,
       block: () -> Unit,
-    ) {
-      val file = File(directory, name)
-      val isDirectory = file.isDirectory
-      file.setReadable(false, false)
-      file.setExecutable(false, false)
-      try {
-        if (!file.canRead()) block()
-      } finally {
-        file.setReadable(true, true)
-        file.setExecutable(isDirectory, true)
-      }
-    }
+    ) = File(directory, name).withoutAccess(block)
   }
 
   companion object {
@@ -397,11 +387,7 @@ class LoggingIncluderTest : StringSpec() {
     ) = rawServer(
       respond = { socket ->
         socket.use {
-          val request = it.getInputStream().bufferedReader()
-          val path = request.readLine().split(" ")[1]
-          while (request.readLine()?.isNotEmpty() == true) {
-            // Read past each header line
-          }
+          val path = it.readHead().first().split(" ")[1]
           it.getOutputStream().write(answer(path).toByteArray())
         }
       },

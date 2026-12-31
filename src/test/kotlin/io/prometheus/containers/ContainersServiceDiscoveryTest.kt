@@ -6,8 +6,6 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
-import io.ktor.http.encodeURLParameter
-import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
@@ -15,9 +13,8 @@ import io.prometheus.containers.support.ContainerTestSupport.httpClient
 import io.prometheus.containers.support.ContainerTestSupport.metricsStub
 import io.prometheus.containers.support.ContainerTestSupport.prometheusContainer
 import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
-import io.prometheus.containers.support.baseUrl
-import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.promQuery
 import io.prometheus.containers.support.startOrTearDown
 import io.prometheus.containers.support.stopQuietly
 import io.prometheus.misc.WebsitePages
@@ -91,8 +88,8 @@ class ContainersServiceDiscoveryTest : StringSpec() {
     prometheus: GenericContainer<*>,
     query: String,
   ): Map<String?, String> {
-    val body = bodyOf(prometheus.baseUrl(PROMETHEUS_PORT) + "/api/v1/query?query=" + query.encodeURLParameter())
-    return Json.parseToJsonElement(body).jsonObject.getValue("data").jsonObject.getValue("result").jsonArray
+    val answer = Json.parseToJsonElement(promQuery(prometheus, query)).jsonObject
+    return answer.getValue("data").jsonObject.getValue("result").jsonArray
       .map { it.jsonObject }
       .associate { series ->
         val path = series.getValue("metric").jsonObject["metrics_path"]?.jsonPrimitive?.content

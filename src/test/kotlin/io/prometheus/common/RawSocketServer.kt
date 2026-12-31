@@ -10,6 +10,21 @@ import kotlin.concurrent.thread
 
 private const val BACKLOG = 50
 
+// The lines of a request this server was sent, through the blank one that ends its headers
+fun Socket.readHead(): List<String> =
+  getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+
+// Writes a GET of [target], as it is, with [headers] after its Host header.
+fun Socket.sendGet(
+  target: String,
+  headers: String = "",
+) {
+  getOutputStream().apply {
+    write("GET $target HTTP/1.1\r\nHost: localhost\r\n$headers\r\n".toByteArray(Charsets.ISO_8859_1))
+    flush()
+  }
+}
+
 // Runs [respond] with each connection a plain socket server on a loopback port accepts, each on a daemon thread of its
 // own, for the length of [block], which is given the port. It then closes the server and every connection it accepted,
 // which ends a client still reading one. A server that answers at the byte level sends what no HTTP server would: a

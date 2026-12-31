@@ -23,6 +23,7 @@ import io.prometheus.common.TestPorts.PROXY_METRICS_PORT
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.agentOptions
 import io.prometheus.common.proxyOptions
+import io.prometheus.evals.catalogVersion
 import io.prometheus.evals.resolved
 import io.prometheus.evals.resolvedEntries
 import io.prometheus.evals.scalarContent
@@ -88,23 +89,19 @@ class DocsExamplesTest : StringSpec() {
     // A BOM holds the app, and the agent in it, to its version, so an older one than the agent is built with would hold
     // the agent's libraries back.
     "the BOMs the docs and the skill have a Maven app import should be at the versions the agent is built with" {
-      val catalog = File("gradle/libs.versions.toml").readText()
-
-      fun version(name: String) = Regex("""(?m)^$name = "(.+)"$""").find(catalog)?.groupValues?.get(1).shouldNotBeNull()
-
-      val prometheus = mapOf("prometheus-metrics-bom" to version("prometheus"))
+      val prometheus = mapOf("prometheus-metrics-bom" to catalogVersion("prometheus"))
       bomVersions("maven-dependency") shouldBe prometheus
       bomVersions("ktor-maven-dependency") shouldBe prometheus
       bomVersions("maven-grpc-boms") shouldBe
-        mapOf("grpc-bom" to version("grpc"), "protobuf-bom" to version("protobufJava"))
+        mapOf("grpc-bom" to catalogVersion("grpc"), "protobuf-bom" to catalogVersion("protobufJava"))
       listOf("$WEBSITE_DOCS_DIR/embedded-agent.md", EMBEDDING_REFERENCE).forEach { page ->
         val text = File(page).readText()
-        text shouldContain "`io.netty:netty-bom` at ${version("netty")}"
-        text shouldContain "`org.jetbrains.kotlin:kotlin-bom` at ${version("kotlin")}"
+        text shouldContain "`io.netty:netty-bom` at ${catalogVersion("netty")}"
+        text shouldContain "`org.jetbrains.kotlin:kotlin-bom` at ${catalogVersion("kotlin")}"
       }
       File(EMBEDDING_REFERENCE).readText().let { text ->
-        text shouldContain "`io.grpc:grpc-bom` ${version("grpc")}"
-        text shouldContain "`com.google.protobuf:protobuf-bom` ${version("protobufJava")}"
+        text shouldContain "`io.grpc:grpc-bom` ${catalogVersion("grpc")}"
+        text shouldContain "`com.google.protobuf:protobuf-bom` ${catalogVersion("protobufJava")}"
       }
     }
 
@@ -281,7 +278,7 @@ class DocsExamplesTest : StringSpec() {
   // The version each BOM import of a Maven snippet gives, by the BOM's name
   private fun bomVersions(section: String): Map<String, String> =
     BOM_IMPORT
-      .findAll(File(EMBEDDING_SNIPPETS).readText().substringAfter("[start:$section]").substringBefore("[end:$section]"))
+      .findAll(WebsitePages.snippet("EmbeddedAgentExamples.txt:$section").shouldNotBeNull())
       .associate { it.groupValues[1] to it.groupValues[2] }
 
   // The value of each -p or --publish in a docker run command, "[address:][host:]container[/protocol]".
@@ -337,11 +334,9 @@ class DocsExamplesTest : StringSpec() {
     private const val COMPOSE_DIR = "etc/compose"
     private const val QUICK_START_COMPOSE = "$COMPOSE_DIR/proxy.yml"
     private const val DOCKER_SNIPPETS = "$WEBSITE_SNIPPETS_DIR/DockerExamples.txt"
-    private const val EMBEDDING_SNIPPETS = "$WEBSITE_SNIPPETS_DIR/EmbeddedAgentExamples.txt"
 
     // What the coding-agent skill has an app that embeds the agent do
-    private const val EMBEDDING_REFERENCE =
-      "plugins/prometheus-proxy/skills/prometheus-proxy/references/embedding.md"
+    private const val EMBEDDING_REFERENCE = "${WebsitePages.SKILL_DIR}/references/embedding.md"
 
     private const val GETTING_STARTED_SNIPPETS = "$WEBSITE_SNIPPETS_DIR/GettingStarted.txt"
     private const val DEMOS_DIR = "demos"

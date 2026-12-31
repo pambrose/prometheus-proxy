@@ -9,7 +9,7 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
@@ -22,8 +22,10 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.agent.RuntimeLibraries.isAtLeast
 import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.containers.support.ContainerTestSupport
+import io.prometheus.evals.catalogVersion
 import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
@@ -432,9 +434,7 @@ class CiHygieneTest : StringSpec() {
     // it by hand, as netty-tcnative's were (December 4 audit, #29). Each Gradle ignore names the update types or
     // versions it skips, so the others still come.
     "Dependabot should ignore no Gradle dependency outright" {
-      val gradle =
-        dependabotUpdates().single { it.get<YamlScalar>("package-ecosystem")?.content == GRADLE_ECOSYSTEM }
-      val ignores = gradle.get<YamlList>("ignore")?.items.orEmpty().map { it as YamlMap }
+      val ignores = gradleIgnores()
       ignores.shouldNotBeEmpty()
       ignores
         .filterNot { it.has("update-types") || it.has("versions") }
@@ -446,32 +446,15 @@ class CiHygieneTest : StringSpec() {
     // kotlin-stdlib can't run a newer one's code, so no routine bump may raise either: Dependabot skips each version
     // update, but not a security update, and make versions lists neither.
     "protoc and kotlin-reflect should be held back, in the catalog, Dependabot, and make versions" {
-      val catalog = File("gradle/libs.versions.toml").readText()
-
-      fun version(name: String) =
-        requireNotNull(Regex("""(?m)^$name = "([\d.]+)"$""").find(catalog)) { "no $name in the catalog" }
-          .groupValues[1]
-          .split('.')
-          .map { it.toInt() }
-
-      fun List<Int>.isBefore(other: List<Int>) =
-        zip(other).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a < b } ?: (size < other.size)
-
-      version("protoc").isBefore(version("protobufJava")).shouldBeTrue()
-      version("kotlinReflect").isBefore(version("kotlin")).shouldBeTrue()
+      isAtLeast(catalogVersion("protoc"), minimum = catalogVersion("protobufJava")).shouldBeFalse()
+      isAtLeast(catalogVersion("kotlinReflect"), minimum = catalogVersion("kotlin")).shouldBeFalse()
 
       val held = ["com.google.protobuf:protoc", "org.jetbrains.kotlin:kotlin-reflect"]
       val ignores =
-        dependabotUpdates()
-          .single { it.get<YamlScalar>("package-ecosystem")?.content == GRADLE_ECOSYSTEM }
-          .get<YamlList>("ignore")
-          ?.items
-          .orEmpty()
-          .map { it as YamlMap }
-          .associate { ignore ->
-            ignore.get<YamlScalar>("dependency-name")?.content to
-              ignore.get<YamlList>("update-types")?.items.orEmpty().map { it.scalar() }
-          }
+        gradleIgnores().associate { ignore ->
+          ignore.get<YamlScalar>("dependency-name")?.content to
+            ignore.get<YamlList>("update-types")?.items.orEmpty().map { it.scalar() }
+        }
       held.forEach { dependency ->
         ignores[dependency].orEmpty() shouldContainExactlyInAnyOrder
           ["major", "minor", "patch"].map { "version-update:semver-$it" }
@@ -599,6 +582,15 @@ class CiHygieneTest : StringSpec() {
   private fun dependabotUpdates() =
     (Yaml.default.parseToYamlNode(File(DEPENDABOT).readText()) as YamlMap)
       .get<YamlList>("updates")
+      ?.items
+      .orEmpty()
+      .map { it as YamlMap }
+
+  // What Dependabot skips of the Gradle dependencies' updates
+  private fun gradleIgnores() =
+    dependabotUpdates()
+      .single { it.get<YamlScalar>("package-ecosystem")?.content == GRADLE_ECOSYSTEM }
+      .get<YamlList>("ignore")
       ?.items
       .orEmpty()
       .map { it as YamlMap }

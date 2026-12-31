@@ -34,6 +34,7 @@ import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.engine.embeddedServer
+import io.prometheus.common.readHead
 import kotlin.concurrent.atomics.plusAssign
 import io.ktor.http.HttpHeaders
 import io.ktor.server.response.header
@@ -329,11 +330,7 @@ class AgentHttpServiceTest : StringSpec() {
   private fun answering(response: String): (Socket) -> Unit =
     { socket ->
       socket.use {
-        // The request's headers, through the blank line that ends them
-        val request = it.getInputStream().bufferedReader()
-        while (request.readLine()?.isNotEmpty() == true) {
-          // Read past each header line
-        }
+        val _ = it.readHead()
         it.getOutputStream().apply {
           write(response.encodeToByteArray())
           flush()
@@ -1483,17 +1480,14 @@ class AgentHttpServiceTest : StringSpec() {
     // is gone from its timeout. A request with no client timeout has the agent's whole one, however long it waited.
     "fetchScrapeUrl should give a scrape that waited for its turn only what's left of its client's timeout" {
       val timeoutsSeen = mutableListOf<String>()
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            timeoutsSeen += call.request.header("X-Prometheus-Scrape-Timeout-Seconds").orEmpty()
-            call.respondText("ok")
-          }
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          timeoutsSeen += call.request.header("X-Prometheus-Scrape-Timeout-Seconds").orEmpty()
+          call.respondText("ok")
         }
       }
 
-      try {
-        val port = server.startAndAwaitReady()
+      serving(target) { port ->
         val mockAgent = createMockAgentWithPaths()
         val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
@@ -1510,24 +1504,19 @@ class AgentHttpServiceTest : StringSpec() {
         }
 
         timeoutsSeen shouldBe ["1.5", "10", "8", "10"]
-      } finally {
-        server.stop(0, 0)
       }
     }
 
     "fetchScrapeUrl should answer a scrape whose time ran out as it waited its turn 408, without asking the target" {
       val requests = AtomicInt(0)
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            requests.incrementAndFetch()
-            call.respondText("ok")
-          }
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          requests.incrementAndFetch()
+          call.respondText("ok")
         }
       }
 
-      try {
-        val port = server.startAndAwaitReady()
+      serving(target) { port ->
         val mockAgent = createMockAgentWithPaths()
         val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://user:secret@localhost:$port/metrics")
@@ -1553,8 +1542,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         // A path the agent doesn't serve is a 404 however long the request waited
         service.fetchScrapeUrl(late.copy { path = "unknown" }, waited = 3.seconds).srStatusCode shouldBe 404
-      } finally {
-        server.stop(0, 0)
       }
     }
 

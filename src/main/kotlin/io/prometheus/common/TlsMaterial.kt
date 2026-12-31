@@ -92,6 +92,9 @@ internal class TlsSource(
   }
 }
 
+// The content of a PEM block of [kind], a regex, and its END line, as Netty's PemReader finds them after its BEGIN line
+internal fun pemContent(kind: String) = """[^\w+/=]*([\w+/=][\w+/=\r\n]*).*?-END\s[^-\r\n]*$kind[^-\r\n]*-"""
+
 /**
  * Turns the TLS settings of a Proxy or Agent into the gRPC [TlsContext] it uses, reading each piece from its file or
  * its PEM text alike (a platform that passes secrets as environment variables needs the PEM in place of files), with
@@ -108,8 +111,7 @@ internal object TlsMaterial {
   // those it skips for their kind, such as a TRUSTED CERTIFICATE
   private val CERTIFICATE_CONTENT =
     Regex(
-      """-BEGIN\s[^-\r\n]*CERTIFICATE[^-\r\n]*-+\s+""" +
-        """[^\w+/=]*([\w+/=][\w+/=\r\n]*).*?-END\s[^-\r\n]*CERTIFICATE[^-\r\n]*-""",
+      """-BEGIN\s[^-\r\n]*CERTIFICATE[^-\r\n]*-+\s+""" + pemContent("CERTIFICATE"),
       RegexOption.DOT_MATCHES_ALL,
     )
 

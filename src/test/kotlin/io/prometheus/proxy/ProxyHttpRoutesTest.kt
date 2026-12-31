@@ -35,6 +35,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import io.prometheus.common.sendGet
 import io.prometheus.Proxy
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.LOOPBACK_HOST
@@ -157,17 +158,6 @@ class ProxyHttpRoutesTest : StringSpec() {
       socket.sendGet(target, "Connection: close\r\n")
       socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
     }
-
-  // Writes a GET of [target], as it is, with [headers] after its Host header.
-  private fun Socket.sendGet(
-    target: String,
-    headers: String = "",
-  ) {
-    getOutputStream().apply {
-      write("GET $target HTTP/1.1\r\nHost: localhost\r\n$headers\r\n".toByteArray(Charsets.ISO_8859_1))
-      flush()
-    }
-  }
 
   // Turns on every consumer of a scrape's path on [proxy]: debug and the dashboard, so a scrape writes its /debug line,
   // its dashboard record, and its event, which goes to the returned bus; and the metrics, whose proxy.metrics { }

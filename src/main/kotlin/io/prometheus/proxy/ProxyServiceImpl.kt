@@ -734,13 +734,12 @@ internal class ProxyServiceImpl(
     // agent whose context is gone, or one the call may not act on. The identity is checked quietly: for a tracked
     // scrape the owner check logs the mismatch already, and once is enough.
     fun markActive(namedAgentId: String?) {
-      val contextManager = proxy.agentContextManager
+      val agentId = connectionAgentId ?: namedAgentId
       val sender =
-        when {
-          connectionAgentId != null -> contextManager.getAgentContext(connectionAgentId)?.takeIf { isCallerBoundTo(it) }
-          namedAgentId == null -> lastNamed
-          else -> contextManager.getAgentContext(namedAgentId)?.takeIf { isCallerBoundTo(it) }?.also { lastNamed = it }
-        }
+        if (agentId == null)
+          lastNamed
+        else
+          proxy.agentContextManager.getAgentContext(agentId)?.takeIf { isCallerBoundTo(it) }?.also { lastNamed = it }
       sender?.markActivityTime(false)
     }
   }

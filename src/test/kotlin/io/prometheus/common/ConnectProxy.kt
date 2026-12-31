@@ -33,7 +33,7 @@ class ConnectProxy(
   fun serve(client: Socket) {
     client.use {
       // Nothing past the head is read here and lost, since the agent waits for the answer before it sends more
-      val head = client.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+      val head = client.readHead()
       val (method, target) = head.first().split(' ')
       check(method == "CONNECT")
       if (expected != null && head.none { it.equals(expected, ignoreCase = true) }) {

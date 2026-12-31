@@ -1968,7 +1968,12 @@ These support helpers also live here (not test classes themselves):
 - **RawSocketServer** — `rawServer(respond) { port -> … }`, a plain socket server on a loopback port that runs
   `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
-  sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
+  sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`; and what the
+  specs that speak HTTP over a plain socket share, `Socket.readHead()`, a request's lines through its last header, and
+  `Socket.sendGet(target, headers)`
+- **WithoutAccess** — `File.withoutAccess { … }`, which runs a block with a file or directory closed to everyone, and
+  skips it as root, which opens any file; shared by the specs of a config, an include, or a certificate that can't be
+  read
 - **ConnectProxy** — `withConnectProxy(login) { httpProxy, address -> … }`, an HTTP proxy that only tunnels, on a
   loopback port for the length of a block, to anyone or to whoever sends its login, and lists the tunnels it opened and
   refused, shared by `HttpConnectProxyTest` and `AgentHttpProxyTest`
