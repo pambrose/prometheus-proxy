@@ -1129,9 +1129,10 @@ class Agent(
      *   port is already in use. The startup failure is the cause, and whatever the Agent had opened is released first.
      *   Also when the Agent doesn't start within 30 seconds, with a `java.util.concurrent.TimeoutException` as the
      *   cause: the Agent then stops as soon as its startup ends, releasing what it opened, and never connects. Also
-     *   when the app's dependency management sets kotlinx-coroutines below 1.11.0, or the Prometheus Java client below
-     *   1.7.0, as Spring Boot 4.0 and 4.1 do, before the Agent is built: its message names the Spring Boot property
-     *   that sets each.
+     *   when the app has kotlinx-coroutines below 1.11.0 or the Prometheus Java client below 1.7.0, as Spring Boot 4.0
+     *   and 4.1 set them, protobuf-java below 4.31.1, or, as Spring Boot 4.0.7 and earlier set it, a Netty below 4.2.16
+     *   that the Agent's gRPC can't run on. It's thrown before the Agent is built, and its message names the Spring
+     *   Boot property that sets each.
      */
     @Suppress("unused")
     @JvmStatic
@@ -1170,9 +1171,10 @@ class Agent(
      *   port is already in use. The startup failure is the cause, and whatever the Agent had opened is released first.
      *   Also when the Agent doesn't start within 30 seconds, with a `java.util.concurrent.TimeoutException` as the
      *   cause: the Agent then stops as soon as its startup ends, releasing what it opened, and never connects. Also
-     *   when the app's dependency management sets kotlinx-coroutines below 1.11.0, or the Prometheus Java client below
-     *   1.7.0, as Spring Boot 4.0 and 4.1 do, before the Agent is built: its message names the Spring Boot property
-     *   that sets each.
+     *   when the app has kotlinx-coroutines below 1.11.0 or the Prometheus Java client below 1.7.0, as Spring Boot 4.0
+     *   and 4.1 set them, protobuf-java below 4.31.1, or, as Spring Boot 4.0.7 and earlier set it, a Netty below 4.2.16
+     *   that the Agent's gRPC can't run on. It's thrown before the Agent is built, and its message names the Spring
+     *   Boot property that sets each.
      */
     @Suppress("unused")
     @JvmStatic

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A Maven app that lists its other libraries before the agent, as many do, so Maven gives it their versions of what they
+  share with the agent, older than the agent's. check.sh builds it against what `make consumer-check` published and runs
+  it: each library has to go on working beside the agent, and the agent has to start.
+
+    Micrometer 1.16 names the Prometheus client's modules at 1.4.3. The import below is the one the docs' Maven tabs
+      give; without it, the client's modules resolve at two releases, and Micrometer's registry fails.
+    OkHttp 5 brings Kotlin's standard library 2.1.21, on which the agent's kotlin-reflect has to run.
+    protobuf-java is the oldest the agent's gRPC messages run on, the version of the protoc they're generated with. Other
+      libraries bring one as old, as MySQL's driver 9.7 does.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.prometheus.consumercheck</groupId>
+  <artifactId>older-libraries</artifactId>
+  <version>1</version>
+
+  <properties>
+    <!-- Set by check.sh: the version make consumer-check published, and the Prometheus client's and protoc's from
+         gradle/libs.versions.toml. -->
+    <prometheus-proxy.version>unset</prometheus-proxy.version>
+    <prometheus.version>unset</prometheus.version>
+    <protoc.version>unset</protoc.version>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.prometheus</groupId>
+        <artifactId>prometheus-metrics-bom</artifactId>
+        <version>${prometheus.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+      <version>1.16.10</version>
+    </dependency>
+    <dependency>
+      <groupId>com.squareup.okhttp3</groupId>
+      <artifactId>okhttp-jvm</artifactId>
+      <version>5.5.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java</artifactId>
+      <version>${protoc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.pambrose</groupId>
+      <artifactId>prometheus-proxy</artifactId>
+      <version>${prometheus-proxy.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <directory>${project.basedir}/../../../build/consumer-check/older-libraries</directory>
+    <!-- At the versions the pom beside check.sh pins them to -->
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.16.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.11.0</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

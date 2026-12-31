@@ -27,8 +27,8 @@ Run a [standalone agent](getting-started.md#start-the-agent) beside the app inst
 - **The app is neither on the JVM nor written in [Go](go-agent.md) or [Rust](rust-agent.md), or isn't yours to
   rebuild.**
 - **The agent should upgrade apart from the app.** An embedded agent changes only when the app is released. Its
-  libraries, such as gRPC, Netty, and Ktor, share the app's classpath, so a Ktor or Spring Boot app lines their
-  versions up with the agent's.
+  libraries, such as gRPC, Netty, Ktor, and Jetty, share the app's classpath, so
+  [an app that uses one of them](#an-app-with-the-same-libraries) may have to line its version up with the agent's.
 
 ## Ways to Run It
 
@@ -70,6 +70,59 @@ proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the exampl
     ```
 
 The agent runs on Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4 or later.
+
+### An App with the Same Libraries
+
+An app and the agent run with one version of each library they share. Gradle takes the later of the two. Maven takes the
+one nearest the app or, of two as near, the one listed first. Most apps need nothing more than the lines above. These
+do:
+
+- **A Maven app on Micrometer 1.16 or older,** or on a Prometheus Java client older than 1.7.0, needs the import the
+  Maven tab shows. Without it, Maven gives the app some of the client's modules at the agent's version and the rest at
+  the app's, and the app's metrics fail, or the app doesn't start, even where the agent stays off. If the pom gives the
+  client's version itself, raise that to 1.10.0 too.
+- **A Maven app that uses gRPC itself,** with a client or a server of its own, imports the two BOMs below. An app
+  that has gRPC only through a library, such as Firebase's Admin SDK, seldom needs them. Import them if the library's
+  calls fail with an error that names an `io.grpc` class.
+- **A Maven app that lists a library on an older Netty before the agent,** such as Lettuce 6 (a Redis client), Redisson
+  3, or BigQuery's client, imports `io.netty:netty-bom` at 4.2.22.Final. Without it, Maven gives the app some of Netty's
+  modules at the library's version and the rest at the agent's. The library's calls can then fail, as Lettuce's do, even
+  where the agent stays off, and the agent can't start.
+- **A Maven app that lists a library with an old Kotlin before the agent,** as Milvus's and Vertex AI's clients are,
+  imports `org.jetbrains.kotlin:kotlin-bom` at 2.5.0. The agent needs a `kotlin-stdlib` of 2.1.21 or later.
+- **An app on Jetty 11 or older,** such as one on Javalin 6 or Dropwizard 4, or whose tests use WireMock 3, leaves the
+  agent's Jetty out, as below. Gradle would raise the app's to Jetty 12, whose classes differ, and Maven can mix the two
+  when the agent is listed first, so the app or its tests might not start. The agent uses Jetty only for its admin and
+  metrics ports, which are off by default: keep them off.
+- **A Ktor or a Spring Boot app:** the [Ktor Plugin](ktor-plugin.md#adding-the-dependency) and the
+  [Spring Boot Starter](spring-boot-starter.md#adding-the-dependency) pages say which versions to set, with the plugin
+  or the starter and without.
+
+If a library of a Maven app, or the agent beside it, still fails, list the agent before that library, so that the
+agent's versions are the ones Maven takes.
+
+The two BOMs, for an app that uses gRPC itself:
+
+```xml
+--8<-- "EmbeddedAgentExamples.txt:maven-grpc-boms"
+```
+
+The agent without its Jetty:
+
+=== "Gradle (Kotlin DSL)"
+
+    ```kotlin
+    --8<-- "EmbeddedAgentExamples.txt:gradle-without-jetty"
+    ```
+
+=== "Maven"
+
+    ```xml
+    --8<-- "EmbeddedAgentExamples.txt:maven-without-jetty"
+    ```
+
+As it starts, the agent checks four of these libraries: kotlinx-coroutines, the Prometheus Java client, protobuf-java,
+and Netty. If one is too old to run on, the agent doesn't start, and says which version it found and which it needs.
 
 ## Configuring in Code
 
@@ -312,7 +365,8 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
   the settings name one, for an app that decides for itself, as the [Ktor Plugin](ktor-plugin.md) and the
   [Spring Boot Starter](spring-boot-starter.md) do.
 - **A start that fails returns `null`,** so the app runs on. That covers a setting the agent rejects, and anything else,
-  such as its admin port being in use or its start taking over 30 seconds. It's logged at ERROR, as
+  such as its admin port being in use, its start taking over 30 seconds, or
+  [a library too old for it](#an-app-with-the-same-libraries). It's logged at ERROR, as
   `The Prometheus agent could not start, so it stays off:` and why, which holds no token, password, or PEM.
 - **To report a failed start elsewhere,** such as to a chat channel, add a handler with the builder's `onFailure`,
   since 4.8.0. It's given why, as the log line has it, and what was thrown. Each handler added runs in turn, and one

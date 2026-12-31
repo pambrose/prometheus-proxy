@@ -39,7 +39,7 @@ Dependabot, can lack, with the `com.pambrose.advisories` Gradle plugin. `make re
 and `advisories.yml` every Monday on `master`, the last release. No pull request does, since a new advisory would fail
 them all. In `build.gradle.kts`, `advisories { ignore("GHSA-…", "reason") }` leaves out an advisory that doesn't apply,
 and `repository("group:name", "owner/repository")` names the project of a library the plugin doesn't know, which
-otherwise fails the check.
+otherwise fails the check. `library(…)` names one that isn't a dependency: htmx, whose files the build copies.
 
 The `CodeScene Code Health Review (develop)` check comes from CodeScene's GitHub app, not a workflow, and isn't
 required. `make codescene` runs the same delta analysis with the local `cs` CLI (signed in with `cs auth login`) on the
@@ -191,8 +191,10 @@ Boot's versions, enforced as an app's dependency management enforces them (`./gr
 of `build`), and again, in `oldestSpringBootTest`, which `test` runs, under the oldest Spring Boot it supports
 (`spring-boot-oldest`, 4.0's last release, which `make versions` doesn't list as behind, as
 `configureVersions()` leaves out the `oldestSpringBoot*` configurations), with kotlinx-coroutines and the Prometheus client set as the starter's page
-tells such an app to set them. An embedded agent refuses to start on versions of those two it can't run on
-(`RuntimeLibraries`), naming the Spring Boot property that sets each. Kover, detekt, and kotlinter don't cover it. Its `compileJava` runs in full and isn't cached,
+tells such an app to set them. An embedded agent refuses to start on a version of those two, protobuf-java, or Netty
+that it can't run on (`RuntimeLibraries`), naming the Spring Boot property that sets each; Spring Boot 4.0.7 and
+earlier set such a Netty, which the agent finds by loading what it needs of Netty, whose modules a Maven app can have at
+several versions. Kover, detekt, and kotlinter don't cover it. Its `compileJava` runs in full and isn't cached,
 since an incremental compile drops the configuration metadata's descriptions (`ConfigurationMetadataTest`), and the
 docs site's Spring Boot Starter page shows a YAML file and a customizer from its tests, which `StarterExamplesTest` runs.
 
@@ -216,7 +218,9 @@ plugin runs every block whatever failed (`PrometheusProxyAgentConfig.applyTo`), 
 the starter does with its properties and customizers. Its POM puts the agent and `ktor-server-core` at
 compile scope, since its API names their types (the `PrometheusRegistry` it takes comes with the agent's), and
 `make consumer-check` resolves it as a Ktor app does (the consumer check's `ktor` profile) and compiles the docs site's
-Ktor Plugin examples, which `KtorPluginExamplesTest` runs.
+Ktor Plugin examples, which `KtorPluginExamplesTest` runs. Ktor's BOM, which the agent brings at runtime and the plugin
+at compile time too, raises every Ktor module of a Gradle app's: raised in part, an app on Ktor 3.2 or 3.3 answered its
+routes with a 500.
 It applies kotlinter and detekt (the root's `config/detekt/detekt.yml`), and the root aggregates its coverage
 (`kover(project(":ktor-plugin"))`), so the coverage floors cover it; `./gradlew :ktor-plugin:test` runs its Kotest
 specs, and so does `build`.
@@ -701,7 +705,7 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   but for the network standby's, which keeps them, as it shows only the agents that failed over to it. Watching is an
   open socket: a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent
   tabs hold a session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
-- **Dashboard**: Ktor + htmx (WebJar, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
+- **Dashboard**: Ktor + htmx (in the JAR, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
   What a dashboard shares, its server, login, guards, versioned assets, sessions, and push loop, is
   `common/dashboard/DashboardServer`, which serves a `DashboardSite`: the proxy's is in `ProxyDashboardService`, and the
   agent's (`agent.dashboard`, off by default) in `agent/dashboard/AgentDashboardService`, which reads the agent's
@@ -751,6 +755,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   The Links column's brand icons (`LinkIcon`) come from the Simple Icons WebJar, of which the build's
   `extractDashboardIcons` copies only the SVGs `LinkIcon` names into the main resources, so the 7.5 MB WebJar stays off
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.
+  htmx's two files are copied out of its WebJar the same way (`extractDashboardHtmx`): as a dependency, it shared the
+  class path of an app that serves another version of that WebJar, and one of the two lost its scripts.
   The proxy's screens page, `/screens` (`ProxyDashboardService.SCREENS_PATH`), served while `proxy.dashboard.screens`
   (checked at startup by `Screen.parseAll`) lists any or agent screens are on (`ProxyOptions.hasScreensPage`), is a page
   of its own outside the base path, which a login may return to (`DashboardSite.outsidePages`), to which the port's
@@ -968,7 +974,7 @@ them needs the copy, the model, and the proof brought along: run `make lean-chec
 toolchain `specs/lean/lean-toolchain` pins) and which `make all-tests`, and so `make release`, runs, but CI doesn't.
 `specs/lean/README.md` has the details.
 
-What embedders get from Maven Central is checked by a Maven build, not a Gradle one: `make consumer-check` (CI's `consumer-check` job, which `RELEASE_REQUIRED_JOBS` lists) publishes to the local Maven repository at a throwaway `-consumer-check-SNAPSHOT` version and builds `etc/consumer-check` against it. It fails unless the website's embedded-agent examples compile, Maven resolves Jackson, every netty-tcnative native, Netty, protobuf, and every Prometheus Java client module at the catalog's versions, no Logback resolves (for the agent alone, or with the Ktor plugin or the Spring Boot starter), and no jar carries a `logback.xml`; it resolves and compiles the examples as a project that depends only on the agent. So a type a public class exposes goes in `api(...)`, a pin an embedder needs is declared directly (Maven ignores a dependency's BOM imports, and a classifier jar is its own artifact), a resource only the fat JARs need goes in `src/shadow/resources`, as `logback.xml` does, and a dependency only they need in `standaloneRuntimeOnly`, as Logback does, which `Utils.setLogLevel` reaches only through `LogbackLevels`, once it has found Logback on the classpath. The fat JARs' launchers (`ProxyLauncher`, `AgentLauncher`) install the java.util.logging bridge (`routeJulToSlf4j`), so gRPC's lines reach Logback; an embedded agent never does, its app's java.util.logging being the app's.
+What embedders get from Maven Central is checked by a Maven build, not a Gradle one: `make consumer-check` (CI's `consumer-check` job, which `RELEASE_REQUIRED_JOBS` lists) publishes to the local Maven repository at a throwaway `-consumer-check-SNAPSHOT` version and builds `etc/consumer-check` against it. It fails unless the website's embedded-agent examples compile, Maven resolves Jackson, every netty-tcnative native, Netty, gRPC, protobuf, kotlin-reflect, and every Prometheus Java client module at the catalog's versions, no WebJar resolves, no Logback resolves (for the agent alone, or with the Ktor plugin or the Spring Boot starter), and no jar carries a `logback.xml`; it resolves and compiles the examples as a project that depends only on the agent. It then runs a Maven app that lists Micrometer 1.16, OkHttp 5, and the oldest protobuf-java the agent takes before the agent (`older-libraries/`), as Maven takes the first version listed, and checks that a Gradle app on an older Ktor gets every module raised, by the agent alone and by the Ktor plugin (`older-ktor/`). So a type a public class exposes goes in `api(...)`, a pin an embedder needs is declared directly (Maven ignores a dependency's BOM imports, and a classifier jar is its own artifact), every module of a library whose modules must match, as gRPC's and Netty's must, is named (the build fails on one that isn't), `protoc` and `kotlinReflect` stay held back in `libs.versions.toml`, so the agent runs on an app's older protobuf-java and kotlin-stdlib, a resource only the fat JARs need goes in `src/shadow/resources`, as `logback.xml` does, and a dependency only they need in `standaloneRuntimeOnly`, as Logback does, which `Utils.setLogLevel` reaches only through `LogbackLevels`, once it has found Logback on the classpath. The fat JARs' launchers (`ProxyLauncher`, `AgentLauncher`) install the java.util.logging bridge (`routeJulToSlf4j`), so gRPC's lines reach Logback; an embedded agent never does, its app's java.util.logging being the app's.
 
 Specs in `src/test/kotlin/io/prometheus/misc/` check the docs and CI against the code, so a change can fail them without touching a test: `TestingGuideTest` fails when a spec isn't named in its package's section of `docs/TESTING.md`, or a subproject's (`ktor-plugin/`, `spring-boot-starter/`) in its subproject's section, or a support file isn't named there at all, so add each new one, and when a `make` target it names isn't in the `Makefile`, a job in `CI_JOBS` isn't named there, or its `make all-tests` entry leaves out a target `all-tests` runs; `WebsiteConfigKeysTest` and `DashboardMetricNamesTest` check the `proxy.`/`agent.` config keys, table defaults (gRPC's own for a setting left to gRPC), and `proxy_*`/`agent_*` series the website names against `config/config.conf`, gRPC, and the exposed metrics; `CliReferenceTest` checks the CLI Reference's options, variables, and anchors against the options classes' `@Parameter`s, the `EnvVars` they read, and the `-D` key each option sets, and the configuration pages' linked rows against the CLI Reference; `ConfigFileKeysTest` fails on a setting in a shipped or test config (`config/test-configs`, `examples`, …), a `-D` key a test passes in a string literal, a key a `setting()` call spells out, or a setting in a docs page's HOCON block (snippet includes resolved), or in HOCON a YAML file or block holds (a
 chart's `config`, a ConfigMap's `*.conf`), that `config/config.conf` doesn't declare; `CiHygieneTest` requires a `timeout-minutes` on every workflow job, a digest on every `*_IMAGE` in the `Makefile`, on every third-party `*_IMAGE` in `ContainerTestSupport`, and on every image a demo runs (its Prometheus the `Makefile`'s `PROMETHEUS_IMAGE`), a pinned uv `version` on every `setup-uv` step, a fixed commit for the CRD schemas, a workflow job for each `RELEASE_REQUIRED_JOBS` entry, the same zizmor in `make

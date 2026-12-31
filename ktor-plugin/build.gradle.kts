@@ -31,6 +31,9 @@ dependencies {
   // own API brings); and Ktor's server core (Application, ApplicationPlugin).
   api(project(":"))
   api(libs.ktor.server.core)
+  // The agent brings Ktor's BOM for what a Gradle app runs with, which raises each of its Ktor modules to the agent's
+  // version. Here it's for what the app compiles against too, as ktor-server-core, above, is raised there.
+  api(platform(libs.ktor.bom))
   implementation(libs.kotlin.logging)
 
   testImplementation(libs.kotest)

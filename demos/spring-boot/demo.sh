@@ -261,7 +261,7 @@ cmd_versions() {
     "netty-tcnative has none, since Netty's BOM sets it: the pom would pin netty-tcnative-classes and" \
     "netty-tcnative-boringssl-static, with each native's classifier, in its dependencyManagement. An app on" \
     "Spring Boot 4.0 or 4.1 needs to set two of these properties, kotlin-coroutines.version and" \
-    "prometheus-client.version, as the Spring Boot Starter page says:" \
+    "prometheus-client.version, and one on 4.0.7 or earlier netty.version too, as the Spring Boot Starter page says:" \
     "https://prometheus-proxy.com/spring-boot-starter/#adding-the-dependency"
   watch_for
   point "Each row ends with how the roastery's version compares with the agent's: older, the same, or newer."

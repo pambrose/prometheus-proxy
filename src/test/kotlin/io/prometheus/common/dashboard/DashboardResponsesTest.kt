@@ -285,6 +285,15 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
+    // An app that embeds the agent and serves htmx's WebJar itself has one version of it on its class path, its own or
+    // the agent's, and the dashboard's or the app's scripts were then missing. The library holds copies, no dependency.
+    "the dashboards' htmx should be the library's own copy, not a WebJar's file" {
+      ASSETS.values.filterNot { it.startsWith("io/prometheus/dashboard/") }.shouldBeEmpty()
+
+      String(resourceBytes(ASSETS.getValue("htmx.min.js")), Charsets.UTF_8) shouldBe htmxText("htmx.min.js")
+      String(resourceBytes(ASSETS.getValue("hx-ws.min.js")), Charsets.UTF_8) shouldBe htmxText("ext/hx-ws.min.js")
+    }
+
     // call.parameters gives a query's value before the route's of the same name, so a query could name another file
     // than the URL's path did. Each route reads its file from its path alone, as every route with a segment does.
     "an asset route should serve the file its path names, whatever its query names" {

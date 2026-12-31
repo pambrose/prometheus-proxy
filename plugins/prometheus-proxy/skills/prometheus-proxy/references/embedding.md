@@ -26,6 +26,18 @@ dependencies {
 <!-- snippet: EmbeddedAgentExamples.txt:maven-dependency -->
 ```xml
 <!-- pom.xml -->
+<dependencyManagement>
+  <dependencies>
+    <!-- Every module of the Prometheus Java client at the agent's version, whichever library brings it -->
+    <dependency>
+      <groupId>io.prometheus</groupId>
+      <artifactId>prometheus-metrics-bom</artifactId>
+      <version>1.10.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
 <dependencies>
   <dependency>
     <groupId>com.pambrose</groupId>
@@ -59,11 +71,27 @@ dependencies {
 }
 ```
 
-A Kotlin app compiles against the agent with Kotlin 2.4 or later. The agent needs protobuf-java 4.36.2 or later,
-kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later. A build that pins protobuf-java to
-3.x fails when the agent connects, with a `NoClassDefFoundError` for `com.google.protobuf.RuntimeVersion`. On Spring
-Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`
-(`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the agent refuses to start, naming both.
+A Kotlin app compiles against the agent with Kotlin 2.4 or later. The agent needs protobuf-java 4.31.1 or later,
+kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later, and refuses to start on an older one,
+naming it. On Spring Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and
+`prometheus-client.version` to `1.10.0` (`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the agent refuses to
+start, naming both. On Spring Boot 4.0.7 or earlier, set `netty.version` to `4.2.22.Final` as well.
+
+The app and the agent share one version of each library both use. In these apps, that needs a line in the build:
+
+- **Maven, with Micrometer 1.16 or older, or an older Prometheus client:** import `prometheus-metrics-bom`, as above. A
+  Ktor app does too.
+- **Maven, with a gRPC client or server of the app's:** import `io.grpc:grpc-bom` 1.86.0 and
+  `com.google.protobuf:protobuf-bom` 4.36.2, both, and leave the version off the app's gRPC and Protobuf lines.
+- **Maven, with a library on an older Netty** (Lettuce 6, Redisson 3, BigQuery's client): import
+  `io.netty:netty-bom` at 4.2.22.Final.
+- **Maven, with a library on an old Kotlin** (Milvus's or Vertex AI's client): import
+  `org.jetbrains.kotlin:kotlin-bom` at 2.5.0.
+- **Maven, with a Ktor app:** the app's Ktor must be the agent's version or later, so import `io.ktor:ktor-bom` at it.
+  In Gradle, the agent raises every Ktor module of the app's itself.
+- **Jetty 11 or older** (Javalin 6, Dropwizard 4, WireMock 3), in Gradle or Maven: exclude the groups
+  `org.eclipse.jetty` and `org.eclipse.jetty.ee11` from the agent's dependency, in Maven with
+  `<artifactId>*</artifactId>` in each `<exclusion>`, and leave the agent's admin and metrics ports off.
 
 ## A JVM App
 

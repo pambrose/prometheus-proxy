@@ -44,13 +44,15 @@ exception that rejected the setting, usually an `IllegalArgumentException`. When
 with credentials, as a Typesafe `ConfigException`'s does for a value read from a config URL, the cause is a stand-in
 `ConfigLoadException` with the redacted message and the original stack trace.
 
-`IllegalStateException` when the agent fails to start (for example, its admin, metrics, or dashboard port is already
-in use), with the startup failure as its cause, or doesn't start within 30 seconds, with a `TimeoutException` as its
-cause. A failed start releases everything the agent had opened, and an agent still starting when the wait ends stops
-as soon as its startup does, without connecting. Also, before the agent is built, when the app's dependency
-management sets kotlinx-coroutines below 1.11.0 or the Prometheus Java client below 1.7.0, as Spring Boot 4.0 and 4.1
-do ([Spring Boot Starter](spring-boot-starter.md#adding-the-dependency)): its message names the Spring Boot property
-that sets each.
+`IllegalStateException` when the agent fails to start (for example, its admin, metrics, or dashboard port is already in
+use), with the startup failure as its cause, or doesn't start within 30 seconds, with a `TimeoutException` as its cause.
+A failed start releases everything the agent had opened, and an agent still starting when the wait ends stops as soon as
+its startup does, without connecting. Also, before the agent is built, when the app has a library too old for the agent:
+kotlinx-coroutines below 1.11.0 or the Prometheus Java client below 1.7.0, as Spring Boot 4.0 and 4.1 set them;
+protobuf-java below 4.31.1; or a Netty below 4.2.16 that the agent's gRPC can't run on, as Spring Boot 4.0.7 and earlier
+set it, or a library a Maven app lists before the agent
+([An App with the Same Libraries](embedded-agent.md#an-app-with-the-same-libraries)). Its message names the version
+found, and the Spring Boot property that sets each.
 
 ## `EmbeddedAgentConfig`
 

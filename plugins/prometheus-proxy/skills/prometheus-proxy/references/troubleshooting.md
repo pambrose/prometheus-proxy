@@ -50,11 +50,13 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
 - **`No proxy is set`:** set `PROMETHEUS_PROXY` (with `fromEnvironment()`), the builder's `proxy`, the Ktor plugin's
   or the starter's `prometheus-proxy.agent.proxy`, or `PROXY_HOSTNAME`. Without a proxy, the agent stays off by design,
   so a developer's machine runs the app without it.
-- **The agent refuses to start, naming kotlinx-coroutines or the Prometheus Java client:** the build resolves a version
-  below 1.11.0 or 1.7.0. On Spring Boot 4.0 or 4.1, set `kotlin-coroutines.version` to `1.11.0` and
-  `prometheus-client.version` to `1.10.0`; otherwise, declare the newer version.
-- **`NoClassDefFoundError` for `com.google.protobuf.RuntimeVersion`** when it connects: the build pins protobuf-java to
-  3.x. Move the pin to 4.36.2 or later.
+- **The agent refuses to start, naming a library too old for it:** the build resolves kotlinx-coroutines below 1.11.0,
+  the Prometheus Java client below 1.7.0, protobuf-java below 4.31.1, or a Netty its gRPC can't run on. On Spring Boot,
+  set the property the message names; otherwise, declare the newer version, or for Netty import its BOM, as
+  [embedding.md](embedding.md) says.
+- **`NoSuchMethodError`, `NoClassDefFoundError`, or `ClassNotFoundException` once the agent is a dependency:** the build
+  gives a library both use at two versions, or at one that's wrong for the app. [embedding.md](embedding.md) says which
+  BOM to import, or what to exclude, for the Prometheus client, gRPC, Netty, Kotlin, Ktor, and Jetty.
 - **A start that fails is only logged:** `startIfConfigured()` logs why and returns null, and the plugin and the
   starter keep the app running. Add an `onFailure` handler to be told, or use `start()`, the Ktor plugin's
   `required = true`, or the starter's `required: true`, to have it throw or fail the app instead.

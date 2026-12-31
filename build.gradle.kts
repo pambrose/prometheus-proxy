@@ -254,13 +254,14 @@ buildConfig {
   buildConfigField("String", "APP_RELEASE_DATE", releaseDate.map { "\"$it\"" })
   buildConfigField("long", "BUILD_TIME", buildTime.map { "${it}L" })
 
-  // The WebJar classpath layout embeds the version, so the dashboard's asset paths have to track the
-  // dependency exactly. Sourcing them from the version catalog makes that structural rather than a
-  // hand-maintained constant that goes stale on the next dependency bump and 404s the asset route.
+  // The htmx the dashboards serve (configureDashboardHtmx), whose URL carries it, so a browser's year-long cache of one
+  // never outlives a change to it.
   buildConfigField("String", "HTMX_VERSION", "\"${libs.versions.htmx.get()}\"")
   // The same for the Simple Icons WebJar the dashboard's brand icons are extracted from (configureDashboardIcons): the
   // URL they are served at carries it, so a browser's year-long cache of one never outlives a change to it.
   buildConfigField("String", "SIMPLE_ICONS_VERSION", "\"${libs.versions.simple.icons.get()}\"")
+  // The protoc the gRPC messages are generated with, the oldest protobuf-java they run on (RuntimeLibraries)
+  buildConfigField("String", "PROTOC_VERSION", "\"${libs.versions.protoc.get()}\"")
 }
 
 // The platforms netty-tcnative-boringssl-static has natives for (see dependencies).
@@ -274,6 +275,8 @@ val standaloneRuntimeOnly = configurations.dependencyScope("standaloneRuntimeOnl
 configurations.runtimeClasspath { extendsFrom(standaloneRuntimeOnly.get()) }
 
 dependencies {
+  // For the published POM, which holds a Maven app to a kotlin-reflect that runs on the app's kotlin-stdlib, however old:
+  // see `kotlinReflect` in libs.versions.toml.
   implementation(libs.kotlin.reflect)
   implementation(libs.kotlinx.serialization)
 
@@ -281,19 +284,29 @@ dependencies {
   // Aligns every grpc-java module on libs.versions.toml's grpc. common-utils' grpc-utils brings grpc-netty and
   // grpc-inprocess at the grpc it was built with, and grpc-java's modules must all be the same version.
   implementation(platform(libs.grpc.bom))
+  // The rest of gRPC's modules, so the published POM names every one: Maven ignores a dependency's BOM, so a module left
+  // out came at the version of a gRPC library the app lists first, such as Firebase's, whose calls then failed beside the
+  // agent's grpc-core. grpc-protobuf-lite comes without the protobuf-javalite its POM names, as grpc-protobuf brings it:
+  // that one's classes are protobuf-java's, under the same names.
+  runtimeOnly(libs.bundles.grpcRuntime)
+  runtimeOnly(libs.grpc.protobuf.lite) { exclude(group = "com.google.protobuf", module = "protobuf-javalite") }
   // The executor pool TlsHandshakes gives its negotiator, from grpc-core, which grpc-netty brings only at runtime.
   implementation(libs.grpc.core)
   implementation(libs.bundles.ktor)
-  implementation(libs.bundles.webjars)
+  // Raises every Ktor module a Gradle app runs with to the version the agent brings. Without it, Gradle raised only
+  // those the agent uses, and an app on Ktor 3.2 or 3.3 answered every routed request with a 500 once it had
+  // ktor-server-metrics-micrometer, whose older release calls a function the newer server lacks. Maven ignores a
+  // dependency's BOM, so the docs have a Maven app set its Ktor version itself.
+  implementation(platform(libs.ktor.bom))
   // Agent and Proxy, both public, extend service-utils' GenericService, so a compiler that sees either needs it, and
   // the guava-utils and Guava it brings at compile scope. api puts it on consumers' compile classpaths (compile scope in
   // the POM); with implementation, a Java build that embeds the agent couldn't compile a call to startAsyncAgent.
   api(libs.common.utils.service)
   implementation(libs.bundles.common.utils)
   implementation(libs.protobuf.kotlin)
-  // Declares protobuf-java, and the protobuf-java-util grpc-services brings at 3.x, at protoc's version, so the
-  // published POM pins them for builds that embed the agent: the code protoc generates needs a runtime at least that
-  // new. See `protoc` in libs.versions.toml.
+  // Declares protobuf-java, and the protobuf-java-util grpc-services brings at 3.x, at the catalog's version, so the
+  // published POM pins them for builds that embed the agent: the code protoc generates needs a 4.x runtime. See
+  // `protobufJava` in libs.versions.toml.
   runtimeOnly(libs.bundles.protobuf)
   implementation(libs.grpc.kotlin.stub)
 
@@ -308,7 +321,9 @@ dependencies {
   // beside these classes. Gradle resolves every classifier at one version, so they change nothing here.
   tcnativeClassifiers.forEach { runtimeOnly(variantOf(libs.netty.tcnative) { classifier(it) }) }
   // Declares the Netty modules grpc-netty brings at the patched release, so the published POM and Gradle module pin it
-  // for builds that embed the agent; the resolution override below changes only this build's own classpaths.
+  // for builds that embed the agent; the resolution override below changes only this build's own classpaths. And
+  // netty-codec, which the agent doesn't use: in 4.2 its classes are in netty-codec-base, and its jar is empty, so it
+  // takes the place of the 4.1 one another library brings, whose copies of those classes broke that library's requests.
   runtimeOnly(libs.bundles.netty)
 
   implementation(libs.annotation.api)
@@ -342,6 +357,9 @@ dependencies {
   // through Logback; an app that embeds the agent sets up its own JVM's java.util.logging
   implementation(libs.slf4j.jul)
 
+  // The rest of htmx's WebJar, whose sources ScriptTestSupport reads; the dashboards' two files are main resources
+  // (configureDashboardHtmx)
+  testImplementation(libs.webjar.htmx)
   testImplementation(libs.hdrhistogram)
   testImplementation(libs.kaml)
   testImplementation(libs.logback.classic)
@@ -361,10 +379,17 @@ dependencies {
 // raising only some of them. Only the `netty` bundle reaches the published POM, so a Netty module on the runtime
 // classpath that the bundle doesn't list fails the build instead of reaching embedders unpatched. Jackson gets the same
 // check: the jackson-bom raises it on this build's classpaths, but only the `jackson` bundle reaches a Maven embedder.
+// So does gRPC, for the same reason, but for grpc-kotlin, which has versions of its own.
 // Ktor's server modules get it too, so neither a server plugin the `ktor` bundle doesn't name nor the
 // io.ktor:ktor-server umbrella, which brings them all, comes in with a dependency (December 4 audit, #43).
 val nettyVersion = libs.versions.netty.get()
-val pinnedNettyModules = libs.bundles.netty.get().map { it.module.name }.toSet()
+// netty-codec brings netty-codec-marshalling and netty-codec-protobuf, at its version. They're not in the bundle, which
+// would give embedders the old JBoss Marshalling and protobuf-javanano that netty-codec's POM leaves out of them.
+val pinnedNettyModules =
+  libs.bundles.netty.get().map { it.module.name }.toSet() + setOf("netty-codec-marshalling", "netty-codec-protobuf")
+val pinnedGrpcModules =
+  (libs.bundles.grpc.get() + libs.bundles.grpcRuntime.get()).map { it.module.name }.toSet() +
+    setOf("grpc-bom", "grpc-core", "grpc-protobuf-lite", "grpc-kotlin-stub")
 val pinnedJacksonModules = libs.bundles.jackson.get().map { it.module.name }.toSet()
 val pinnedKtorModules = libs.bundles.ktor.get().map { it.module.name }.toSet()
 configurations.configureEach {
@@ -376,6 +401,12 @@ configurations.configureEach {
       }
       useVersion(nettyVersion)
       because("grpc-netty 1.86.0's Netty 4.2.17.Final has CVE-2026-93492")
+    }
+    if (isRuntimeClasspath && requested.group == "io.grpc") {
+      check(requested.name in pinnedGrpcModules) {
+        "${requested.module} is on the runtime classpath but not named in the published POM; see " +
+          "grpcRuntime in libs.versions.toml"
+      }
     }
     if (isRuntimeClasspath && requested.group.startsWith("com.fasterxml.jackson") && requested.name != "jackson-bom") {
       check(requested.name in pinnedJacksonModules) {
@@ -404,6 +435,8 @@ configureTestEnvironment()
 configureTestRunLocks()
 configureGrpc()
 configureDashboardIcons()
+configureDashboardHtmx()
+configureAdvisories()
 configureSettingsSchema()
 configureJars()
 configureDokka()
@@ -757,6 +790,8 @@ fun Project.checkedFiles(): FileCollection =
     "build.gradle.kts",
     "spring-boot-starter/build.gradle.kts",
     "ktor-plugin/build.gradle.kts",
+    // The versions held back on purpose, which CiHygieneTest checks
+    "gradle/libs.versions.toml",
     "gradle/wrapper/gradle-wrapper.properties",
     "config/config.conf",
     // The release skill, which release-check reads for the version, and ReleaseCheckTest for its list of bumped files.
@@ -901,53 +936,85 @@ fun Project.configureGrpc() {
   }
 }
 
-// The services the dashboard icons' extraction uses, injected, since its sources are read after configuration, when the
+// The services the WebJars' extraction uses, injected, since its sources are read after configuration, when the
 // configuration cache leaves no Project to call.
-interface DashboardIconServices {
+interface WebJarServices {
   @get:Inject
   val archives: ArchiveOperations
 }
 
-fun Project.configureDashboardIcons() {
-  // The brand marks the dashboard's Links column can show, by Simple Icons slug: one for each LinkIcon, which reads
-  // each from the resource path below. PathLinkTest fails on a LinkIcon whose mark isn't on the classpath.
-  val slugs = listOf("prometheus", "grafana")
-  val version = libs.versions.simple.icons.get()
-  val webJarDir = "META-INF/resources/webjars/simple-icons/$version/icons"
-  val resourceDir = "io/prometheus/proxy/dashboard/icons"
-  val outputDir = layout.buildDirectory.dir("generated/dashboard-icons")
-  val archives = objects.newInstance<DashboardIconServices>().archives
-
-  // The Simple Icons WebJar's own configurations: one to declare it in, and one to resolve it with, without its
-  // dependencies. Nothing extends or publishes them, so the 7.5 MB WebJar reaches neither the runtime classpath, the
-  // POM, nor the fat JARs; only the SVGs extracted below do, as main resources.
-  val iconWebJar = configurations.dependencyScope("dashboardIcons")
-  val iconWebJarFiles =
-    configurations.resolvable("dashboardIconsClasspath") {
-      extendsFrom(iconWebJar.get())
+// Has the task extract<Name> copy files out of a WebJar into the main resources: files gives each one's path in the
+// WebJar, and the resource path it's copied to. The WebJar is resolved without its dependencies, through configurations
+// of its own, one to declare it in and one to resolve it with, which nothing extends or publishes, so it reaches neither
+// the runtime classpath, the POM, nor the fat JARs; only these files do. A bump that drops one fails here.
+fun Project.extractFromWebJar(
+  name: String,
+  webJar: Provider<MinimalExternalModuleDependency>,
+  files: Map<String, String>,
+) {
+  // As text, since the configuration cache can't store a dependency
+  val coordinates = "${webJar.get()}"
+  val outputDir = layout.buildDirectory.dir("generated/$name")
+  val archives = objects.newInstance<WebJarServices>().archives
+  val declared = configurations.dependencyScope(name)
+  val resolved =
+    configurations.resolvable("${name}Classpath") {
+      extendsFrom(declared.get())
       isTransitive = false
     }
-  dependencies.add(iconWebJar.name, libs.webjar.simple.icons)
+  dependencies.add(declared.name, webJar)
 
-  val extractDashboardIcons =
-    tasks.register<Sync>("extractDashboardIcons") {
-      description = "Extracts the dashboard's brand icons from the Simple Icons WebJar."
-      from(iconWebJarFiles.map { jars -> jars.map { archives.zipTree(it) } }) {
-        include(slugs.map { "$webJarDir/$it.svg" })
-        eachFile { path = "$resourceDir/$name" }
+  val extract =
+    tasks.register<Sync>("extract${name.replaceFirstChar { it.uppercase() }}") {
+      description = "Extracts the files the dashboards serve from $coordinates."
+      from(resolved.map { jars -> jars.map { archives.zipTree(it) } }) {
+        include(files.keys)
+        eachFile { path = files.getValue(path) }
       }
       into(outputDir)
       includeEmptyDirs = false
-      // Simple Icons removes brands in major versions, and a mark missing from the classpath would leave its links
-      // blank, so a bump that drops one fails here.
       doLast {
-        val icons = outputDir.get().dir(resourceDir).asFile
-        val missing = slugs.filterNot { icons.resolve("$it.svg").isFile }
-        check(missing.isEmpty()) { "simple-icons $version has no icon for $missing; see LinkIcon" }
+        val missing = files.filterValues { !outputDir.get().file(it).asFile.isFile }.keys
+        check(missing.isEmpty()) { "$coordinates has no $missing" }
       }
     }
 
-  sourceSets.main { resources.srcDir(extractDashboardIcons) }
+  sourceSets.main { resources.srcDir(extract) }
+}
+
+fun Project.configureDashboardIcons() {
+  // The brand marks the dashboard's Links column can show, by Simple Icons slug: one for each LinkIcon, which reads
+  // each from the resource path below. PathLinkTest fails on a LinkIcon whose mark isn't on the classpath. Simple Icons
+  // removes brands in major versions, and a mark missing from the classpath would leave its links blank.
+  val slugs = listOf("prometheus", "grafana")
+  val icons = "META-INF/resources/webjars/simple-icons/${libs.versions.simple.icons.get()}/icons"
+  extractFromWebJar(
+    "dashboardIcons",
+    libs.webjar.simple.icons,
+    slugs.associate { "$icons/$it.svg" to "io/prometheus/proxy/dashboard/icons/$it.svg" },
+  )
+}
+
+// The two htmx files the dashboards serve (DashboardServer.ASSETS). Copied, not a dependency, since an app that embeds
+// the agent and serves htmx's WebJar itself has one version of it on its class path: the agent's took the place of the
+// app's, whose pages then asked for scripts that weren't there, or the app's of the agent's.
+fun Project.configureDashboardHtmx() {
+  val dist = "META-INF/resources/webjars/htmx.org/${libs.versions.htmx.get()}/dist"
+  val resourceDir = "io/prometheus/dashboard/htmx"
+  extractFromWebJar(
+    "dashboardHtmx",
+    libs.webjar.htmx,
+    mapOf(
+      "$dist/htmx.min.js" to "$resourceDir/htmx.min.js",
+      // htmx 4 ships its WebSocket extension in the same WebJar.
+      "$dist/ext/hx-ws.min.js" to "$resourceDir/hx-ws.min.js",
+    ),
+  )
+}
+
+// `make advisories` checks what the projects ship as dependencies, and htmx is shipped as two resources.
+fun Project.configureAdvisories() {
+  advisories { library("${libs.webjar.htmx.get()}") }
 }
 
 // The agent and the proxy warn at startup about each key of their config section that config/config.conf doesn't
@@ -1252,13 +1319,18 @@ fun Project.configureVersions() {
   // (6f774052…), which the plugin ranks above every numbered release.
   val commitHash = Regex("""[0-9a-f]{40}""", RegexOption.IGNORE_CASE)
 
+  // Held back on purpose, for the reasons `protoc` and `kotlinReflect` give in libs.versions.toml. Dependabot skips
+  // their updates too (.github/dependabot.yml).
+  val heldBack = setOf("com.google.protobuf:protoc", "org.jetbrains.kotlin:kotlin-reflect")
+
   tasks.withType<DependencyUpdatesTask>().configureEach {
     notCompatibleWithConfigurationCache("the dependency updates plugin is not compatible with the configuration cache")
     // Reject a commit-hash candidate always, and a pre-release candidate only when the
     // current version is stable. For dependencies we intentionally track on a pre-release
     // line (e.g. a detekt alpha), newer pre-releases are still surfaced as available updates.
     rejectVersionIf {
-      commitHash.matches(candidate.version) ||
+      ("${candidate.group}:${candidate.module}" in heldBack && candidate.version != currentVersion) ||
+        commitHash.matches(candidate.version) ||
         (isNonStable(candidate.version) && !isNonStable(currentVersion))
     }
 

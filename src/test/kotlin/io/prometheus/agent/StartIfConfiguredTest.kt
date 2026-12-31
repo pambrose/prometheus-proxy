@@ -126,6 +126,26 @@ class StartIfConfiguredTest : StringSpec() {
       failures.single().thrown shouldBeSameInstanceAs thrown
     }
 
+    // A library the app holds at a version without a class or a method the agent needs, as a Maven app does with one it
+    // lists before the agent. It's an Error, which ended the app's main.
+    "a start that fails for a library too old for the agent returns null, logs it, and tells onFailure" {
+      val thrown = NoSuchMethodError("'void io.netty.util.concurrent.ThreadAwareExecutor.execute()'")
+      val failures = mutableListOf<Failure>()
+
+      val events =
+        captureLogs<EmbeddedAgentConfig>(Level.DEBUG) {
+          embeddedAgent { proxy = "proxy.example.com" }
+            .startIfConfigured(onFailure = { reason, e -> failures += Failure(reason, e) }, env = { null }) {
+              throw thrown
+            }.shouldBeNull()
+        }
+
+      failures.single().reason shouldContain "A library the agent needs is missing, or too old for it: $thrown"
+      failures.single().thrown.cause shouldBeSameInstanceAs thrown
+      events.map { it.level to it.formattedMessage } shouldBe
+        [Level.ERROR to "The Prometheus agent could not start, so it stays off: ${failures.single().reason}"]
+    }
+
     // The builder's handlers, which a Ktor install block or a Spring customizer adds, and then the call's own
     "a start that fails tells each of the builder's onFailure handlers, in turn, then the call's" {
       val heard = mutableListOf<String>()

@@ -738,10 +738,10 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
         channels { outgoing = bounded(1, ChannelOverflow.SUSPEND) }
       }
       install(CachingHeaders) {
-        // The served asset URLs carry a version of their content (ASSET_DIR and ICON_DIR, their WebJars' versions;
-        // DashboardAssets.DIR, a hash of the dashboards' own scripts), so a URL's content never changes and a year-long
-        // max-age, immutable, is safe. An unversioned URL would let a browser keep running a cached htmx after an
-        // upgrade.
+        // The served asset URLs carry a version of their content (ASSET_DIR and ICON_DIR, htmx's and Simple Icons'
+        // versions; DashboardAssets.DIR, a hash of the dashboards' own scripts), so a URL's content never changes and a
+        // year-long max-age, immutable, is safe. An unversioned URL would let a browser keep running a cached htmx
+        // after an upgrade.
         options { _, outgoing -> caching(outgoing.contentType) }
       }
 
@@ -815,10 +815,9 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     return ended
   }
 
-  // Explicit allowlists rather than staticResources: the WebJar layout embeds a version in the path, and an allowlist
-  // means there is no path-traversal surface and no dependence on how Ktor interprets a basePackage. Each asset is
-  // gzipped already, for a client that allows it (respondAsset). Each reads its file from its route, never a query,
-  // which call.parameters would give first.
+  // Explicit allowlists rather than staticResources, so there is no path-traversal surface and no dependence on how
+  // Ktor interprets a basePackage. Each asset is gzipped already, for a client that allows it (respondAsset). Each
+  // reads its file from its route, never a query, which call.parameters would give first.
   private fun Route.assetRoutes() {
     get("$routeBase/$ASSET_DIR/{file}") {
       call.respondAsset(htmxAssets[call.pathParameters["file"]], ContentType.Application.JavaScript)
@@ -1186,13 +1185,11 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
 
     private val logger = logger {}
 
-    // Generated from libs.versions.toml, since the WebJar classpath layout embeds the version. Reading
-    // it rather than restating it means a dependency bump cannot leave the asset route pointing at
-    // a path that is no longer on the classpath.
+    // Generated from libs.versions.toml, whose htmx the build extracts these files from (configureDashboardHtmx).
     internal const val HTMX_VERSION = BuildConfig.HTMX_VERSION
 
     /**
-     * Where the assets are served under the route base. It carries the WebJar version because the assets are cached
+     * Where the assets are served under the route base. It carries htmx's version because the assets are cached
      * for a year: with a fixed URL, a browser that cached one htmx would keep running it against the markup of the
      * next. The route and the page's script tags both read it, so they cannot disagree.
      */
@@ -1201,9 +1198,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     /** The only classpath resources this server will serve, by request filename. */
     internal val ASSETS =
       mapOf(
-        "htmx.min.js" to "META-INF/resources/webjars/htmx.org/$HTMX_VERSION/dist/htmx.min.js",
-        // htmx 4 ships its WebSocket extension in the same WebJar.
-        "hx-ws.min.js" to "META-INF/resources/webjars/htmx.org/$HTMX_VERSION/dist/ext/hx-ws.min.js",
+        "htmx.min.js" to "io/prometheus/dashboard/htmx/htmx.min.js",
+        "hx-ws.min.js" to "io/prometheus/dashboard/htmx/hx-ws.min.js",
       )
 
     // The version of the Simple Icons WebJar the build extracts the brand marks from; see HTMX_VERSION.

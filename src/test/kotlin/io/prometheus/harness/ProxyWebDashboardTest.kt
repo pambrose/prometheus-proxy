@@ -199,7 +199,7 @@ class ProxyWebDashboardTest : StringSpec() {
           it.headers[HttpHeaders.CacheControl].shouldNotBeNull() shouldContain "max-age=$YEAR_SECS"
           it.bodyAsText() shouldContain "htmx"
         }
-        // The WebSocket extension lives inside the htmx.org WebJar, under its own path.
+        // The WebSocket extension is a file of its own.
         client.get("$base/dashboard/$ASSET_DIR/hx-ws.min.js").also {
           it.status shouldBe HttpStatusCode.OK
           it.bodyAsText() shouldContain "registerExtension"

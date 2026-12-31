@@ -9,8 +9,30 @@ dependencies {
 }
 // --8<-- [end:gradle-dependency]
 
+// --8<-- [start:gradle-without-jetty]
+// build.gradle.kts, for an app on Jetty 11 or older
+dependencies {
+  implementation("com.pambrose:prometheus-proxy:4.11.0") {
+    exclude(group = "org.eclipse.jetty")
+    exclude(group = "org.eclipse.jetty.ee11")
+  }
+}
+// --8<-- [end:gradle-without-jetty]
+
 <!-- --8<-- [start:maven-dependency] -->
 <!-- pom.xml -->
+<dependencyManagement>
+  <dependencies>
+    <!-- Every module of the Prometheus Java client at the agent's version, whichever library brings it -->
+    <dependency>
+      <groupId>io.prometheus</groupId>
+      <artifactId>prometheus-metrics-bom</artifactId>
+      <version>1.10.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
 <dependencies>
   <dependency>
     <groupId>com.pambrose</groupId>
@@ -19,6 +41,47 @@ dependencies {
   </dependency>
 </dependencies>
 <!-- --8<-- [end:maven-dependency] -->
+
+<!-- --8<-- [start:maven-without-jetty] -->
+<!-- pom.xml, for an app on Jetty 11 or older -->
+<dependency>
+  <groupId>com.pambrose</groupId>
+  <artifactId>prometheus-proxy</artifactId>
+  <version>4.11.0</version>
+  <exclusions>
+    <exclusion>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>*</artifactId>
+    </exclusion>
+    <exclusion>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>*</artifactId>
+    </exclusion>
+  </exclusions>
+</dependency>
+<!-- --8<-- [end:maven-without-jetty] -->
+
+<!-- --8<-- [start:maven-grpc-boms] -->
+<!-- pom.xml, for an app that uses gRPC itself: with these, leave the version off its gRPC and Protobuf dependencies -->
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-bom</artifactId>
+      <version>1.86.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-bom</artifactId>
+      <version>4.36.2</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+<!-- --8<-- [end:maven-grpc-boms] -->
 
 <!-- --8<-- [start:starter-maven-dependency] -->
 <!-- pom.xml, under a spring-boot-starter-parent -->
@@ -46,6 +109,18 @@ dependencies {
 
 <!-- --8<-- [start:ktor-maven-dependency] -->
 <!-- pom.xml: the plugin, and Micrometer for the app's metrics registry, with Ktor at the agent's version or later -->
+<dependencyManagement>
+  <dependencies>
+    <!-- Every module of the Prometheus Java client at the agent's version, whichever library brings it -->
+    <dependency>
+      <groupId>io.prometheus</groupId>
+      <artifactId>prometheus-metrics-bom</artifactId>
+      <version>1.10.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
 <dependencies>
   <dependency>
     <groupId>com.pambrose</groupId>

@@ -25,8 +25,8 @@ import kotlin.time.Duration.Companion.seconds
  * The operational dashboard (Feature 5) end to end, against the real fat JAR.
  *
  * The point of running this in a container rather than only in the harness is the **fat JAR**: htmx
- * ships as a WebJar and is served from the classpath, so a packaging regression that drops those
- * resources would leave the page loading a script that 404s. Only an assembled-image test catches that.
+ * ships as resources of the JAR and is served from the classpath, so a packaging regression that drops
+ * them would leave the page loading a script that 404s. Only an assembled-image test catches that.
  */
 class ContainersWebDashboardTest : StringSpec() {
   init {
@@ -64,7 +64,7 @@ class ContainersWebDashboardTest : StringSpec() {
             body shouldContain "test-agent"
           }
 
-          // htmx must come off the classpath. If the WebJar resources were dropped from the fat JAR,
+          // htmx must come off the classpath. If its resources were dropped from the fat JAR,
           // the page would still render but every interaction would be dead -- a failure that is
           // invisible to any test that only checks HTML.
           eventually(30.seconds) {
