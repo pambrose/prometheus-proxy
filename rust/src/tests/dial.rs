@@ -1,31 +1,36 @@
 use std::{
     collections::HashMap,
+    future::pending,
     io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
 use base64::prelude::*;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, copy_bidirectional, duplex, split},
     net::TcpListener,
     runtime,
+    sync::mpsc::unbounded_channel,
     task::JoinHandle,
-    time::timeout,
+    time::{sleep_until, timeout},
 };
 use tonic::transport::Uri;
 use tower::Service;
 
 use super::{
     log::Log,
-    proxy::{self, FIRST, FakeProxy, SECOND, page, read_to_call, serving_metrics},
+    proxy::{
+        self, FIRST, FakeProxy, SECOND, at, connected, elapse, page, read_to_call, run_agent, secs, serving_metrics,
+    },
+    tls::{CA, SERVER, server_tls},
 };
 use crate::{
-    Agent,
+    Agent, Builder, Tls,
     agent::Known,
     connection::Connection,
-    dial::{Address, Dial, Network, Redials, Tcp, Untried, dialer},
+    dial::{Address, Dial, Dialing, Io, Network, Redials, Tcp, Untried, dialer},
 };
 
 fn address(host: &str, port: u16) -> Address {
@@ -158,6 +163,36 @@ async fn an_http_proxys_endless_answer_is_given_up_on() {
     assert!(crate::log::describe(&*error).contains("too long"), "{error}");
 }
 
+// Such as one that can't reach the agent's proxy, and is still trying
+#[tokio::test(start_paused = true)]
+async fn an_http_proxy_that_never_answers_is_named() {
+    for (addresses, limit) in [(1, "25s"), (2, "15s")] {
+        let (v6, v4, port) = both_addresses().await;
+        drop(v4);
+        let http_proxy = format!("http://squid:{port}");
+        let lookup = move || both()[..addresses].to_vec();
+        let network = network_with(&[("HTTPS_PROXY", &http_proxy)], secs(20), lookup);
+        let agent = serving_metrics().proxy("proxy.invalid:1").build().unwrap().dialing(network);
+        // The clock stands still for as long as this runs, or it would run ahead of the sockets
+        let (asking, has_asked) = mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || has_asked.recv());
+        let silent = async {
+            let (mut tcp, _) = v6.accept().await.unwrap();
+            let mut asked = String::new();
+            while !asked.ends_with("\r\n\r\n") {
+                asked.push(tcp.read_u8().await.unwrap().into());
+            }
+            drop(asking);
+            pending::<()>().await
+        };
+        let failed = tokio::select! {
+            failed = attempt(&agent, 0) => failed.expect("it connected"),
+            () = silent => unreachable!(),
+        };
+        assert_eq!(failed, format!("through the HTTP proxy squid:{port}: no answer in {limit}"));
+    }
+}
+
 /// A network on which every name has these addresses.
 fn network_of(limit: Duration, lookup: impl Fn() -> Vec<IpAddr> + Send + Sync + 'static) -> Network {
     network_with(&[], limit, lookup)
@@ -254,6 +289,120 @@ async fn an_attempt_goes_on_to_a_names_next_address_until_one_answers() {
     }
 }
 
+/// A name with addresses that each take a connection at once. All say nothing on it but the last, where there may be a
+/// proxy, a round trip of two seconds away.
+struct Addresses {
+    count: u8,
+    last: Option<&'static str>,
+    proxies: proxy::Network,
+    silent: Mutex<Vec<DuplexStream>>,
+}
+
+const NAME: &str = "proxy.example.com:50051";
+
+impl Dial for Addresses {
+    fn dial(&self, to: &Address, untried: &Untried) -> Dialing {
+        if to.to_string() != NAME {
+            return self.proxies.dial(to, untried);
+        }
+        let all = || (1..=self.count).map(|n| ([10, 0, 1, n], 50051).into()).collect();
+        let addresses: Vec<SocketAddr> = untried.take().unwrap_or_else(all);
+        let ip = addresses[0].ip();
+        untried.keep_rest(addresses, ip);
+        let (ours, theirs) = duplex(64 * 1024);
+        match self.last {
+            Some(last) if !untried.has_any() => {
+                let proxy = self.proxies.dial(&Address::parse(last, 1).unwrap(), &Untried::default());
+                tokio::spawn(async move { over_slow_link(theirs, proxy.await.unwrap(), secs(1)).await });
+            }
+            _ => self.silent.lock().unwrap().push(theirs),
+        }
+        connected(ours)
+    }
+}
+
+/// Carries a connection over a link that takes this long one way.
+async fn over_slow_link(agent: DuplexStream, proxy: Box<dyn Io>, one_way: Duration) {
+    let ((from_agent, to_agent), (from_proxy, to_proxy)) = (split(agent), split(proxy));
+    tokio::join!(carry(from_agent, to_proxy, one_way), carry(from_proxy, to_agent, one_way));
+}
+
+async fn carry(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, one_way: Duration) {
+    let (sent, mut arriving) = unbounded_channel();
+    let send = async move {
+        let mut bytes = vec![0; 64 * 1024];
+        while let Ok(read @ 1..) = from.read(&mut bytes).await {
+            let _ = sent.send((tokio::time::Instant::now() + one_way, bytes[..read].to_vec()));
+        }
+    };
+    let arrive = async {
+        while let Some((at, bytes)) = arriving.recv().await {
+            sleep_until(at).await;
+            let _ = to.write_all(&bytes).await;
+        }
+    };
+    tokio::join!(send, arrive);
+}
+
+/// A proxy with a transport filter that is off, over TLS or not, and the settings of an agent that goes on to it from
+/// the name's addresses.
+fn next_proxy(proxies: &proxy::Network, address: &str, over_tls: bool) -> (FakeProxy, Builder) {
+    let settings = serving_metrics().proxy(NAME).proxy(SECOND);
+    let proxy = FakeProxy::start(proxies, address);
+    if !over_tls {
+        return (proxy, settings);
+    }
+    let proxy = proxy.over_tls(address, server_tls(SERVER, false));
+    (proxy, settings.tls(Tls::new().ca_certificate(CA).server_name("foo.test.google.fr")))
+}
+
+// As at load balancers whose servers are gone: without TLS, it's the first call that nothing answers
+#[tokio::test(start_paused = true)]
+async fn addresses_that_never_answer_hold_up_the_next_proxy_no_longer_than_one_does() {
+    for over_tls in [false, true] {
+        for (count, share) in [(1, "30s"), (2, "15s"), (3, "10s"), (4, "8s")] {
+            let proxies = proxy::Network::new();
+            let (second, settings) = next_proxy(&proxies, SECOND, over_tls);
+            let addresses = Addresses { count, last: None, proxies, silent: Mutex::default() };
+            let agent = run_agent(settings.build().unwrap().dialing(addresses), Log::capture()).await;
+            elapse(secs(40)).await;
+            let text = agent.log.text();
+            assert_eq!(second.times_of("registerAgent"), at(&[30]), "{count} {over_tls}: {text}");
+            let said = format!("no answer in {share}");
+            assert_eq!((agent.log.count("WARN"), agent.log.count(&said)), (1, 1), "{count} {over_tls}: {text}");
+            assert_eq!(text.contains(r#"during="connecting""#), over_tls, "{count}: {text}");
+        }
+    }
+}
+
+// However many a name has, the last may be the one that answers, over a slow link
+#[tokio::test(start_paused = true)]
+async fn each_address_has_long_enough_for_a_slow_link() {
+    for (count, seconds) in [(2, 15), (3, 20), (30, 29 * 5)] {
+        let proxies = proxy::Network::new();
+        let (first, settings) = next_proxy(&proxies, FIRST, true);
+        // So the agent needs a second answer for its ID
+        first.state().filter_off = true;
+        let addresses = Addresses { count, last: Some(FIRST), proxies, silent: Mutex::default() };
+        let agent = run_agent(settings.build().unwrap().dialing(addresses), Log::capture()).await;
+        elapse(secs(seconds + 10)).await;
+        agent.assert_connected_to(NAME);
+        assert_eq!(agent.log.count("WARN"), 0, "{count}: {}", agent.log.text());
+    }
+}
+
+// The time is the attempt's, whatever its addresses do with it
+#[tokio::test]
+async fn an_address_that_does_not_answer_has_only_the_time_left() {
+    let network = network_of(secs(20), || vec![[192, 0, 2, 1].into()]);
+    tokio::time::pause();
+    let untried = Untried::default();
+    elapse(secs(20)).await;
+    let started = tokio::time::Instant::now();
+    assert!(network.dial(&address("proxy.example.com", 50051), &untried).await.is_err());
+    assert!(started.elapsed() < secs(11), "took {:?}", started.elapsed());
+}
+
 /// An HTTP proxy that has the proxy at [`FIRST`] behind it under the name "backup", and no other.
 async fn serve_http(listener: TcpListener, proxies: proxy::Network) {
     loop {
@@ -298,7 +447,9 @@ async fn another_connection_can_be_to_any_of_a_names_addresses() {
     let dial = Arc::new(network_of(Duration::from_secs(20), both));
     let redials = Arc::<Redials>::default();
     redials.allow();
-    let mut dialer = dialer(dial, address("proxy.example.com", port), Untried::default(), redials);
+    let to = address("proxy.example.com", port);
+    let first = dial.dial(&to, &Untried::default()).await.unwrap();
+    let mut dialer = dialer(dial, to, first, redials);
     for _ in 0..3 {
         dialer.call(Uri::from_static("http://unused")).await.unwrap();
         timeout(Duration::from_secs(5), v6.accept()).await.expect("it isn't to the first").unwrap();

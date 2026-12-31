@@ -229,8 +229,8 @@ impl Builder {
         let mut proxies = Vec::new();
         for spec in &self.proxies {
             let proxy = parse_endpoint(spec).and_then(|address| {
-                let endpoint = tls::endpoint(&address, tls)?;
-                Ok(Proxy { address, endpoint })
+                let client = tls.map(|tls| tls.client(&address)).transpose()?;
+                Ok(Proxy { endpoint: tls::endpoint(&address, tls), tls: client, address })
             });
             match proxy {
                 Ok(proxy) => proxies.push(proxy),
@@ -306,6 +306,7 @@ pub(crate) struct Settings {
 pub(crate) struct Proxy {
     pub(crate) address: Address,
     pub(crate) endpoint: Endpoint,
+    pub(crate) tls: Option<tls::Client>,
 }
 
 /// An environment variable's value.
@@ -320,8 +321,10 @@ fn launch_id() -> Result<String, getrandom::Error> {
 }
 
 /// The PEM in `certificate`, which is PEM or its base64, whose lines may be wrapped; `None` when it holds no certificate.
-/// PEM on one line has `\n` for its line breaks. As the JVM agent reads it (docs/security/tls.md on the docs site).
+/// PEM on one line has `\n` for its line breaks, and either can have quotes around it that an env file left. As the JVM
+/// agent reads it (docs/security/tls.md on the docs site).
 fn pem_of(certificate: String) -> Option<Vec<u8>> {
+    let certificate = certificate.trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'')).to_owned();
     let unwrapped: String = certificate.split_whitespace().collect();
     let decoded = BASE64_STANDARD.decode(unwrapped).ok().and_then(|text| String::from_utf8(text).ok());
     [Some(certificate), decoded].into_iter().flatten().find_map(|text| {

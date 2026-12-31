@@ -54,11 +54,15 @@ let agent = Agent::builder()
 
 - **`run` never gives up.** It reconnects until the future it's given completes, and moves through the proxies in order
   when it can't register with one. `Agent::status` gives a handle for a health check.
-- **The last agent to register a path takes it over,** as a deploy's new version should. The one that had it logs who
-  took it, and takes it back once no agent serves it. Set `consolidated` in agents meant to share a path.
+- **The last agent of an identity to register a path takes it over,** as a deploy's new version should. The one that had
+  it logs who took it, and takes it back once no agent serves it. An agent's identity comes from its token, and one of
+  another identity is refused the path while it's served. Set `consolidated` in agents meant to share a path.
 - **It leaves the program alone.** Each scrape runs on a thread of its own, so a closure may block. One that panics fails
   only its scrape, unless the program is built with `panic = "abort"`, and one that outlasts its scrape isn't called again
   until it returns.
+- **Its TLS is rustls, on aws-lc-rs,** as rustls is by default. In a program on ring, as `kube`'s defaults are, add the
+  agent with `default-features = false` and its `ring` feature. With both on, rustls panics where the program makes a
+  TLS configuration, unless it has called `CryptoProvider::install_default` to choose one.
 - **Native histograms** reach Prometheus when its job has `scrape_native_histograms`.
 - **It works with a proxy behind nginx**, whose transport filter is off, with no setting for it: the agent finds out as it
   connects.

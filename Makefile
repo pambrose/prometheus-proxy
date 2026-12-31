@@ -503,12 +503,13 @@ cd $(RUST_DIR) && cargo test -q --locked $(1)
 cd $(RUST_DIR) && RUSTDOCFLAGS="-D warnings" cargo doc -q --locked --no-deps $(1)
 endef
 
-rust-check: _rust _protoc  ## Check the Rust agent, with its feature and without: its format, clippy, its tests, its docs, its load farm, its package, and its generated messages (needs Rust)
+rust-check: _rust _protoc  ## Check the Rust agent, with its default features and with all: its format, clippy, its tests, its docs, its load farm, its package, and its generated messages (needs Rust)
 	@grep -q "^channel = \"$$(sed -n 's/^rust-version = "\(.*\)"/\1/p' $(RUST_DIR)/Cargo.toml)[.\"]" rust-toolchain.toml \
 		|| { echo "Error: rust-version in $(RUST_DIR)/Cargo.toml isn't the Rust of rust-toolchain.toml" >&2; exit 1; }
 	cd $(RUST_DIR) && cargo fmt --all --check
 	cd $(RUST_DIR) && cargo clippy -q --locked --workspace --all-targets --all-features -- -D warnings
 	cd $(RUST_DIR) && cargo clippy -q --locked --all-targets -- -D warnings
+	cd $(RUST_DIR) && cargo clippy -q --locked --no-default-features --features ring -- -D warnings
 	$(call check_rust_crate,)
 	$(call check_rust_crate,--all-features)
 	cd $(RUST_DIR) && cargo test -q --locked -p loadfarm

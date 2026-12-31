@@ -5,3 +5,7 @@ prometheus-proxy-agent = { version = "0.1", features = ["prometheus-client"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing-subscriber = "0.3"
 # --8<-- [end:dependencies]
+
+# --8<-- [start:ring]
+prometheus-proxy-agent = { version = "0.1", default-features = false, features = ["prometheus-client", "ring"] }
+# --8<-- [end:ring]

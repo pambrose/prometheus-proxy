@@ -36,6 +36,23 @@ The `prometheus-client` feature serves a registry of that library's 0.26. Leave 
 can have [to itself](#without-tokio). The crate's versions are separate from the proxy's releases. Its API reference is
 on [docs.rs](https://docs.rs/prometheus-proxy-agent).
 
+### Its TLS and the Program's
+
+The agent's TLS is [rustls](https://docs.rs/rustls), with aws-lc-rs for its cryptography, as rustls has by default.
+Cargo builds one rustls for the whole program, so the agent changes nothing for a program on those defaults. A program
+on ring, as [kube](https://docs.rs/kube)'s defaults are, needs the agent on it too:
+
+```toml
+--8<-- "RustAgent.txt:ring"
+```
+
+With both turned on, rustls can't tell which to use. It panics when the program first makes a TLS configuration, with
+`Could not automatically determine the process-level CryptoProvider`. `cargo tree -e features -i rustls` shows which
+crates turn on each. A program that has to have both chooses one as it starts, with
+`rustls::crypto::aws_lc_rs::default_provider().install_default()`, or ring's, and the agent then uses that one.
+
+Either library needs a C compiler to build, and on Alpine, the `musl-dev` package.
+
 ## Serving the Program's Metrics
 
 This worker has no HTTP server. The agent serves its metrics at the proxy's `/worker_metrics`:
@@ -302,6 +319,8 @@ What the `error` of an agent that isn't connected says:
 |:--|:--|
 | `Connection refused`, or a timeout | The proxy's address is wrong, the proxy is down, or a firewall is in the way |
 | `Network is unreachable`, or `Network unreachable` with musl | The machine has no route to an address of the proxy's. For a name with several, this is only the last one the agent tried, often an IPv6 one from a container without IPv6, and the `error` leaves out why the others failed. The proxy's IPv4 address in place of its name shows the real reason |
+| `no answer in` | Something takes the connection and then says nothing, such as a load balancer with no proxy behind it |
+| `through the HTTP proxy` | What comes after it is why the [HTTP proxy](#through-nginx-or-an-http-proxy) it names gave no tunnel. That one may itself not reach the proxy |
 | `connection error`, during `connectAgent` | Most often, the proxy, or a gateway in front of it, expects TLS, and the agent has no [TLS settings](#tls) |
 | `invalid peer certificate` | The certificate, or the name it's checked for ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
 | `Unauthenticated` | The [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token) |

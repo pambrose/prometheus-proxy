@@ -2,8 +2,13 @@
 
 use std::{fmt, sync::Arc};
 
+#[cfg(not(feature = "ring"))]
+use rustls::crypto::aws_lc_rs::default_provider;
+#[cfg(feature = "ring")]
+#[allow(deprecated)] // For having no post-quantum key exchange
+use rustls::crypto::ring::default_provider;
 use rustls::{
-    CertificateError, DigitallySignedStruct, RootCertStore, SignatureScheme,
+    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
     client::{
         WebPkiServerVerifier,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -13,12 +18,16 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
     server::ParsedCertificate,
 };
-use tonic::transport::{ClientTlsConfig, Endpoint, Identity};
+use tokio_rustls::TlsConnector;
+use tonic::transport::Endpoint;
 
 use crate::{
-    dial::{Address, in_url},
+    dial::{Address, BoxError, Io, in_url},
     log::describe,
 };
+
+/// How a connection says that it's for HTTP/2, which gRPC needs.
+pub(crate) const H2: &[u8] = b"h2";
 
 /// How to connect to a proxy with TLS. As it is, the agent trusts the machine's root certificates, and checks that the
 /// proxy's certificate is for the host it connects to.
@@ -65,7 +74,7 @@ impl Tls {
         self
     }
 
-    /// Why the settings can't work, whatever the proxy, but for what only [`endpoint`] finds.
+    /// Why the settings can't work, whatever the proxy, but for what only [`client`](Self::client) finds.
     pub(crate) fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         if !self.trusted.iter().all(|pem| holds_certificates(pem)) {
@@ -85,13 +94,59 @@ impl Tls {
         problems
     }
 
-    fn client_config(&self, address: &Address) -> ClientTlsConfig {
-        let config = ClientTlsConfig::new().domain_name(self.server_name.as_ref().unwrap_or(&address.host));
-        match &self.identity {
-            Some((certificate, key)) => config.identity(Identity::from_pem(certificate, key)),
-            None => config,
-        }
+    /// TLS to the proxy at `address`, or why it can't be set up.
+    pub(crate) fn client(&self, address: &Address) -> Result<Client, String> {
+        let client = self.set_up(address);
+        client.map_err(|error| format!("TLS can't be set up: {}", describe(&*error)))
     }
+
+    fn set_up(&self, address: &Address) -> Result<Client, BoxError> {
+        let provider = provider();
+        let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?;
+        let builder = if self.trusted.is_empty() {
+            builder.with_root_certificates(machine_roots()?)
+        } else {
+            let verifier = Verifier::trusting(&self.trusted, provider)?;
+            builder.dangerous().with_custom_certificate_verifier(Arc::new(verifier))
+        };
+        let mut config = match &self.identity {
+            Some((certificate, key)) => {
+                let chain = CertificateDer::pem_slice_iter(certificate).collect::<Result<_, _>>()?;
+                builder.with_client_auth_cert(chain, PrivateKeyDer::from_pem_slice(key)?)?
+            }
+            None => builder.with_no_client_auth(),
+        };
+        config.alpn_protocols.push(H2.to_vec());
+        let name = self.server_name.as_ref().unwrap_or(&address.host).clone();
+        Ok(Client { config: Arc::new(config), name: name.try_into()? })
+    }
+}
+
+/// TLS to one proxy. The agent does it itself, and not tonic, which with any of its features for TLS on refuses the
+/// program's gRPC clients that bring their own.
+#[derive(Clone)]
+pub(crate) struct Client {
+    config: Arc<ClientConfig>,
+    /// What the proxy's certificate has to name.
+    name: ServerName<'static>,
+}
+
+impl Client {
+    /// TLS over `io`, once the proxy has shown that it's the one meant.
+    pub(crate) async fn connect(self, io: Box<dyn Io>) -> Result<Box<dyn Io>, BoxError> {
+        let io = TlsConnector::from(self.config).connect(self.name, io).await?;
+        if io.get_ref().1.alpn_protocol() != Some(H2) {
+            return Err("the TLS handshake didn't agree on HTTP/2, which gRPC needs".into());
+        }
+        Ok(Box::new(io))
+    }
+}
+
+/// The cryptography the agent's TLS uses: the program's, if it has installed one, or else the crate's feature's, ring's
+/// if both are on.
+#[allow(deprecated)] // As ring's is
+pub(crate) fn provider() -> Arc<CryptoProvider> {
+    CryptoProvider::get_default().cloned().unwrap_or_else(|| Arc::new(default_provider()))
 }
 
 /// Checks the proxy's certificate as rustls does, but also takes one that is itself among those to trust, as Go's TLS and
@@ -104,18 +159,11 @@ struct Verifier {
 }
 
 impl Verifier {
-    fn trusting(pems: &[Vec<u8>]) -> Result<Self, String> {
+    fn trusting(pems: &[Vec<u8>], provider: Arc<CryptoProvider>) -> Result<Self, BoxError> {
         let trusted: Vec<_> = pems.iter().flat_map(|pem| CertificateDer::pem_slice_iter(pem).flatten()).collect();
         let mut roots = RootCertStore::empty();
         roots.add_parsable_certificates(trusted.iter().cloned());
-        // The one tonic uses for the rest. It's deprecated for having no post-quantum key exchange.
-        #[allow(deprecated)]
-        let provider = CryptoProvider::get_default()
-            .cloned()
-            .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
-        let issued = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
-            .build()
-            .map_err(|error| error.to_string())?;
+        let issued = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider).build()?;
         Ok(Self { trusted, issued })
     }
 }
@@ -185,21 +233,25 @@ pub(crate) fn holds_certificates(pem: &[u8]) -> bool {
     all && !roots.is_empty()
 }
 
-/// How to call the proxy at `address`, or why TLS can't be set up.
-pub(crate) fn endpoint(address: &Address, tls: Option<&Tls>) -> Result<Endpoint, String> {
-    let Some(tls) = tls else { return Ok(Endpoint::from(address.uri("http"))) };
-    let mut endpoint = Endpoint::from(address.uri("https"));
-    // A reverse proxy can choose where a call goes by the name, as the JVM's agent and Go's have it
-    if let Some(origin) = tls.server_name.as_ref().and_then(|name| format!("https://{}", in_url(name)).parse().ok()) {
-        endpoint = endpoint.origin(origin);
+/// The root certificates the machine trusts.
+fn machine_roots() -> Result<RootCertStore, String> {
+    let found = rustls_native_certs::load_native_certs();
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(found.certs);
+    if roots.is_empty() {
+        let cause = found.errors.first().map(|error| format!(": {}", describe(error))).unwrap_or_default();
+        return Err(format!("the machine has no root certificates{cause}"));
     }
-    let config = tls.client_config(address);
-    let endpoint = if tls.trusted.is_empty() {
-        endpoint.tls_config(config.with_native_roots())
-    } else {
-        endpoint.tls_config_with_verifier(config, Arc::new(Verifier::trusting(&tls.trusted)?))
-    };
-    endpoint.map_err(|error| format!("TLS can't be set up: {}", describe(&error)))
+    Ok(roots)
+}
+
+/// How to call the proxy at `address`, over a connection that has any TLS already.
+pub(crate) fn endpoint(address: &Address, tls: Option<&Tls>) -> Endpoint {
+    let endpoint = Endpoint::from(address.uri("http"));
+    let Some(tls) = tls else { return endpoint };
+    // A reverse proxy can choose where a call goes by the name, as the JVM's agent and Go's have it
+    let named = tls.server_name.as_ref().and_then(|name| format!("https://{}", in_url(name)).parse().ok());
+    endpoint.origin(named.unwrap_or_else(|| address.uri("https")))
 }
 
 #[cfg(test)]

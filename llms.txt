@@ -211,8 +211,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 The Rust agent is the Go one's counterpart: it serves a `prometheus-client` `Registry` with `Path::registry`, or, without
 that feature, the text a closure returns with `Path::new`, called in-process on a thread of its own. It needs a tokio
-runtime, logs through `tracing`, and reads the same four variables with `Agent::from_env()`. The
-[Rust Agent](https://prometheus-proxy.com/rust-agent/index.md) page has its code and settings.
+runtime, logs through `tracing`, and reads the same four variables with `Agent::from_env()`. Its TLS is rustls on
+aws-lc-rs: a program on ring, as `kube`'s defaults are, adds the crate with `default-features = false` and its `ring`
+feature. The [Rust Agent](https://prometheus-proxy.com/rust-agent/index.md) page has its code and settings.
 
 ## Configuration
 
