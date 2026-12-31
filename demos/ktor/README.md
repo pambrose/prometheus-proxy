@@ -237,6 +237,13 @@ connected without paths: its dashboard shows them as `retrying`, taken over by `
 dashboard, `coffee-shop-1.1` has the paths, and in Grafana the graphs go on without a gap, since each version's
 customers order from inside its app.
 
+The shop puts its version on every metric, as a `version` label, which `coffeeShop` in
+`app/src/main/kotlin/coffeeshop/Main.kt` sets, and the graphs add up both versions' series. The label matters when a
+deploy is rolled back: without it, Prometheus would take 1.0's counts, coming back where 1.1's low ones were, for that
+many new orders. The website's
+[Cloud Platforms](https://prometheus-proxy.com/cloud-platforms/#a-label-for-each-instance) page says which label to give
+your own app's metrics.
+
 The first `rollback` removes 1.1, as a failed deploy's new version goes, and 1.0's agent takes the paths back within
 seconds, which it logs. `finish-deploy` then starts 1.1 again and stops 1.0, as the end of a deploy does: the coffee
 shop's page, at the same address, now reads Version 1.1, since its load balancer sends requests to 1.0 while it runs

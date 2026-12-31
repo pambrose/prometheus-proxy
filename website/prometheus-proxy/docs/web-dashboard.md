@@ -411,22 +411,14 @@ A template can use:
 The proxy can't build a Prometheus link on its own. Service discovery gives every path the same target, the proxy's
 scrape address, and Prometheus drops `__metrics_path__` once relabeling is done. So what tells one path's series from
 another's is up to your deployment. It's usually a label the agent registers the path with, such as a separate job,
-which is what `{label.job}` reads. To identify series by path instead, keep the path as a label when Prometheus
-relabels the proxy's targets:
-
-```yaml
-scrape_configs:
-  - job_name: prometheus-proxy
-    http_sd_configs:
-      - url: http://proxy:8080/discovery
-    relabel_configs:
-      - source_labels: [__metrics_path__]
-        target_label: path
-```
+which is what `{label.job}` reads. To identify series by path instead, keep the path as a label, `metrics_path`, with
+the `relabel_configs` of [Service Discovery's config](service-discovery.md#prometheus-configuration). Don't name it
+`path`: Prometheus would rename the `path` label that an app's series, and some of the agent's, already have to
+`exported_path`.
 
 The label holds the path with its leading slash, after any path prefix in `proxy.service.discovery.targetPrefix`, so
-with no prefix a link can query `up{path="/{path}"}`, written into the URL as
-`http://prometheus:9090/query?g0.expr=up%7Bpath%3D%22%2F{path}%22%7D`.
+with no prefix a link can query `up{metrics_path="/{path}"}`, written into the URL as
+`http://prometheus:9090/query?g0.expr=up%7Bmetrics_path%3D%22%2F{path}%22%7D`.
 
 - **A missing value drops the link.** A row whose path lacks a value a template needs, such as a label it didn't
   register, gets no link for that template, never one with an empty slot. A row left with no link shows a dash.

@@ -60,8 +60,10 @@ the proxy's scrape job to be named `prometheus-proxy`.
 
 `AgentConnectFailures` and `AgentDisconnected` are for an agent Prometheus scrapes directly. An agent scraped
 through the proxy can't be scraped while it isn't connected, so neither rule sees it then: alert on its job's
-`up{job="agent-cluster-a"} == 0` instead. `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days
-before a certificate the proxy or an agent uses expires, while the agent can still connect.
+`up{job="agent-cluster-a"} == 0` instead. That takes a job with `static_configs`: a path found through service
+discovery has [no `up` at all](service-discovery.md#when-a-paths-agent-goes-away) once its agent has gone.
+`ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days before a certificate the proxy or an agent uses
+expires, while the agent can still connect.
 `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit` warn once an identity's
 paths, the busiest agent's paths, or an identity's agents pass 80% of their
 [limit](configuration/proxy.md#internal-settings), before the proxy refuses any; a limit of 0, none, never warns.

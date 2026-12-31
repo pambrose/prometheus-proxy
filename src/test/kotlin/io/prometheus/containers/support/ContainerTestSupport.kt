@@ -44,6 +44,7 @@ object ContainerTestSupport {
   private const val PROXY_ALIAS = "proxy-host"
   private const val AGENT_ALIAS = "agent"
   private const val PROMETHEUS_ALIAS = "prometheus"
+  private const val PROMETHEUS_YML = "/etc/prometheus/prometheus.yml"
   const val METRICS_STUB_ALIAS = "metrics-stub"
 
   private val logger = logger {}
@@ -252,14 +253,24 @@ object ContainerTestSupport {
       waitingFor(wait ?: Wait.forLogMessage(waitLogRegex, waitTimes))
     }
 
+  /** @param ymlText the config itself, for one a spec makes, in place of [ymlResource]. */
   fun prometheusContainer(
     network: Network,
     ymlResource: String = "containers/prometheus.yml",
+    ymlText: String? = null,
   ): GenericContainer<*> =
     GenericContainer<Nothing>(PROMETHEUS_IMAGE).apply {
       withNetwork(network)
       withNetworkAliases(PROMETHEUS_ALIAS)
-      withClasspathResourceMapping(ymlResource, "/etc/prometheus/prometheus.yml", BindMode.READ_ONLY)
+      // The trailing Unit keeps the SELF-returning builder call out of value position (avoids a Nothing cast).
+      @Suppress("UNUSED_EXPRESSION")
+      if (ymlText != null) {
+        withCopyToContainer(transferable(ymlText), PROMETHEUS_YML)
+        Unit
+      } else {
+        withClasspathResourceMapping(ymlResource, PROMETHEUS_YML, BindMode.READ_ONLY)
+        Unit
+      }
       withExposedPorts(PROMETHEUS_PORT)
       withLogConsumer(logConsumer("prometheus"))
       waitingFor(Wait.forHttp("/-/ready").forPort(PROMETHEUS_PORT))

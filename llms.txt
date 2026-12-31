@@ -84,7 +84,8 @@ The proxy always runs standalone. Pages:
   ```
 
   With the proxy's service discovery on (`--sd_enabled`), one `http_sd_configs` job at
-  `http://proxy-host.example.com:8080/discovery` finds every path. Scrape a pair of proxies for failover with
+  `http://proxy-host.example.com:8080/discovery` finds every path. Have its `relabel_configs` copy `__metrics_path__` to
+  a `metrics_path` label, or two paths of one agent write to one series. Scrape a pair of proxies for failover with
   `static_configs`, never `http_sd_configs`: a standby proxy's empty discovery list makes Prometheus delete the targets.
 - **A path** can't hold whitespace, a control character, `?`, or `#`: the proxy refuses it, and the agent refuses to
   start with one in its `pathConfigs`. One agent serves each path: a second agent of the same auth identity that

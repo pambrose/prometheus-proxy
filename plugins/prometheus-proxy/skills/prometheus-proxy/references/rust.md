@@ -198,6 +198,9 @@ its host name in it, and have Prometheus find the paths with `http_sd_configs` f
 ([standalone.md](standalone.md) has both sides' settings). Or set `consolidated` in all of them, and give each one's
 series a label that tells them apart, since the proxy joins their answers into one scrape.
 
+At a path two of them serve in turn, as in a deploy, the metrics need that label too: without it, Prometheus counts
+events twice when the path goes back to the first.
+
 ## What It Leaves Out
 
 Scraping a URL, metric filters, target discovery, a dashboard, the `agent_*` metrics, and tracing. Run a standalone

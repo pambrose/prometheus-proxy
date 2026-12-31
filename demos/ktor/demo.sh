@@ -569,7 +569,8 @@ main() {
       "on the screens page, lists the two paths registered: ${SCREENS_URL}#coffee-shop-1-1"
     point "The coffee shop's page still reads Version 1.0, since the load balancer sends its requests to 1.0 while" \
       "it runs. Each version's customers order from inside its app, so in Grafana the graphs go on without a" \
-      "gap, now from 1.1's metrics."
+      "gap, now from 1.1's metrics. The shop puts its version on every metric, as a version label, so each" \
+      "version's counts stay apart in Prometheus, and the graphs add them up."
     follow_up "To finish the deploy, stopping 1.0, run" "$0 finish-deploy"
     follow_up "To roll it back, as after a failed deploy, run" "$0 rollback"
     ;;
@@ -600,7 +601,7 @@ main() {
       "last state it showed. Once its tab is off screen, the proxy keeps that state for 10 minutes, then lets go" \
       "of it, and the screens page removes the tab."
     point "In Grafana, the graphs go on without a gap: Prometheus scraped the path through 1.0's agent, then 1.1's," \
-      "and rate() takes the counters starting again in its stride."
+      "and the graphs add up both versions' series."
     follow_up "To put 1.0 back, run" "$0 rollback"
     ;;
   rollback)
@@ -626,7 +627,10 @@ main() {
       point "1.0's agent dashboard shows the two paths registered again, and its Activity view has them registered" \
         "once more after the takeover: ${SCREENS_URL}#coffee-shop-1-0"
       point "On the proxy dashboard's Agents view, coffee-shop-1.0 has the paths again, and coffee-shop-1.1 is gone."
-      point "1.0 never stopped, so its counts carry on, and Grafana's graphs go on through the change back."
+      point "1.0 never stopped, so its counts carry on, and Grafana's graphs go on through the change back. The" \
+        "version label on the shop's metrics is what keeps them right: without it, Prometheus would take 1.0's" \
+        "counts, coming back where 1.1's low ones were, for that many new orders. Your app's metrics need such a" \
+        "label too: https://prometheus-proxy.com/cloud-platforms/#a-label-for-each-instance"
       return 0
     fi
     # 1.1 alone, after a finished deploy: 1.0, started again, takes the paths from 1.1's agent, which logs it.

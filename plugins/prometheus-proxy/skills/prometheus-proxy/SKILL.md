@@ -63,8 +63,9 @@ and the scrape config.
   registers a path takes it over, unless both set `agent.consolidated = true`, when the proxy scrapes each and joins
   their results.
 - **Prometheus scrapes the proxy.** Its target is the proxy's scrape port, and its `metrics_path` is the path, with one
-  leading slash. With the proxy's service discovery on, one `http_sd_configs` job finds every path. Scrape a pair of
-  proxies for failover with `static_configs`, never `http_sd_configs`.
+  leading slash. With the proxy's service discovery on, one `http_sd_configs` job finds every path; have it copy
+  `__metrics_path__` to a `metrics_path` label, as `references/standalone.md` shows, or two paths of one agent write to
+  one series. Scrape a pair of proxies for failover with `static_configs`, never `http_sd_configs`.
 - **Secrets come from the environment,** never a committed file. An embedded agent's `fromEnvironment()` reads
   `PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, and `PROMETHEUS_PROXY_AUTHORITY`. A standalone
   agent or proxy reads its token from `AGENT_TOKEN`, and its TLS material from files or from `CERT_CHAIN_PEM`,

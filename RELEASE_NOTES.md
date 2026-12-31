@@ -201,6 +201,20 @@
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.
+- **Check your Prometheus config against the docs.** These corrections are to configs the docs gave, whatever release
+  you run:
+  - A job that reads the proxy's service discovery needs `relabel_configs` that keep `__metrics_path__` as a label, or
+    two paths of one agent can share one series, and their rates and `up` are wrong. The docs now call the label
+    `metrics_path`; one you named `path` can stay. Adding the label starts new series. See
+    [Prometheus Configuration](https://prometheus-proxy.com/service-discovery/#prometheus-configuration).
+  - An alert on `up == 0` can miss a path found through service discovery, since its `up` goes missing once its agent
+    has gone. The same page gives an alert that doesn't.
+  - The job for a pair of proxies had no `metrics_path`, and overwrote an `instance` that came with the metrics. See
+    [Scraping an HA Pair](https://prometheus-proxy.com/production/#scraping-an-ha-pair).
+- **Give an app that embeds the agent a label for each instance.** When a deploy fails, the old version's agent takes
+  the path back, and Prometheus counts the old version's whole total as new events, unless a label tells the two
+  versions' series apart. No release changes this: it's yours to add to the app's metrics, as [A Label for Each
+  Instance](https://prometheus-proxy.com/cloud-platforms/#a-label-for-each-instance) shows.
 
 ## 4.11.0
 
@@ -2591,6 +2605,7 @@ With `static_config`, the standby returns `404` for a path it does not know, Pro
 ```yaml
 scrape_configs:
   - job_name: proxied-metrics
+    metrics_path: /my_app_metrics   # A path the agent registers
     static_configs:
       - targets: ["proxy-a.example.com:8080", "proxy-b.example.com:8080"]
 ```

@@ -100,13 +100,15 @@ something inside the firewall:
 - **An agent that can't reach the proxy.** What the proxy serves of an agent stops when the agent's link does: an
   agent that never connects, for a wrong endpoint, token, or certificate, one whose registration fails, and every agent
   while the proxy, or the network between, is down. Prometheus then sees only the path go: its job's `up` goes to 0,
-  and `agent_connected` can't report 0 (see [Agent Metrics](#agent-metrics)). The agent keeps counting,
-  `agent_connect_count_total{type="failure"}` among them, but nothing outside reads it until it reconnects; a scraper
-  inside reads it throughout.
+  and `agent_connected` can't report 0 (see [Agent Metrics](#agent-metrics)). For a path Prometheus finds through
+  service discovery, `up` is 0 while the proxy itself is down, but
+  [goes missing](service-discovery.md#when-a-paths-agent-goes-away) when only the agent has gone. The agent keeps
+  counting, `agent_connect_count_total{type="failure"}` among them, but nothing outside reads it until it reconnects; a
+  scraper inside reads it throughout.
 
 Without such a scraper, leave the port off: nothing outside the firewall can reach it, and the proxy's own metrics and
-[dashboard](web-dashboard.md), and the job's `up`, report an agent that's gone. Both can be on at once, serving the same
-series, so have each scraper read one of them.
+[dashboard](web-dashboard.md), and the job's `up`, at 0 or missing, report an agent that's gone. Both can be on at once,
+serving the same series, so have each scraper read one of them.
 
 ### JVM Metrics
 
@@ -448,8 +450,9 @@ histogram does.
 | `agent_stuck_sources`                            | `launch_id`                        | In-process sources with a call that outlived its scrape's timeout |
 
 An agent's metrics reach Prometheus through the proxy unless it scrapes the agent directly, so a disconnected agent
-can't report `agent_connected` as 0: its job's `up` goes to 0 instead. A scraper on the agent's network can read
-it from its metrics port throughout (see [Port or Proxy Path](#port-or-proxy-path)).
+can't report `agent_connected` as 0: its job's `up` goes to 0 instead, or, for a path found through service discovery,
+[goes missing](service-discovery.md#when-a-paths-agent-goes-away) once the proxy no longer lists the path. A scraper on
+the agent's network can read it from its metrics port throughout (see [Port or Proxy Path](#port-or-proxy-path)).
 
 `agent_tls_cert_expiry_timestamp_seconds` has a series for each TLS collection the agent was given: `trust`, the
 collection it checks the proxy's certificate against, and with mutual TLS `cert`, its own certificate chain, so with
@@ -576,7 +579,7 @@ Key panels to monitor:
 | Section             | What to Watch                                                                         |
 |:--------------------|:--------------------------------------------------------------------------------------|
 | **Overview**          | Unexpected agent count changes; an agent not connected, or on a backup endpoint; each agent's version; a TLS certificate near its expiry, and the agent it's in |
-| **Connections**       | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up` |
+| **Connections**       | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up`, which goes to 0, or missing for a path found through service discovery whose agent has gone |
 | **Scrape Activity**   | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result; retries; a filter letting scrapes through unfiltered; an in-process source stuck past its scrape's timeout |
 | **Paths & Discovery** | A path the proxy keeps refusing, by cause; paths waiting, taken over or retrying, and takeovers; a discovery file that fails to read, or has entries the agent skips |
 | **Latency**           | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients` |

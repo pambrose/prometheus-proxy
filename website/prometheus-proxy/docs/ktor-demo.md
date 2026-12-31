@@ -282,6 +282,12 @@ stopped. `./demo.sh rollback` instead removes 1.1, as after a failed deploy, and
 within seconds, which it logs. After a finished deploy, `rollback` starts 1.0 again, and its agent takes the paths
 from 1.1's.
 
+The coffee shop puts its version on every metric, as a common tag its
+[Ktor module](#where-the-agent-is-configured) sets, and the graphs add up both versions' series. The label matters when
+a deploy is rolled back: without it, Prometheus would take 1.0's counts, coming back where 1.1's low ones were, for that
+many new orders. The demo's two versions always differ, so the version is enough here; your own app's metrics need
+[a label for each instance](cloud-platforms.md#a-label-for-each-instance).
+
 Each version's agent has a dashboard, inside its app, relayed in a separate tab on the screens page, which
 comes as the agent connects. 1.1's lists the two paths registered: <http://localhost:8394/screens#coffee-shop-1-1>
 

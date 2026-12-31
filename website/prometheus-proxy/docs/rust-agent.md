@@ -271,7 +271,9 @@ If you've embedded the JVM agent before, these work another way in Rust:
 Unless they all set `consolidated`, the last agent to register a path [takes it over](glossary.md#takeover), as a
 deploy's new version should. The proxy tells the agent that had it, which stays connected, logs who took the path, and
 takes it back once no agent serves it, as when the new version stops. It never takes the path from an agent that still
-serves it, even after it reconnects.
+serves it, even after it reconnects. Give the program's metrics
+[a label for each instance](cloud-platforms.md#a-label-for-each-instance), or Prometheus counts events twice as the path
+comes back.
 
 An older proxy tells the agent less. One from 4.11.0 or earlier doesn't say when a path it refused the agent is free,
 and one from 4.6.0 or earlier doesn't tell it of a takeover either

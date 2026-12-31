@@ -78,7 +78,8 @@ What happens when an agent registers a path another agent already serves, withou
 [identity](#agent-identity); another identity's registration is refused while the first agent is connected. The
 displaced agent stays connected without the path. The proxy tells it so, it logs a warning naming the agent that took
 the path, and its [dashboard](agent-dashboard.md) shows the path `retrying`, taken over by that agent. It takes the path
-back once no agent serves it, as when a rolling deploy's new version stops. See
+back once no agent serves it, as when a rolling deploy's new version stops, which is why an app's metrics need
+[a label for each instance](cloud-platforms.md#a-label-for-each-instance). See
 [An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths).
 
 ### Target URL
