@@ -175,8 +175,8 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
   `Accept` and `Authorization` headers, so a handler that checks a login goes on working. Its
   `X-Prometheus-Scrape-Timeout-Seconds` header gives the time it has, less any wait for its turn.
 - **A body can be up to 10 MiB,** past which the scrape fails with a 413.
-- **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
-  `scrape_native_histograms`, for a path that isn't consolidated.
+- **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when it asks for them, as a job
+  with `scrape_native_histograms` does, for a path that isn't consolidated.
 - **`Connected` and `ProxyEndpoint` tell where the agent stands,** for a health check to show. Think twice before
   failing a liveness check on them: restarting the program doesn't bring back its proxy.
 - **To stop the agent, cancel the context `Run` was given.** The proxy drops the agent's paths at once. `Run` returns

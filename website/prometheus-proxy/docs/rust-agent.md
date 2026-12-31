@@ -222,8 +222,9 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
   Until that call returns, the path's scrapes get a 503, so calls don't pile up. A closure that takes a while can look at
   `Scrape::is_over` now and then, and return.
 - **A body can be up to 10 MiB,** past which the scrape fails with a 413.
-- **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when its job sets
-  `scrape_native_histograms`, for a path that isn't consolidated. `Path::registry` writes the protobuf they need.
+- **[Native histograms](configuration/agent.md#native-histograms) reach Prometheus** when it asks for them, as a job
+  with `scrape_native_histograms` does, for a path that isn't consolidated. `Path::registry` writes the protobuf they
+  need.
 - **`Agent::status` tells where the agent stands,** for a health check to show. Take it before `run`, which takes the
   agent. Think twice before failing a liveness check on it: restarting the program doesn't bring back its proxy.
 

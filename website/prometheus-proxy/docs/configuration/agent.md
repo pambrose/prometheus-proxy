@@ -452,9 +452,9 @@ loaded as the agent starts, so a missing file or a wrong password fails the agen
 
 ### Native Histograms
 
-Prometheus reads native histograms only in its protobuf format, which it asks for when a scrape job sets
-`scrape_native_histograms: true`. The agent and the proxy carry that format from releases after 4.11.0, with nothing
-to set on either:
+Prometheus reads native histograms only in its protobuf format. The agent and the proxy carry that format from releases
+after 4.11.0, with nothing to set on either, so a scrape job that asks for protobuf gets what it would from the target
+directly. From Prometheus 3.8, `scrape_native_histograms: true` has a job ask for it:
 
 ```yaml
 scrape_configs:
@@ -467,8 +467,49 @@ scrape_configs:
       - targets: ["proxy.example.org:8080"]
 ```
 
-As when it scrapes a target directly, Prometheus stores only the native form of a histogram that has both. Leave
-`always_scrape_classic_histograms` out once no query, rule, alert, or dashboard reads the `_bucket` series.
+Other settings have Prometheus ask for protobuf too. When a histogram has both forms, as the Prometheus Java client's do
+by default, the setting and the release decide which of them Prometheus stores:
+
+| Prometheus setting                                                 | Prometheus 3.8 and later    | Earlier releases                       |
+|:-------------------------------------------------------------------|:----------------------------|:---------------------------------------|
+| `scrape_native_histograms: true`, on the job or under `global`     | Native                      | No such setting                        |
+| `--enable-feature=native-histograms`, for every job                | Native in 3.8, then ignored | Native                                 |
+| `PrometheusProto` in `scrape_protocols`                            | Classic                     | Neither; before 2.53, the scrape fails |
+| `--enable-feature=created-timestamp-zero-ingestion`, for every job | Classic                     | Neither; before 2.53, the scrape fails |
+| `--enable-feature=st-storage`, for every job                       | Classic                     | No such setting                        |
+
+To check a job on Prometheus 2.49 or later, find it on its Status → Configuration page: the job asks for protobuf if its
+`scrape_protocols` there names `PrometheusProto`.
+
+**To store the classic form as well,** its `_bucket`, `_sum`, and `_count` series, set
+`always_scrape_classic_histograms: true` on the job, or, on Prometheus 2.x, from 2.45,
+`scrape_classic_histograms: true`. Leave it out once no query, rule, alert, or dashboard reads those series.
+
+**That setting does nothing for a histogram with only a native form,** as Go's client makes when it's given a
+`NativeHistogramBucketFactor` and no `Buckets`, and the Java client with `nativeOnly()`. Such a histogram has `_sum` and
+`_count` series in text, but not where the table says Native or Neither, so
+[keep the job on text](#keep-a-job-on-text) while anything reads them.
+
+**Some names and labels come another way in protobuf.** Prometheus 3.4 and later ask for it without saying how to write
+names, so a Go target writes underscores for the dots in them: `http.server.duration` becomes `http_server_duration`,
+in every kind of metric and in label names. The Prometheus Java client keeps the dots. On Prometheus 2.x, whole numbers
+in `le` and `quantile` labels change if the target doesn't serve OpenMetrics, as Go's `promhttp.Handler()` doesn't:
+`le="1"` becomes `le="1.0"`, and `go_gc_duration_seconds{quantile="1"}` becomes `{quantile="1.0"}`. The `_created`
+series a target can give in OpenMetrics aren't stored.
+
+<span id="keep-a-job-on-text"></span>**To leave native histograms off a job,** name only text formats in its
+`scrape_protocols`. It then asks for text, whatever else is set, and stores what it did through 4.11.0:
+
+```yaml
+# On Prometheus 2.x, from 2.49, leave out PrometheusText1.0.0
+scrape_protocols: [OpenMetricsText1.0.0, OpenMetricsText0.0.1, PrometheusText1.0.0, PrometheusText0.0.4]
+```
+
+- If the job has a `scrape_protocols` list already, or takes one from `global`, give it that list without
+  `PrometheusProto` instead, or `[PrometheusText0.0.4]` if that leaves nothing. Another list can change the format the
+  target answers in, and with it some names and labels.
+- Before Prometheus 2.49, which has no `scrape_protocols`, run Prometheus without `--enable-feature=native-histograms`,
+  which leaves native histograms off every job.
 
 The agent asks a target for text, whatever the job asks for, so Prometheus gets classic histograms, when:
 

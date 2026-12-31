@@ -28,12 +28,16 @@ All notable changes to this project are documented in this file.
   thief with the gym's token, refused without the gym's certificate and refused the office's path with it (`thief`), and
   the machines moving to the standby and back (`proxy-stop`, `proxy-start`, `standby-restart`). `make rust-demo-check`,
   in CI's `rust` job, tests the machine against the checkout's agent
-- Native histograms reach Prometheus through the proxy: a job that sets `scrape_native_histograms: true` gets its
-  targets' protobuf answers, byte for byte, over HTTP or from an in-process registry, once the proxy and the agent are
-  both upgraded. **Such a job got classic histograms until now, and Prometheus stores only the native form of one that
-  has both**: set `always_scrape_classic_histograms: true` on the job to keep the `_bucket` series. A consolidated path,
-  and one whose agent or proxy is older, still answers in text. The proxy dashboard's Recent scrapes give each body's
-  size, as Scrape now does, where they gave its characters
+- Native histograms reach Prometheus through the proxy: a scrape that asks for protobuf, as a job with
+  `scrape_native_histograms: true` has Prometheus do, gets its target's protobuf answer, byte for byte, over HTTP or
+  from an in-process registry, once the proxy and the agent are both upgraded. **Such a scrape got text until now, and
+  Prometheus usually stores no `_bucket`, `_sum`, or `_count` series for a histogram that has a native form**: set
+  `always_scrape_classic_histograms: true` on the job, or `scrape_classic_histograms: true` on Prometheus 2.x, to keep
+  those of a histogram that has both forms. Some names and labels change too: from Prometheus 3.4, a Go target's have
+  underscores for dots. The release notes list the other settings that make Prometheus ask for protobuf, and how to
+  keep a job on text, where nothing changes. A consolidated path, and one whose agent or proxy is older, still answers
+  in text. The proxy dashboard's Recent scrapes give each body's size, as Scrape now does, where they gave its
+  characters
 - A metric filter reads protobuf as well as text, so a filtered path gives the native histograms its filter keeps, byte
   for byte, by the rules and family names of the Prometheus text format. A protobuf body it can't read, one that's cut
   short or in protobuf's text encoding, fails the scrape with a 503. **`agent_filter_lines_dropped_total` counts text
