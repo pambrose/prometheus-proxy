@@ -150,11 +150,35 @@ The [Ktor Demo](ktor-demo.md)'s coffee shop is built the same way.
 - **One instance per path.** Each agent registers its path as its own, and the last one to register serves it, so a
   second instance's agent takes the path from the first. Run one instance (a desired count of 1 for an ECS service,
   `--max-instances=1` on Cloud Run, `--max-replicas 1` on Container Apps), or make the agents
-  [consolidated](advanced.md#consolidated-mode) and give each instance's series a distinct label, such as a common
-  tag with the instance's ID: the proxy merges the instances' answers into one scrape, and without the label it would
-  repeat each series once per instance.
-- **Deploys need nothing more.** While the old and new revisions overlap, the new revision's agent takes the path
-  over, and the old one stops with its app.
+  [consolidated](advanced.md#consolidated-mode) and give the app's metrics
+  [a label for each instance](#a-label-for-each-instance): the proxy merges the instances' answers into one scrape, and
+  without the label it would repeat each series once per instance.
+- **Deploys hand the path over by themselves.** While the old and new revisions overlap, the new revision's agent takes
+  the path over, and the old one stops with its app. If the new one goes away first, as when a deploy fails, the old
+  one's agent takes the path back. Give the app's metrics [a label for each instance](#a-label-for-each-instance) before
+  you count on that: without one, Prometheus then counts events twice.
+
+### A Label for Each Instance
+
+Give the app's metrics a label whose value differs for each running instance, such as its host's name. Two versions
+that overlap in a deploy each count from zero, but without that label their series are the same to Prometheus. When the
+new version fails and the old one's agent takes the path back, the counters go from the new version's low values to the
+old one's, and `rate()` and `increase()` read that as new events. A counter that stood at 100,000 counts about 100,000
+more, and does so again each time a new version that keeps restarting crashes. The same happens behind
+[two proxies](production.md#scraping-an-ha-pair) while each serves a different version.
+
+- With Micrometer, it's a common tag, `registry.config().commonTags("host", hostName)`, set before anything registers a
+  meter. With the Prometheus Java client, give each metric `constLabels(Labels.of("host", hostName))`. In Go, register
+  the metrics through `prometheus.WrapRegistererWith`, and in Rust, with `prometheus-client`, in a
+  `Registry::with_labels`.
+- Where the platform gives every instance the same host name, use the instance's ID. The app's version tells the two
+  sides of a deploy apart, as in the [Ktor Demo](ktor-demo.md#a-deploy), but not two instances of one version, as when
+  only a setting changes.
+- Don't name it `instance`, which Prometheus sets on each target itself.
+- Sum over it in queries, as `sum without (host) (rate(orders_total[5m]))`. Each deploy starts new series.
+
+[Service discovery](service-discovery.md)'s `hostName` label isn't enough, since a target keeps the old one until
+Prometheus's next refresh. The agent's `agent_*` metrics need nothing: their `launch_id` differs for each start.
 
 ## Securing the Link
 

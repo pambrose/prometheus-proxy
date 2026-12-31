@@ -48,13 +48,17 @@ fun main() {
 // The website's Ktor Demo page shows the version and this function, from here to the end marker.
 // --8<-- [start:app-module]
 
-// The app's version, which its page, /status, and its agent's name show, so a deploy can be told apart from the last.
+// The app's version, which its page, /status, its metrics, and its agent's name show, so a deploy can be told apart
+// from the last.
 private val version = env("APP_VERSION").ifEmpty { "dev" }
 
 fun Application.coffeeShop(port: Int) {
-  // Ktor's HTTP metrics (ktor_http_server_requests_seconds) and the JVM's, then the shop's, in one registry. The plugin
-  // goes first: it configures the registry, which Micrometer wants done before any meter is registered.
+  // Ktor's HTTP metrics (ktor_http_server_requests_seconds) and the JVM's, then the shop's, in one registry. The common
+  // tag and the plugin go first: both configure the registry, which Micrometer wants done before any meter is
+  // registered. The tag gives each version its own series. Without it, a deploy that's rolled back has Prometheus count
+  // the old version's whole total as new orders, as its counters come back where the new version's were.
   val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+  registry.config().commonTags("version", version)
   install(MicrometerMetrics) { this.registry = registry }
 
   // The agent reads the registry in-process for each scrape, so the app serves no /metrics (PrometheusAgent.kt)

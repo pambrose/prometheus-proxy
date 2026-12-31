@@ -55,6 +55,10 @@ scrape_configs:
     http_sd_configs:
       - url: 'http://proxy-host.example.com:8080/discovery'
         refresh_interval: 30s
+    relabel_configs:
+      # Keeps the path as a label, so that two paths' series stay apart
+      - source_labels: [__metrics_path__]
+        target_label: metrics_path
 ; --8<-- [end:sd-scrape-config]
 
 ; --8<-- [start:metrics-scrape-config]

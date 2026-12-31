@@ -2119,10 +2119,13 @@ These support helpers also live here (not test classes themselves):
   `bin/screenshots.sh` that names a tour part, `Part <n>: <name>`, names that part as `TOUR_PARTS` does; and no
   `demo.sh`, nor `bin/demo-lib.sh`, prints a Markdown file's path, only a comment may name one, since a raw `.md` file
   isn't readable without a viewer
-- **DocsCodeBlocksTest** — the fenced blocks of the docs site's pages, the maintainer docs, and the READMEs: every
-  HOCON block that has an agent scrape its own metrics port, `localhost:8083`, turns the port on too, as it's off by
-  default; no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken at
-  its hyphen; and the Go, Rust, or Kotlin code a demo's README shows is its program's, as it is
+- **DocsCodeBlocksTest** — the fenced blocks of the docs site's pages, the maintainer docs, and the READMEs: every HOCON
+  block that has an agent scrape its own metrics port, `localhost:8083`, turns the port on too, as it's off by default;
+  no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken at its
+  hyphen; the Go, Rust, or Kotlin code a demo's README shows is its program's, as it is; and in the Prometheus configs
+  of those files, the plugin's skill, `llms.txt`, and the release notes, a job that lists the proxy's scrape port names
+  a `metrics_path`, a service discovery job, the demos' aside, keeps the path as the `metrics_path` label, on which the
+  Proxy Dashboard page's Prometheus link selects, and one that renames its series' `instance` renames only its targets'
 - **DocsExamplesTest** — every `examples/*.conf` loads through `AgentOptions` and `ProxyOptions` (a discovery
   targets file through `FileDiscoverySource`) with labels service discovery can serve; `simple.conf` and
   `prom-agent.conf` fetch the proxy's metrics from `PROXY_HOSTNAME`, as an agent in its own container needs, or from
@@ -2617,8 +2620,9 @@ process, which surfaces as a wait strategy timing out against a status the conta
   `fallback_scrape_protocol`, scrapes an OpenMetrics target (`containers/openmetrics.txt`, which the stub serves as
   `application/openmetrics-text` by `containers/nginx/nginx-openmetrics.conf`), its Content-Type and `# EOF` reaching
   Prometheus through the agent and the proxy, `up` at 1 and its `info` family stored
-- **ContainersServiceDiscoveryTest** — Prometheus finds the agent's path only through `http_sd_configs`, with
-  `sdTargetPrefix` given as a URL, and scrapes it (`up == 1`)
+- **ContainersServiceDiscoveryTest** — Prometheus finds an agent's two paths only through `http_sd_configs`, with
+  `sdTargetPrefix` given as a URL and the job as the docs give it, and scrapes them (`up == 1`), each in a series of its
+  own, though the paths have no labels
 - **ContainersProxyHttpTest** — HTTP surfaces: registered-path scrapes, 404/503 passthrough, admin servlets,
   self-metrics, service discovery; with the agent's every path registered before the cases run, the upstream 404
   counted as `path_not_found`, not `invalid_path`, the proxy's answer for a path it doesn't know

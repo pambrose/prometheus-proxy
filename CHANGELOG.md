@@ -196,6 +196,20 @@ All notable changes to this project are documented in this file.
 - Add the December 27, 2026 code review of the changes since 4.11.0 (`docs/CODE_REVIEW_DECEMBER_27_2026.md`): 33
   findings (1 high, 12 medium, 20 low), each with a status, and an 11-step fix plan in waves. The December 16 code
   review moves to `docs/archive/`, since each of its findings is resolved
+- The service discovery job on the Prometheus Service Discovery page, and in the coding-agent skill, keeps each target's
+  path as a `metrics_path` label. Without it, two paths of one agent whose labels are the same wrote to one series, with
+  no error, so their rates and `up` were wrong. The Proxy Dashboard page's job had named the label `path`, which renames
+  an app's `path` label to `exported_path`
+- The docs say that a path found through service discovery has no `up`, not 0, once its agent has gone, and give an
+  alert that fires all the same, `absent(up{metrics_path="/my_app_metrics"} == 1)`
+- The Running in Production page's job for a pair of proxies names a `metrics_path`, without which it got 404s from
+  both, and gives its series one `instance` only where that's a proxy's address, so one that comes with the metrics
+  stays
+- The Cloud Platforms page has an app give its metrics a label for each instance. Without one, when a deploy fails and
+  the old version's agent takes the path back, or two proxies each serve a different version, `rate()` and `increase()`
+  count the old version's total as new events
+- The Ktor demo's coffee shop puts its version on every metric, as a `version` label, so rolling a deploy back no longer
+  makes its graphs of orders jump. Its series start again
 
 ### Build & Tooling
 

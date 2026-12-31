@@ -211,7 +211,8 @@ groups:
   - name: prometheus-agent
     rules:
       # For an agent Prometheus scrapes directly. Scraped through the proxy, an agent that can't connect can't be
-      # scraped either, so this rule doesn't see its failures, and its job's up series goes to 0 instead.
+      # scraped either, so this rule doesn't see its failures, and its job's up series goes to 0 instead, or missing for
+      # a path found through service discovery whose agent has gone.
       - alert: AgentConnectFailures
         expr: rate(agent_connect_count_total{type="failure"}[5m]) > 0
         for: 10m
@@ -227,7 +228,8 @@ groups:
           summary: "Agent {{ $labels.job }} scrape backlog is large"
 
       # For an agent Prometheus scrapes directly. Scraped through the proxy, a disconnected agent's metrics can't be
-      # read at all, and its job's up series goes to 0 instead.
+      # read at all, and its job's up series goes to 0 instead, or missing for a path found through service discovery
+      # whose agent has gone.
       - alert: AgentDisconnected
         expr: agent_connected == 0
         for: 5m

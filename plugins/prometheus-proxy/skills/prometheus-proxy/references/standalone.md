@@ -134,7 +134,15 @@ scrape_configs:
     http_sd_configs:
       - url: 'http://proxy-host.example.com:8080/discovery'
         refresh_interval: 30s
+    relabel_configs:
+      # Keeps the path as a label, so that two paths' series stay apart
+      - source_labels: [__metrics_path__]
+        target_label: metrics_path
 ```
+
+Keep the relabeling: Prometheus drops the path otherwise, and two paths of one agent whose labels are the same write to
+one series, `up` included. A path leaves the list with its last agent, so alert on
+`absent(up{metrics_path="/my_app_metrics"} == 1)`, not on `up == 0`.
 
 The proxy gives each target as `--sd_target_prefix` (`localhost:8080` unless set), which must be the address
 Prometheus reaches it at. [Prometheus Service Discovery](https://prometheus-proxy.com/service-discovery/) has the

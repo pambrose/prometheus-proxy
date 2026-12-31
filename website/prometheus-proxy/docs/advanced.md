@@ -161,7 +161,9 @@ the later one serving it. The proxy tells the displaced agent, whose [dashboard]
 path as taken over, and the agent takes the path back once no agent serves it, as when a rolling deploy's new version
 stops, without reconnecting. While the other agent serves the path it only waits, through its reconnects too, so
 the two never take it from each other. Only a connection the agent itself has since replaced, one of the same launch,
-is disconnected when it loses its last path. To serve a path from both agents, make them consolidated.
+is disconnected when it loses its last path. When the agents serve two instances of an app, its metrics need
+[a label for each instance](cloud-platforms.md#a-label-for-each-instance), or Prometheus counts events twice as the path
+comes back. To serve a path from both agents, make them consolidated.
 
 In **consolidated mode**, multiple agents can register the same path:
 

@@ -131,7 +131,8 @@ embeds the agent through the Ktor plugin, which reads its Micrometer registry in
 against the checkout with `make ktor-demo-check` (`./gradlew -p demos/ktor/app -PlocalProxy build`, a composite
 build, which lints it too; its `settings.gradle.kts` substitutes `:ktor-plugin` for `com.pambrose:prometheus-proxy-ktor`,
 since the project's name isn't the artifact's), so a change to the plugin or to `EmbeddedAgentConfig` must keep it
-compiling.
+compiling. Its metrics carry its version, as Micrometer's common tag `version`, which keeps a rolled-back deploy from
+counting 1.0's whole total as new orders, so a query for the shop has to aggregate over it.
 IntelliJ imports it as a second linked Gradle project (`.idea/gradle.xml`); its `gradle/wrapper/gradle-wrapper.properties`
 is a symlink to the root's, so the IDE syncs it with the root's Gradle instead of generating a wrapper of its own.
 

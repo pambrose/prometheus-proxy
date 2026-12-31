@@ -70,11 +70,36 @@ Configure Prometheus to use HTTP service discovery:
 
 The `refresh_interval` controls how often Prometheus queries the discovery endpoint for changes.
 
+Keep the `relabel_configs`. Every target has the proxy's address, and Prometheus drops `__metrics_path__` once
+relabeling is done, so the path is lost unless a label holds it. Without one, two paths of the same agent get the same
+labels, unless the agent gives them [labels](#labels) that differ. Prometheus then writes both to one series, with no
+error: its values, `up` among them, jump from one path's to the other's, and rates and alerts on them are wrong.
+
 !!! tip "Dynamic target management"
 
     With service discovery enabled, you don't need to update `prometheus.yml` when agents
     register new paths. Prometheus automatically picks up new targets on the next
     refresh interval.
+
+### When a Path's Agent Goes Away
+
+The proxy lists a path only while an agent serves it. Once the path's last agent has gone, Prometheus deletes the target
+at its next refresh, and the path's `up` is then missing, not 0. So an alert on `up == 0` can miss a dead agent: it sees
+only the scrapes that failed before that refresh. Alert on a path that isn't up instead, which covers both:
+
+```yaml
+--8<-- "ServiceDiscoveryExamples.txt:sd-path-down-alert"
+```
+
+The `metrics_path` label holds the path with its leading slash, after any path in the
+[target prefix](#target-prefix). With any other value there, the alert fires all the time.
+
+Or give the path a job with `static_configs`, as the [Quick Start](getting-started.md#configure-prometheus) does, whose
+target stays, with `up` at 0, while no agent serves it.
+
+A refresh that comes while an agent restarts deletes its targets too, until the next refresh, which leaves a hole in
+their series with no failed scrape. A shorter `refresh_interval` makes the hole shorter, but deletes a dead agent's
+targets sooner. While the proxy itself is down, Prometheus keeps the targets it has, with `up` at 0.
 
 ## Target Prefix
 

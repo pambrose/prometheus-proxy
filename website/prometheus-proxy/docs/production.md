@@ -236,23 +236,31 @@ its admin and metrics ports, so no restart policy ever fired. See
 ```yaml
 scrape_configs:
   - job_name: proxied-metrics
+    metrics_path: /my_app_metrics   # A path the agent registers
     static_configs:
       - targets: ["proxy-a.example.com:8080", "proxy-b.example.com:8080"]
     # One instance for the series, whichever proxy serves them; up keeps each proxy's own
     metric_relabel_configs:
-      - target_label: instance
+      - source_labels: [instance]
+        regex: proxy-[ab]\.example\.com:8080
+        target_label: instance
         replacement: proxied-metrics
 ```
 
-Both proxies are scraped every interval. At any moment one of them has the agent connected and returns the
-metrics; the other returns `404` and shows as `up=0`, so an alert on each target's `up == 0` fires for the standby
-all the time. Alert on the job instead, which fires only when neither proxy serves the path:
-`max by (job) (up{job="proxied-metrics"}) == 0`.
+Both proxies are scraped every interval. The one with the agent connected returns the metrics; the other returns
+`404` and shows as `up=0`, so an alert on each target's `up == 0` fires for the standby all the time. Alert on the job
+instead, which fires only when neither proxy serves the path: `max by (job) (up{job="proxied-metrics"}) == 0`.
 
 The series come from whichever proxy has the agent, so their `instance` label changes when the agent fails over.
 The `metric_relabel_configs` above give them one `instance` either way, so each series carries on across a failover,
-and leave `up`, which metric relabelling doesn't touch, with each proxy's. Or aggregate `without (instance)` in
-your queries.
+and leave `up`, which metric relabelling doesn't touch, with each proxy's. The `regex` names the two proxies, so an
+`instance` that comes with the metrics, as a Pushgateway's do under `honor_labels: true`, stays as it is.
+
+An app that carries its agent, embedded or as a sidecar, needs
+[a label for each instance](cloud-platforms.md#a-label-for-each-instance) on its metrics too. Agents stay on the standby
+until their connection to it ends, so once the primary is back, a new version's agent connects to the primary while the
+old version's is still on the standby. Both proxies then serve the path, and without that label Prometheus mixes the
+two versions' counters in one series.
 
 ## Sizing & Tuning
 

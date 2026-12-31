@@ -47,7 +47,20 @@ scrape_configs:
     http_sd_configs:
       - url: 'http://proxy-host.example.com:8080/discovery'
         refresh_interval: 30s
+    relabel_configs:
+      # Keeps the path as a label, so that two paths' series stay apart
+      - source_labels: [__metrics_path__]
+        target_label: metrics_path
 ; --8<-- [end:sd-prometheus-config]
+
+; --8<-- [start:sd-path-down-alert]
+groups:
+  - name: my-app
+    rules:
+      - alert: MyAppDown
+        expr: absent(up{metrics_path="/my_app_metrics"} == 1)
+        for: 1m
+; --8<-- [end:sd-path-down-alert]
 
 ; --8<-- [start:sd-env-vars]
 # Enable service discovery via environment variables:

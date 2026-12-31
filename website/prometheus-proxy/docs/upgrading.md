@@ -464,7 +464,8 @@ dashboard. An agent whose config the new release refuses logs why, after `Invali
 ## What a Proxy Restart Interrupts
 
 - **Scrapes.** None of the proxy's paths is scraped until the proxy is back and each agent has registered its paths
-  again, so Prometheus records those scrapes as failed, `up` 0.
+  again, so Prometheus records those scrapes as failed, `up` 0. A path it finds through service discovery can also be
+  [missing until its next refresh](service-discovery.md#when-a-paths-agent-goes-away).
 - **Every agent's connection.** Each agent tries to reconnect every `agent.internal.reconnectPauseSecs`, 3 seconds by
   default, so it's back within seconds of the proxy. An agent from 4.6.0 or earlier with one proxy endpoint waits out
   gRPC's backoff instead. That backoff grows the longer the proxy is down, up to 2 minutes, so such an agent can
@@ -494,7 +495,9 @@ its restart sends each agent back to the first endpoint in its list, the upgrade
 
 In the other order, the
 agents stay on the standby after the primary's upgrade, until their connection to it drops. `AgentNotOnPrimary`, in
-`grafana/alerts.yml`, fires for each agent left on a backup endpoint for 30 minutes.
+`grafana/alerts.yml`, fires for each agent left on a backup endpoint for 30 minutes. A new version of an app that
+carries its agent connects to the primary meanwhile, so
+[both proxies serve its path](production.md#scraping-an-ha-pair) until the old version stops.
 
 ## Versions That Work Together
 
