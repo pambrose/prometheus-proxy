@@ -430,14 +430,52 @@ class AgentRelayTest : StringSpec() {
       val transport = FakeTransport([endingConnection])
       val logs =
         captureLogs<AgentRelay>(Level.INFO) {
-          withRelay(transport, isLive = { live.load() }) {
-            until { transport.attempts.load() == 1 }
-            delay(100.milliseconds)
-            transport.attempts.load() shouldBe 1
+          runTest {
+            withRelay(transport, isLive = { live.load() }, context = EmptyCoroutineContext) {
+              until { transport.attempts.load() == 1 }
+              delay(1.seconds)
+              transport.attempts.load() shouldBe 1
+            }
           }
         }
 
       logs.filter { it.level == Level.WARN }.shouldBeEmpty()
+    }
+
+    // A connection's streams all fail in the same instant when it breaks, and the relay's was often the first, before
+    // another's had ended the connection: about half the time, it was logged and counted as the relay's failure.
+    "a failure just before the connection is known to have ended should be neither logged nor counted" {
+      val failures = AtomicInt(0)
+      val live = AtomicBoolean(true)
+      val closed = FakeTransport([failing])
+      val cancelled = FakeTransport([failing])
+      val logs =
+        captureLogs<AgentRelay>(Level.INFO) {
+          runTest {
+            // Its context is closed, which the relay asks about
+            withRelay(
+              closed,
+              isLive = { live.load() },
+              retryPause = 5.seconds,
+              onFailure = { failures.incrementAndFetch() },
+              context = EmptyCoroutineContext,
+            ) {
+              until { closed.attempts.load() == 1 }
+              delay(20.milliseconds)
+              live.store(false)
+              delay(9.seconds)
+              closed.attempts.load() shouldBe 1
+            }
+            // Its tasks are cancelled, the relay's too, as this block returns
+            withRelay(cancelled, onFailure = { failures.incrementAndFetch() }, context = EmptyCoroutineContext) {
+              until { cancelled.attempts.load() == 1 }
+              delay(20.milliseconds)
+            }
+          }
+        }
+
+      logs.filter { it.level == Level.WARN }.shouldBeEmpty()
+      failures.load() shouldBe 0
     }
 
     // What agent_dashboard_relay_up reports: 1 while the streams are open, and 0 while the relay waits out its pause
@@ -478,10 +516,17 @@ class AgentRelayTest : StringSpec() {
         }
       val ending = FakeTransport([endingConnection])
       val endingFailures = AtomicInt(0)
-      withRelay(ending, isLive = { live.load() }, onFailure = { endingFailures.incrementAndFetch() }) {
-        until { ending.attempts.load() == 1 }
-        delay(100.milliseconds)
-        endingFailures.load() shouldBe 0
+      runTest {
+        withRelay(
+          ending,
+          isLive = { live.load() },
+          onFailure = { endingFailures.incrementAndFetch() },
+          context = EmptyCoroutineContext,
+        ) {
+          until { ending.attempts.load() == 1 }
+          delay(1.seconds)
+          endingFailures.load() shouldBe 0
+        }
       }
     }
 

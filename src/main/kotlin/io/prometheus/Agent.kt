@@ -657,7 +657,9 @@ class Agent(
    * Any task ending ends the connection, so completion also cancels the receiver scope's other tasks. Closing the
    * context stops the tasks that poll it, but not an idle readRequestsFromProxy collect: without the cancellation, a
    * failed write stream left that collect holding the connection open until a scrape request arrived or the proxy
-   * evicted the agent.
+   * evicted the agent. That reaches only the tasks launched by then, so one launched once the connection has ended is
+   * cancelled here: the dashboard relay's, launched last, waits to be cancelled, and held the agent for good on a
+   * connection that was gone.
    */
   internal fun CoroutineScope.launchConnectionTask(
     connectionContext: AgentConnectionContext,
@@ -673,6 +675,10 @@ class Agent(
         if (drained > 0) decrementBacklog(drained)
         connectionJob.cancelChildren()
       }
+      // Checked once the task can be reached, as the context is closed before the tasks are cancelled: whichever comes
+      // first, one of the two cancels it.
+      if (!connectionContext.connected)
+        cancel()
     }
   }
 

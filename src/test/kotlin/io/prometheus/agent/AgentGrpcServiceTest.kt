@@ -15,14 +15,18 @@ import com.pambrose.common.service.ZipkinReporterService
 import com.pambrose.common.util.hostInfo
 import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.zip
+import io.grpc.Attributes
+import io.grpc.ConnectivityState
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Metadata
 import io.grpc.Server
+import io.grpc.ServerBuilder
 import io.grpc.ServerCall
 import io.grpc.ServerCallHandler
 import io.grpc.ServerInterceptor
 import io.grpc.ServerInterceptors.intercept
+import io.grpc.ServerTransportFilter
 import io.grpc.Status
 import io.grpc.StatusException
 import io.grpc.StatusRuntimeException
@@ -62,6 +66,7 @@ import io.prometheus.common.GrpcConstants.META_AGENT_TOKEN_KEY
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.ScrapeResults
+import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_ADMIN_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
@@ -115,6 +120,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.slf4j.Logger
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
@@ -395,6 +401,14 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    "a channel whose every connect fails should start over after two deadlines, a minute at most" {
+      assertSoftly {
+        for ((deadlineSecs, limitSecs) in mapOf(30L to 60, 120L to 60, 9L to 18, 0L to 60, -1L to 60)) {
+          withClue("$deadlineSecs") { ConnectionBinding.heldLimit(deadlineSecs) shouldBe limitSecs.seconds }
+        }
+      }
+    }
+
     "a proxy that never answers should be given up on before the connect call's deadline" {
       withSilentPort { port ->
         withService("$LOOPBACK_HOST:$port", inProcessServerName = "") { service ->
@@ -430,6 +444,81 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    // The first address isn't ready within gRPC's 250 ms, so gRPC dials the second too, and closes it only 5 seconds
+    // after the first is. It comes up in between, once the agent has its ID, and the agent took it for one in place of
+    // its connection, which it gave up: every time, on a link whose delays bring that about, so it served nothing.
+    "a name's second address that comes up once the agent has its ID should not end the agent's connection" {
+      withSystemProperty(GRPC_PF_USE_HAPPY_EYEBALLS, "true", OverrideMode.SetOrOverride) {
+        val proxy = InProcessProxy("agent-two-good-${System.nanoTime()}")
+        val connections = AtomicInteger()
+        val server = proxy.overNetty { addTransportFilter(countingTo(connections)) }
+        val secondDialed = CountDownLatch(1)
+        val hasId = CountDownLatch(1)
+        try {
+          rawServer(respond = { if (secondDialed.await(10, SECONDS)) it.relayTo(server.port) }) { first ->
+            rawServer(
+              respond = {
+                secondDialed.countDown()
+                if (hasId.await(10, SECONDS)) it.relayTo(server.port)
+              },
+            ) { second ->
+              withService("two-homed:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
+                service.dialsEachOf(first, second)
+                service.connectAgent().shouldBeTrue()
+
+                hasId.countDown()
+                eventually(5.seconds) { connections.get() shouldBe 2 }
+                // Until the agent's end of the second is up too
+                delay(250.milliseconds)
+
+                service.isConnectionRetired.shouldBeFalse()
+                service.sendHeartBeat() shouldBe HeartBeatResult.SUCCESS
+                proxy.calls shouldBe ["connectAgent", "sendHeartBeat"]
+              }
+            }
+          }
+        } finally {
+          server.shutdownNow().awaitTermination()
+        }
+      }
+    }
+
+    // As above, but the agent's connection takes no more calls, as one past proxy.grpc.maxConnectionAgeSecs does, which
+    // the agent still has to give up, as gRPC dials the other address in its place.
+    "a connection that takes no more calls should be given up, though the name has another address" {
+      withSystemProperty(GRPC_PF_USE_HAPPY_EYEBALLS, "true", OverrideMode.SetOrOverride) {
+        val proxy = InProcessProxy("agent-aged-${System.nanoTime()}")
+        val first = proxy.overNetty()
+        val second = proxy.overNetty()
+        try {
+          withService("two-homed:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
+            service.dialsEachOf(first.port, second.port)
+            val connection = AgentConnectionContext(128)
+            every { service.agent.currentConnection } returns connection
+            service.connectAgent().shouldBeTrue()
+            coroutineScope {
+              // Holds the retired connection open, as the agent's streams do
+              val requests = launch { runCatchingCancellable { service.readRequestsFromProxy(mockk(), connection) } }
+              eventually(5.seconds) { ("readRequestsFromProxy" in proxy.calls).shouldBeTrue() }
+              // It takes no more calls, as a retired connection does, and the open stream goes on
+              first.shutdown()
+              eventually(5.seconds) { service.channel.getState(false) shouldNotBe ConnectivityState.READY }
+              requests.isActive.shouldBeTrue()
+
+              service.sendHeartBeat() shouldBe HeartBeatResult.TRANSIENT_FAILURE
+              requests.join()
+            }
+
+            service.isConnectionRetired.shouldBeTrue()
+            proxy.calls shouldBe ["connectAgent", "readRequestsFromProxy"]
+            connection.endedBy.shouldNotBeNull().message.shouldNotBeNull() shouldContain "takes no more calls"
+          }
+        } finally {
+          [first, second].forEach { it.shutdownNow().awaitTermination() }
+        }
+      }
+    }
+
     // A host that died just after it took the connection, or that a firewall answers for, and that's back. gRPC sets no
     // limit on how long a host it reached takes to answer, so the agent's every attempt waited on the first connection.
     // The third now makes another.
@@ -450,8 +539,72 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // An attempt has time for two of the name's addresses here, and gRPC goes on through them between attempts, which a
-    // new channel on each would have start over, never getting to the proxy.
+    // In most outages a connect fails before a host takes a connection and says nothing. gRPC then fails every connect
+    // at once, with that failure, while it waits on the connection, so none times out, and the agent waited on it for
+    // good. It now starts over once its connects have failed for a minute, whether the proxy's name has one address or
+    // another that always refuses, whose failures keep coming.
+    [1, 2].forEach { addresses ->
+      val name = if (addresses == 1) "one address" else "another address that refuses"
+      "a proxy with $name that's back after a failed connect and a silent host should be dialed again" {
+        val proxy = InProcessProxy("agent-back-${System.nanoTime()}")
+        val server = proxy.overNetty()
+        val connections = AtomicInteger()
+        val time = TestTimeSource()
+        try {
+          rawServer(respond = { it.close() }) { refusing ->
+            rawServer(
+              respond = {
+                when (connections.incrementAndGet()) {
+                  1 -> it.close()
+                  2 -> Unit
+                  else -> it.relayTo(server.port)
+                }
+              },
+            ) { port ->
+              withService("homed:$PROXY_AGENT_PORT", timeSource = time, inProcessServerName = "") { service ->
+                if (addresses == 1) service.dialsEachOf(port) else service.dialsEachOf(refusing, port)
+                service.connectAgent().shouldBeFalse()
+                service.connectAgent().shouldBeFalse()
+                eventually(5.seconds) { connections.get() shouldBe 2 }
+
+                time += 59.seconds
+                service.connectAgent().shouldBeFalse()
+                connections.get() shouldBe 2
+                time += 1.seconds
+                service.connectAgent().shouldBeTrue()
+              }
+            }
+          }
+        } finally {
+          server.shutdownNow().awaitTermination()
+        }
+      }
+    }
+
+    // Starting over says nothing the agent hasn't said, however long the proxy is down: a new channel for it would log
+    // a WARN that it's plaintext each time.
+    "an agent whose proxy is down should log one WARN, and one line in its feed, though it starts over each minute" {
+      val log = AgentActivityLog(capacity = 20)
+      val time = TestTimeSource()
+      val proxy = "$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT"
+      withService(proxy, timeSource = time, activityLog = log, inProcessServerName = "") { service ->
+        val events =
+          captureLogs(Logger.ROOT_LOGGER_NAME, Level.DEBUG) {
+            repeat(9) {
+              service.connectAgent().shouldBeFalse()
+              time += 1.minutes
+            }
+          }.filter { proxy in it.formattedMessage }
+
+        events.count { "from its first address again" in it.formattedMessage } shouldBeGreaterThan 6
+        events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.single() shouldContain
+          "Connection refused"
+        log.snapshot().entries.size shouldBe 1
+      }
+    }
+
+    // An attempt has time for two of the name's addresses here, and gRPC goes on through them between attempts, which
+    // starting over on each would have begin at the first, never getting to the proxy.
     "an attempt should go on from the address the last one got to" {
       val proxy = InProcessProxy("agent-fourth-address-${System.nanoTime()}")
       val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
@@ -625,6 +778,53 @@ class AgentGrpcServiceTest : StringSpec() {
         time += 10.minutes
         failedConnects(service, mockStub, backAndForth).map { it.level } shouldBe expected
       }
+    }
+
+    // As with a proxy whose name has several addresses that never answer: each time the agent starts over with them, a
+    // connect runs out of time, and the next is told that they timed out.
+    "connects that time out and are refused by turns should be news once each every 10 minutes" {
+      val time = TestTimeSource()
+      val log = AgentActivityLog(capacity = 20)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", timeSource = time, activityLog = log) { service, mockStub ->
+        suspend fun levels() =
+          captureLogs<AgentGrpcService>(Level.DEBUG) {
+            repeat(3) {
+              [deadlineExceeded("29.99"), StatusException(Status.UNAVAILABLE.withCause(REFUSED))].forEach { e ->
+                coEvery { mockStub.connectAgent(any(), any<Metadata>()) } throws e
+                service.connectAgent().shouldBeFalse()
+              }
+            }
+          }.filter { "Cannot connect to proxy" in it.formattedMessage }.map { it.level }
+        val expected = List(2) { Level.WARN } + List(4) { Level.DEBUG }
+
+        levels() shouldBe expected
+        log.snapshot().entries.size shouldBe 2
+        time += 10.minutes
+        levels() shouldBe expected
+      }
+    }
+
+    // As when the proxy is restarted with a token the agent still doesn't have. The last line above DEBUG has to say
+    // why the agent can't connect now, not that the proxy was down.
+    "a refused token should log an ERROR, and be recorded, again once the proxy was down in between" {
+      val time = TestTimeSource()
+      val log = AgentActivityLog(capacity = 20, timeSource = time)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", timeSource = time, activityLog = log) { service, mockStub ->
+        val refused = StatusException(Status.UNAUTHENTICATED.withDescription("Missing or invalid agent token"))
+        val down = StatusException(Status.UNAVAILABLE.withCause(REFUSED))
+        coEvery { mockStub.connectAgent(any(), any<Metadata>()) } throwsMany
+          [refused, refused, down, deadlineExceeded("29.99"), down, refused, refused]
+
+        captureLogs<AgentGrpcService>(Level.DEBUG) {
+          repeat(7) {
+            service.connectAgent().shouldBeFalse()
+            time += 30.seconds
+          }
+        }.map { it.level }.filter { it.isGreaterOrEqual(Level.WARN) } shouldBe
+          [Level.ERROR, Level.WARN, Level.WARN, Level.ERROR]
+      }
+
+      log.snapshot().entries.size shouldBe 4
     }
 
     // A cause whose message differs each time, as one that gives a time or a port does, is a new cause each time.
@@ -3182,6 +3382,22 @@ class AgentGrpcServiceTest : StringSpec() {
         awaitCancellation()
       }
   }
+
+  // Starts [this] proxy on a free port here, over a real network transport, its server configured by [settings].
+  private fun InProcessProxy.overNetty(settings: ServerBuilder<*>.() -> Unit = {}): Server =
+    server(port = 0, bindAddress = LOOPBACK_HOST) {
+      addService(this@overNetty)
+      settings()
+    }.start()
+
+  // Counts each connection a server has up in [connections].
+  private fun countingTo(connections: AtomicInteger) =
+    object : ServerTransportFilter() {
+      override fun transportReady(transportAttrs: Attributes): Attributes {
+        connections.incrementAndGet()
+        return transportAttrs
+      }
+    }
 
   // How many attempts, of [most], [this] service takes to connect, each prepared as the agent prepares it.
   private suspend fun AgentGrpcService.attemptsToConnect(most: Int): Int {

@@ -137,6 +137,22 @@ internal class Outgoing<T>(
   fun dropped(agent: Agent) = count?.dropped(agent)
 }
 
+// What tells one failed connect call from another: its gRPC status code, or class without one. Running out of time
+// counts as UNAVAILABLE, the proxy not having been reached either way, and causeKey tells the two apart: one outage can
+// go back and forth between them, as each time the agent starts over (see ConnectionBinding) with a name whose
+// addresses never answer.
+private fun connectFailureKey(e: Throwable): String =
+  failureKey(e).let { if (it == Status.Code.DEADLINE_EXCEEDED.name) Status.Code.UNAVAILABLE.name else it }
+
+// What tells one failed connect's cause from another's under the same key: its last cause's own status code, or class
+// and message without one, since only the message tells an HTTP proxy's 407 from its 403, or one TLS alert from
+// another. A failure with no cause under it is told by its status code or class alone. Redacted and cut as a log line
+// shows it, since the activity feed's group holds it, which goes to a proxy that shows the agent.
+private fun causeKey(e: Throwable): String {
+  val cause = e.rootCause
+  return shownMessage(failureKey(cause, withMessage = cause !== e))
+}
+
 /**
  * gRPC client that manages the agent's connection to the proxy.
  *
@@ -210,9 +226,6 @@ internal class AgentGrpcService(
   // The channel's, built with it
   private lateinit var binding: ConnectionBinding
 
-  /** Whether the current channel needs replacing before the agent can connect ([ConnectionBinding.isHeld]). */
-  val isChannelHeld: Boolean get() = binding.isHeld
-
   /**
    * Whether a running agent has given up its connection, which takes no more calls, as [ConnectionBinding] does by
    * shutting the channel down. Only the agent's stop shuts it down otherwise, but for a reconnect, between connections.
@@ -237,12 +250,12 @@ internal class AgentGrpcService(
   val currentEndpoint: HostPort get() = endpoints[endpointIndex]
 
   // Each proxy endpoint's connect failure, until a connect to it succeeds, which is once the proxy has registered the
-  // agent and its static paths (see registrationSucceeded): the failure logged at WARN last, as Utils.failureKey gives
-  // it, with its causes and when, and the latest one, for the agent's dashboard, which shows an agent that can't reach
-  // its proxy, as the proxy's never can. A proxy that stays down, or a dead primary in a failover list, logs its
-  // failure once and then at DEBUG (October #17), with a WARN again when its cause changes, as when the proxy comes
-  // back with a certificate the agent refuses, and every CONNECT_FAILURE_REMINDER_INTERVAL while it lasts, since a
-  // failure that won't clear by itself, such as a refused token, otherwise sat in the log's first lines. A refused
+  // agent and its static paths (see registrationSucceeded): the failure logged at WARN last, by its key (see
+  // connectFailed), with its causes and when, and the latest one, for the agent's dashboard, which shows an agent that
+  // can't reach its proxy, as the proxy's never can. A proxy that stays down, or a dead primary in a failover list,
+  // logs its failure once and then at DEBUG (October #17), with a WARN again when its cause changes, as when the proxy
+  // comes back with a certificate the agent refuses, and every CONNECT_FAILURE_REMINDER_INTERVAL while it lasts, since
+  // a failure that won't clear by itself, such as a refused token, otherwise sat in the log's first lines. A refused
   // token logs at ERROR in place of each WARN, naming the setting, and again after a connect elsewhere. A proxy that
   // takes the connect call and then refuses the agent, or every static path of an agent without discovery, fails the
   // connect too (see registrationFailed). The endpoints are the configured list, so this stays as small.
@@ -456,7 +469,7 @@ internal class AgentGrpcService(
         shutDownChannelLocked()
 
       val endpoint = currentEndpoint
-      binding = ConnectionBinding(agent)
+      binding = ConnectionBinding(agent, timeSource)
       channel =
         channel(
           hostName = endpoint.host,
@@ -523,8 +536,9 @@ internal class AgentGrpcService(
     // call in between at once, so an agent with one proxy found it again up to 2 minutes after it was back, not every
     // reconnectPauseSecs (November #60). Resetting the backoff has the channel resolve the proxy's name and dial it
     // now, and gRPC's own backoff starts over in between, so the agent's reconnect follows within about a pause. A
-    // channel EndpointFailover just built, as for a failover list, has no backoff to reset.
-    if (lastConnectFailed)
+    // channel EndpointFailover just built, as for a failover list, has no backoff to reset. A dial left unanswered is
+    // in no backoff, so once one may hold the channel, the channel drops them all and starts over instead.
+    if (lastConnectFailed && !binding.startOverIfHeld(unaryDeadlineSecs))
       channel.resetConnectBackoff()
     return runCatchingNonFatal {
       if (connectFailures.containsKey(proxyHost))
@@ -589,15 +603,14 @@ internal class AgentGrpcService(
   }
 
   // A failed connect to [proxyHost]: kept for the agent's dashboard, told to the activity feed when it's news, with the
-  // [attempt]'s held lines, which are dropped when it isn't, and logged. Compared by [failure]: by default, gRPC status
-  // code, or class without one, since a deadline's description changes every attempt (November #9); and by its last
-  // cause (causeKey). Shown, there and in the log line, by that cause: gRPC describes any connection it can't open as
-  // an "io exception", with why in its causes, such as a refused connection, a certificate the agent won't trust, or an
-  // HTTP proxy's 407.
+  // [attempt]'s held lines, which are dropped when it isn't, and logged. Compared by [failure], which leaves out its
+  // description, since a deadline's changes every attempt (November #9), and by its last cause (causeKey). Shown, there
+  // and in the log line, by that cause: gRPC describes any connection it can't open as an "io exception", with why in
+  // its causes, such as a refused connection, a certificate the agent won't trust, or an HTTP proxy's 407.
   private fun connectFailed(
     proxyHost: String,
     e: Throwable,
-    failure: String = failureKey(e),
+    failure: String = connectFailureKey(e),
     attempt: AgentActivityLog.Hold? = null,
   ) {
     val latest = ShownFailure.of(e.rootCause)
@@ -622,15 +635,6 @@ internal class AgentGrpcService(
     }
     val nowWarned = logConnectFailure(proxyHost, e, cause, warned, news)
     connectFailures[proxyHost] = LoggedFailure(failure, nowWarned, latest, connects)
-  }
-
-  // What tells one failed connect's cause from another's under the same gRPC status: its last cause's own status code,
-  // or class and message without one, since only the message tells an HTTP proxy's 407 from its 403, or one TLS alert
-  // from another. Blank for a failure with no cause under it, which its status code or class alone tells. Redacted and
-  // cut as a log line shows it, since the activity feed's group holds it, which goes to a proxy that shows the agent.
-  private fun causeKey(e: Throwable): String {
-    val cause = e.rootCause
-    return if (cause === e) "" else shownMessage(failureKey(cause, withMessage = true))
   }
 
   // Logs a failed connect to [proxyHost], for [cause], given what the log has [warned] of the same failure before, if

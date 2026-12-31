@@ -138,6 +138,26 @@ class AgentTest : StringSpec() {
       connectionContext.connected.shouldBeFalse()
     }
 
+    // The dashboard relay is launched last, and never returns by itself, so a first connection that ended just before,
+    // as with a proxy that restarts as its agents start, left the agent waiting on it for good.
+    "a connection task launched once the connection has ended should be cancelled too" {
+      val agent = createTestAgent()
+      val connectionContext = AgentConnectionContext(8)
+
+      val connectionEnded =
+        withTimeoutOrNull(5.seconds) {
+          coroutineScope {
+            with(agent) {
+              launchConnectionTask(connectionContext, "read stream") { throw IOException("connection dropped") }.join()
+              launchConnectionTask(connectionContext, "dashboardRelay") { awaitCancellation() }
+            }
+          }
+          true
+        }
+
+      connectionEnded shouldBe true
+    }
+
     // An Error in a connection task ended only the connection, and the agent reconnected, running on in the state the
     // Error left it in, though the same Error in a scrape stopped it (November #7). It now fails the connection's
     // scope, so the run loop's handleConnectionFailure rethrows it and the agent stops.
