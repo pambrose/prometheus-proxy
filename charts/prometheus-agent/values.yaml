@@ -13,7 +13,8 @@ fullnameOverride: ""
 # Keep it at 1 (see the README's "More Than One Replica"). Every replica runs the same config, so each registers the
 # same paths and scrapes the same targets. With agent.consolidated = true, the proxy joins their answers, so Prometheus
 # gets every series once per replica and drops the duplicates; without it, the replica that registered last serves
-# every path and the others sit idle. Kubernetes replaces a failed pod, so one replica is enough for availability.
+# every path and the others sit idle. Kubernetes restarts a failed agent within seconds, but takes almost six minutes to
+# replace one whose node is lost, which tolerations can shorten (the README says how).
 replicaCount: 1
 
 proxy:
@@ -23,6 +24,9 @@ proxy:
 
 # Agent configuration in HOCON (AGENT_CONFIG): above all, the paths the agent registers and the targets behind them.
 # See https://prometheus-proxy.com/configuration/agent/
+# Each url has to reach one instance of the app, so name a Service only for an app with one pod. A Service sends each
+# scrape to any one of its pods, and their counters, mixed in one series, give rates far too high. For more pods, see
+# https://prometheus-proxy.com/kubernetes/#scraping-an-app-with-several-pods
 config: |
   agent {
     pathConfigs: [
@@ -38,11 +42,13 @@ existingConfigMap: ""
 existingSecret: ""
 
 # Dynamic target discovery: the agent re-reads a paths list from its own ConfigMap on an interval, so targets can
-# change without restarting it, and without touching the main config. See
+# change without restarting it, and without touching the main config. Change targets here and run helm upgrade, not in
+# the ConfigMap the chart makes from it: the next upgrade puts back the list given here, or fails on the edit. To edit a
+# ConfigMap in place, make one yourself and name it in existingConfigMap. See
 # https://prometheus-proxy.com/kubernetes/#updating-targets-without-restarting-the-agent
 discovery:
   enabled: false
-  # A HOCON paths list, rendered into this chart's discovery ConfigMap.
+  # A HOCON paths list, rendered into this chart's discovery ConfigMap. As in config, each url reaches one instance.
   targets: ""
   #  paths = [
   #    { name = "app1", path = "app1_metrics", url = "http://app1.default.svc.cluster.local:9090/metrics" }
@@ -57,7 +63,7 @@ agentToken:
   key: token
 
 # TLS for the connection to the proxy, from an existing Secret mounted at /app/certs. caFile verifies the proxy's
-# certificate; certFile and keyFile add a client certificate, for mutual TLS.
+# certificate; certFile and keyFile, which go together, add a client certificate, for mutual TLS.
 tls:
   secretName: ""
   caFile: ca.pem
@@ -120,8 +126,9 @@ serviceMonitor:
   labels: {}
   interval: 30s
 
-# Added to the JVM's options. The default sizes the heap from the container's memory limit.
-javaToolOptions: "-XX:MaxRAMPercentage=75.0"
+# Added to the JVM's options. The default gives the heap half of the container's memory limit (resources below), since
+# the JVM needs memory beyond its heap too. With a larger share, the pod is killed (OOMKilled) once its heap has filled.
+javaToolOptions: "-XX:MaxRAMPercentage=50.0"
 
 # Extra command-line arguments, for example -Dagent.scrapeTimeoutSecs=30.
 extraArgs: []
@@ -135,7 +142,7 @@ resources:
     cpu: 100m
     memory: 256Mi
   limits:
-    memory: 512Mi
+    memory: 768Mi
 
 livenessProbe:
   initialDelaySeconds: 10

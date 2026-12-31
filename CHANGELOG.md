@@ -58,6 +58,9 @@ All notable changes to this project are documented in this file.
   documented, still works and takes precedence over `HTTPS_PROXY`. When the HTTP proxy's name has several addresses, the
   agent tries each in turn. Its log says which HTTP proxy it goes through, and why one refused the tunnel; its dashboard
   shows both
+- The proxy chart's `agentAppProtocol` sets the agent port's `appProtocol` on both of its Services, unset by default.
+  With `tcp`, an Istio mesh passes each agent's connection through, where it put several agents on one and their paths
+  went down. The chart's README and the docs site's Kubernetes page cover Linkerd, and gateways that route gRPC, too
 
 ### Bug Fixes
 
@@ -187,6 +190,22 @@ All notable changes to this project are documented in this file.
   where Ktor logged an ERROR with a stack trace each time, unless `proxy.http.requestLoggingEnabled` was off. One that
   leaves partway through a compressed response no longer logs a WARN. A real failure as the client leaves is now logged
   for what it is, where the log gave only the client's leaving
+- The Helm charts' pods no longer run out of memory at their defaults. The heap could take 75% of the 512Mi limit, which
+  left too little for the rest of the JVM, so a pod was killed (`OOMKilled`) once its heap had filled, as with bodies of
+  a few megabytes. Both charts' limit is now 768Mi, half of it for the heap, which stays at 384 MiB, and the proxy's
+  memory request is 512Mi, from 256Mi. **`helm upgrade --reuse-values` keeps the old limit**, and **a limit set without
+  `javaToolOptions` now gives a smaller heap**: raise it by half to keep the heap. **With a limit below 512Mi for the
+  proxy, the upgrade fails unless `resources.requests.memory` is set to no more than it**
+- The proxy chart's ServiceMonitor gives each path's series a `metrics_path` label. The series of two paths had the same
+  labels, `up` included, so Prometheus stored them as one, and the rates of a counter both had came out far too high.
+  **Every series scraped through `serviceMonitor.paths` starts again as the chart is upgraded**
+- The proxy chart installs with `agentService.enabled` under a release name of 40 characters or more, where the agents'
+  Service got a name longer than the 63 characters Kubernetes allows. What comes before its `-agents` is cut to fit
+- The proxy chart refuses to render with `tls.caFile` but no `tls.secretName`, and the agent chart with only one of
+  `tls.certFile` and `tls.keyFile`. The message names the value that's missing
+- The agent chart's README and install notes say to add a discovery target to `discovery.targets` in the values, or to a
+  ConfigMap of your own, where they said to edit the one the chart makes: the next `helm upgrade` undid the edit without
+  a word, or, with Helm 4 and a release it had installed, failed on it
 
 ### Documentation
 
@@ -210,6 +229,12 @@ All notable changes to this project are documented in this file.
   count the old version's total as new events
 - The Ktor demo's coffee shop puts its version on every metric, as a `version` label, so rolling a deploy back no longer
   makes its graphs of orders jump. Its series start again
+- The Kubernetes page says how to scrape an app with several pods, and the pages that point an agent at a Kubernetes
+  Service say that a path's `url` has to reach one instance: a Service sends each scrape to any one of its pods, whose
+  counters Prometheus then takes for one series
+- The agent chart's README gives how long an agent's paths are gone when its node is lost, almost six minutes, and the
+  tolerations that cut it to about 80 seconds. A second replica is hardly quicker
+- Scaling & Sizing gives the container's memory for each heap, twice the heap
 
 ### Build & Tooling
 
@@ -236,6 +261,10 @@ All notable changes to this project are documented in this file.
 - The three agents' tests read what `NO_PROXY` covers from one table, `go/agent/testdata/no_proxy.txt`
 - `make go-release` and `make rust-release` publish the Go and Rust agents, once their job has passed for the commit.
   `make release-check` fails until each is published, or once it has changed since
+- `make helm-lint` checks that the proxy chart's agent Service keeps to a name's 63 characters, that each path of its
+  ServiceMonitor has a `metrics_path` label, that `agentAppProtocol` reaches both Services, and that neither chart
+  renders half of a TLS config. `HelmChartsTest` checks the charts' memory defaults, what the docs say of them, and the
+  charts' links to the docs site
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is

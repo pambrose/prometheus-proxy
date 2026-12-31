@@ -1,3 +1,6 @@
+{{- if and .Values.tls.caFile (not .Values.tls.secretName) }}
+{{- fail "tls.caFile needs tls.secretName, the Secret that holds it with the proxy's certificate and key: without it, the agent port would have no TLS and require no client certificate" }}
+{{- end }}
 {{- $dashboard := include "prometheus-proxy.dashboard" . | fromYaml -}}
 apiVersion: apps/v1
 kind: Deployment

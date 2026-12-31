@@ -154,7 +154,7 @@ The line the agent logs, `Cannot connect to proxy at <host:port> using …`, end
 | The line ends with | Cause and fix |
 |:--|:--|
 | `Connection refused`, `UnknownHostException`, `connection timed out`, or `DEADLINE_EXCEEDED` | The agent can't reach the proxy ([Connection Refused / Timeouts on the gRPC Port](#connection-refused-timeouts-on-the-grpc-port)) |
-| `not an SSL/TLS record` | The agent has TLS settings and the proxy has none: give the proxy a certificate, or take the agent's settings out |
+| `not an SSL/TLS record` | The agent has TLS settings and the proxy has none: give the proxy a certificate, or take the agent's settings out. If the proxy has one, it may be in an Istio mesh, whose sidecar can't read TLS on the agent port ([In a Service Mesh](kubernetes.md#in-a-service-mesh)) |
 | `Network closed for unknown reason` | Often the reverse: the proxy serves TLS, and the agent, `using plaintext`, has no TLS settings |
 | `unable to find valid certification path`, `No subject alternative … matching <host> found`, or `CERTIFICATE_REQUIRED` | One side refused the other's certificate, or the lack of one ([TLS Handshake Failures](#tls-handshake-failures)) |
 
@@ -248,7 +248,9 @@ The proxy has no usable mapping for that path, or the target answered 404.
   That lasts only a moment, as the path's last agent leaves. After it, the scrape counts as `invalid_path`, and the
   dashboard's Paths view marks the path `gone`. Check `proxy_agent_map_size` and whether the agent is up.
 - **Target answered 404** (`path_not_found`): the agent reached the target, but the path's `url` names a page the
-  target doesn't serve. Check the `url` in the agent's config.
+  target doesn't serve. Check the `url` in the agent's config. If it's right, and the proxy runs in a service mesh, or
+  behind another front end that sends several agents' calls over one connection, the scrape may have reached another
+  agent, which has no such path: see [In a Service Mesh](kubernetes.md#in-a-service-mesh).
 
 ### `503 Service Unavailable`
 

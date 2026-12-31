@@ -3,7 +3,7 @@ The Prometheus Proxy is running as {{ include "prometheus-proxy.fullname" . }} i
 Agents connect to its gRPC port:
   in this cluster:  {{ include "prometheus-proxy.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.agentPort }}
 {{- if .Values.agentService.enabled }}
-  from outside it:  the {{ include "prometheus-proxy.fullname" . }}-agents Service ({{ .Values.agentService.type }}), port {{ .Values.agentPort }}
+  from outside it:  the {{ include "prometheus-proxy.agentServiceName" . }} Service ({{ .Values.agentService.type }}), port {{ .Values.agentPort }}
 {{- end }}
 
 Prometheus scrapes each path an agent registers through the HTTP port:

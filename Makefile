@@ -595,7 +595,27 @@ helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs
 		fi; \
 		if [ "$$(basename $$values)" = default-values.yaml ] && printf '%s\n' "$$manifests" | grep -q '^kind: NetworkPolicy$$'; \
 			then echo "Error: $$chart renders a NetworkPolicy by default" >&2; exit 1; fi; \
+		if [ $$chart = prometheus-proxy ]; then \
+			paths=$$(printf '%s\n' "$$manifests" | grep -c '^    - port: http$$' || true); \
+			labels=$$(printf '%s\n' "$$manifests" | grep -c '^          targetLabel: metrics_path$$' || true); \
+			[ $$labels = $$paths ] || \
+				{ echo "Error: $$chart's ServiceMonitor gives $$labels of its $$paths paths a metrics_path label" >&2; exit 1; }; \
+			expected=0; [ "$$(basename $$values)" != all-features-values.yaml ] || expected=2; \
+			protocols=$$(printf '%s\n' "$$manifests" | grep -c '^      appProtocol: tcp$$' || true); \
+			[ $$protocols = $$expected ] || \
+				{ echo "Error: $$chart sets appProtocol on $$protocols Services, not $$expected (agentAppProtocol)" >&2; exit 1; }; \
+		fi; \
 	done; done
+	@refuses() { \
+		chart=$$1; missing=$$2; shift 2; \
+		echo "==> $$chart without $$missing"; \
+		if output=$$(docker run --rm -v "$(CURDIR)/charts:/charts:ro" $(HELM_IMAGE) template ci /charts/$$chart --set $$1 2>&1); then \
+			echo "Error: $$chart renders with $$1 alone, and leaves that half of its TLS out" >&2; return 1; fi; \
+		printf '%s\n' "$$output" | grep -q "needs $$missing" || { printf '%s\n' "$$output" >&2; return 1; }; \
+	}; \
+	refuses prometheus-proxy tls.secretName tls.caFile=ca.pem && \
+	refuses prometheus-agent tls.keyFile proxy.hostname=proxy:50051,tls.secretName=certs,tls.certFile=cert.pem && \
+	refuses prometheus-agent tls.certFile proxy.hostname=proxy:50051,tls.secretName=certs,tls.keyFile=key.pem
 
 # The online audits (known-vulnerable and impostor actions) need a GitHub token: GH_TOKEN, else gh's login, else they're
 # skipped. The token is passed to the container by name, so it never appears on the command line; an empty GH_TOKEN

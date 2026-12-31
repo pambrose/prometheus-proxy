@@ -15,6 +15,11 @@
 {{- end }}
 {{- end }}
 
+{{/* The Service for agents outside the cluster (agentService). A Service's name has at most 63 characters. */}}
+{{- define "prometheus-proxy.agentServiceName" -}}
+{{- printf "%s-agents" (include "prometheus-proxy.fullname" . | trunc 56 | trimSuffix "-") }}
+{{- end }}
+
 {{- define "prometheus-proxy.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "prometheus-proxy.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}

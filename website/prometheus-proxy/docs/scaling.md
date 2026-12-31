@@ -70,14 +70,20 @@ Two things fill the proxy's heap, the paths it holds and the bodies passing thro
 6.5 KiB. By default the paths may fill half the max heap, and the proxy refuses new ones past that
 ([path budgets](configuration/proxy.md#internal-settings)), so give it at least twice what the paths hold:
 
-| Paths           | Max heap (`-Xmx`)                               |
-|:----------------|:------------------------------------------------|
-| Up to 30,000    | 384 MiB, what the Helm chart's defaults give it |
-| Up to 50,000    | 1 GiB                                           |
-| Up to 99,000    | 2 GiB, as measured                              |
+| Paths        | Max heap (`-Xmx`)  | Container's memory limit          |
+|:-------------|:-------------------|:----------------------------------|
+| Up to 30,000 | 384 MiB            | 768 MiB, the Helm chart's default |
+| Up to 50,000 | 1 GiB              | 2 GiB                             |
+| Up to 99,000 | 2 GiB, as measured | 4 GiB                             |
 
 **Bodies.** Large bodies or slow targets can need more heap than the paths do.
 [Sizing & Tuning](production.md#sizing-tuning) says how to size it for them.
+
+**The container.** The JVM needs memory beyond its heap. With a 384 MiB heap, the proxy's container settled at 550 to
+630 MiB in every load tried, so give the container twice the max heap, as the table does. With less, it can be killed
+once the heap has filled (`OOMKilled`, in Kubernetes). The Helm charts give the heap half of `resources.limits.memory`,
+with `-XX:MaxRAMPercentage=50.0` in `javaToolOptions`, so there you set only the limit. An agent needs as much beyond
+its heap, and its chart does the same. The table's two larger limits follow that rule and weren't measured.
 
 Past 100,000 paths, or 20,000 on one agent, raise the proxy's
 [path limits](configuration/proxy.md#internal-settings) as well as its heap.

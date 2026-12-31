@@ -313,6 +313,9 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
     }
     ```
 
+    A Service sends each scrape to any one of its pods, so name one only for an app with one pod. For more, see
+    [Scraping an App with Several Pods](kubernetes.md#scraping-an-app-with-several-pods).
+
 ### Run the Agent { #start-it }
 
 === "JAR"

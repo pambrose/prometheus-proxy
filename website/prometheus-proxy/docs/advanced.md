@@ -211,7 +211,8 @@ A consolidated path's agents are asked for text, so Prometheus gets classic hist
     timestamp` for the target on every scrape and counting them in
     `prometheus_target_scrapes_sample_duplicate_timestamp_total`, while `up` stays 1. Give each
     consolidated agent a separate endpoint, and keep the agent Helm chart's `replicaCount` at 1, since its
-    replicas all run the same config and scrape the same targets; Kubernetes replaces a failed agent pod.
+    replicas all run the same config and scrape the same targets; Kubernetes replaces a failed agent pod, though
+    it takes [almost six minutes](kubernetes.md#standalone-deployment) when the pod's node is lost.
     A rolling upgrade sends each series twice for as long as the old and new agents overlap.
 
 !!! note "A consolidated path belongs to one identity"

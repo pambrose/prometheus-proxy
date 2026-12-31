@@ -75,6 +75,29 @@
   scrape failed. The scrape now succeeds without that target's series, so an alert on `up` no longer shows it. Alert on
   the proxy's `proxy_scrape_requests_total` instead: its `type` is `upstream_timed_out` for a target that never answers,
   and `timed_out` for an agent that doesn't.
+- **The Helm charts give each pod more memory.** Both charts' memory limit is now 768Mi, from 512Mi, and the proxy's
+  memory request 512Mi, from 256Mi, since a pod was killed once its heap had filled. Check that your nodes and quotas
+  have the room. The heap is now half of the limit, not three quarters, so check what your values set:
+  - With `resources.limits.memory` but not `javaToolOptions`, raise the limit by half to keep the heap you have.
+  - With a limit below 512Mi for the proxy, set its `resources.requests.memory` to no more than the limit. Kubernetes
+    refuses a request above the limit, so the upgrade fails without it.
+  - With `-XX:MaxRAMPercentage=75.0`, the old default, in `javaToolOptions`, change it to 50.0, or the pod can still be
+    killed.
+  - `helm upgrade --reuse-values` keeps the old limit and the old share. Upgrade with your values file, or, from Helm
+    3.14 on, with `--reset-then-reuse-values`.
+- **The proxy chart's ServiceMonitor adds a `metrics_path` label.** If you list paths in `serviceMonitor.paths`, each of
+  their series, `up` included, starts again as a new one when you upgrade the chart. Change a query, rule, or alert that
+  a new label breaks, such as a join that matches on every label. With two paths or more, don't trust the old series of
+  a metric that several of them have: Prometheus had stored them as one.
+- **The Helm charts refuse half of a TLS config.** The proxy chart needs `tls.secretName` whenever `tls.caFile` is set,
+  and the agent chart needs both of `tls.certFile` and `tls.keyFile`, or neither. Otherwise `helm upgrade` stops with a
+  message that names the missing value, and changes nothing. Set that value before you upgrade, or clear the other one.
+- **If you edited the discovery ConfigMap the agent chart makes, copy its list into `discovery.targets` before you
+  upgrade.** The chart's notes told you to edit it, but it belongs to the release, so this upgrade, like any other, puts
+  back the list in your values. The targets you added are then gone, and nothing says so. Only Helm 4, and only for a
+  release that Helm 4 installed too, fails on the edit instead, naming `kubectl-edit` or whatever changed the ConfigMap;
+  if it still does with the list in your values, add `--force-conflicts`. From then on, change the values, or keep the
+  list in a ConfigMap of your own, named in `discovery.existingConfigMap`.
 
 ### New Features
 
@@ -114,6 +137,10 @@
   metric filter. Set the filter's new `allowedQueryParams` to the only parameters a scrape may send, or to an empty list
   for none. It works with no metric name rules too: for an exporter that takes the host to probe as a parameter, such as
   blackbox_exporter, name the host in the path's `url`, and an empty list keeps a scrape from changing the probe.
+- **Run the proxy in a service mesh.** An Istio or Linkerd mesh puts several agents on one connection to the proxy, and
+  their paths go down. Set the proxy chart's new `agentAppProtocol` to `tcp` in Istio, or annotate the proxy's pod in
+  Linkerd. The docs site's [Kubernetes](https://prometheus-proxy.com/kubernetes/#in-a-service-mesh) page has both, and
+  what to do behind a gateway that routes gRPC.
 
 ### Bug Fixes
 
@@ -215,6 +242,24 @@
   the path back, and Prometheus counts the old version's whole total as new events, unless a label tells the two
   versions' series apart. No release changes this: it's yours to add to the app's metrics, as [A Label for Each
   Instance](https://prometheus-proxy.com/cloud-platforms/#a-label-for-each-instance) shows.
+- **The Helm charts' pods no longer run out of memory at their defaults.** The heap could take three quarters of the
+  pod's 512Mi, and the rest of the JVM needs more than that left, so Kubernetes killed the proxy, or an agent, once its
+  heap had filled, as it does with targets that answer with a few megabytes. Each pod now has 768Mi, with the same heap.
+- **Two paths in the proxy chart's ServiceMonitor no longer become one series.** Prometheus couldn't tell the paths in
+  `serviceMonitor.paths` apart, so a metric that two of them had, such as `up` or a JVM's, switched between their
+  values, and a counter's rates came out far too high. Each path's series now have its `metrics_path`.
+- **The proxy chart takes a long release name with `agentService.enabled`.** With one of 40 characters or more, the
+  agents' Service got a name Kubernetes refuses, and the install failed.
+
+### Documentation
+
+- **How to scrape an app with several pods.** If an agent's `url` names a Kubernetes Service with more than one pod,
+  each scrape reaches any one of them, and Prometheus takes their counters for one series, whose rates come out far too
+  high, with nothing logged. The docs site's
+  [Kubernetes](https://prometheus-proxy.com/kubernetes/#scraping-an-app-with-several-pods) page gives three ways to
+  scrape every pod.
+- **What losing a node costs.** Kubernetes takes almost six minutes to replace an agent whose node is gone. The agent
+  chart's README has the tolerations that cut that to about 80 seconds.
 
 ## 4.11.0
 
