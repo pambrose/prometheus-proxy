@@ -89,6 +89,14 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     `params` does, set the parameter in only one of the two. See
     [the query parameters a filter lets through](configuration/agent.md#filter-query-params).
 
+    A [consolidated](advanced.md#consolidated-mode) path's targets get up to half a second less than Prometheus's
+    `scrape_timeout`, which leaves the proxy time to answer with the other agents' metrics when one hangs. If such a
+    target takes almost the whole timeout, its series now go missing from the path's scrapes, which still succeed with
+    the other agents', so raise the job's `scrape_timeout`. For the same reason the path's `up` stays 1 while one of its
+    targets hangs, where it was 0 at the default timeouts. In place of an alert on `up`, alert on the
+    `upstream_timed_out` and `timed_out` types of the proxy's
+    [`proxy_scrape_requests_total`](monitoring.md#counters).
+
     The agents:
 
     - Go out through the HTTP proxy that `HTTPS_PROXY` names, in capitals or lower case, where 4.11.0 ignored it and

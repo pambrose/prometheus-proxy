@@ -210,6 +210,26 @@ class AgentConformanceTest : StringSpec() {
       }
     }
 
+    // Far more than the agents here run at once, so most have run out of time before their turn comes. An agent that
+    // stops reading the stream while a few dozen wait takes the rest for new ones once it reads them.
+    "scrapes that ran out of time as they waited their turn should hold no other scrape up" {
+      conformance {
+        // Its queue for the agent has room for all of them
+        proxy("-Dproxy.internal.scrapeRequestBacklogUnhealthySize=$MANY_SCRAPES")
+        agent(SERVING_SMALL.copy(slowPath = "slow"))
+        scrapeEventually(SMALL)
+
+        coroutineScope {
+          val slow = List(MANY_SCRAPES) { async { scrape("slow", timeoutSecs = 1) } }
+          delay(1.3.seconds)
+          val (answer, took) = measureTimedValue { scrape(SMALL) }
+          answer.bodyAsText() shouldBe SMALL_BODY
+          took shouldBeLessThan 2.seconds
+          slow.awaitAll().forEach { it.status.value shouldBeGreaterThan 399 }
+        }
+      }
+    }
+
     "a path that can't be collected, or is too large, should fail its own scrape and leave the agent connected" {
       conformance {
         val proxy = proxy()
@@ -559,7 +579,8 @@ class AgentConformanceTest : StringSpec() {
   // Runs [block] with a fresh case, then stops the agents and proxies it started. A failure names the agents' logs.
   private suspend fun conformance(block: suspend Case.() -> Unit) {
     PrometheusRegistry.defaultRegistry.clear()
-    HttpClient(CIO).use { client ->
+    // CIO sends 100 requests at once to a host by default, and has the rest wait
+    HttpClient(CIO) { engine { endpoint.maxConnectionsPerRoute = 2 * MANY_SCRAPES } }.use { client ->
       withServices { stopAfter ->
         val case = Case(client, stopAfter)
         withTeardown({ case.stopAgents() }) {
@@ -640,6 +661,8 @@ class AgentConformanceTest : StringSpec() {
     private val OVER_TLS = SERVING_SMALL.copy(trustPem = read(CA_CERT), authority = SERVER_AUTHORITY)
     private val BEHIND_REVERSE_PROXY =
       SERVING_SMALL.copy(proxy = "localhost:$REVERSE_PROXY_PORT", transportFilterDisabled = true)
+
+    private const val MANY_SCRAPES = 300
 
     private const val SHARED = "shared_metrics"
     private const val DENIED = "a_metrics"

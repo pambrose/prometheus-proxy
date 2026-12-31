@@ -34,8 +34,9 @@ const (
 	forEver = 100 * 365 * 24 * time.Hour
 )
 
-// How many scrapes wait for one to end. The proxy queues no more than 50 for an agent by default.
-const maxWaitingScrapes = 64
+// How many scrapes wait for one to end: as many as the proxy has in flight at once by default. One left on the stream
+// passes for new when it's read, though its client may have given up.
+const maxWaitingScrapes = 1000
 
 // The most characters of an agent's ID the agent takes.
 const maxAgentIDLength = 64

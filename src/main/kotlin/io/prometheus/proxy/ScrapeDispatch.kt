@@ -31,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import java.io.IOException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -55,9 +56,9 @@ internal object ScrapeDispatch {
   private val logger = logger {}
   private val authHeaderWithoutTlsWarned = AtomicBoolean(false)
 
-  // The proxy waited out scrapeRequestTimeoutSecs without the agent answering. Distinct from
+  // The proxy waited as long as the scrape gave it (ScrapeSpec.timeout) without the agent answering. Distinct from
   // upstream_timed_out, which is the agent answering promptly to report that its own fetch of the
-  // target exceeded agent.scrapeTimeoutSecs -- see upstreamErrorLabel.
+  // target took too long -- see upstreamErrorLabel.
   internal const val PROXY_TIMEOUT_LABEL = "timed_out"
   internal const val IN_FLIGHT_LIMIT_LABEL = "proxy_in_flight_limit"
   internal const val IDENTITY_IN_FLIGHT_LIMIT_LABEL = "proxy_identity_in_flight_limit"
@@ -92,8 +93,8 @@ internal object ScrapeDispatch {
   // it can't serve them.
   private val NO_CONTENT_STATUSES: Set<Int> = [204, 205, 304]
 
-  // Each agent's queue is capped at this multiple of scrapeRequestBacklogUnhealthySize, matching how the agent
-  // sizes its own request channel.
+  // Each agent's queue is capped at this multiple of scrapeRequestBacklogUnhealthySize, so the health check can fire
+  // before the queue is full.
   private const val BACKLOG_CAPACITY_MULTIPLIER = 2
 
   // The most characters /debug keeps, or a log line shows, of an agent's per-scrape failure reason, URL, or content
@@ -500,11 +501,11 @@ internal object ScrapeDispatch {
   // failure reading as path_not_found (finding 10).
   //
   // Each label names the agent-side leg, distinct from the proxy-side label for the same fault:
-  // upstream_timed_out vs PROXY_TIMEOUT_LABEL (the agent's own scrapeTimeoutSecs elapsed, versus the
-  // proxy's scrapeRequestTimeoutSecs elapsed with no answer at all), and content_too_large vs
-  // payload_too_large (the agent's maxContentLengthMBytes, versus the proxy's unzip limit). Under
-  // stock config the agent's 15s timeout trips well before the proxy's 90s, so collapsing the two
-  // timeout legs would have hidden the common case behind the rare one (finding 4).
+  // upstream_timed_out vs PROXY_TIMEOUT_LABEL (the agent said the target took too long, versus the
+  // proxy's own wait over with no answer at all), and content_too_large vs
+  // payload_too_large (the agent's maxContentLengthMBytes, versus the proxy's unzip limit). The first
+  // timeout is a slow target and the second a silent agent, so collapsing the two would have hidden
+  // one behind the other (finding 4).
   internal fun upstreamErrorLabel(statusCode: HttpStatusCode): String =
     when (statusCode) {
       HttpStatusCode.NotFound -> PATH_NOT_FOUND_LABEL
@@ -587,7 +588,43 @@ internal data class ScrapeSpec(
   val timeout: Duration? = null,
   val origin: ScrapeOrigin = ScrapeOrigin.PROMETHEUS,
   val trace: TraceContext? = null,
-)
+) {
+  companion object {
+    /**
+     * The scrape of [path] that a client of the scrape port asks for with [headers], its waits set by the timeout the
+     * client sent, and at most [limit], `proxy.internal.scrapeRequestTimeoutSecs`, which is also the wait for a client
+     * that sent none.
+     *
+     * An exclusive path's agent is told the client's whole timeout, and the proxy waits a second longer. A client that
+     * hangs up has its call cancelled by Ktor before that, but Ktor doesn't see one go whose request is HTTP/1.0 or
+     * says `Connection: close`, or whose reverse proxy keeps its connection open, and the scrape kept its place among
+     * those in flight for the whole [limit].
+     *
+     * A consolidated path's scrape is answered with what every one of its agents has, so one that never answers has to
+     * be given up on while the client still waits, or it costs the path the others' metrics too. So its agents are told
+     * half a second less than the client's timeout, or a fifth less for a short one, and the proxy stops waiting for
+     * them halfway between the two. As with protobuf, the path's kind decides, not how many agents it has at the
+     * moment.
+     */
+    fun forClient(
+      path: String,
+      queryParams: String,
+      headers: ScrapeHeaders,
+      isConsolidated: Boolean,
+      limit: Duration,
+    ): ScrapeSpec {
+      val spec = ScrapeSpec(path, queryParams, headers, timeout = limit)
+      val client = headers.scrapeTimeout ?: return spec
+      if (!isConsolidated)
+        return spec.copy(timeout = minOf(client + 1.seconds, limit))
+      val margin = minOf(client / 5, 500.milliseconds)
+      return spec.copy(
+        headers = headers.copy(scrapeTimeout = client - margin),
+        timeout = minOf(client - margin / 2, limit),
+      )
+    }
+  }
+}
 
 /**
  * What a scrape asks the agent for, from the request that started it: the Prometheus scrape's headers on the scrape
@@ -595,7 +632,8 @@ internal data class ScrapeSpec(
  *
  * @param authorization the Authorization header, forwarded to the target; empty for none
  * @param accept the Accept header, which picks the exposition format
- * @param scrapeTimeout how long the client waits, which the agent stops the target's fetch at; null for no limit
+ * @param scrapeTimeout how long the agent may take, which it stops the target's fetch at: as long as the client waits,
+ *   or a little less for a consolidated path ([ScrapeSpec.forClient]); null for no limit
  */
 internal data class ScrapeHeaders(
   val authorization: String = "",

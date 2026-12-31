@@ -30,6 +30,7 @@ import io.prometheus.proxy.ScrapeDispatch.MAX_SHOWN_RESULT_CHARS
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 
@@ -142,7 +143,14 @@ internal object ProxyHttpRoutes {
     // One response per agent. The path map never holds an empty agent list, and isNotValid() is true for one, so there
     // is always at least one. The scrape is Prometheus's, ScrapeSpec's default origin, so the agent counts it in its
     // own scrape metrics too.
-    val scrape = ScrapeSpec(key, queryParams, ScrapeHeaders.of(call.request))
+    val scrape =
+      ScrapeSpec.forClient(
+        path = key,
+        queryParams = queryParams,
+        headers = ScrapeHeaders.of(call.request),
+        isConsolidated = agentContextInfo.isConsolidated,
+        limit = proxy.proxyConfigVals.internal.scrapeRequestTimeoutSecs.seconds,
+      )
     val results: List<ScrapeRequestResponse> =
       executeScrapeRequests(agentContextInfo, proxy, scrape, call.request.origin, bodies)
     return ScrapeDispatch.mergeResponseResults(results)
@@ -193,7 +201,8 @@ internal object ProxyHttpRoutes {
             }
           }
     } catch (e: CancellationException) {
-      // Ktor cancels the call when Prometheus hangs up, usually at a scrape timeout shorter than the proxy's. The
+      // Ktor cancels the call when Prometheus hangs up, as it does at its scrape timeout, which comes before the proxy
+      // stops waiting for an exclusive path's agent (ScrapeSpec.forClient says when Ktor doesn't). The
       // bookkeeping above runs only after awaitAll() returns, so without this the most common real failure -- a
       // target slower than Prometheus but faster than the proxy -- would vanish from the scrape metrics, /debug,
       // and the dashboard. Nothing in it suspends, so it runs to completion in the cancelled coroutine.

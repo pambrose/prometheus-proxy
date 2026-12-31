@@ -67,6 +67,14 @@
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
   of the line.
+- **A consolidated path's targets get up to half a second less than Prometheus's `scrape_timeout`.** The proxy uses it
+  to answer with the other agents' metrics when one target hangs. If a target on such a path takes almost the whole
+  timeout, its series now go missing from the path's scrapes, which still succeed with the other agents': raise the
+  job's `scrape_timeout`. Other paths' targets keep all of it.
+- **A consolidated path's `up` stays 1 while one of its targets hangs.** At the default timeouts, it was 0, as the whole
+  scrape failed. The scrape now succeeds without that target's series, so an alert on `up` no longer shows it. Alert on
+  the proxy's `proxy_scrape_requests_total` instead: its `type` is `upstream_timed_out` for a target that never answers,
+  and `timed_out` for an agent that doesn't.
 
 ### New Features
 
@@ -176,6 +184,20 @@
   now stays connected while the link takes the result, down to about 50 KB/s. Such a scrape takes longer than
   Prometheus's default timeout of 10 seconds, so its job needs a longer `scrape_timeout`. Only the agent needs the
   upgrade.
+- **Targets that never answer no longer take down an agent's other paths.** An agent scrapes one target at a time by
+  default, and it went on scraping for Prometheus after Prometheus had given up. With two hanging targets, scraped every
+  15 seconds, each of the agent's paths could show `up` 0, healthy ones included. The agent now drops a scrape that ran
+  out of time while it waited, and answers a 408 for it. Only the agent needs the upgrade.
+- **A consolidated path keeps its other agents' metrics when one target hangs.** At the default timeouts, one target
+  that never answered, or one agent that stopped responding, had every scrape of the path fail. Prometheus now gets the
+  other agents' metrics, just before its timeout. Only the proxy needs the upgrade.
+- **An agent that stops responding no longer gets other agents' scrapes refused behind nginx or HAProxy.** The proxy
+  couldn't see Prometheus give up through one of them, and held each such scrape for up to 90 seconds. With a few
+  hundred paths, they filled the proxy's limit on scrapes in flight, and it answered the rest with a 503. It now lets go
+  of a scrape a second after Prometheus's timeout. Only the proxy needs the upgrade.
+- **The proxy no longer logs an error for each scrape Prometheus gives up on.** Each left an ERROR and a stack trace,
+  `Unhandled server error: "Call context was cancelled…"`, in the proxy's log: thousands a day for one target that never
+  answers. It's now one line at DEBUG. Real failures are still logged.
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.

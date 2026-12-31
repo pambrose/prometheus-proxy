@@ -107,7 +107,9 @@ import java.util.zip.GZIPInputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import io.ktor.server.cio.CIO as ServerCIO
@@ -1472,6 +1474,85 @@ class AgentHttpServiceTest : StringSpec() {
         }
 
         timeoutsSeen shouldBe ["2.5", "10", "10"]
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // The client has been waiting since before the agent got the request, so the time the request waited for its turn
+    // is gone from its timeout. A request with no client timeout has the agent's whole one, however long it waited.
+    "fetchScrapeUrl should give a scrape that waited for its turn only what's left of its client's timeout" {
+      val timeoutsSeen = mutableListOf<String>()
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            timeoutsSeen += call.request.header("X-Prometheus-Scrape-Timeout-Seconds").orEmpty()
+            call.respondText("ok")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+
+        val scrapes: List<Pair<Long, Duration>> =
+          [2_500L to 1.seconds, 30_000L to 1.seconds, 12_000L to 4.seconds, 0L to 1.minutes]
+        for ((forwardedMillis, waited) in scrapes) {
+          val request =
+            scrapeRequest {
+              path = "metrics"
+              scrapeTimeoutMillis = forwardedMillis
+            }
+          service.fetchScrapeUrl(request, waited).srStatusCode shouldBe 200
+        }
+
+        timeoutsSeen shouldBe ["1.5", "10", "8", "10"]
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    "fetchScrapeUrl should answer a scrape whose time ran out as it waited its turn 408, without asking the target" {
+      val requests = AtomicInt(0)
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            requests.incrementAndFetch()
+            call.respondText("ok")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://user:secret@localhost:$port/metrics")
+        val late =
+          scrapeRequest {
+            agentId = "agent-1"
+            scrapeId = 65L
+            path = "metrics"
+            scrapeTimeoutMillis = 2_000L
+          }
+
+        val results = service.fetchScrapeUrl(late, waited = 2.seconds)
+
+        results.srAgentId shouldBe "agent-1"
+        results.srScrapeId shouldBe 65L
+        results.srValidResponse.shouldBeFalse()
+        results.srStatusCode shouldBe 408
+        results.srFailureReason shouldBe "The scrape waited 2s for its turn, past its timeout of 2s"
+        results.srUrl shouldBe ""
+        service.fetchScrapeUrl(late.copy { debugEnabled = true }, waited = 3.seconds).srUrl shouldNotContain "secret"
+        verify(exactly = 2) { mockAgent.updateScrapeCounter("timed_out") }
+        requests.load() shouldBe 0
+
+        // A path the agent doesn't serve is a 404 however long the request waited
+        service.fetchScrapeUrl(late.copy { path = "unknown" }, waited = 3.seconds).srStatusCode shouldBe 404
       } finally {
         server.stop(0, 0)
       }

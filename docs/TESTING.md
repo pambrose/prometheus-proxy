@@ -322,8 +322,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
   trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
   JVM `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly; a
-  connection's results it can't send counted as dropped; `stop()` keeping
-  an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
+  connection's results it can't send counted as dropped, and its room for as many scrape requests as a proxy has in
+  flight by default; `stop()` keeping an interrupted caller's flag, with no WARN that the channel failed to shut down; a
+  connect or registration the
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
   through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
@@ -402,6 +403,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   it never committed, so the agent kept every chunk until it builds an in-process channel without retry (November
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
+  a scrape's wait for its turn counted against its client's timeout, though not against the agent's alone, and one whose
+  wait used it up answered 408 without asking the target;
   protobuf asked of a target only for a proxy that can carry it, and a filtered path's target offered only the formats
   a filter reads, in UTF-8, with metric names as they are or with underscores, and no denied family given by one that
   answers in the charset it's asked for; such a body sent gzipped, byte for byte, however small, filtered whether or not
@@ -897,7 +900,10 @@ Five support helpers also live here (not test classes themselves):
   formats them; a `Date` header and no `Server` or `X-Engine` on every response, a 404 and a 500 included; the status
   line given as the body of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own
   keeping it; a call cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an
-  unexpected exception still logs at WARN; the call log and the disconnect's line show the request's method and path
+  unexpected exception still logs at WARN; a client that hangs up mid-call on a real server leaves one DEBUG line and
+  none of Ktor's, with the call log on or off, what the route throws as it does is logged, a JVM Error at ERROR, and a
+  call cancelled while its client waits gets a 500; a compressed write to a client that has gone is logged at DEBUG, and
+  one its response's own failure ended at WARN; the call log and the disconnect's line show the request's method and path
   escaped, a long path cut, the disconnect's line naming an exception with no message by its class alone, and the call
   log names the client by its address, escaped, never looking its host name up; a request Ktor can't read, a malformed
   percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught exception a 500 whose
@@ -912,7 +918,10 @@ Five support helpers also live here (not test classes themselves):
   unchanged, and the blitz, favicon, and unknown-path answers see it with one slash; a blitz path configured with a
   leading slash is answered at `/path` and `//path` and can't be registered; the route logs a client's path and query
   cut and escaped; a scrape that throws counts as `internal_error`; a scrape whose client hangs up before its agent
-  answers counted, timed, and recorded as `client_cancelled`; a scrape's span begins a trace of its own at the proxy's
+  answers counted, timed, and recorded as `client_cancelled`; one whose client's hanging up Ktor doesn't see, a
+  `Connection: close` request's, ended a second after that client's timeout; a consolidated path answered in time with
+  its other agents' metrics when one never answers, its agents told less than the client's timeout; a scrape's span
+  begins a trace of its own at the proxy's
   sample rate, whatever B3 or `traceparent` headers the request carries; a scrape's bodies held against the in-flight
   result budgets while the route answers, read by a probe as it responds, and given back once it has; a body that unzips
   past the budget answered 503 and counted as `proxy_result_bytes_limit`; a scrape of a path Prometheus percent-encodes,
@@ -942,7 +951,9 @@ Five support helpers also live here (not test classes themselves):
   reports, and warns once a minute of the bodies a merge leaves out, naming each one's agent and format, but for a body
   that holds nothing; a scrape request carries its `ScrapeSpec`'s query, headers, and origin (Prometheus or the
   dashboard) to the agent; an Authorization header sent without TLS is warned about once; `ScrapeHeaders` reads
-  Prometheus's scrape timeout; `holdsAnything` says, reading a body in place, what trimming a copy of it and taking off
+  Prometheus's scrape timeout; `ScrapeSpec.forClient` sets by it how long the agent is told and the proxy waits, for each
+  kind of path and at most the proxy's limit, and keeps what else the client asked for; `holdsAnything` says, reading a
+  body in place, what trimming a copy of it and taking off
   a last `# EOF` line would; and `mergeResponseResults` and `mergeContentTexts` pick the merged status and content type,
   the format served the first OK body's that holds anything, merge only the bodies in the format served, keep one `#
   EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated path gets a forward span under
@@ -2344,8 +2355,9 @@ mechanism that the standard suite cannot reach:
   leaves them out; unless it lists `notices`, a path another agent took coming back once that agent leaves, and not
   before, a path the proxy refused an agent served as soon as the proxy says it's free, sooner than a timed retry would,
   and one it refused two agents going to one of them, which keeps it, both with the proxy's `freedPathNoticeDelaySecs`
-  at 0, the takeovers counted from the proxy's log; a slow path timing out alone at its scrape's deadline, a failing one
-  and one too large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over and back;
+  at 0, the takeovers counted from the proxy's log; a slow path timing out alone at its scrape's deadline, 300 scrapes
+  of one, all sent at once, holding no other path's scrape up once they've run out of time, a failing one and one too
+  large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over and back;
   heartbeats alone keeping an idle agent from eviction; the token, refused and then taken; TLS, a certificate for
   another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
   consolidated agents; a prompt stop, connected or not; the transport filter disabled; a connection past the proxy's
@@ -2748,10 +2760,9 @@ its connections open, as Prometheus does.
 | 8 | Agent Concurrency | One agent whose targets answer in 100 ms, running 1, 4, and 16 scrapes at once (`maxConcurrentClients`, the Go agent's `MaxConcurrentScrapes`, or the Rust agent's `max_concurrent_scrapes`), as fast as it answers | Each level's throughput at least 70% of its ideal (level / 100 ms), and 16 at least 8x 1's |
 | 9 | No Leaks | Starts the whole fleet, scrapes it for 5 seconds at the Prometheus rate, and stops it, four times over, reading the proxy's heap after a GC each time its agents have gone | Each round's scrapes 99.9% good, the maps empty, the heap at most 4 MiB larger after the last round than after the first, and the threads near their baseline: gRPC's event loops at most twice the cores, the coroutines' default dispatcher at most the cores, and every other kind of thread at most 20 more together. With the Go or Rust agent, the farms' tasks, their agents stopped, at most 10 more after the last round than as the farms launched, so one left by any scenario's agents counts, and their heap at most 4 MiB larger after the last round than after the first. A Go farm's tasks are its goroutines, and its heap is read after a GC; a Rust farm's are tokio's tasks and the paths' sources its agents still have, and its heap is the bytes allocated and not freed |
 
-The overload's timeouts are the proxy's design: it waits for an agent up to `proxy.internal.scrapeRequestTimeoutSecs`
-(90 seconds), not the scrape's timeout header, which it passes to the agent for the target's fetch, so an admitted
-scrape queued behind slow ones outlives Prometheus's patience, and the client gives up first. The proxy then lets the
-scrape go (Ktor's `HttpRequestLifecycle` cancels its call), so the recovery gate shows it frees the slot.
+The overload's timeouts are the client's: an admitted scrape queued behind slow ones outlives Prometheus's patience, and
+the client gives up first, a second before the proxy would stop waiting. The proxy then lets the scrape go (Ktor's
+`HttpRequestLifecycle` cancels its call), so the recovery gate shows it frees the slot.
 
 | Profile | Interval | Fleet ladder (agents x paths) | Dense ladder | Payloads (series) | Soak | Heaps (proxy, farms) | p99 bound |
 |---------|----------|-------------------------------|--------------|-------------------|------|----------------------|-----------|
@@ -2852,9 +2863,8 @@ outcome and its response size histogram by encoding each carry a `path` label, w
 the large profile's 99,000 paths, Prometheus scraping the proxy itself gets 245 MiB at each scrape.
 
 The overload's 1,735 unanswered scrapes in the small run each left an ERROR line and a stack trace in `proxy.log`
-(`Unhandled server error: "Call context was cancelled by HttpRequestLifecycle plugin"`): the proxy lets go of a scrape
-whose client has gone, as it should, but Ktor logs the cancellation at ERROR, past the proxy's own handler for a client
-that's gone. The report counts those lines rather than gating on them.
+(`Unhandled server error: "Call context was cancelled by HttpRequestLifecycle plugin"`), which the report counts rather
+than gates on. The proxy has since come to end such a call with a line at DEBUG.
 
 #### Measured on Linux
 

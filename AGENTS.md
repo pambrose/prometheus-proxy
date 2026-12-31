@@ -468,6 +468,19 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   the charge, the limits, and the entry it stores alike. With none left the path starts afresh, so it never keeps a gone
   agent's labels, another identity's perhaps (`ProxyRegistry.tla`'s `LabelsOfPathIdentity`), nor two connections of one
   agent, each scrape waiting on the one it left (`OneConnectionPerLaunch`).
+- **Scrape timeouts**: `ScrapeSpec.forClient` sets a scrape's waits by the timeout its client sent. An exclusive path's
+  agent is told all of it, and the proxy waits a second more, for a client whose hanging up Ktor doesn't see. A
+  consolidated path's agents are told up to half a second less, and the proxy stops waiting before the client does, so
+  one that never answers doesn't cost the path the others' metrics; don't do that for an exclusive path, whose target
+  keeps the whole timeout. An agent counts a scrape's wait for its turn against it (`AgentHttpService.fetchInTimeLeft`),
+  and never fetches for one with nothing left, or a few targets that hang take every other path down. The wait is timed
+  from when the agent reads the request, so all three agents have room for 1,000 waiting (`newConnectionContext`), what
+  the proxy has in flight by default: one left on the stream behind a full queue passes for new.
+- **Clients that leave**: with the call log on, StatusPages and Ktor can't handle a failure in a call its client's
+  leaving has cancelled, and Ktor logs the cancellation at ERROR in its place. So `ProxyHttpConfig` puts one interceptor
+  around every plugin, `endCallsOfGoneClients`, which ends such a call quietly, and one inside StatusPages,
+  `logFailuresOfGoneClients`, which logs what the route threw. Keep them first and last, and never quiet
+  `io.ktor.server.Application`, where real failures are logged.
 - **Embedded agent**: Agents can run inside other JVM apps via `startAsyncAgent()`. One started that way
   (`Agent.startEmbedded`, which `EmbeddedAgentConfig` uses too) sets `isEmbedded`, so it registers no JVM shutdown
   hook (common-utils' `registersShutDownHook`): its host stops it after the work that needs it, where the hook stopped

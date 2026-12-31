@@ -213,10 +213,10 @@ async fn only_so_many_scrapes_wait_for_another() {
     };
     let settings = Agent::builder().proxy(FIRST).max_concurrent_scrapes(1).path(Path::new("metrics", source));
     let _agent = network.run(settings).await;
-    (0..200).for_each(|id| proxy.scrape(scrape(id, "metrics")));
+    (0..1200).for_each(|id| proxy.scrape(scrape(id, "metrics")));
     elapse(secs(60)).await;
     let answers = |status| proxy.state().responses.iter().filter(|(_, answer)| answer.status_code == status).count();
-    assert_eq!((answers(408), answers(503)), (1 + 64, 200 - 1 - 64));
+    assert_eq!((answers(408), answers(503)), (1 + 1000, 1200 - 1 - 1000));
     drop(release);
 }
 

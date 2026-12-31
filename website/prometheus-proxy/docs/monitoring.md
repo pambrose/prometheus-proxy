@@ -165,7 +165,7 @@ Since 4.3.0, three more groups are available, also off by default:
 | Value                            | Meaning                                                                               |
 |:---------------------------------|:--------------------------------------------------------------------------------------|
 | `success`                        | Scrape completed successfully                                                         |
-| `timed_out`                      | Agent did not answer within the proxy's `scrapeRequestTimeoutSecs`                    |
+| `timed_out`                      | Agent did not answer, and the proxy stopped waiting for it (503)                      |
 | `upstream_timed_out`             | The agent's fetch timed out, or the target answered 408 or 504                        |
 | `invalid_path`                   | No agent has registered the requested path                                            |
 | `missing_path`                   | The request had no path (a scrape of `/`)                                             |
@@ -222,18 +222,18 @@ connection closed), `stream_terminated` (its scrape stream ended, with `transpor
 agent reconnected before the proxy saw its old connection close, and its new one took the old one's last path). A
 connection that never authenticated, such as a port probe, isn't counted.
 
-**Late and abandoned results:** a result that arrives after its scrape ended, usually at Prometheus's or the proxy's
-timeout, counts in `proxy_late_scrape_results_total`. The scrape itself was already counted as `timed_out` or
-`client_cancelled`. A chunked transfer under way when its scrape ends counts once in
-`proxy_chunked_transfers_abandoned_total`.
+**Late and abandoned results:** a result that arrives after its scrape ended, usually at Prometheus's timeout, counts in
+`proxy_late_scrape_results_total`. The scrape itself was already counted as `timed_out` or `client_cancelled`. A chunked
+transfer under way when its scrape ends counts once in `proxy_chunked_transfers_abandoned_total`.
 
 !!! tip "Proxy-side and agent-side pairs"
 
     `timed_out` means the proxy gave up waiting on the agent; `upstream_timed_out` means the agent
-    answered promptly to report that the *target* was slow. Since `agent.scrapeTimeoutSecs` (15s)
-    is well under the proxy's `scrapeRequestTimeoutSecs` (90s), `upstream_timed_out` is the one you
-    will usually see for a slow endpoint. The agent also stops at Prometheus's `scrape_timeout` when that is
-    shorter.
+    answered to report that the *target* was slow. For a target that never answers, you'll see
+    `upstream_timed_out` only when `agent.scrapeTimeoutSecs` (15s) is below Prometheus's `scrape_timeout`
+    (10s by default), or on a [consolidated](advanced.md#consolidated-mode) path. Otherwise Prometheus
+    hangs up first, and the scrape counts as `client_cancelled`. An agent that never answers counts as
+    `client_cancelled` too, or as `timed_out` on a consolidated path.
 
     Likewise `content_too_large` is the agent's `maxContentLengthMBytes` limit, or the target's 413,
     while `payload_too_large` is the proxy's unzip limit. Both surface as HTTP 413.
@@ -380,8 +380,8 @@ refusal's INFO line names the client's address and the header.
 
 The `launch_id` label identifies each agent instance: an agent gets a new one each time it starts, and each of several
 agents embedded in one JVM has a different one. `unsuccessful` means the target answered with a non-2xx status or a
-response over `agent.http.maxContentLengthMBytes`; `timed_out` means the target didn't answer within the agent's scrape
-timeout; `failure` means the fetch failed without an answer, such as a refused connection or a DNS failure;
+response over `agent.http.maxContentLengthMBytes`; `timed_out` means the scrape ran out of time, its wait for a turn
+included; `failure` means the fetch failed without an answer, such as a refused connection or a DNS failure;
 `invalid_path` means the proxy asked for a path the agent doesn't serve. A result counts as sent once gRPC takes it to
 send, and as `dropped` when the connection to the proxy closes first.
 

@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.CRC32
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
@@ -886,11 +887,9 @@ class ScrapeDispatchTest : StringSpec() {
       ScrapeDispatch.upstreamErrorLabel(HttpStatusCode.ServiceUnavailable) shouldBe "upstream_error"
     }
 
-    // The agent's own scrapeTimeoutSecs (default 15) is well below the proxy's
-    // scrapeRequestTimeoutSecs (default 90), so a slow target trips the agent first and the upstream
-    // leg is the dominant contributor to timeout metrics. Labeling both legs "timed_out" collapsed
-    // them into one series even though they have opposite remediations: raise the proxy timeout / fix
-    // the agent link, versus raise the agent scrape timeout / fix the slow target.
+    // Labeling both legs "timed_out" collapsed them into one series even though they have opposite
+    // remediations: fix the agent, or the link to it, versus raise the agent's scrape timeout / fix the
+    // slow target.
     "upstreamErrorLabel should not reuse the proxy-side timed_out label for an upstream timeout" {
       val upstream = ScrapeDispatch.upstreamErrorLabel(HttpStatusCode.RequestTimeout)
 
@@ -909,6 +908,43 @@ class ScrapeDispatchTest : StringSpec() {
     "scrapeTimeoutFromHeader should ignore a missing, malformed, or non-positive value" {
       [null, "", " ", "abc", "0", "-1", "NaN", "Infinity"].forEach { value ->
         ScrapeHeaders.scrapeTimeoutFromHeader(value) shouldBe null
+      }
+    }
+
+    // How long the agent is told it may take, null for its own timeout, and how long the proxy waits for it, given what
+    // the client sent.
+    "ScrapeSpec.forClient should set a scrape's waits by its client's timeout, and the kind of path" {
+      fun waitsOf(
+        client: Duration?,
+        isConsolidated: Boolean,
+      ): Pair<Duration?, Duration?> =
+        ScrapeSpec
+          .forClient("metrics", "a=1", ScrapeHeaders(scrapeTimeout = client), isConsolidated, limit = 90.seconds)
+          .let { it.headers.scrapeTimeout to it.timeout }
+
+      // An exclusive path's agent has all of it, and the proxy waits a second longer, but never past its own limit
+      waitsOf(10.seconds, isConsolidated = false) shouldBe (10.seconds to 11.seconds)
+      waitsOf(1.seconds, isConsolidated = false) shouldBe (1.seconds to 2.seconds)
+      waitsOf(120.seconds, isConsolidated = false) shouldBe (120.seconds to 90.seconds)
+
+      // A consolidated path's leaves time for the merged answer
+      waitsOf(10.seconds, isConsolidated = true) shouldBe (9.5.seconds to 9.75.seconds)
+      waitsOf(1.seconds, isConsolidated = true) shouldBe (0.8.seconds to 0.9.seconds)
+      waitsOf(120.seconds, isConsolidated = true) shouldBe (119.5.seconds to 90.seconds)
+
+      [false, true].forEach { waitsOf(null, isConsolidated = it) shouldBe (null to 90.seconds) }
+    }
+
+    "ScrapeSpec.forClient should keep what the client asked for" {
+      val headers = ScrapeHeaders(authorization = "Bearer t", accept = "text/plain", scrapeTimeout = 10.seconds)
+
+      [false, true].forEach { isConsolidated ->
+        ScrapeSpec.forClient("metrics", "a=1", headers, isConsolidated, limit = 90.seconds).apply {
+          path shouldBe "metrics"
+          queryParams shouldBe "a=1"
+          this.headers.copy(scrapeTimeout = 10.seconds) shouldBe headers
+          origin shouldBe ScrapeOrigin.PROMETHEUS
+        }
       }
     }
 
