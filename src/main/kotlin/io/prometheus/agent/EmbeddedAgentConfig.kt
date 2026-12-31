@@ -117,9 +117,10 @@ class EmbeddedAgentConfig private constructor(
    * `proxy.endpoints` or `proxy.hostname`, or the agent's own `PROXY_HOSTNAME` environment variable names one, as
    * [namesProxy] tells. Without one, as on a developer's machine, the agent stays off, with an INFO line
    * that says so. A start that fails, for a setting the agent rejects ([ConfigLoadException]) or for anything else,
-   * such as its admin port being in use or its start taking over 30 seconds, is logged at ERROR with why, which holds
-   * no token, password, or PEM, and is given to each handler the builder's [onFailure][Builder.onFailure] added, in
-   * turn, then to [onFailure]. A handler that throws is logged, and the next still runs.
+   * such as its admin port being in use, its start taking over 30 seconds, or a library the app holds at a version
+   * without a class the agent needs, is logged at ERROR with why, which holds no token, password, or PEM, and is given
+   * to each handler the builder's [onFailure][Builder.onFailure] added, in turn, then to [onFailure]. A handler that
+   * throws is logged, and the next still runs.
    *
    * The handle is [AutoCloseable], and Kotlin's `use` and Java's try-with-resources both take a null one, so a program
    * that runs while its agent does reads as `startIfConfigured().use { worker.run() }`, which runs the worker whether
@@ -153,6 +154,12 @@ class EmbeddedAgentConfig private constructor(
       // A setting the agent rejects (ConfigLoadException), a failure to start, the start timing out included
       // (IllegalStateException), or anything else the start throws
       reportFailure(e, failureHandlers + listOfNotNull(onFailure))
+      null
+    } catch (e: LinkageError) {
+      // A library the app holds at a version the agent can't run on, one RuntimeLibraries doesn't check for. An Error,
+      // which would end an app that runs without its agent, and which the handlers don't take
+      val cause = IllegalStateException("A library the agent needs is missing, or too old for it: $e", e)
+      reportFailure(cause, failureHandlers + listOfNotNull(onFailure))
       null
     }
   }

@@ -9,6 +9,7 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
@@ -439,6 +440,45 @@ class CiHygieneTest : StringSpec() {
         .filterNot { it.has("update-types") || it.has("versions") }
         .map { it.get<YamlScalar>("dependency-name")?.content }
         .shouldBeEmpty()
+    }
+
+    // The catalog holds protoc and kotlin-reflect behind on purpose, since an app's older protobuf-java or
+    // kotlin-stdlib can't run a newer one's code, so no routine bump may raise either: Dependabot skips each version
+    // update, but not a security update, and make versions lists neither.
+    "protoc and kotlin-reflect should be held back, in the catalog, Dependabot, and make versions" {
+      val catalog = File("gradle/libs.versions.toml").readText()
+
+      fun version(name: String) =
+        requireNotNull(Regex("""(?m)^$name = "([\d.]+)"$""").find(catalog)) { "no $name in the catalog" }
+          .groupValues[1]
+          .split('.')
+          .map { it.toInt() }
+
+      fun List<Int>.isBefore(other: List<Int>) =
+        zip(other).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a < b } ?: (size < other.size)
+
+      version("protoc").isBefore(version("protobufJava")).shouldBeTrue()
+      version("kotlinReflect").isBefore(version("kotlin")).shouldBeTrue()
+
+      val held = ["com.google.protobuf:protoc", "org.jetbrains.kotlin:kotlin-reflect"]
+      val ignores =
+        dependabotUpdates()
+          .single { it.get<YamlScalar>("package-ecosystem")?.content == GRADLE_ECOSYSTEM }
+          .get<YamlList>("ignore")
+          ?.items
+          .orEmpty()
+          .map { it as YamlMap }
+          .associate { ignore ->
+            ignore.get<YamlScalar>("dependency-name")?.content to
+              ignore.get<YamlList>("update-types")?.items.orEmpty().map { it.scalar() }
+          }
+      held.forEach { dependency ->
+        ignores[dependency].orEmpty() shouldContainExactlyInAnyOrder
+          ["major", "minor", "patch"].map { "version-update:semver-$it" }
+      }
+
+      File("build.gradle.kts").readText() shouldContain
+        "val heldBack = setOf(${held.joinToString { "\"$it\"" }})"
     }
 
     // The wrapper checks the distribution it downloads against the checksum it pins, so a swapped distribution fails

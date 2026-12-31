@@ -235,12 +235,39 @@ All notable changes to this project are documented in this file.
   registers again there gets its scrape requests and path notices on its new streams alone
 - The proxy counts agent IDs up from a random number each time it starts, where it started at 1, so an ID from before a
   restart no longer names another agent after it. An ID has 15 or 16 digits
+- An app with an optional embedded agent no longer exits at startup over a library too old for the agent. A Maven app
+  that listed MySQL's driver, or imported Google Cloud's BOM, got a protobuf-java older than 4.36.2, which the agent's
+  gRPC messages refused, once a proxy was set, as did a Spring Boot 4.1.0 or 4.1.1 app. The messages are now generated
+  with protoc 4.31.1 and run on any protobuf-java from that version on, and the POM still gives 4.36.2. The agent checks
+  protobuf-java and Netty too as it starts, and `startIfConfigured()`, the Ktor plugin, and the starter log a
+  `LinkageError` as they do any failed start, and leave the agent off. **With a Netty too old for it, as Spring Boot
+  4.0.7 and earlier set, or a library listed before the agent can bring, such as Lettuce 6 or Redisson 3, the agent
+  started and never connected, and now refuses to start**: set `netty.version`, or import Netty's BOM, at 4.2.22.Final
+- An embedded agent's POM names every gRPC module and `netty-codec`. In a Maven app that listed the agent after a
+  library built on gRPC, such as Firebase's Admin SDK, the two came at different versions, and the library's calls
+  failed, even with no proxy set. So did the requests of the AWS SDK's async clients, which are on Netty 4.1. A library
+  that names some of Netty's modules itself, as Lettuce 6 does, still needs Netty's BOM in the app's POM
+- An embedded agent's POM gives `kotlin-reflect` 2.2.21, which runs on an older `kotlin-stdlib`. In a Maven app that
+  listed OkHttp 5, Retrofit 3, or Javalin 7 before the agent, 2.5.0 ended the app at its first call to the agent, with a
+  proxy or without, and failed a tagged OkHttp request. **A Maven app that needs a later `kotlin-reflect` has to declare
+  it**
+- An embedded agent, with the Ktor plugin or without it, raises every Ktor module of a Gradle app to its version,
+  through Ktor's BOM. Only those the agent uses were raised, and an app on an older Ktor could fail as it started, or,
+  on Ktor 3.2 or 3.3 with `ktor-server-metrics-micrometer`, answer each request to a route with a 500
+- The library holds the two htmx files its dashboards serve, in place of a dependency on htmx's WebJar. An app that
+  served another version of that WebJar lost its own scripts, or the agent's dashboard did and never updated. **An app
+  that got `org.webjars.npm:htmx.org` through the agent has to declare it**
 
 ### Documentation
 
 - The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
   hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
   `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path
+- The Embedded Agent page has a section on an app that uses the agent's libraries itself: the BOMs a Maven app imports
+  for Micrometer 1.16 or older, for gRPC, for a library on an older Netty, and for an old `kotlin-stdlib`, and how an
+  app on Jetty 11 or older leaves the agent's Jetty out. The Maven tabs import the Prometheus client's BOM, without
+  which adding the agent broke such a Micrometer. The Spring Boot Starter page gives the third property Spring Boot
+  4.0.7 and earlier need, `netty.version`
 - Add the December 27, 2026 code review of the changes since 4.11.0 (`docs/CODE_REVIEW_DECEMBER_27_2026.md`): 33
   findings (1 high, 12 medium, 20 low), each with a status, and an 11-step fix plan in waves. The December 16 code
   review moves to `docs/archive/`, since each of its findings is resolved
@@ -316,6 +343,9 @@ All notable changes to this project are documented in this file.
   path budgets match its path map, whatever registers, unregisters, or disconnects. `make lean-checks` checks them, and
   `make all-tests` and `make release` run it, so a release needs elan installed; `LeanModelTest` fails when a Kotlin
   function and a model's copy of it differ
+- `make consumer-check` also runs a Maven app that lists Micrometer 1.16, OkHttp 5, and an older protobuf-java before
+  the agent, and resolves a Gradle app on Ktor 3.3 with the agent and with the Ktor plugin. The build fails on a gRPC
+  module the POM doesn't name
 - `make advisories` checks the libraries the agent, the proxy, the Spring Boot starter, and the Ktor plugin ship against
   GitHub's advisory database and the security advisories in each library's own GitHub repository, which the database can
   lack. It runs the `com.pambrose.advisories` 1.3.0 Gradle plugin. `make release` runs it after `make release-check`,
@@ -333,8 +363,10 @@ All notable changes to this project are documented in this file.
 - Update Zensical 0.1.6 → 0.1.7, which builds the docs site
 - Update the workflows' `github/codeql-action` 4.39.6 → 4.39.7, which fixes GHSA-r4rr-x8p7-qv2x, and
   `actions/upload-pages-artifact` 5.0.0 → 5.0.1
-- Dependabot skips protobuf 4.37.x, where it skipped 4.37.0 alone: Spring Boot 4.1 and 4.2 hold an app to 4.36.2, on
-  which code generated by a newer `protoc` doesn't run
+- Dependabot skips protobuf 4.37.x, where it skipped 4.37.0 alone: Spring Boot 4.1 and 4.2 hold an app to 4.36.2, so the
+  tests run on the version such an app does
+- `protoc` and the published `kotlin-reflect` have versions of their own in the catalog, 4.31.1 and 2.2.21, held back on
+  purpose. Dependabot and `make versions` skip both
 
 ## [4.11.0] - 2026-12-20
 

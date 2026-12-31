@@ -115,6 +115,16 @@
   time, since the proxy refuses an agent whose setting differs. With no agent behind such a thing, or with nginx, which
   already needs this, there's nothing to change. See
   [Transport Filter](https://prometheus-proxy.com/configuration/proxy/#transport-filter).
+- **If you embed the agent on Spring Boot 4.0.7 or earlier, set `netty.version` to `4.2.22.Final` before you upgrade,**
+  or move to 4.0.8 or later. The agent can't run on the Netty those releases set. It used to start and never connect,
+  and now refuses to start, so an app that marks the agent required, or calls `start()`, no longer starts. The same goes
+  for a Maven app that lists a library on an older Netty before the agent, such as Lettuce 6 or Redisson 3: import
+  Netty's BOM first, as [Embedded Agent](https://prometheus-proxy.com/embedded-agent/#an-app-with-the-same-libraries)
+  says.
+- **If you embed the agent, check two libraries your app may get through it.** htmx's WebJar,
+  `org.webjars.npm:htmx.org`, no longer comes with the agent, and in a Maven app `kotlin-reflect` comes at 2.2.21, not
+  2.5.0. Declare the one your app needs in its build. In a Gradle app, the agent now raises every Ktor module to 3.6.3,
+  not only those it uses; a later version stays.
 
 ### New Features
 
@@ -191,6 +201,17 @@
   the proxy restarted at that moment, could stay disconnected until someone restarted it, and an app that embeds the
   agent could hang as it stopped it. And the agent no longer warns `Dashboard relay failed`, or counts it, when its
   whole connection drops. Only the agent needs the upgrade.
+- **The embedded agent gets along with an app's other libraries.** In a Maven app, adding the agent could break a
+  library the app listed before it, even with no proxy set: the calls of Firebase's Admin SDK, the AWS SDK's async
+  clients, or OkHttp 5. Beside MySQL's driver or Google Cloud's BOM, the app exited once a proxy was set. All of these
+  now work. So does a Gradle app on Ktor 3.2 or 3.3 with Ktor's Micrometer plugin, whose every route answered 500. And
+  an app that serves htmx from its WebJar keeps its version of it, beside a working agent dashboard. The docs site's
+  [Embedded Agent](https://prometheus-proxy.com/embedded-agent/#an-app-with-the-same-libraries) page says what an app
+  on Micrometer 1.16 or older, with gRPC of its own, with a library on an older Netty, such as Lettuce 6, or on Jetty 11
+  or older still adds to its build.
+- **An app no longer exits when a library is too old for its optional agent.** `startIfConfigured()`, the Ktor plugin,
+  and the Spring Boot starter now log which library is too old, and run the app with the agent off. Spring Boot 4.1.0
+  and 4.1.1, on which the app exited, now work with the two properties the docs give.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
   could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always

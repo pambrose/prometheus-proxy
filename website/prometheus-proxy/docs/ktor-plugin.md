@@ -35,8 +35,15 @@ Quick Start's [steps 1 and 2](getting-started.md#installation), then come back h
 
 The plugin needs Ktor 3, Kotlin 2.4 or later, and Java 17 or later. It's released with the agent, at the agent's
 version. The agent runs Ktor itself, for its HTTP client and its dashboard, so the app's Ktor must be the agent's
-version or later. Gradle picks the later of the two on its own. Maven picks the version nearest the app, so in a Maven
-app, declare the Ktor modules, or import `io.ktor:ktor-bom`, at the agent's version or later.
+version or later:
+
+- **In Gradle, there's nothing to do.** The agent brings Ktor's BOM, with the plugin or without it, which raises every
+  Ktor module the app has to the agent's version, whatever version the app gives them. A later one stays.
+- **In Maven, set it yourself.** Maven picks the version nearest the app and ignores a dependency's BOM, so declare the
+  Ktor modules, or import `io.ktor:ktor-bom`, at the agent's version or later. The Prometheus Java client's BOM, in the
+  tab above, is for an app on Micrometer 1.16 or older.
+
+[An App with the Same Libraries](embedded-agent.md#an-app-with-the-same-libraries) covers the agent's other libraries.
 
 ## Installing
 

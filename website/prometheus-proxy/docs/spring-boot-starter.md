@@ -34,16 +34,18 @@ agent where the proxy is. The example below reads it from `PROMETHEUS_PROXY`, an
     ```
 
 The starter runs on Spring Boot 4.0 or later and Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4
-or later. It's released with the agent, at the agent's version. On Spring Boot 4.0 or 4.1, it also needs the two
-versions below.
+or later. It's released with the agent, at the agent's version. On Spring Boot 4.0 or 4.1, it also needs the versions
+below.
 
 The starter brings Micrometer's Prometheus registry. With Actuator, or with `spring-boot-starter-micrometer-metrics` in
 an app without it, Spring Boot puts the app's meters in a `PrometheusRegistry` bean, which the agent serves. Spring
 Boot's dependency management sets that registry's version, as it does the app's dependencies'.
 
 On Spring Boot 4.0 or 4.1, set `kotlin-coroutines.version` to `1.11.0` and `prometheus-client.version` to `1.10.0`.
-Their dependency management sets kotlinx-coroutines and the Prometheus Java client below the versions the agent runs
-on. Without the two properties, the agent doesn't start, and the reason it gives names each one:
+Their dependency management sets kotlinx-coroutines and the Prometheus Java client below the versions the agent runs on.
+Without the two properties, the agent doesn't start, and the reason it gives names each one. On Spring Boot 4.0.7 or
+earlier, move to 4.0.8 or later, or set `netty.version` to `4.2.22.Final` as well: those releases also set a Netty the
+agent's gRPC can't run on.
 
 === "Gradle (Kotlin DSL)"
 
@@ -243,9 +245,9 @@ component, since it couldn't choose between them.
 
 Spring Boot's dependency management sets the versions of the libraries it knows, some of the agent's among them, and
 some of those are older than the agent's own. The agent runs with Spring Boot 4.2's, and with 4.0's and 4.1's once the
-two [above](#adding-the-dependency) are set. The starter's tests run it at 4.2's, and at 4.0's last release's with those
-two set. The [Spring Boot Demo](spring-boot-demo.md#spring-boots-versions-of-the-agents-libraries) runs it at 4.2's,
-and its `./demo.sh versions` shows which are older.
+versions [above](#adding-the-dependency) are set. The starter's tests run it at 4.2's, and at 4.0's last release's with
+the first two set. The [Spring Boot Demo](spring-boot-demo.md#spring-boots-versions-of-the-agents-libraries) runs it at
+4.2's, and its `./demo.sh versions` shows which are older.
 
 Were a Spring Boot release to break the agent, set that library to the agent's version in the app's pom. Use the
 property Spring Boot names it by, such as `kotlin-coroutines.version`, `prometheus-client.version`,

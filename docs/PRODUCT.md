@@ -123,7 +123,7 @@ Explicitly **out of scope** for now: the Zensical documentation site at
   The same no-CDN constraint binds it.
 
 **Binding constraint — no CDN, no external assets.** Everything the dashboard serves must be
-self-contained in the JAR. htmx ships as a vendored WebJar for exactly this reason. No Google Fonts,
+self-contained in the JAR. htmx ships as resources of the JAR for exactly this reason. No Google Fonts,
 no CDN scripts, no remote images, no runtime network fetch. This is not incidental: the proxy is
 frequently deployed in restricted networks where an outbound asset fetch would simply fail, and it
 must render identically there.

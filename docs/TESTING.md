@@ -68,8 +68,8 @@ them, a change that edited only a workflow, the `Makefile`, or this document pas
 it, up to date, or from the build cache after a clean. Every `Test` task takes the configs in `config/test-configs`
 and the certificates in `testing`. `unitTest` (and `test`) also takes what the specs that check the docs, CI, and demos
 read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`, `gradle.properties`,
-`settings.gradle.kts`, the build scripts (`build.gradle.kts` and both subprojects'), and the Gradle wrapper's
-properties; `config/config.conf`; the publishing-release skill
+`settings.gradle.kts`, the build scripts (`build.gradle.kts` and both subprojects'), the version catalog
+(`gradle/libs.versions.toml`), and the Gradle wrapper's properties; `config/config.conf`; the publishing-release skill
 (`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code and test reviews); the docs site's
 pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
 evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
@@ -300,12 +300,19 @@ get: it gets what the published POM gives it, resolved by its own build tool. `m
 resolution checks and the examples' compile see what an application that depends only on the agent gets. The check
 fails unless the examples compile there (a public type's supertype at runtime scope broke the Java one, and the
 `PrometheusRegistry` the builder's `source()` takes has to be at compile scope), Maven resolves Jackson, every
-netty-tcnative native, Netty, protobuf, and every module of the Prometheus Java client at the versions
-`gradle/libs.versions.toml` pins, the registry model and the text formats among them, Logback isn't resolved, for the
-agent alone, a Ktor app with the Ktor plugin, or a Spring Boot app with the starter (each would displace the host
+netty-tcnative native, Netty, gRPC, protobuf, kotlin-reflect, and every module of the Prometheus Java client at the
+versions `gradle/libs.versions.toml` pins, the registry model and the text formats among them, the POM names every
+module of gRPC and Netty, no WebJar is resolved, which would take the place of the app's own, Logback isn't resolved,
+for the agent alone, a Ktor app with the Ktor plugin, or a Spring Boot app with the starter (each would displace the host
 application's own SLF4J provider), and no jar on the classpath carries a `logback.xml`, which would replace the host
 application's logging config. For the Ktor app, it also fails unless every Ktor module resolves at the catalog's
 version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile.
+
+Two more projects there have versions of their own of what the agent brings, as an app that had its libraries before
+the agent does. `older-libraries` is a Maven app that lists Micrometer 1.16, OkHttp 5, and the oldest protobuf-java the
+agent runs on before the agent, so Maven takes theirs. The check builds and runs it: Micrometer's registry and OkHttp
+have to go on working, and the agent has to start. `older-ktor` is a Gradle app on Ktor 3.3 with the agent, or with the
+Ktor plugin, each of which has to raise every Ktor module to the agent's version.
 
 ## Test Categories
 
@@ -659,7 +666,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   with the builder's proxy, a `setting()` of the endpoints or the host name, or `PROXY_HOSTNAME`, and off with a blank
   one, the rule the public `namesProxy()` gives too; a start that fails, a checked exception included, returning null,
   logged at ERROR with its cause's message,
-  and given to `onFailure` with why and what was thrown; why read along the cause chain, each message once, with a
+  and given to `onFailure` with why and what was thrown, as is one that fails with a `LinkageError`, for a library too
+  old for the agent; why read along the cause chain, each message once, with a
   URL's credentials masked; and real failed starts, a key, a certificate, a setting, a wrong-typed token, a duplicate
   path, a dashboard password, and an admin port in use, saying why without the token, a password, or a PEM; a started
   agent's handle stopping it within the builder's stop timeout; and `start()` throwing a failed start's exception and
@@ -687,8 +695,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   read, and pass; Spring Boot 4.2's pass, and 4.1.1's kotlinx-coroutines, 4.1.0's Prometheus client, and both of 4.0's
   are refused, in one message naming each Spring Boot property to set; every embedded start, `start()`,
   `startAsyncAgent(Config)`, and `startIfConfigured()`, refusing an older kotlinx-coroutines (a MockK object mock of
-  what's installed), the last telling its `onFailure` handlers; a version that can't be read passes; and versions
-  compare by their leading dotted numbers, a release candidate as its release
+  what's installed), the last telling its `onFailure` handlers; protobuf-java refused below the protoc the messages are
+  generated with, and 3.x, which has no version to read; Spring Boot 4.0.7's Netty refused, and a class path whose
+  netty-common is older than its netty-codec-base, or the other way around, as a library listed before the agent leaves
+  them, naming the older version; the missing class named where no Netty version is too old, and an older Netty passing
+  where gRPC and Netty's own modules load on it, or where a class the check loads no longer exists by its name (each on
+  this JVM's class path, less the missing class); a version that can't be read passes; and versions compare by their
+  leading dotted numbers, a release candidate as its release
 - **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration: a missing file refused, a password
   zeroed after a load that works or fails, and a trust manager factory and an X509 trust manager built from a store
 - **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only): any chain trusted, a client's or a
@@ -1661,8 +1674,9 @@ Three support helpers also live here (not test classes themselves):
   its own `sandbox` policy, the root's redirect, `/session`, a foreign Origin's and a foreign Host's 403, a 404, and a
   500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one, `immutable`; with a
   login, `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500
-  included, and the assets' year, the scripts' served gzipped to the session too; every versioned asset, htmx, its
-  WebSocket extension, each script, and a brand mark, kept for good, its bytes to a client that takes no gzip, and
+  included, and the assets' year, the scripts' served gzipped to the session too; the dashboards' htmx a copy in the
+  library, the same as its WebJar's files; every versioned asset, htmx, its WebSocket extension, each script, and a brand
+  mark, kept for good, its bytes to a client that takes no gzip, and
   gzipped, gunzipping to them exactly, to one that does, each with `Vary: Accept-Encoding`, and htmx's bytes, compressed
   by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; each asset route serving the
   file its path names, whatever a query of the same name names; and
@@ -2025,7 +2039,9 @@ These support helpers also live here (not test classes themselves):
   scan, a matrix, leaves out the same pull requests in every one of its steps, so that its required checks still report,
   no run of a push shares its concurrency group with another, in which a newer one would cancel it while it waits, the
   daily cleanup's script, run against a stub `gh`, deletes only the finished runs past the log retention, never one for
-  having been skipped, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency outright, the
+  having been skipped, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency outright,
+  `protoc` and `kotlin-reflect` are held behind protobuf-java and Kotlin in the catalog, and neither Dependabot nor
+  `make versions` proposes raising them, the
   Gradle wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes, `make release` is cut from
   `develop`, which `master` must be able to fast-forward to, and fast-forwards `master` to it, never forced, between the
   GitHub release and the docs deploy, and the `Base Branch` check's script, run with each pair of branches, passes a
@@ -2163,9 +2179,10 @@ These support helpers also live here (not test classes themselves):
   and every port `bin/docker-agent.sh` and `bin/docker-proxy.sh` publish, is on `127.0.0.1`, since Docker publishes
   past the host's firewall. Every agent those commands and stacks run on its proxy's Docker network connects to it
   directly where Docker's own config names an HTTP proxy, which sets `HTTPS_PROXY` in each container and can't find one by
-  its name. The docs' `docker run` commands may publish the scrape and agents' ports on every interface, as
-  the Quick Start and the Production Setup do for a Prometheus or an agent on another host. The cloud-proxy example,
-  which publishes the agents' port with a token and TLS, isn't read
+  its name. The docs' `docker run` commands may publish the scrape and agents' ports on every interface, as the Quick
+  Start and the Production Setup do for a Prometheus or an agent on another host. The cloud-proxy example, which
+  publishes the agents' port with a token and TLS, isn't read. The BOMs the docs and the coding-agent skill have a Maven
+  app import are at the catalog's versions
 - **DocsTabLabelsTest** — every tab label on the docs site's pages (`=== "…"`) is one the spec lists, since the site
   links tab sets across pages by their labels' text (`content.tabs.link`): a variant of a listed label, by case or
   punctuation (`Config File`) or by name (`CLI`, `Environment Variables`), or one qualifying it (`CLI (Mutual Auth)`),
@@ -2684,9 +2701,9 @@ process, which surfaces as a wait strategy timing out against a status the conta
   (`grpc_pass`), with the transport filter off on both sides and nginx's stream timeouts cut to 10 seconds: a scrape
   reaches the target, and the stream keepalives then keep the idle agent connected (one connect, no stream ended,
   checked throughout), while with them off nginx cuts it off, the control that shows the timeouts bite
-- **ContainersWebDashboardTest** — the dashboard against the real fat JAR, which is the point: htmx ships as
-  a WebJar served from the classpath, and the dashboards' own scripts, `bar.js` and `dashboard.js`, as resources, so a
-  packaging regression would leave the page loading a 404
+- **ContainersWebDashboardTest** — the dashboard against the real fat JAR, which is the point: htmx and the
+  dashboards' own scripts, `bar.js` and `dashboard.js`, ship as resources served from the classpath, so a packaging
+  regression would leave the page loading a 404
 - **ContainersAgentScreensTest** — an agent's dashboard through the proxy (`proxy.dashboard.agentScreens`) from the
   packaged JARs, as every demo runs it, with no port of the agent's published: the agent list names the agent, the
   screens page and the agent's page load their scripts, the page's open socket brings the agent's paths, and Scrape now

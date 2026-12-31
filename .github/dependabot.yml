@@ -32,17 +32,20 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
     ignore:
-      # A protobuf major changes the runtime the code protoc generates needs, and grpc's own generated classes have to
-      # run on it too, so it's a planned upgrade, not a routine bump. The project needn't wait for grpc-java to move: it
-      # is on protobuf 4.x while grpc depends on 3.25.9 (see `protoc` in libs.versions.toml). 4.37.x is skipped too:
-      # Spring Boot 4.1 and 4.2 manage 4.36.2, and an app of theirs enforces it, so the starter fails there with code
-      # protoc 4.37 generated. Drop the range once Spring Boot manages a 4.37; 4.38 and later are proposed as usual.
+      # A protobuf major is a runtime that both the code protoc generates and grpc's own generated classes have to run on,
+      # so it's a planned upgrade, not a routine bump. The project needn't wait for grpc-java to move: it is on protobuf
+      # 4.x while grpc depends on 3.25.9 (see `protobufJava` in libs.versions.toml). 4.37.x is skipped too: Spring Boot
+      # 4.1 and 4.2 manage 4.36.2, which an app of theirs enforces, and the tests run on the version such an app does.
+      # Drop the range once Spring Boot manages a 4.37; 4.38 and later are proposed as usual.
       - dependency-name: "com.google.protobuf:protobuf-*"
         update-types: ["version-update:semver-major"]
         versions: ["[4.37.0,4.38.0)"]
+      # Held back on purpose, so no version update of either: libs.versions.toml says why at `protoc` and
+      # `kotlinReflect`. `make versions` leaves them out too. A security update still comes.
       - dependency-name: "com.google.protobuf:protoc"
-        update-types: ["version-update:semver-major"]
-        versions: ["[4.37.0,4.38.0)"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "org.jetbrains.kotlin:kotlin-reflect"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       # The dashboard is built against the htmx 4 API, whose WebSocket extension ships in htmx.org. An htmx major
       # changes that API and needs a planned upgrade, not a routine bump.
       - dependency-name: "org.webjars.npm:htmx*"

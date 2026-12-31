@@ -264,7 +264,7 @@ Ports in a fully-enabled proxy:
 
 ## Offline and Airgapped Deployments
 
-The dashboard loads no external assets. [htmx](https://htmx.org) ships inside the JAR as a WebJar dependency and is
+The dashboard loads no external assets. [htmx](https://htmx.org) ships inside the JAR and is
 served from the classpath, so the dashboard renders with no outbound network access at all.
 
 That matters for this product specifically: a proxy exists to bridge a network boundary and frequently runs where

@@ -342,6 +342,7 @@ jobs:
           cache: maven
           cache-dependency-path: |
             etc/consumer-check/pom.xml
+            etc/consumer-check/older-libraries/pom.xml
             demos/spring-boot/app/pom.xml
             gradle/libs.versions.toml
       # Saves the cache on develop and master only; the build job says why.
