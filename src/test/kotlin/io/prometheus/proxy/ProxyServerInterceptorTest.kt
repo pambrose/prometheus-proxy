@@ -15,12 +15,20 @@ import io.mockk.slot
 import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
-import io.prometheus.proxy.ProxyServerTransportFilter.Companion.AGENT_ID_KEY
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.CONNECTION_KEY
 
 class ProxyServerInterceptorTest : StringSpec() {
   // A mocked proxy whose agent-context manager is [manager].
   private fun proxyWith(manager: AgentContextManager): Proxy =
     mockk<Proxy>(relaxed = true).also { every { it.agentContextManager } returns manager }
+
+  // A connection of its own, and the attributes the transport filter gives the calls on it.
+  private fun connection(
+    manager: AgentContextManager = AgentContextManager(isTestMode = true),
+  ): Pair<AgentConnection, Attributes> {
+    val connection = AgentConnection(proxyWith(manager), "remote-addr")
+    return connection to Attributes.newBuilder().set(CONNECTION_KEY, connection).build()
+  }
 
   init {
     // ==================== META_AGENT_ID_KEY Tests ====================
@@ -46,7 +54,7 @@ class ProxyServerInterceptorTest : StringSpec() {
       val mockHandler = mockk<ServerCallHandler<Any, Any>>(relaxed = true)
       val requestHeaders = Metadata()
       // Real (empty) attributes: a relaxed Attributes mock returns a bare Object from get(), which
-      // no real ServerCall ever does — interceptCall reads AGENT_ID_KEY up front to bind the
+      // no real ServerCall ever does — interceptCall reads CONNECTION_KEY up front to bind the
       // connection agentId onto the Context.
       every { mockCall.attributes } returns Attributes.EMPTY
 
@@ -78,10 +86,12 @@ class ProxyServerInterceptorTest : StringSpec() {
 
       val mockCall = mockk<ServerCall<Any, Any>>(relaxed = true)
       val mockHandler = mockk<ServerCallHandler<Any, Any>>(relaxed = true)
-      every { mockCall.attributes } returns Attributes.newBuilder().set(AGENT_ID_KEY, "agent-42").build()
+      val (connection, attributes) = connection()
+      every { mockCall.attributes } returns attributes
       every { mockHandler.startCall(any(), any()) } answers {
         // Contexts.interceptCall attaches the Context for the duration of the downstream call.
-        ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get() shouldBe "agent-42"
+        ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get() shouldBe connection.agentContext.agentId
+        ProxyServerInterceptor.CALL_CONNECTION_KEY.get() shouldBe connection
         mockk(relaxed = true)
       }
 
@@ -94,16 +104,16 @@ class ProxyServerInterceptorTest : StringSpec() {
     // paths unannounced. This interceptor sees every call that passed authentication, whichever RPC it is.
     "interceptCall should announce the connection's pending agent context" {
       val manager = AgentContextManager(isTestMode = true)
-      val agentContext = AgentContext("remote-addr").also { manager.addAgentContext(it, announce = false) }
+      val (connection, attributes) = connection(manager)
       val interceptor = ProxyServerInterceptor(proxyWith(manager))
       val mockCall = mockk<ServerCall<Any, Any>>(relaxed = true)
-      every { mockCall.attributes } returns Attributes.newBuilder().set(AGENT_ID_KEY, agentContext.agentId).build()
+      every { mockCall.attributes } returns attributes
 
       manager.agentContextSize shouldBe 0
       interceptor.interceptCall(mockCall, Metadata(), mockk(relaxed = true))
       interceptor.interceptCall(mockCall, Metadata(), mockk(relaxed = true))
 
-      agentContext.announced shouldBe true
+      connection.agentContext.announced shouldBe true
       manager.agentContextSize shouldBe 1
     }
 
@@ -119,13 +129,10 @@ class ProxyServerInterceptorTest : StringSpec() {
       verify(exactly = 0) { manager.announceAgentContext(any()) }
     }
 
-    "sendHeaders should inject agent-id from call attributes" {
+    "sendHeaders should inject the agent-id of the call's connection" {
       val interceptor = ProxyServerInterceptor(mockk(relaxed = true))
 
-      // Set up attributes with AGENT_ID_KEY
-      val attributes = Attributes.newBuilder()
-        .set(AGENT_ID_KEY, "agent-42")
-        .build()
+      val (connection, attributes) = connection()
 
       val headerSlot = slot<Metadata>()
       val mockCall = mockk<ServerCall<Any, Any>>(relaxed = true)
@@ -145,13 +152,13 @@ class ProxyServerInterceptorTest : StringSpec() {
 
       // The original call's sendHeaders should have been called with the agent-id injected
       verify { mockCall.sendHeaders(capture(headerSlot)) }
-      headerSlot.captured.get(META_AGENT_ID_KEY) shouldBe "agent-42"
+      headerSlot.captured.get(META_AGENT_ID_KEY) shouldBe connection.agentContext.agentId
     }
 
     "sendHeaders should not inject agent-id when attribute is missing" {
       val interceptor = ProxyServerInterceptor(mockk(relaxed = true))
 
-      // Empty attributes — no AGENT_ID_KEY
+      // Empty attributes — no CONNECTION_KEY
       val attributes = Attributes.newBuilder().build()
 
       val headerSlot = slot<Metadata>()

@@ -224,6 +224,11 @@ heartbeats, and calls count only as its own, and behind a reverse proxy, one ide
       at WARN, and the rest of the stream is still processed.
     - **Heartbeats are bound to their connection.** A heartbeat naming another agent is refused and does
       not keep that agent from being evicted as stale.
+    - **A connection serves one agent.** With the
+      [transport filter](../configuration/proxy.md#transport-filter) on, the default, the proxy takes a connection for
+      the first agent that registers on it, and refuses any other there until that one has left. Each later call on
+      the connection has to present the identity the agent registered with, scrape results included. Behind a reverse
+      proxy or service mesh that puts several agents on one connection, disable the filter, so each of them is served.
     - **Behind a reverse proxy, calls are bound to an identity.** With
       [`transportFilterDisabled`](../configuration/proxy.md#transport-filter) there is no connection to tie a
       call to, so the proxy records the auth identity an agent connected with and refuses a call naming that
@@ -245,7 +250,8 @@ heartbeats, and calls count only as its own, and behind a reverse proxy, one ide
     that includes every agent on the legacy `proxy.agentToken`, which is a single allow-all identity.
     Behind a reverse proxy, give each agent its own `proxy.auth` token; the proxy warns at startup when
     the transport filter is disabled with fewer than two. With the transport filter enabled, calls are
-    bound by connection and this limit does not apply.
+    bound by connection too, so this limit applies only to agents that share both an identity and a
+    connection.
 
 ## The Dashboard on a Shared Proxy
 

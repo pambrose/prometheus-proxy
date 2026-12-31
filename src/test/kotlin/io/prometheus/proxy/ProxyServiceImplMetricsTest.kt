@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy
 
+import ch.qos.logback.classic.Level
 import io.grpc.Status
 import io.grpc.StatusException
 import io.kotest.assertions.throwables.shouldThrow
@@ -14,6 +15,8 @@ import io.mockk.mockk
 import io.prometheus.Proxy
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
+import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardUpdate
@@ -106,6 +109,31 @@ class ProxyServiceImplMetricsTest : StringSpec() {
 
       fixture.counts.connects.get() shouldBe 0.0
       fixture.counts.connectRefusals.labelValues(ProxyMetrics.REFUSAL_IDENTITY_LIMIT).get() shouldBe 1.0
+    }
+
+    // Not a binding mismatch, whose alert takes any for an attack: the agent did as the proxy's answer said.
+    "an agent refused another's connection should count a shared_connection refusal, and be warned of once" {
+      val fixture = Fixture()
+      val connection = fixture.connectedAgent().agentId
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          onConnection(connection) {
+            ["first", "second", "second"].forEach { name ->
+              fixture.service.registerAgent(
+                registerAgentRequest {
+                  agentId = connection
+                  agentName = name
+                  launchId = "launch of $name"
+                },
+              )
+            }
+          }
+        }
+
+      fixture.counts.connectRefusals.labelValues(ProxyMetrics.REFUSAL_SHARED_CONNECTION).get() shouldBe 2.0
+      fixture.counts.bindingMismatches.collect().dataPoints.size shouldBe 0
+      events.levelsOf("Refused agent second: the connection it came on is agent first's") shouldBe
+        [Level.WARN, Level.DEBUG]
     }
 
     "an accepted connect with the transport filter disabled should count as a connect" {

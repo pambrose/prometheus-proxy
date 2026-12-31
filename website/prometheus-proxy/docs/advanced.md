@@ -10,7 +10,8 @@ description: >-
 ## nginx Reverse Proxy
 
 To use nginx as a reverse proxy in front of the gRPC service, disable the transport filter
-on both proxy and agent:
+on both proxy and agent, as behind anything else that handles HTTP/2 itself, such as Envoy, Caddy, or a service
+mesh's sidecars ([Transport Filter](configuration/proxy.md#transport-filter)):
 
 ```text
 --8<-- "AdvancedExamples.txt:nginx-cli"

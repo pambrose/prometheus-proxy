@@ -85,7 +85,8 @@ service:
   annotations: {}
 
 # A second Service for agents outside the cluster, exposing only the gRPC port (a LoadBalancer by default). gRPC needs
-# HTTP/2 end to end, so use a layer-4 load balancer or an ingress that proxies gRPC.
+# HTTP/2 end to end, so use a layer-4 load balancer, or an ingress that proxies gRPC, with transportFilterDisabled set
+# on the proxy and its agents.
 agentService:
   enabled: false
   type: LoadBalancer

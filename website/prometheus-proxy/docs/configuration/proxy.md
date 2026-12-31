@@ -417,9 +417,16 @@ body is past what the others' leave answers 413, and the path answers with the r
 
 ## Transport Filter
 
-The transport filter detects agent disconnections immediately. Disable it when using a
-reverse proxy like nginx, on the proxy and on each of its agents, since the proxy refuses an agent
-whose setting doesn't match the proxy's:
+With the transport filter on, the default, the proxy serves one agent on each connection, and sees at once when an
+agent disconnects. What to do with it depends on what is between the agents and the proxy:
+
+| Between the agents and the proxy | Transport filter |
+|:---------------------------------|:-----------------|
+| Nothing, or something that passes the TCP connection on as it is: a layer 4 load balancer, TLS or TCP pass-through, or an [HTTP proxy's tunnel](agent.md#going-out-through-an-http-proxy) | Leave it on |
+| Something that handles HTTP/2 itself, and makes its own connections to the proxy: [nginx](../advanced.md#nginx-reverse-proxy), Envoy, Caddy, a gRPC or HTTP/2 ingress, or a service mesh's sidecars | Disable it |
+
+Disable it on the proxy and on each of its agents, since the proxy refuses an agent whose setting doesn't match the
+proxy's:
 
 ```hocon
 proxy.transportFilterDisabled = true   // The proxy's config
@@ -427,7 +434,13 @@ agent.transportFilterDisabled = true   // Each agent's config
 ```
 
 Each also takes [`--tf-disabled`](../cli-reference.md#proxy.transportFilterDisabled) or
-`TRANSPORT_FILTER_DISABLED=true`.
+`TRANSPORT_FILTER_DISABLED=true`. The [Go](../go-agent.md) and [Rust](../rust-agent.md) agents follow the proxy's
+setting, and have none.
+
+With the filter on, a second agent on a connection is refused until the first has left, and tries again after its
+reconnect pause. The proxy logs a warning that names both agents, at most once a minute, and counts each refusal in
+`proxy_agent_connect_refusals_total` as `shared_connection`. See
+[`Another agent already has this connection`](../troubleshooting.md#shared-connection).
 
 !!! warning
 

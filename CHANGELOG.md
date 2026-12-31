@@ -206,6 +206,19 @@ All notable changes to this project are documented in this file.
 - The agent chart's README and install notes say to add a discovery target to `discovery.targets` in the values, or to a
   ConfigMap of your own, where they said to edit the one the chart makes: the next `helm upgrade` undid the edit without
   a word, or, with Helm 4 and a release it had installed, failed on it
+- With its transport filter on, the default, the proxy serves one agent on a connection: it takes a call there only with
+  the auth identity the connection's agent uses, scrape results included, and refuses a second agent's registration, by
+  identity or launch, until the first has left. The reason, in both logs, names the setting to change, and
+  `proxy_agent_connect_refusals_total` counts it as `shared_connection`. **Behind Envoy, Caddy, an HTTP/2 ingress, or a
+  service mesh's sidecars, which put several agents on one connection, set `transportFilterDisabled` on the proxy and
+  its agents**, as behind nginx. Agents that connect directly, through a TCP load balancer, or through nginx see no
+  change. The docs named only nginx as needing the filter off
+- An agent gets back in over a connection a reverse proxy kept open, with the transport filter on. Once the proxy had
+  evicted the connection's agent, it refused every registration there as `Invalid agentId` until the connection closed.
+  A connect now gets a new agent ID once the connection's last agent has left or been evicted, and an agent that
+  registers again there gets its scrape requests and path notices on its new streams alone
+- The proxy counts agent IDs up from a random number each time it starts, where it started at 1, so an ID from before a
+  restart no longer names another agent after it. An ID has 15 or 16 digits
 
 ### Documentation
 

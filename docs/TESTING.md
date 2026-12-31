@@ -873,15 +873,16 @@ Five support helpers also live here (not test classes themselves):
   resumes on another thread keeps it
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
-  `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
-  first; a call naming another connection's agentId, a result for a scrape sent to another agent, or a dashboard update
-  stream naming a second agent, as a binding mismatch for its RPC; a relayed launch the registry refuses, an update past
-  the relay's limit (`too_large`), an update stream the proxy granted no relay, with agent screens off or to an agent it
-  never registered (`not_granted`), one whose first update names no agent (`no_agent`), and an update the registry
-  refuses, each a relay refusal by its reason, and an agent waiting for its launch counted once as `connected` and its
-  update streams meanwhile as `not_registered`, never `not_granted`, each ending normally, unread past its first update;
-  a result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer whose scrape ends before
-  its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not a dashboard's
+  `maxAgentsPerIdentity` limit, a connection another agent has, warned of once); a heartbeat only once accepted; every
+  path rejection by its cause, not only a path's first; a call naming another connection's agentId, a result for a
+  scrape sent to another agent, or a dashboard update stream naming a second agent, as a binding mismatch for its RPC; a
+  relayed launch the registry refuses, an update past the relay's limit (`too_large`), an update stream the proxy
+  granted no relay, with agent screens off or to an agent it never registered (`not_granted`), one whose first update
+  names no agent (`no_agent`), and an update the registry refuses, each a relay refusal by its reason, and an agent
+  waiting for its launch counted once as `connected` and its update streams meanwhile as `not_registered`, never
+  `not_granted`, each ending normally, unread past its first update; a result, or a chunked transfer's header, for a
+  scrape no longer tracked as late; a transfer whose scrape ends before its chunk or its summary as abandoned, once; and
+  the queue wait of Prometheus's scrapes, not a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches the
   server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message limit
   on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets, applied
@@ -1052,10 +1053,11 @@ Five support helpers also live here (not test classes themselves):
   path's agent, is still connected, and, while valid and of its identity and mode, has a notice about the path, and no
   agent has a notice about a path it serves
 - **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last (as
-  `ConsolidatedJoin` reads it), validity, path registration, ScrapeRequestWrapper queue, read in the order written; a
-  scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost (`lateArrival`); a
-  context invalidated before it was announced is never announced, and one announced before stays so; and how long the
-  agent has been connected (`connectedFor`), measured by the context's own time source
+  `ConsolidatedJoin` reads it), from a start far from 0, and below JSON's largest whole number, validity, path
+  registration, ScrapeRequestWrapper queue, read in the order written; a scrape request, or a path notice, queued just
+  as its wait times out returned by that wait, not lost (`lateArrival`); a context invalidated before it was announced
+  is never announced, and one announced before stays so; and how long the agent has been connected (`connectedFor`),
+  measured by the context's own time source
 - **AgentContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the scrape-request
   hand-off -- write, read, invalidate -- from three threads under model checking and stress; each write's outcome
   must fit a sequential order, and no accepted request may be stranded after invalidate
@@ -1106,10 +1108,23 @@ Five support helpers also live here (not test classes themselves):
   URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
   query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending
   with `-`, or a path prefix with an encoded `/`, refused, naming the setting
-- **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls
+- **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls, and an
+  answer's `agent-id` header read as it's sent, so a connect that gave the connection a new agent gives that one's
 - **ProxyServerTransportFilterTest** — gRPC transport filter: agent context creation on connection, removal of the
   context, announced or not, on disconnect, and a transport that ends after its eviction logging at INFO only for an
   announced agent
+- **AgentConnectionTest** — one connection to the agent port with the transport filter on (`AgentConnection`): a connect
+  keeps the connection's agent while it's there, and gets a new one, announced, the old one removed as a termination,
+  once that has left, gone quiet, or been evicted, but never once the connection has closed
+- **ConnectionHoldTest** — which agent holds a connection (`ConnectionHold`): the identity of the first call that names
+  it, and the first launch that registers, not one refused for its identity; that it has left once its request stream
+  ends, but not when a newer one, or its registering again, came first; and that its older request and path notices
+  streams are cancelled by newer ones, or as it registers again, but not by a registration that's refused
+- **SharedConnectionTest** — several agents' calls over one channel to a real gRPC server, as a reverse proxy or a
+  service mesh carries them, with the transport filter on: a second agent refused, told which setting to change and no
+  other agent's name; another identity reading, answering, and changing nothing; an agent served with an ID of its own
+  once the last has left or been evicted, or at its next try when that comes just as it registers; and one that
+  registers again getting every scrape request and path notice since on its newer streams, its older ones ended
 - **TlsHandshakesTest** — the agent port's TLS handshake watch (`TlsHandshakes`), over the negotiator gRPC's Netty
   server runs, its records shuttled between a server and a client `EmbeddedChannel`: a failure's reason from its cause
   chain; a plaintext client counted as `not_tls` and logged at WARN with its address and no bytes of what it sent; a
@@ -1968,8 +1983,9 @@ These support helpers also live here (not test classes themselves):
 
 - **AgentProtocolDocTest** — `docs/AGENT_PROTOCOL.md`, which an agent in another language is written from, gives the
   causes the agent retries a refused path for (`AgentPathManager.RETRYABLE_CAUSES`), how many paths the JVM, Go, and
-  Rust agents ask for at once, the limits every proxy has, and the time the conformance suite allows a program to exit.
-  `WebsiteConfigKeysTest` checks the settings and defaults it gives
+  Rust agents ask for at once, the limits every proxy has, how long an agent may take to open its request stream, and
+  the time the conformance suite allows a program to exit. `WebsiteConfigKeysTest` checks the settings and defaults it
+  gives
 - **AgentSkillTest** — the plugin users' coding assistants install (`plugins/prometheus-proxy`): every fenced code
   block of its skill, at any indent, as a list item's, is the snippet section the `<!-- snippet: file:section -->`
   comment above it names, found from the docs site's snippet base paths, so it shows what the build compiles or tests;
@@ -2369,8 +2385,9 @@ mechanism that the standard suite cannot reach:
   another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
   consolidated agents; a prompt stop, connected or not; the transport filter disabled; a connection past the proxy's
   `maxConnectionAgeSecs` replaced with no call refused, by connecting again, or with the filter disabled, under the same
-  agent ID; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, and a reconnect when
-  any one of them ends
+  agent ID; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, a reconnect when
+  any one of them ends, and, with the transport filter on, over the one connection it shares and keeps open, an agent
+  refused until the one that has it leaves, and one that restarts or is evicted served again
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream

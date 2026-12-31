@@ -27,7 +27,8 @@ History. The Agents view's Recent scrapes give the same statuses.
 | No row for the path | [404 Not Found](#404-not-found): no agent has the path |
 
 **The Activity view** is the only place that shows what the proxy refused: a refused agent or path never gets a row
-in the Paths or Agents view.
+in the Paths or Agents view. It leaves out an agent refused for its `transportFilterDisabled` setting, or for being on
+[another agent's connection](#shared-connection): the proxy's log has those.
 
 | The dashboard shows | See |
 |---|---|
@@ -380,7 +381,7 @@ Another agent registered the same paths without consolidated mode and took them 
 serves a path, and the agent it displaced stays connected without it. The proxy logs it at INFO:
 
 ``` { .text .pp-output title="The proxy's log" }
-agentId 1 keeps its connection without paths after agentId 2, of another launch, took over /orders_metrics; ...
+agentId 3446402293664822 keeps its connection without paths after agentId 3446402293664823, of another launch, took over /orders_metrics; ...
 ```
 
 The proxy's dashboard shows a `taken over` row in its Activity view, naming the agent the path came from. The proxy
@@ -509,6 +510,25 @@ in once another agent leaves.
   counts until it is evicted. Giving each team a separate `proxy.auth` identity also keeps one team's
   agents from using up another's room. See
   [Transport Filter](configuration/proxy.md#transport-filter).
+
+### Another Agent Already Has This Connection { #shared-connection }
+
+The proxy refuses an agent's registration, and the agent logs the reason and tries again:
+
+``` { .text .pp-output title="The agent's log" }
+Cannot connect to proxy at mesh.example.com:50051 using plaintext - RequestFailureException: registerAgent() - Another agent already has this connection, which a reverse proxy or service mesh shares among agents: set transportFilterDisabled on the proxy and its agents
+```
+
+- **Cause:** the proxy's [transport filter](configuration/proxy.md#transport-filter) is on, the default, so it serves
+  one agent on a connection, and something between it and its agents puts several on one: Envoy, Caddy, an HTTP/2
+  ingress, or a service mesh's sidecars. The proxy's log names both agents.
+- **Fix:** set `proxy.transportFilterDisabled = true` on the proxy and `agent.transportFilterDisabled = true` on every
+  agent that uses it, one that connects directly included, together, since the proxy refuses an agent whose setting
+  differs. Or have what's in between pass TCP through, as a layer 4 load balancer does. In a service mesh, that can be a
+  setting for the proxy's port.
+
+An agent that is alone behind such a thing can log this once as it restarts, when it comes back before the proxy has seen
+its last connection end. It gets in at its next try, 3 seconds later by default.
 
 ## The Dashboard behind a Reverse Proxy Stays on `reconnecting…`
 

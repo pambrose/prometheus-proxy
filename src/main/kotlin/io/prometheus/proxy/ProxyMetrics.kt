@@ -179,6 +179,7 @@ internal class ProxyMetrics(
     const val AUTH_UNKNOWN_TOKEN = "unknown_token"
     const val REFUSAL_IDENTITY_LIMIT = "identity_limit"
     const val REFUSAL_TRANSPORT_FILTER_MISMATCH = "transport_filter_mismatch"
+    const val REFUSAL_SHARED_CONNECTION = "shared_connection"
 
     /** The `identity` label of the agents with no auth identity, which every agent has with agent auth off. */
     const val NO_IDENTITY = "none"
@@ -305,7 +306,7 @@ internal class ProxyMetrics(
       }
 
     private val AGENT_CONNECT_REFUSAL_COUNT =
-      counter(startingAtZero = [REFUSAL_IDENTITY_LIMIT, REFUSAL_TRANSPORT_FILTER_MISMATCH]) {
+      counter(startingAtZero = [REFUSAL_IDENTITY_LIMIT, REFUSAL_TRANSPORT_FILTER_MISMATCH, REFUSAL_SHARED_CONNECTION]) {
         name("proxy_agent_connect_refusals_total")
         help("Proxy agent connects refused")
         labelNames("reason")

@@ -23,6 +23,7 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.concurrent.atomics.update
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -48,7 +49,8 @@ internal class AgentContext(
   val remoteAddr: String,
   // The per-agent auth identity the agent connected as. Recorded only when the transport filter is disabled,
   // where there is no transport-assigned agentId to bind later calls to. Empty when unbound -- auth disabled,
-  // or a context created by the transport filter. Identity names are never empty, so "" can't collide.
+  // or a context created by the transport filter, which hold binds. Identity names are never empty, so "" can't
+  // collide.
   val authIdentityName: String = "",
   // Where activity and request times are measured; injectable so tests advance time instead of sleeping, as
   // HttpClientCache and AgentPathManager do.
@@ -58,6 +60,9 @@ internal class AgentContext(
   val relayPacer: RelayPacer = RelayPacer(),
 ) {
   val agentId = AGENT_ID_GENERATOR.incrementAndFetch().toString()
+
+  /** Which agent holds the context's connection, with the transport filter on. */
+  val hold = ConnectionHold()
 
   private val scrapeRequestQueue = ConcurrentLinkedQueue<ScrapeRequestWrapper>()
 
@@ -130,9 +135,9 @@ internal class AgentContext(
    * scrapes count against the identity each path was registered under instead (`ScrapeRequestWrapper.identity`), since
    * nothing makes an agent call `registerAgent` before it registers paths.
    *
-   * Separate from [authIdentityName]: that one is set only with the transport filter disabled, and a non-empty value
-   * there binds the context to the identity, which a filter-enabled context must not be. This one is recorded at
-   * `registerAgent` in either mode, from the identity that call authenticated as, which a bound context's
+   * Separate from [authIdentityName]: that one is set only with the transport filter disabled, where it binds the
+   * context to the identity, as [hold] does with the filter on, from the first call that names the agent. This one is
+   * recorded at `registerAgent` in either mode, from the identity that call authenticated as, which a bound context's
    * `registerAgent` requires to be the one it's bound to.
    */
   var identityName: String by nonNullableReference("")
@@ -385,7 +390,11 @@ internal class AgentContext(
 
   companion object {
     private val logger = logger {}
-    private val AGENT_ID_GENERATOR = AtomicLong(0L)
+
+    // Counts up from a random number, not 0, so an agentId one proxy gave out names no agent of the proxy that takes
+    // its place: counted from 0, it named another agent there, whose context the first one's calls then acted on, with
+    // the transport filter off. Below 2^52, so it stays a whole number in JSON and JavaScript, with room to count up.
+    private val AGENT_ID_GENERATOR = AtomicLong(Random.nextLong(1L shl 48, 1L shl 52))
 
     // How many rejected paths one connection's memo keeps; see recordRejection.
     internal const val MAX_REMEMBERED_REJECTIONS = 1_000

@@ -12,7 +12,7 @@ import io.grpc.ServerInterceptor
 import io.prometheus.Proxy
 import io.prometheus.common.GrpcConstants.AGENT_ID
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
-import io.prometheus.proxy.ProxyServerTransportFilter.Companion.AGENT_ID_KEY
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.CONNECTION_KEY
 
 /**
  * Binds each call to its connection: publishes the transport-assigned agentId on the gRPC [Context], sends it back in
@@ -29,21 +29,21 @@ internal class ProxyServerInterceptor(
     requestHeaders: Metadata,
     handler: ServerCallHandler<ReqT, RespT>,
   ): ServerCall.Listener<ReqT> {
+    // Made by ProxyServerTransportFilter.transportReady, so absent when transportFilterDisabled is set.
+    val connection = call.attributes.get(CONNECTION_KEY)
     val forwardingCall =
       object : ForwardingServerCall.SimpleForwardingServerCall<ReqT, RespT>(call) {
         override fun sendHeaders(headers: Metadata) {
-          // AGENT_ID_KEY was assigned in ProxyServerTransportFilter.transportReady
-          call.attributes.get(AGENT_ID_KEY)?.also { headers.put(META_AGENT_ID_KEY, it) }
+          // Read as the answer goes, since connectAgent may give the connection a new agent (AgentConnection).
+          connection?.also { headers.put(META_AGENT_ID_KEY, it.agentContext.agentId) }
           super.sendHeaders(headers)
         }
       }
 
     // Publish the transport-assigned agentId on the gRPC Context so ProxyServiceImpl can compare it
-    // against the caller-supplied request.agentId. Absent when transportFilterDisabled is set (no
-    // transport filter ran), in which case the call proceeds with the key unset.
+    // against the caller-supplied request.agentId. With no transport filter, the call proceeds with the key unset.
     val connectionAgentId =
-      call.attributes.get(AGENT_ID_KEY)
-        ?: return handler.startCall(forwardingCall, requestHeaders)
+      connection?.agentContext?.agentId ?: return handler.startCall(forwardingCall, requestHeaders)
 
     // A call reaches this interceptor only once it has passed agent authentication: AgentAuthServerInterceptor is
     // server-wide, so it runs first, and it closes a call it rejects without passing it on. So every call here may
@@ -51,7 +51,8 @@ internal class ProxyServerInterceptor(
     // while missing from the agent count, the dashboard, the health checks, and the connect events (October #26).
     proxy.agentContextManager.announceAgentContext(connectionAgentId)
 
-    val context = Context.current().withValue(CONNECTION_AGENT_ID_KEY, connectionAgentId)
+    val context =
+      Context.current().withValues(CONNECTION_AGENT_ID_KEY, connectionAgentId, CALL_CONNECTION_KEY, connection)
     return Contexts.interceptCall(context, forwardingCall, requestHeaders, handler)
   }
 
@@ -64,5 +65,8 @@ internal class ProxyServerInterceptor(
      * server runs the filter too. When null, the comparison is skipped.
      */
     internal val CONNECTION_AGENT_ID_KEY: Context.Key<String> = Context.key(AGENT_ID)
+
+    /** The connection itself, which `connectAgent` asks for its agent. Null when [CONNECTION_AGENT_ID_KEY] is. */
+    internal val CALL_CONNECTION_KEY: Context.Key<AgentConnection> = Context.key("agent-connection")
   }
 }

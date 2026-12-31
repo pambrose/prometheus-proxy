@@ -481,6 +481,10 @@ Troubleshooting's [From the Dashboard](troubleshooting.md#from-the-dashboard) le
 that explains it. The search works as on the Paths view, matching the event, agent, identity, paths, and detail, and
 goes into the URL the same way, and **Column guide** explains this table's columns as it does the Paths table's.
 
+Two refusals aren't here: of an agent whose `transportFilterDisabled` differs from the proxy's, and of one that came on
+[another agent's connection](troubleshooting.md#shared-connection). The proxy's log has both, and
+[`proxy_agent_connect_refusals_total`](monitoring.md#proxy-metrics) counts them.
+
 A burst of like events from one agent within five seconds is one row, counted (`registered ×40`) and naming its first
 three paths. So an agent registering two thousand paths takes one row rather than the whole feed. A path the burst
 repeats, such as Scrape now clicked again on one path, is named and counted once. A rejection appears the first time the

@@ -81,8 +81,9 @@ groups:
         annotations:
           summary: "Proxy keeps refusing path registrations ({{ $labels.cause }})"
 
-      # A connect past an identity's maxAgentsPerIdentity, or from an agent that disagrees with the proxy on
-      # transportFilterDisabled, which refuses each of its connects. A refused agent reconnects every few seconds.
+      # A connect past an identity's maxAgentsPerIdentity, from an agent that disagrees with the proxy on
+      # transportFilterDisabled, or on a connection another agent has, as behind a service mesh with the transport
+      # filter on. A refused agent reconnects every few seconds.
       - alert: ProxyAgentConnectRefusals
         expr: sum by (reason) (rate(proxy_agent_connect_refusals_total[5m])) > 0
         for: 10m

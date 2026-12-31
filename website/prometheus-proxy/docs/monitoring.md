@@ -191,8 +191,11 @@ Since 4.3.0, three more groups are available, also off by default:
 **Agents and paths the proxy refused:**
 
 - `proxy_agent_connect_refusals_total`'s `reason` is `identity_limit`, a connect past
-  `proxy.internal.maxAgentsPerIdentity` (with `transportFilterDisabled`), or `transport_filter_mismatch`, an agent and
-  proxy that disagree on `transportFilterDisabled`. A refused connect isn't in `proxy_connect_count_total`.
+  `proxy.internal.maxAgentsPerIdentity` (with `transportFilterDisabled`); `transport_filter_mismatch`, an agent and
+  proxy that disagree on `transportFilterDisabled`; or `shared_connection`, an agent on a connection another agent has,
+  as behind a reverse proxy or service mesh that shares its connections, for which the
+  [transport filter](configuration/proxy.md#transport-filter) has to be off. The first two aren't in
+  `proxy_connect_count_total`. The last is, since the agent is refused only as it registers.
 - `proxy_path_rejections_total`'s `cause` is the reason the agent is told, lowercased: `held_by_another_identity`,
   `consolidation_mismatch`, `not_authorized`, `invalid_path`, `invalid_agent`, `binding_mismatch`,
   `path_limit_reached`, `path_full`, a consolidated path `proxy.internal.maxAgentsPerPath` agents serve,
@@ -219,10 +222,10 @@ of its label, so `increase()` and `rate()`, and an alert built on them, see the 
 
 **Agents that leave:** `proxy_agent_disconnects_total` counts each agent the proxy removes, by why:
 `eviction` (no contact within [`maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), also in
-`proxy_eviction_count_total`), `termination` (its
-connection closed), `stream_terminated` (its scrape stream ended, with `transportFilterDisabled`), or `replaced` (the
-agent reconnected before the proxy saw its old connection close, and its new one took the old one's last path). A
-connection that never authenticated, such as a port probe, isn't counted.
+`proxy_eviction_count_total`), `termination` (its connection closed, or it had left one that a reverse proxy kept open,
+when the next agent came on it), `stream_terminated` (its scrape stream ended, with `transportFilterDisabled`), or
+`replaced` (the agent reconnected before the proxy saw its old connection close, and its new one took the old one's last
+path). A connection that never authenticated, such as a port probe, isn't counted.
 
 **Late and abandoned results:** a result that arrives after its scrape ended, usually at Prometheus's timeout, counts in
 `proxy_late_scrape_results_total`. The scrape itself was already counted as `timed_out` or `client_cancelled`. A chunked

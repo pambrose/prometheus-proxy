@@ -23,7 +23,10 @@ internal enum class RemovalReason(
   /** The cleanup service found the agent inactive for longer than `proxy.internal.maxAgentInactivitySecs`. */
   EVICTION("Eviction", ActivityKind.AGENT_EVICTED),
 
-  /** The agent's connection closed, which the transport filter saw. */
+  /**
+   * The agent's connection closed, which the transport filter saw, or the agent left one that a reverse proxy kept open
+   * ([AgentConnection.agentForConnect]).
+   */
   TERMINATION("Termination", ActivityKind.AGENT_DISCONNECTED),
 
   /** With the transport filter disabled, the agent's scrape-request stream ended. */

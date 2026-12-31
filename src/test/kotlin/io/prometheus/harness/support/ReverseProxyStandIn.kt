@@ -27,8 +27,8 @@ import kotlin.time.TimeSource
  * either way for [idleTimeout], as nginx's `grpc_read_timeout` and `client_body_timeout` do. A case can also end one
  * stream itself ([end]), and count what the agent has sent on one ([sentByAgent]).
  *
- * It holds one connection to the proxy for every agent, as nginx can, so the proxy and the agent both need their
- * transport filter disabled.
+ * It holds one connection to the proxy for every agent, as nginx can, and keeps it open when they go, so the proxy and
+ * the agent both need their transport filter disabled, but where a case shows what the proxy does when they don't.
  */
 internal class ReverseProxyStandIn(
   port: Int,

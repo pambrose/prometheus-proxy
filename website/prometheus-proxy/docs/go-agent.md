@@ -61,7 +61,7 @@ Start the program with `PROMETHEUS_PROXY=localhost:50051` in its environment, fo
 logs when it has connected and registered its paths:
 
 ``` { .text .pp-output .pp-output--ok title="The program's log" }
-INFO The agent is connected proxy=localhost:50051 agent_id=1 paths=1
+INFO The agent is connected proxy=localhost:50051 agent_id=3446402293664822 paths=1
 ```
 
 Scrape the path through the proxy, as Prometheus will:

@@ -723,7 +723,8 @@ class ProxyMetricsTest : StringSpec() {
       labels("proxy_agent_disconnects", "reason") shouldBe
         ["eviction", "termination", "stream_terminated", "replaced"]
       labels("proxy_agent_auth_failures", "reason") shouldBe ["missing_token", "unknown_token"]
-      labels("proxy_agent_connect_refusals", "reason") shouldBe ["identity_limit", "transport_filter_mismatch"]
+      labels("proxy_agent_connect_refusals", "reason") shouldBe
+        ["identity_limit", "transport_filter_mismatch", "shared_connection"]
       labels("proxy_path_rejections", "cause") shouldBe
         [
           "held_by_another_identity",
