@@ -12,17 +12,28 @@ your app's agent connects to, and the standalone agents beside it, see
 
 ## Upgrading from 4.11.0
 
-- A Prometheus scrape job that sets `scrape_native_histograms: true` gets the native histograms of a
-  `PrometheusRegistry` the agent serves in-process, once the proxy is upgraded too, and stores only the native form of
-  one that has both. To keep its `_bucket`, `_sum`, and `_count` series, set `always_scrape_classic_histograms: true` on
-  the job before you upgrade ([Native Histograms](configuration/agent.md#native-histograms)).
+- A Prometheus scrape job that asks for protobuf gets it from a `PrometheusRegistry` the agent serves in-process, once
+  the proxy is upgraded too. Prometheus then usually stores no `_bucket`, `_sum`, or `_count` series for a histogram
+  that has a native form, as the Prometheus Java client's do by default. A job asks for protobuf with
+  `scrape_native_histograms: true`, on the job or under `global`, from Prometheus 3.8; with
+  `--enable-feature=native-histograms`, before 3.9; or with `PrometheusProto` in `scrape_protocols` or the feature flag
+  `created-timestamp-zero-ingestion` or `st-storage`, which end the classic series only before 3.8. To keep those
+  series, set `always_scrape_classic_histograms: true` on the job before you upgrade, or, on Prometheus 2.x, from 2.45,
+  `scrape_classic_histograms: true` ([Native Histograms](configuration/agent.md#native-histograms)). A histogram built
+  with `nativeOnly()` loses its `_sum` and `_count` series even so, and before Prometheus 2.53, a scrape with only
+  `PrometheusProto` or `created-timestamp-zero-ingestion` fails. For either,
+  [keep the job on text](configuration/agent.md#keep-a-job-on-text).
 - For such a job, a path with a [metric filter](configuration/agent.md#metric-filtering) (`agent.filters`) moves to
   protobuf, which has no lines: have an alert or dashboard that reads its `agent_filter_lines_dropped_total` read
   `agent_filter_bytes_saved_total` instead. Name an info metric in a rule with its `_info`, as `build_info`, which
   matches in every format; `build` alone matches it only in OpenMetrics.
-- For such a job, the `accept` header a `MetricsSource` of your own is given offers protobuf first, where it held only
-  text formats. One that writes only text needs no change. One that chooses its writer by that header, as with the
-  Prometheus client's `ExpositionFormats.findWriter(accept)`, must return that writer's content type, not a fixed one.
+- For such a job, the `accept` header a `MetricsSource` of your own is given offers protobuf, where it held only text
+  formats. One that writes only text needs no change. One that chooses its writer by that header, as with the Prometheus
+  client's `ExpositionFormats.findWriter(accept)`, must return that writer's content type, not a fixed one, and must use
+  a text writer when the one it found says `isAvailable()` is false. An app without the client's
+  `prometheus-metrics-exposition-formats` module can't write protobuf, though `findWriter` still picks it, and the
+  scrape fails with a 503. If the source only writes a registry, serve that with `source(path, registry)` instead, which
+  does both by itself.
 - A path with a metric filter gives a Prometheus whose `metric_name_escaping_scheme` is `dots` or `values` its names
   with underscores instead: change the rules, queries, and alerts written for those spellings. Have a rule for a name
   with a dot match it both ways, as `billing[._]secret.*` does.

@@ -6,11 +6,41 @@
 
 ### Before you upgrade
 
-- **A scrape job with `scrape_native_histograms: true` now gets native histograms through the proxy.** Earlier releases
-  gave it the classic ones, whatever it asked for. Once the proxy and the agent are both upgraded, Prometheus stores
-  only the native form of a histogram that has both, so queries, rules, alerts, and dashboards that read its `_bucket`,
-  `_sum`, or `_count` series find nothing new. To keep those series, set `always_scrape_classic_histograms: true` on the
-  job before you upgrade. A job that doesn't set `scrape_native_histograms`, which is off by default, is unchanged.
+- **Prometheus can stop storing the classic series of some histograms.** Earlier releases gave Prometheus text, whatever
+  it asked for. Once the proxy and the agent are both upgraded, a job that asks for protobuf gets it, as when it scrapes
+  the target directly. Prometheus then usually stores no `_bucket`, `_sum`, or `_count` series for a histogram that has
+  a native form, as the Prometheus Java client's do by default, so queries, rules, alerts, and dashboards that read them
+  find nothing new, though `up` stays 1. These settings make a job ask for protobuf:
+  - `scrape_native_histograms: true`, on the job or under `global`, from Prometheus 3.8.
+  - `--enable-feature=native-histograms`, for every job, before Prometheus 3.9.
+  - `PrometheusProto` in `scrape_protocols`, or the feature flag `created-timestamp-zero-ingestion` or `st-storage`.
+    With only these, Prometheus 3.8 and later keep the classic series, and earlier releases store neither form. Before
+    2.53, the scrape fails: keep the job on text, as the next point shows.
+
+  To check a job on Prometheus 2.49 or later, find it on its Status → Configuration page: the job asks for protobuf if
+  its `scrape_protocols` there names `PrometheusProto`, and is unchanged if not.
+
+  To keep the classic series of a histogram that has both forms, set `always_scrape_classic_histograms: true` on the job
+  before you upgrade, or, on Prometheus 2.x, from 2.45, `scrape_classic_histograms: true`. A histogram with only a
+  native form loses its `_sum` and `_count` series even so: keep the job on text, as the next point shows, until nothing
+  reads them. Go's client makes one when it's given a `NativeHistogramBucketFactor` and no `Buckets`, and the Java
+  client with `nativeOnly()`. See
+  [Native Histograms](https://prometheus-proxy.com/configuration/agent/#native-histograms).
+- **Such a job can also store some names and labels another way,** as it does when it scrapes the target directly. From
+  Prometheus 3.4, a Go target's names and labels with dots come with underscores, for counters and gauges too:
+  `http.server.duration` becomes `http_server_duration`. On Prometheus 2.x, whole numbers in `le` and `quantile` labels
+  change for a target that doesn't serve OpenMetrics: `le="1"` becomes `le="1.0"`, and
+  `go_gc_duration_seconds{quantile="1"}`, which most Go programs have, becomes `{quantile="1.0"}`.
+
+  Until you've changed the queries, rules, alerts, and dashboards that read the old ones, keep the job on text, which
+  leaves native histograms off it. Nothing it stores then changes:
+  - On Prometheus 3.x, set
+    `scrape_protocols: [OpenMetricsText1.0.0, OpenMetricsText0.0.1, PrometheusText1.0.0, PrometheusText0.0.4]` on it.
+  - On 2.49 to 2.55, set the same list without `PrometheusText1.0.0`.
+  - Before 2.49, which has no `scrape_protocols`, run Prometheus without `--enable-feature=native-histograms`, which
+    leaves native histograms off every job.
+  - If the job has a `scrape_protocols` list already, or takes one from `global`, give it that list without
+    `PrometheusProto` instead.
 - **A path with a metric filter that such a job scrapes is now filtered in protobuf.** Protobuf has no lines, so the
   path's `agent_filter_lines_dropped_total` stops growing: have an alert or dashboard that reads it read
   `agent_filter_bytes_saved_total` instead, which counts both formats. A filter rule that names an info metric without
@@ -61,9 +91,10 @@
   mutual TLS and a token for each site, and the machines moving to a standby proxy by themselves when the first goes
   down. The docs site's [Rust Demo](https://prometheus-proxy.com/rust-demo/) page walks through it.
 - **Native histograms.** Prometheus reads them only in its protobuf format, which the agent and the proxy now carry as
-  the target wrote it. Set `scrape_native_histograms: true` on the scrape job; the proxy and the agent need no setting.
-  An app that embeds the agent gives the native histograms in its registry too, and a path with a metric filter those
-  its filter keeps. A consolidated path still gives classic histograms, as does any path whose agent or proxy is older.
+  the target wrote it. Set `scrape_native_histograms: true` on the scrape job, or, before Prometheus 3.8, run Prometheus
+  with `--enable-feature=native-histograms`; the proxy and the agent need no setting. An app that embeds the agent gives
+  the native histograms in its registry too, and a path with a metric filter those its filter keeps. A consolidated path
+  still gives classic histograms, as does any path whose agent or proxy is older.
 - **Reach the proxy through an HTTP proxy.** An agent on a network whose only way out is an HTTP proxy, such as Squid,
   asks it for a tunnel (HTTP `CONNECT`) that carries its connection, TLS included. It follows `HTTPS_PROXY` and
   `NO_PROXY`, as other programs do, or `agent.proxy.httpProxy` names the HTTP proxy for the agent alone, with a login in

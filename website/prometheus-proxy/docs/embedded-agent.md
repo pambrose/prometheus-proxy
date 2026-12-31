@@ -187,7 +187,8 @@ debug, such as `localhost`, since nothing else needs it.
 For metrics in another form, `source(path, source)` takes a `MetricsSource`, which the agent asks for the app's metrics
 on each scrape. It writes them to the stream it's given, in a format the scrape's `Accept` header allows, and returns
 the content type it wrote; an empty one, or null from Java, means the text format. The header offers protobuf first
-when the job scrapes native histograms, and text after it, so a source that writes only text can go on doing so. Calls
+when the job scrapes native histograms, and text after it, so a source that writes only text can go on doing so. One
+that picks its writer by the header must use a text writer when the one it picked says `isAvailable()` is false. Calls
 can overlap, as scrapes do, so it must be safe to call from several threads. At the scrape timeout, the agent interrupts
 the call and gives it 100 ms to return; one that hasn't by then, such as one blocked on a socket read, which ignores the
 interrupt, keeps its thread, and the source isn't called again until every such call has returned. The agent's

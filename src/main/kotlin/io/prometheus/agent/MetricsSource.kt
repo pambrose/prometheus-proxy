@@ -31,7 +31,10 @@ fun interface MetricsSource {
    * @param accept Prometheus's `Accept` header: the Prometheus text format, OpenMetrics, or both, with their weights.
    *   Protobuf comes first when Prometheus scrapes native histograms, unless the proxy can't carry it, or the path is
    *   consolidated, when it's left out. A source that doesn't write protobuf can ignore it. Empty when Prometheus named
-   *   no format the agent can carry, for the text format.
+   *   no format the agent can carry, for the text format. A source that picks its writer by this header, as with the
+   *   Prometheus Java client's `ExpositionFormats.findWriter`, must use a text writer when that writer's `isAvailable`
+   *   is false, as protobuf's is in an app without the client's `prometheus-metrics-exposition-formats` module, or the
+   *   scrape fails. [of] gives a source that does this by itself.
    * @param names the metric families Prometheus asked for, with `name[]` parameters, as the Prometheus client libraries
    *   read them; empty for all of them.
    * @param out where the metrics go. The agent closes nothing: it reads what was written once [write] returns.
