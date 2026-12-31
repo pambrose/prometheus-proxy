@@ -2165,6 +2165,10 @@ These support helpers also live here (not test classes themselves):
   `_check-go-agent`, which `make release-check` runs, passes only once `origin` has a tag of the agent's in HEAD's
   history, the newest by number, and fails when what a program gets of the module, not its tests, examples, or README,
   has changed since
+- **HelmChartsTest** — the Helm charts' defaults, which `make helm-lint` renders but doesn't judge: each chart gives a
+  384 MiB heap, the proxy's 30,000 paths' worth, and its container at least 300 MiB more; the Scaling & Sizing page and
+  each chart's README give the memory and JVM options the charts set; and every link the charts make to the docs site
+  reaches a page it has, and the section it names
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to

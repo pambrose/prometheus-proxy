@@ -21,6 +21,9 @@ spec:
     - name: grpc
       port: {{ .Values.agentPort }}
       targetPort: grpc
+      {{- with .Values.agentAppProtocol }}
+      appProtocol: {{ . }}
+      {{- end }}
     {{- if .Values.metrics.enabled }}
     - name: metrics
       port: {{ .Values.metrics.port }}
@@ -31,7 +34,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "prometheus-proxy.fullname" . }}-agents
+  name: {{ include "prometheus-proxy.agentServiceName" . }}
   labels:
     {{- include "prometheus-proxy.labels" . | nindent 4 }}
   {{- with .Values.agentService.annotations }}
@@ -50,4 +53,7 @@ spec:
     - name: grpc
       port: {{ .Values.agentPort }}
       targetPort: grpc
+      {{- with .Values.agentAppProtocol }}
+      appProtocol: {{ . }}
+      {{- end }}
 {{- end }}

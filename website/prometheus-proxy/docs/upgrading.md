@@ -116,6 +116,26 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the
     settings, and [Troubleshooting](troubleshooting.md#through-an-http-proxy) what each error means.
 
+    The Helm charts:
+
+    - Give each pod 768Mi of memory, from 512Mi, and request 512Mi for the proxy's, from 256Mi. Check that your nodes
+      and quotas have the room. The heap is now half of the limit, not three quarters: if you set
+      `resources.limits.memory` but not `javaToolOptions`, raise the limit by half to keep the heap you have. If the
+      proxy's limit is below 512Mi, set its `resources.requests.memory` to no more than the limit, or the upgrade fails,
+      since Kubernetes refuses a request above the limit. If your `javaToolOptions` has `-XX:MaxRAMPercentage=75.0`, the
+      old default, change it to 50.0, or the pod can still be killed. `helm upgrade --reuse-values` keeps the old limit
+      and share, so upgrade with your values file, as below, or, from Helm 3.14 on, with `--reset-then-reuse-values`.
+    - Add a `metrics_path` label to each path in the proxy chart's `serviceMonitor.paths`, so its series, `up` included,
+      start again. Change a query, rule, or alert that a new label breaks, such as a join that matches on every label.
+      Don't trust the old series of a metric that two of the paths have, since Prometheus had stored them as one.
+    - Don't render with `tls.caFile` but no `tls.secretName` for the proxy, or with only one of `tls.certFile` and
+      `tls.keyFile` for an agent. `helm upgrade` stops with a message that names the missing value, and changes nothing.
+    - Put back the `discovery.targets` in the values, as every upgrade does, over an edit of the ConfigMap the agent
+      chart makes, and nothing says so. Only Helm 4, and only for a release that Helm 4 installed too, fails on the edit
+      instead. If you edited it, copy its list into the values before you upgrade; if Helm 4 still fails, add
+      `--force-conflicts`. See
+      [discovery in the agent chart](https://github.com/pambrose/prometheus-proxy/blob/master/charts/prometheus-agent/README.md#changing-targets-without-a-restart).
+
 ??? warning "Upgrading from 4.10.0"
 
     <span id="upgrading-from-4100"></span>4.11.0 fixes two Netty advisories rated high, CVE-2026-147423 and

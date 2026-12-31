@@ -1,6 +1,8 @@
 # Every optional feature on, so CI renders and validates each template path.
 # make helm-lint checks that the dashboard, on here at its default host, listens on the pod's loopback, and that the
-# NetworkPolicy admits each port from its own peers, the dashboard's from none, as it listens there.
+# NetworkPolicy admits each port from its own peers, the dashboard's from none, as it listens there; that both Services
+# take the appProtocol; and that each path of the ServiceMonitor gets a metrics_path label.
+agentAppProtocol: tcp
 config: |
   proxy {
     internal.scrapeRequestTimeoutSecs = 60
@@ -32,7 +34,7 @@ serviceMonitor:
   enabled: true
   labels:
     release: kube-prometheus-stack
-  paths: [ my_app_metrics ]
+  paths: [ my_app_metrics, other_app_metrics ]
 extraArgs: [ -Dproxy.internal.maxAgentInactivitySecs=90 ]
 env:
   - name: SD_ENABLED

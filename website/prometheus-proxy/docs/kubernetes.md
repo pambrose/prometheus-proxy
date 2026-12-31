@@ -91,6 +91,9 @@ config: |
   }
 ```
 
+The `url` names the app's Service, which is right for an app with one pod. For one with more, see
+[Scraping an App with Several Pods](#scraping-an-app-with-several-pods).
+
 The charts set up what the manifests below do by hand: the admin-endpoint probes, resource requests, a non-root pod with
 a read-only root filesystem and no ServiceAccount token (`automountServiceAccountToken`), and optionally a
 ServiceMonitor (`serviceMonitor.enabled`), an agent token from a Secret (`agentToken.existingSecret`), TLS
@@ -138,6 +141,25 @@ Expose it with a `LoadBalancer` Service (or an Ingress controller):
     `nginx.ingress.kubernetes.io/proxy-read-timeout` annotation and the controller ConfigMap's
     `client-body-timeout`.
 
+### In a Service Mesh
+
+In an Istio or Linkerd mesh, the proxy's pod gets a sidecar that handles the agent port as HTTP/2, and sends
+several agents' calls to the proxy over one connection. The proxy takes each connection for one agent, so paths
+go down once a second agent connects. In Istio, with TLS on the agent port, no agent connects at all, since the
+sidecar can't read the calls. Have the mesh pass each agent's connection through instead:
+
+- **In Istio,** set `agentAppProtocol: tcp` in the proxy chart's values, or add `appProtocol: tcp` to the `grpc`
+  port of each `Service` above.
+- **In Linkerd,** mark the port opaque with an annotation on the proxy's pod,
+  `config.linkerd.io/opaque-ports: "50051"`, which the chart's `podAnnotations` can set. `appProtocol` helps only
+  the agents inside the mesh.
+- **Behind a gateway that routes gRPC** to the `Service`, such as Istio's or Traefik's, leave `appProtocol` unset,
+  since no agent connects through one with `tcp`. Turn the
+  [transport filter](configuration/proxy.md#transport-filter) off instead, on the proxy and on every one of its
+  agents. That works in either mesh, but in Istio only without TLS on the agent port. With the filter off, give each
+  agent a `proxy.auth` token of its own, since the proxy can't otherwise
+  [tell the agents apart](security/index.md#isolation-between-agents).
+
 ## Deploying the Agent
 
 The agent's path mappings live in a `ConfigMap`. The proxy hostname is supplied separately
@@ -149,8 +171,55 @@ where the proxy is exposed.
 ```
 
 Each entry in `pathConfigs` maps a proxy `path` (what Prometheus scrapes) to the in-cluster
-`url` the agent fetches from. Point `url` at a Kubernetes Service DNS name such as
+`url` the agent fetches from. For an app with one pod, point `url` at its Service's DNS name, such as
 `http://my-app.default.svc.cluster.local:8080/metrics`.
+
+### Scraping an App with Several Pods
+
+A path's `url` has to reach one instance of the app. A Service sends each new connection to any one of its pods,
+and the agent opens one for each scrape, so with two pods or more, a scrape returns the counters of whichever pod
+it met. Prometheus stores them all as one series. Each time the count drops, it takes the app for restarted and adds
+the other pod's whole count: in a test with two day-old pods, it counted 4.5 million orders where 6,000 were
+served. `up` stays 1, and nothing is logged.
+
+To scrape every pod, use one of these:
+
+- **An agent in each pod,** as a [sidecar](#sidecar), with a path named for the pod. Kubernetes gives a container
+  its pod's name in `HOSTNAME`, and Prometheus finds the paths through
+  [service discovery](service-discovery.md) as pods come and go:
+
+    ```hocon
+    agent {
+      pathConfigs: [
+        { name: "Shop", path: "shop_"${HOSTNAME}"_metrics", url: "http://localhost:9100/metrics" }
+      ]
+    }
+    ```
+
+- **One agent, with a path for each pod of a StatefulSet,** whose pods keep their names. Each has a DNS name through
+  the StatefulSet's headless Service, here `shop`:
+
+    ```hocon
+    agent {
+      pathConfigs: [
+        { name: "Shop 0", path: shop_0_metrics, labels: "{\"pod\": \"shop-0\"}"
+          url: "http://shop-0.shop.default.svc.cluster.local:9100/metrics" }
+        { name: "Shop 1", path: shop_1_metrics, labels: "{\"pod\": \"shop-1\"}"
+          url: "http://shop-1.shop.default.svc.cluster.local:9100/metrics" }
+      ]
+    }
+    ```
+
+    Service discovery passes the `labels` on, which keep the pods' series apart. Without service discovery, give each
+    path a scrape job.
+
+- **A Prometheus in the cluster** that finds the pods itself, with its `/federate` endpoint as the agent's one target
+  ([Prometheus Federation](advanced.md#prometheus-federation)). It suits one agent for a whole cluster best, and an
+  app in a Deployment, whose pods' names change.
+
+With a [pair of proxies](production.md#high-availability), which can't use service discovery, give each path a scrape
+job. Or run a [consolidated](advanced.md#consolidated-mode) agent in each pod, all with the same path, if the app's
+series carry a label that names the pod.
 
 ### Updating Targets without Restarting the Agent
 
@@ -173,6 +242,8 @@ data:
       { name = "app2", path = "app2_metrics", url = "http://app2.default.svc.cluster.local:9090/metrics" }
     ]
 ```
+
+Each `url` here has to reach [one instance](#scraping-an-app-with-several-pods) too.
 
 Mount it into the agent pod (e.g. at `/etc/prometheus-proxy/targets.conf`) and enable discovery in
 the agent's main config:
@@ -199,7 +270,7 @@ automation writes the target list then can't touch ports, TLS, or the proxy addr
 ### Standalone Deployment
 
 The common pattern is a single agent Deployment per cluster that scrapes several in-cluster
-endpoints:
+endpoints, each of them [one instance](#scraping-an-app-with-several-pods) of an app:
 
 ```yaml
 --8<-- "KubernetesExamples.txt:agent-deployment"
@@ -212,8 +283,12 @@ Set `PROXY_HOSTNAME` to the proxy's externally reachable address (the `LoadBalan
 Keep it at one replica, as above, or the agent chart's `replicaCount: 1`. Every replica runs the same config and
 registers the same paths: without consolidated mode the last to register serves them and the others sit idle, and
 with it the proxy joins their answers, so Prometheus gets every series once per replica and drops the duplicates,
-logging an error for each target on every scrape. Kubernetes replaces a failed agent pod on its own, in about a
-second in the [Kubernetes Demo](kubernetes-demo.md); see [Consolidated Mode](advanced.md#consolidated-mode).
+logging an error for each target on every scrape; see [Consolidated Mode](advanced.md#consolidated-mode).
+
+Kubernetes replaces a failed agent pod on its own, in about a second in the [Kubernetes Demo](kubernetes-demo.md).
+When the pod's node is lost, it takes almost six minutes, and the agent's paths are gone until then. The pod's
+`tolerations` can cut that to about 80 seconds, as the agent chart's README
+[shows](https://github.com/pambrose/prometheus-proxy/blob/master/charts/prometheus-agent/README.md#when-the-agents-node-is-lost).
 
 ### Sidecar
 
@@ -257,7 +332,9 @@ match the `path` value from the agent `ConfigMap`.
     ```
 
     The `release` label must match your Prometheus instance's `serviceMonitorSelector`. Add
-    one entry under `endpoints` for each registered proxy path.
+    one entry under `endpoints` for each registered proxy path, each with the `relabelings`: Prometheus
+    scrapes every path at the same address and doesn't keep the path, so without that label the series of
+    two paths, `up` included, would be one. The proxy chart's `serviceMonitor.paths` writes the same entries.
 
 !!! tip "Dynamic path discovery"
 

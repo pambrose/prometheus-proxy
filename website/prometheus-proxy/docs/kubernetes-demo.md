@@ -278,7 +278,9 @@ targets-sync sees the new Service and writes it into the agent's targets ConfigM
 into the agent's pod, the agent re-reads it and registers the path, and Prometheus picks it up from the proxy's
 `/discovery`. The path was in `/discovery` up to about 10 seconds after the Service was created, and in Prometheus up
 to about 10 seconds after that, at a 5-second discovery refresh. Nothing restarted: the agent's pod is the same one,
-and no other path missed a scrape. The screens page shows the proxy dashboard's Paths view beside Prometheus's
+and no other path missed a scrape. targets-sync gives the agent the Service's URL, which is right here, where each
+service has one pod; [Scraping an App with Several Pods](kubernetes.md#scraping-an-app-with-several-pods) covers one with
+more. The screens page shows the proxy dashboard's Paths view beside Prometheus's
 targets, where the path reaches one, then the other: <http://localhost:8294/screens#proxy/paths+prometheus/targets>
 
 <figure markdown="span">

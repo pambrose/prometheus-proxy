@@ -430,6 +430,9 @@ place an agent can take its token from:
       }
     ```
 
+    The `url` can name a Service only for an app with one pod
+    ([Scraping an App with Several Pods](kubernetes.md#scraping-an-app-with-several-pods)).
+
 Tell the team, too, whether the proxy shows relayed agent dashboards on its screens page. With
 `proxy.dashboard.agentScreens` on, each agent's relayed dashboard appears there, with its paths, target URLs, scrapes,
 and activity. Everyone who can sign in to the proxy's dashboard sees it, other teams included, unless the agent sets

@@ -3,9 +3,16 @@ connecting to the proxy at {{ .Values.proxy.hostname }}.
 
 Each path in the agent's config is scraped through the proxy's HTTP port: http://<proxy>:8080/<path>
 {{- if .Values.discovery.enabled }}
+{{- if .Values.discovery.existingConfigMap }}
 
-Discovery is on: edit the {{ include "prometheus-agent.discoveryConfigMapName" . }} ConfigMap to add or remove targets.
-The agent re-reads it every {{ .Values.discovery.reconcileIntervalSecs }}s, after the kubelet updates the mounted file.
+Discovery is on: edit the {{ .Values.discovery.existingConfigMap }} ConfigMap to add or remove targets.
+{{- else }}
+
+Discovery is on: to add or remove targets, change discovery.targets in your values and run helm upgrade. Don't edit
+the {{ include "prometheus-agent.discoveryConfigMapName" . }} ConfigMap, since the next upgrade puts back the list in your values, or
+fails on the edit.
+{{- end }}
+The agent re-reads the list every {{ .Values.discovery.reconcileIntervalSecs }}s, after the kubelet updates the mounted file.
 {{- end }}
 
 Check that it connected and registered its paths:

@@ -20,6 +20,11 @@ helm install prometheus-agent ./charts/prometheus-agent --namespace monitoring -
 
 `proxy.hostname` is required. A comma-separated list of proxies is tried in order, for failover.
 
+Each `url` has to reach one instance of the app, so name a Service, as here, only for an app with one pod. A Service
+sends each scrape to any one of its pods, and Prometheus stores their counters as one series, whose rates come out far
+too high. For an app with more, see
+[Scraping an App with Several Pods](https://prometheus-proxy.com/kubernetes/#scraping-an-app-with-several-pods).
+
 ## Changing Targets without a Restart
 
 Changing `config` restarts the agent, which interrupts every path it serves. With discovery, the targets live in a
@@ -34,9 +39,19 @@ discovery:
     ]
 ```
 
-Edit the `prometheus-agent-discovery` ConfigMap (`<release>-prometheus-agent-discovery` for a release whose name doesn't
-contain `prometheus-agent`; the install's notes name it), or your own, with `discovery.existingConfigMap`, and the agent
-picks up the change within `discovery.reconcileIntervalSecs`, after the kubelet updates the mounted file.
+To add or remove a target, change `discovery.targets` in your values file and run `helm upgrade` with it:
+
+```bash
+helm upgrade prometheus-agent ./charts/prometheus-agent --namespace monitoring -f agent-values.yaml
+```
+
+The agent's pod stays, and the agent picks up the change within `discovery.reconcileIntervalSecs`, after the kubelet
+updates the mounted file. Don't edit the ConfigMap the chart makes, `prometheus-agent-discovery`: it's part of the
+release, so the next upgrade, for whatever reason, puts back the list in the values, and nothing says that the targets
+you added are gone. With Helm 4 and a release it installed, the upgrade fails on the edit instead.
+
+To edit the list in place, or have something else write it, keep it in a ConfigMap you make yourself, under a
+`targets.conf` key, and name it in `discovery.existingConfigMap`. An upgrade leaves that one alone.
 
 ## More Than One Replica
 
@@ -48,9 +63,23 @@ picks up the change within `discovery.reconcileIntervalSecs`, after the kubelet 
 > them in `prometheus_target_scrapes_sample_duplicate_timestamp_total`, while `up` stays 1. Without consolidated mode,
 > the replica that registered last serves every path and the others sit idle.
 
-One replica is enough for availability: the Deployment replaces a failed pod, and the new agent registers its paths
-again once it starts and connects. Consolidated mode suits agents whose answers differ, such as separate releases that
-each scrape a different instance of a service whose series carry an instance label.
+Consolidated mode suits agents whose answers differ, such as separate releases that each scrape a different instance of
+a service whose series carry an instance label.
+
+## When the Agent's Node Is Lost
+
+Kubernetes restarts an agent that fails, and its paths are back within seconds. When the agent's node is lost, they're
+gone for almost six minutes: Kubernetes takes about 50 seconds to notice, and leaves the pod there for five minutes
+more. These tolerations cut the five minutes to 30 seconds, and the paths were back after 81:
+
+```yaml
+tolerations:
+  - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+  - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+```
+
+A second replica on another node took 69 seconds, little better. It needs a pod anti-affinity (`affinity`), and
+`agent.consolidated` has to stay off, or Prometheus gets every series twice.
 
 ## The Agent's Dashboard
 
@@ -118,7 +147,7 @@ its targets, are left alone.
 | `discovery.reconcileIntervalSecs`        | `30`                                       | How often the list is re-read                                                      |
 | `agentToken.existingSecret`              | `""`                                       | Secret holding the shared agent token (`AGENT_TOKEN`)                              |
 | `tls.secretName`                         | `""`                                       | Secret mounted at `/app/certs`; `tls.caFile` (default `ca.pem`) verifies the proxy |
-| `tls.certFile` / `tls.keyFile`           | `""`                                       | A client certificate, for mutual TLS                                               |
+| `tls.certFile` / `tls.keyFile`           | `""`                                       | A client certificate and its key, for mutual TLS; both or neither                  |
 | `tls.overrideAuthority`                  | `""`                                       | The name to verify the proxy's certificate against                                 |
 | `admin.enabled` / `admin.port`           | `true` / `8093`                            | `/ping` and `/healthcheck`, used by the probes                                     |
 | `metrics.enabled` / `metrics.port`       | `true` / `8083`                            | The agent's own metrics                                                            |
@@ -130,9 +159,9 @@ its targets, are left alone.
 | `networkPolicy.enabled`                  | `false`                                    | A NetworkPolicy that admits each port only from the peers listed for it            |
 | `networkPolicy.scrapers` / `dashboard`   | `[]`                                       | The peers the metrics and admin ports, and a published dashboard, admit            |
 | `serviceMonitor.enabled`                 | `false`                                    | A Prometheus Operator ServiceMonitor for the agent's own metrics                   |
-| `javaToolOptions`                        | `-XX:MaxRAMPercentage=75.0`                | `JAVA_TOOL_OPTIONS`                                                                |
+| `javaToolOptions`                        | `-XX:MaxRAMPercentage=50.0`                | `JAVA_TOOL_OPTIONS`; the heap is half the memory limit, as the JVM needs more      |
 | `extraArgs` / `env` / `envFrom`          | `[]`                                       | Extra command-line arguments and environment variables                             |
-| `resources`                              | 100m / 256Mi, limit 512Mi                  | Container resources                                                                |
+| `resources`                              | 100m / 256Mi, limit 768Mi                  | Container resources                                                                |
 | `podSecurityContext` / `securityContext` | non-root (1001), read-only root filesystem | `/tmp` is an emptyDir                                                              |
 | `automountServiceAccountToken`           | `false`                                    | Mount the ServiceAccount's token in the pod; the agent never uses it               |
 

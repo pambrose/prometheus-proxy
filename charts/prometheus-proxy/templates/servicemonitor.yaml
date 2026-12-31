@@ -22,9 +22,14 @@ spec:
       path: /metrics
       interval: {{ .Values.serviceMonitor.interval }}
     {{- end }}
+    {{- /* Prometheus doesn't keep the path it scrapes, and every path is at the same address, so without a label for it,
+    two paths' series, and their up, would be one. */}}
     {{- range .Values.serviceMonitor.paths }}
     - port: http
       path: /{{ trimPrefix "/" . }}
       interval: {{ $.Values.serviceMonitor.interval }}
+      relabelings:
+        - sourceLabels: [ __metrics_path__ ]
+          targetLabel: metrics_path
     {{- end }}
 {{- end }}

@@ -14,6 +14,12 @@ fullnameOverride: ""
 httpPort: 8080
 agentPort: 50051
 
+# The agent port's appProtocol, on both Services, unset by default. In an Istio mesh, set it to tcp, so the mesh passes
+# each agent's connection through: otherwise it sends several agents' calls over one connection, which the proxy takes
+# for one agent, and, with TLS on this port (tls below), no agent connects at all. For Linkerd, and for a gateway that
+# routes gRPC, which tcp would break, see the README's "In a Service Mesh".
+agentAppProtocol: ""
+
 # Proxy configuration in HOCON, mounted as the proxy's config file (PROXY_CONFIG). Settings not given here, in env, or
 # in extraArgs take their defaults. See https://prometheus-proxy.com/configuration/proxy/
 # The chart renders it into a ConfigMap, which anyone who can read ConfigMaps in the namespace can read, so keep
@@ -39,7 +45,8 @@ agentToken:
   key: token
 
 # TLS for the gRPC port agents connect to, from an existing Secret mounted at /app/certs. With caFile set, the proxy
-# also requires a client certificate signed by that CA (mutual TLS).
+# also requires a client certificate signed by that CA (mutual TLS). caFile is a file in that Secret, so it needs
+# secretName: the chart doesn't render with caFile alone.
 tls:
   secretName: ""
   certFile: cert.pem
@@ -112,12 +119,15 @@ serviceMonitor:
   interval: 30s
   # Scrape the proxy's own metrics.
   selfMetrics: true
-  # The paths agents register, each scraped through the proxy's HTTP port.
+  # The paths agents register, each scraped through the proxy's HTTP port. Every path is scraped at the same address, so
+  # each one's series get its path as a metrics_path label, such as /my_app_metrics, which tells them apart.
   paths: []
   #  - my_app_metrics
 
-# Added to the JVM's options. The default sizes the heap from the container's memory limit.
-javaToolOptions: "-XX:MaxRAMPercentage=75.0"
+# Added to the JVM's options. The default gives the heap half of the container's memory limit (resources below), since
+# the JVM needs memory beyond its heap too: about 250 MiB with a 384 MiB heap. With a larger share, the pod is killed
+# (OOMKilled) once its heap has filled.
+javaToolOptions: "-XX:MaxRAMPercentage=50.0"
 
 # Extra command-line arguments, for example -Dproxy.internal.scrapeRequestTimeoutSecs=60.
 extraArgs: []
@@ -129,12 +139,15 @@ extraArgs: []
 env: []
 envFrom: []
 
+# The memory limit gives a 384 MiB heap, enough for up to 30,000 paths. For more, see
+# https://prometheus-proxy.com/scaling/#heap
+# For a limit below 512Mi, lower the memory request too, since Kubernetes refuses a request above the limit.
 resources:
   requests:
     cpu: 100m
-    memory: 256Mi
-  limits:
     memory: 512Mi
+  limits:
+    memory: 768Mi
 
 livenessProbe:
   initialDelaySeconds: 10

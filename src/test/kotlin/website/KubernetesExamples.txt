@@ -200,6 +200,9 @@ spec:
     - port: http
       path: /my_app_metrics
       interval: 30s
+      relabelings:   # keeps the path as a label, which tells one path's series from another's
+        - sourceLabels: [ __metrics_path__ ]
+          targetLabel: metrics_path
 ; --8<-- [end:servicemonitor]
 
 ; --8<-- [start:tls-secret]

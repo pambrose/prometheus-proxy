@@ -1,0 +1,6 @@
+# A full name of 63 characters, the most a Service's name may have: helm lint --strict fails if the agents' Service, whose
+# name adds -agents to it, is longer. A release name of 40 characters or more gives a full name of over 56, which is too
+# long for that as well.
+fullnameOverride: a-full-name-as-long-as-a-kubernetes-service-allows-63-character
+agentService:
+  enabled: true
