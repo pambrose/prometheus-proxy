@@ -116,9 +116,7 @@ func (c *connection) run(ctx context.Context) (registered bool, err error) {
 	} {
 		c.tasks.Go(func() { c.end(&stepError{step, task(ctx)}) })
 	}
-	for range c.agent.config.MaxConcurrentScrapes {
-		c.tasks.Go(func() { c.runScrapes(ctx) })
-	}
+	c.tasks.Go(func() { c.runScrapes(ctx) })
 	c.tasks.Wait()
 	return true, context.Cause(ctx)
 }
@@ -238,25 +236,39 @@ func read[M any](
 	}
 }
 
-// runScrapes runs one scrape after another until ctx is done. It waits for a handler no longer than that, but for the
-// moment one whose scrape had just timed out has to return (handlerStopTime).
+// runScrapes runs the proxy's scrapes until ctx is done, no more than MaxConcurrentScrapes at once. It takes one only
+// once there's room to run it.
 func (c *connection) runScrapes(ctx context.Context) {
+	running := make(chan struct{}, c.agent.config.MaxConcurrentScrapes) // Takes no memory for its size
 	for {
 		select {
-		case s := <-c.scrapes:
-			r := c.agent.scrape(ctx, s.request, s.arrived)
-			results := c.responses
-			if r.isChunked() {
-				results = c.chunked
-			}
-			select {
-			case results <- r.messages(c.agentID, s.request.GetScrapeId()):
-			case <-ctx.Done():
-				return
-			}
+		case running <- struct{}{}:
 		case <-ctx.Done():
 			return
 		}
+		select {
+		case s := <-c.scrapes:
+			c.tasks.Go(func() {
+				defer func() { <-running }()
+				c.runScrape(ctx, s)
+			})
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// runScrape runs a scrape, and hands its result to the stream it goes on. It waits for a handler no longer than ctx
+// lasts, but for the moment one whose scrape had just timed out has to return (handlerStopTime).
+func (c *connection) runScrape(ctx context.Context, s scrape) {
+	r := c.agent.scrape(ctx, s.request, s.arrived)
+	results := c.responses
+	if r.isChunked() {
+		results = c.chunked
+	}
+	select {
+	case results <- r.messages(c.agentID, s.request.GetScrapeId()):
+	case <-ctx.Done():
 	}
 }
 

@@ -2,11 +2,16 @@ package agent
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -198,6 +203,54 @@ func TestHTTPSWithoutTLSIsWarnedOf(t *testing.T) {
 	}
 }
 
+// Programs log their settings as they start, and what holds them, and a log can't be taken back.
+func TestPrintingTheSettingsOrTheAgentDoesNotShowTheToken(t *testing.T) {
+	config := validConfig()
+	config.Token = "secret"
+	config.Paths = nil // JSON can't have a function in it, and would fail before it got to the token
+	settings := struct {
+		Port  int
+		Agent Config
+	}{8080, config}
+	running := validConfig()
+	running.Token = "secret"
+	running.Logger = slog.New(slog.DiscardHandler)
+	a := newAgent(t, running)
+	program := struct{ Agent *Agent }{a}
+
+	for name, value := range map[string]any{
+		"a Config": config, "a *Config": &config, "a struct with a Config": settings, "a list of them": []Config{config},
+		"an Agent": a, "a struct with an Agent": program,
+	} {
+		printed := map[string]string{}
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+			printed[verb] = fmt.Sprintf(verb, value)
+		}
+		var logged bytes.Buffer
+		slog.New(slog.NewTextHandler(&logged, nil)).Info("starting", "value", value)
+		printed["slog's text"] = logged.String()
+		logged.Reset()
+		slog.New(slog.NewJSONHandler(&logged, nil)).Info("starting", "value", value)
+		printed["slog's JSON"] = logged.String()
+		for how, text := range printed {
+			if text == "" || strings.Contains(text, "secret") {
+				t.Errorf("%s in %s: got %s", name, how, text)
+			}
+		}
+	}
+
+	if got := fmt.Sprint(config); !strings.Contains(got, "Name:orders") || !strings.Contains(got, "Token:(set)") {
+		t.Errorf("got %s, want the settings, and that the token is set", got)
+	}
+	config.Token = ""
+	if got := fmt.Sprint(config); !strings.Contains(got, "Token: ") {
+		t.Errorf("got %s, want a token that isn't set", got)
+	}
+	if got, want := fmt.Sprint(a), `agent "orders" at proxy.example.com:50051`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
 func clearEnv(t *testing.T) {
 	for _, name := range []string{
 		"PROMETHEUS_PROXY", "PROMETHEUS_AGENT_TOKEN", "PROMETHEUS_PROXY_CERT", "PROMETHEUS_PROXY_AUTHORITY",
@@ -216,6 +269,10 @@ func TestConfigFromEnv(t *testing.T) {
 	for form, cert := range map[string]string{
 		"PEM": string(trusted), "base64": encoded, "wrapped base64": encoded[:76] + "\n " + encoded[76:] + "\n",
 		"PEM on one line": oneLine,
+		// As docker run --env-file passes on a value that has quotes
+		"quoted PEM": `"` + string(trusted) + `"`, "quoted PEM on one line": `"` + oneLine + `"`,
+		"quoted PEM on one line, with its last line break": `"` + oneLine + `\n"`,
+		"PEM in single quotes":                             "'" + oneLine + "'", "quoted base64": `"` + encoded + "\" \n",
 	} {
 		t.Run(form, func(t *testing.T) {
 			clearEnv(t)
@@ -247,6 +304,44 @@ func TestConfigFromEnv(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first one's BEGIN line came after the quote, so the agent trusted the second alone, and said nothing.
+func TestConfigFromEnvTrustsEveryQuotedCertificate(t *testing.T) {
+	var certs string
+	want := x509.NewCertPool()
+	for range 2 {
+		cert := newCertificate(t)
+		want.AddCert(cert)
+		certs += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+	}
+	clearEnv(t)
+	t.Setenv("PROMETHEUS_PROXY_CERT", `"`+certs+`"`)
+	config, err := ConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !want.Equal(config.TLS.RootCAs) {
+		t.Error("it doesn't trust both certificates")
+	}
+}
+
+func newCertificate(t *testing.T) *x509.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
 }
 
 func TestConfigFromEnvWithNothingSet(t *testing.T) {

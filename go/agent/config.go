@@ -47,7 +47,10 @@ type Config struct {
 	Paths []Path
 
 	// Token is the agent's token, for a proxy that asks for one. Without TLS, it crosses the network as it is.
-	Token string
+	//
+	// It's never part of a Config's JSON, and printing or logging a Config shows only that it's set. But fmt can't call a
+	// method on an unexported field, so printing a struct that holds a Config in one shows the token.
+	Token string `json:"-"`
 
 	// TLS is how to connect with TLS, and with a client certificate if it has one. Its ServerName is the name to check
 	// the proxy's certificate for, when that isn't the host the agent connects to. Without TLS, the agent connects in
@@ -67,6 +70,18 @@ type Config struct {
 	// Logger is where the agent logs, slog.Default() by default.
 	Logger *slog.Logger
 }
+
+// String returns the settings as fmt prints a struct, but shows the token only as set.
+func (c Config) String() string {
+	if c.Token != "" {
+		c.Token = "(set)"
+	}
+	type plain Config // Has no String, which fmt would call
+	return fmt.Sprintf("%+v", plain(c))
+}
+
+// GoString is String, for %#v.
+func (c Config) GoString() string { return "agent.Config" + c.String() }
 
 // Path is a path the agent serves through the proxy, and the handler that answers its scrapes.
 type Path struct {
@@ -123,6 +138,8 @@ func listed(list string) []string {
 
 func certPool(cert string) (*x509.CertPool, bool) {
 	pool := x509.NewCertPool()
+	// docker run --env-file passes a value on with the quotes around it
+	cert = strings.Trim(cert, "\"' \t\r\n")
 	// PEM on one line has \n for its line breaks
 	if pool.AppendCertsFromPEM([]byte(strings.ReplaceAll(cert, `\n`, "\n"))) {
 		return pool, true

@@ -250,12 +250,22 @@ document lets an agent leave out. Its rules:
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
   elsewhere. Its credentials (`binding`) refuse it a second connection once the agent has its ID, unless the proxy's
   transport filter is off, and `Run` connects again.
-- The agent reads `HTTPS_PROXY` and `NO_PROXY` itself, and asks the HTTP proxy for the tunnel (`dial.go`), and every other
-  connection has `grpc.WithNoProxy()`: gRPC takes an `https://` or a SOCKS URL for an `http://` one, and sends its login
-  in the clear. A value means what it does to the other two agents, whose tests read the same table
-  (`testdata/no_proxy.txt`), so a new case goes there. No error or log line quotes the URL.
+- The agent reads `HTTPS_PROXY` and `NO_PROXY` itself, and asks the HTTP proxy for the tunnel (`dial.go`), and every
+  other connection has `grpc.WithNoProxy()`: gRPC takes an `https://` or a SOCKS URL for an `http://` one, and sends its
+  login in the clear. A value means what it does to the other two agents, whose tests read the same table
+  (`testdata/no_proxy.txt`), so a new case goes there. No error or log line quotes the URL. From an address of the HTTP
+  proxy's that gives no tunnel, `tunnelPast` goes on by dialing the name again with that address refused. Don't loop over
+  the addresses: Go's dialer races IPv6 and IPv4, and a loop would wait seconds on an IPv6 one that never answers. An
+  address that hasn't answered in its share of the time stays open while the next is asked, since a slow HTTP proxy is
+  slow at all of them, and hanging up on each would never get the agent through.
+- The agent's calls name a codec of their own (`pb.Codec`), since gRPC has one for the whole program, which may have
+  replaced it with one that takes only its messages. Its name stays blank, or the calls' content type would change.
+- Printing a `Config` shows the token only as set, and printing an `Agent` only its name and proxy (`String`). `Token`'s
+  `json:"-"` tag keeps it out of JSON, that of `slog` included. Once a version is out, don't add such a tag to another
+  field: a program that reads its `Config` from JSON would silently lose that setting.
 - A handler's panic or hang fails only its scrape, and `Run` never waits for one, but for the 100 ms (`handlerStopTime`)
-  one whose scrape has just timed out gets to return before its path counts as stuck.
+  one whose scrape has just timed out gets to return before its path counts as stuck. Nor does it wait longer than
+  100 ms (`closeSoon`) for gRPC to close a connection, which can take 5 seconds when the network is gone.
 - `internal/loadfarm` is the load harness's Go farm (`make load-tests LOAD_AGENT=go`), the counterpart of
   `AgentFarm.kt`: a change to `FarmCommand`, or to what `FarmTargets` serves, changes all three farms and the files in
   its `testdata`, which each one's tests read. It binds no port and serves only in-process handlers, which must stop
