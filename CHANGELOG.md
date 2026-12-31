@@ -61,7 +61,8 @@ All notable changes to this project are documented in this file.
   connect, such as `Connection refused` or a certificate it doesn't trust, where most causes read
   `StatusException: UNAVAILABLE: io exception`. A log alert that matches `UNAVAILABLE` there has to match the line's
   start instead. When the cause changes, such as a proxy that comes back with a bad certificate, the agent logs it at
-  WARN at once, where the repeat went to DEBUG for up to 10 minutes
+  WARN at once, where the repeat went to DEBUG for up to 10 minutes. Connects that by turns time out and are refused are
+  a WARN each every 10 minutes, not at every change
 - An agent gets past an address of its proxy's name that never answers, as a gone host's doesn't, to the next one. Each
   has a third of `agent.grpc.unaryDeadlineSecs` to take the connection, 10 seconds at most, where the first could take
   all 30: with one endpoint the agent connected on its second attempt, and with a failover list, never. An endpoint
@@ -71,9 +72,15 @@ All notable changes to this project are documented in this file.
   connection a proxy answers on (gRPC's Happy Eyeballs). A host that took the connection and then said nothing held a
   plaintext agent with one endpoint until that connection closed, though the name's next address had a proxy. An
   embedded agent leaves the setting, `GRPC_PF_USE_HAPPY_EYEBALLS`, to its app
-- An agent with one endpoint makes a new connection once two connects in a row have timed out. Its every try waited on
-  the first, so a host that took it and then said nothing, as one that died just then, or a firewall that answers for
-  one that's down, held the agent until that connection closed, even once the proxy was back
+- An agent with one endpoint makes a new connection once two connects in a row have timed out, or once every one has
+  failed for a minute. Its every try waited on the connection it had, or failed at once if an earlier one had failed, so
+  a host that took it and then said nothing, as one that died just then, or a firewall that answers for one that's down,
+  held the agent until that connection closed, even once the proxy was back
+- An agent whose first connection ends within milliseconds of registering, as when the proxy restarts just then,
+  connects again. With `proxy.dashboard.agentScreens` on, which is off by default, it could wait on the ended connection
+  for good, and didn't stop when told to
+- `agent_dashboard_relay_failures_total`, and the WARN `Dashboard relay failed`, leave out the end of the agent's
+  connection, as the docs say. When a connection broke, the relay often saw it first, and counted a failure of its own
 - An agent sends the proxy at most the newest 1,000 entries of its activity feed, all the proxy keeps, where it sent its
   whole feed: with `agent.dashboard.activityLogSize` above 1,000, the rest went for nothing, and a change of over 1,000
   of the newest lines at once was refused, ending the relay's stream until the agent sent its whole state again

@@ -370,10 +370,11 @@ and [gRPC Keepalive Tuning](../advanced.md#grpc-keepalive-tuning)).
 `unaryDeadlineSecs` also sets how long the agent waits for a proxy whose host is gone, rather than refusing connections,
 before it tries again, or tries its next endpoint ([Proxy Failover](#proxy-failover)): a third of it for each address of
 the host's name, 10 seconds at most and 1 at least. A host that takes the connection and then says nothing holds a
-plaintext agent for all of it, and one with no other endpoint for two tries, after which it makes a new connection. If
-the name has another address where a proxy answers, a standalone agent connects there instead: it tries the next address
-after 250 ms (gRPC's Happy Eyeballs). An app that embeds an agent has that off; `GRPC_PF_USE_HAPPY_EYEBALLS`, in the
-environment or as a system property, sets it either way.
+plaintext agent for all of it, and one with no other endpoint for two tries, or for as long as two take, a minute at
+most, if its earlier tries failed at once. Then it makes a new connection. If the name has another address where a proxy
+answers, a standalone agent connects there instead: it tries the next address after 250 ms (gRPC's Happy Eyeballs). An
+app that embeds an agent has that off; `GRPC_PF_USE_HAPPY_EYEBALLS`, in the environment or as a system property, sets it
+either way.
 
 A heartbeat's deadline is the shorter of `unaryDeadlineSecs` and `agent.internal.heartbeatMaxInactivitySecs`
 ([Internal Settings](#internal-settings)).

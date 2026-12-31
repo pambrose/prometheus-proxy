@@ -91,6 +91,11 @@
 - **An agent no longer waits on a dead connection for good.** If the proxy's host died just after it took an agent's
   connection, or a firewall answered for a proxy that was down, an agent with one proxy could wait on that connection
   long after the proxy was back, until someone restarted the agent. It now makes a new one within about a minute.
+- **An agent whose first connection drops at once connects again.** If you show agents' dashboards on the proxy
+  (`proxy.dashboard.agentScreens`, off by default), an agent whose first connection ended just as it registered, as when
+  the proxy restarted at that moment, could stay disconnected until someone restarted it, and an app that embeds the
+  agent could hang as it stopped it. And the agent no longer warns `Dashboard relay failed`, or counts it, when its
+  whole connection drops. Only the agent needs the upgrade.
 - **A crafted `Accept` header no longer gets around a metric filter.** A client that could reach the proxy's scrape port
   could word the header so that a filtered path's target answered in protobuf, which a filter couldn't read and let
   through whole, the metrics it drops included. Prometheus never sends such a header, so its own scrapes were always

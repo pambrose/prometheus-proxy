@@ -312,7 +312,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 ### Unit Tests — Agent (`agent/`)
 
 - **AgentTest** — Agent main class lifecycle, heartbeats, reconnection, scrape request processing; when one connection
-  task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
+  task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open, and so is one launched
+  once the connection has ended; and a gRPC shutdown
   that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
   scrape result is counted under its type, in the agent's own series, unless the proxy's dashboard asked for its
   scrape, which `agent_dashboard_scrapes_total` counts instead; a scrape counted under its type, none for a blank type,
@@ -346,9 +347,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a connect counted once the proxy registered the agent, a refused registration as rejected; a failed connect named by
   its last cause in the log, the dashboard, and the activity feed; an address that never answers given up on within a
   third of the connect call's deadline, and, with gRPC's Happy Eyeballs on, one that takes the connection and says
-  nothing not holding up the name's other address, where a proxy answers; with one endpoint, a proxy that said nothing
-  dialed again once two connects have timed out, and an attempt going on from the address the last one got to; each
-  endpoint advance and
+  nothing not holding up the name's other address, where a proxy answers, nor a second address that comes up once the
+  agent has its ID ending its connection, though one that takes no more calls is still given up; with one endpoint, a
+  proxy that said nothing dialed again once two connects have timed out, or once connects have failed for a minute with
+  every address down, whether or not another address keeps refusing, with one WARN and one line in the feed for an
+  outage of several minutes, and an attempt going on from the address the last one got to; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
   message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
@@ -372,16 +375,18 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
   traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code (or class),
   including against a port that accepts TCP but never answers HTTP/2, and one more when the cause under it changes, each
-  cause once and five at most every 10 minutes, though it goes back and forth or differs every time, and the cause in the
-  activity feed with no URL's password; a connect the proxy refuses with
+  cause once and five at most every 10 minutes, though it goes back and forth, between a timeout and a refused
+  connection too, or differs every time, and the cause in the activity feed with no URL's password; a connect the proxy
+  refuses with
   `RESOURCE_EXHAUSTED` is a failed connect, which the agent retries; each result is counted under its type (non-gzipped,
   gzipped, chunked, or dropped) through `Agent.updateScrapeResultCounter`; and for the activity feed, a connect
   recorded, and a failure only when it is new or changes, and failing over from the primary and back recorded, but
   cycling on through the backups not; a failure recorded again after a connect elsewhere, as after a failback to a
   primary still down; and a failure whose status runs on, as nginx's 504 page does, shown as its first line; a connect
   the proxy refuses with `UNAUTHENTICATED` logged at ERROR, without a stack trace, saying the proxy refused the agent's
-  token, or that it sends none, and naming where the token is set, its repeats at DEBUG, again at ERROR every 10 minutes
-  and after a connect since, when the activity feed records it once more; and a connect whose registration the proxy
+  token, or that it sends none, and naming where the token is set, its repeats at DEBUG, again at ERROR every 10 minutes,
+  and after a connect since or once the proxy was down in between, when the activity feed records it once more; and a
+  connect whose registration the proxy
   refuses kept as the endpoint's failure until a registration succeeds, which counts as the connect, in the activity
   feed with its attempt's held lines when it's news and without them when it repeats, by step, though each refusal names
   a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG; and for the dashboard relay,
@@ -786,8 +791,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `watch` starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's
   result, its refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed
   or ended request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run
-  of failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
-  logged nor retried; every failure counted, repeats included, but not an ended stream or one as the connection ends;
+  of failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends, or just
+  before it's known to have ended, in virtual time, neither logged nor retried; every failure counted, repeats included,
+  but not an ended stream or one as the connection ends;
   the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
   that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
 

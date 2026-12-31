@@ -97,6 +97,9 @@ internal class AgentRelay(
       val heard = AtomicBoolean(false)
       val failure = runCatchingNonFatal { attemptWhileUp(heard) }.exceptionOrNull()
       // A connection that ended, as the agent stops or reconnects, took the streams with it: no failure of the relay's.
+      // All its streams fail at once, and the relay's can be the first, before the connection is known to have ended,
+      // which then cancels this wait.
+      delay(CONNECTION_END_WAIT)
       if (!isLive())
         break
       // Every failure is counted, the repeats logged at DEBUG too; streams that ended aren't one.
@@ -255,6 +258,11 @@ internal class AgentRelay(
 
   companion object {
     private val logger = logger {}
+
+    // How long after the relay's streams end the connection's end, if that ended them, is known: about a millisecond,
+    // but longer on a busy host. Not as long as the retry pause, or a failure of the relay's soon before the connection
+    // ends would go uncounted.
+    private val CONNECTION_END_WAIT = 100.milliseconds
 
     // How often the activity feed's writes send changes at most, after the first, which sends at once, as the agent's
     // own page's pushes are spaced.

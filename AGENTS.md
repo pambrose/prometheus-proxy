@@ -486,8 +486,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   one that never answers. An address that takes the connection and then says nothing isn't covered by that:
   `AgentLauncher`'s comment says how the standalone agent gets past one, and why an embedded agent leaves that to its
   host. gRPC sets no limit on such a wait, and the backoff reset does nothing for it, so an agent with one endpoint
-  starts on a new channel once two connects in a row time out (`ConnectionBinding.isHeld`). Don't have it do so
-  after one: gRPC goes on through a name's addresses between attempts, and a new channel starts over at the first.
+  has its channel start over (`ConnectionBinding.startOverIfHeld`) once two connects in a row time out, or once connects
+  have failed for two deadlines, a minute at most, with every address down (`isHeld`): gRPC then fails each connect at
+  once with the old failure while it waits on a new dial, so none times out. Don't have it do so after one timeout: gRPC
+  goes on through a name's addresses between attempts, and starting over begins at the first.
 - **Outbound HTTP proxy**: `HttpConnectProxy.byEndpoint` picks the HTTP proxy each proxy endpoint is reached through:
   `agent.proxy.httpProxy` for every one, else `HTTPS_PROXY`, but for the endpoints `NO_PROXY` covers (`NoProxy`, which
   reads it as Go's programs do) and those the JVM's own settings route (`jvmRoutes`), which gRPC's default detector
@@ -504,7 +506,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   most of them is only `io exception`; the WARN's stack trace has the whole chain. A failure is news, logged at WARN
   and told to the feed, when its gRPC status code (`failureKey`) or that cause (`causeKey`) changes, but each cause once,
   and five at most, between two 10-minute reminders (`Warned`), so one that goes back and forth, or whose message
-  differs every time, isn't a WARN every retry.
+  differs every time, isn't a WARN every retry. A connect that runs out of time is another cause of `UNAVAILABLE`
+  (`connectFailureKey`), since an outage goes back and forth between the two; any other change of code, such as a
+  refused token once the proxy is back, is news each time.
 - **JVM Errors**: an agent's connection tasks, response streams, heartbeat, discovery tick, and per-path calls catch
   failures with `runCatchingNonFatal` (`common/NonFatal.kt`), which rethrows a JVM `Error` as well as a
   `CancellationException`, so an `OutOfMemoryError` fails the connection and `Agent.handleConnectionFailure` stops the
@@ -521,8 +525,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   streams go on (HTTP/2's GOAWAY), and gRPC's channel then dials again for the next call by itself. With the transport
   filter on, the proxy would refuse the agent's ID there, and count it in `proxy_binding_mismatches_total`, whose alert
   takes any for an attack. So once a connect gives the agent its ID, `ConnectionBinding`, a transport filter on the
-  channel, shuts the channel down as it makes another connection, before gRPC hands that one a call, and the agent
-  connects again; with `agent.transportFilterDisabled`, calls go on over the new connection.
+  channel, shuts the channel down as it makes another connection in its place, before gRPC hands that one a call, and
+  the agent connects again; with `agent.transportFilterDisabled`, calls go on over the new connection. One made while
+  the channel is ready replaces nothing, so the agent keeps its own: with Happy Eyeballs on, the name's other address can
+  come up just after the agent has its ID, and giving up the agent's connection each time left it serving nothing.
 - **Registering paths**: an agent asks for up to 16 paths at once as it connects, since thousands, one after another
   over a slow link, took minutes. The JVM's registers its static and discovered paths, unregisters stale ones, and takes
   paths back through `askAtOnce`, whose pass holds `pathMutex` throughout, so what it runs must not take it, and must
