@@ -96,6 +96,29 @@ its cause, having released the ports it had opened.
     A proxy whose port was taken logged the error and kept running, holding its admin and metrics ports, so no
     supervisor's restart policy fired.
 
+### `Invalid config filename: …`
+
+The proxy or agent can't read its config file, or one the config requires with `include required(…)`, and exits with
+status 1. The line names the config, and then the file and why:
+
+- **`No such file or directory`**: the name is wrong, or is relative to another directory than the process runs in. A
+  container runs in `/app`, so mount the file there, or give its full path.
+- **`Permission denied`**: the process's user may not read the file. The Docker images run as UID 1001, not root.
+- **`Is a directory`**: Docker makes a directory in place of a bind mount's file that isn't on the host. Remove the
+  directory, write the file, and make the container again: `docker compose up --detach --force-recreate`.
+
+A file named in `include required("other.conf")` that isn't there ends startup too, with another line and a stack trace:
+`Exception: IO - other.conf: … resource not found on classpath: other.conf`. It's looked for beside the file that
+includes it, and only then on the classpath: put it there, or correct its name.
+
+An included file the config doesn't require is only skipped, and the log says so: `The config's include "…" can't be
+read, so its settings are left out` at WARN, or `… isn't there, so it's skipped` at INFO
+([HOCON Basics](configuration/index.md#hocon-basics)).
+
+??? note "Through 4.11.0"
+
+    The line named only the config, with no reason, and a skipped include wasn't logged.
+
 ### `Invalid configuration: …`
 
 A setting failed a check at startup. The line names the setting and why it was refused: fix it and start again. A
@@ -119,6 +142,8 @@ The proxy refuses to start with:
 - **A service discovery address it can't serve:** a `targetPrefix` with a query, a fragment, a port outside
   1-65535, or an encoded `/` (`%2F`) in its path, or, with service discovery on, a `proxy.service.discovery.path` of
   whitespace, `/` alone, or more than one leading slash ([Prometheus Service Discovery](service-discovery.md)).
+- **A private key that isn't its certificate's:** the line names both settings
+  ([Private Keys](security/tls.md#private-keys)).
 - **A dashboard entry it can't use:** a `proxy.dashboard.links` entry, or an `icon` it doesn't have
   ([Links](web-dashboard.md#links)), or a `proxy.dashboard.screens` list the screens page can't use, such as a screen
   whose `url` is empty, as an unset variable leaves it ([Startup Checks](screens-page.md#startup-checks)).
@@ -131,7 +156,8 @@ The agent refuses to start with:
 - **A proxy endpoint it can't dial:** one with no host, such as `:50051` or `[]`, or with anything but `:port` after
   a bracketed IPv6 address, such as `[::1]50051`.
 
-Either refuses to start with a TLS certificate, key, or trust collection file it can't read.
+Either refuses to start with a TLS certificate, key, or trust collection file it can't read, or with a private key it
+can't use, such as one with a passphrase ([Private Keys](security/tls.md#private-keys)).
 
 ??? note "Which release added these"
 
@@ -139,7 +165,8 @@ Either refuses to start with a TLS certificate, key, or trust collection file it
     the checks came in 4.5.0. A negative `proxy.internal.maxPathsPerIdentity` or `proxy.internal.maxLabelsPerPath`
     fails startup from 4.7.0. These fail it from 4.8.0: a `proxy.auth` path pattern with a `/`, the service discovery
     path, a path of more than one segment, the agent's proxy endpoint, the screens, and a TLS file the proxy or agent
-    can't read, which ended in a stack trace before.
+    can't read, which ended in a stack trace before. Through 4.11.0, a proxy started with a private key that isn't its
+    certificate's, and then failed every agent's TLS handshake.
 
 ## Agent Can't Connect to the Proxy
 
@@ -421,6 +448,8 @@ agent takes its path back the same way. It has no dashboard or metrics to show t
 - **Mutual TLS**: the **agent** must also present a certificate and key, with `certChainFilePath` and
   `privateKeyFilePath`, and the proxy must trust the CA that signed it. The proxy rejects an agent configured for
   server-only TLS, which logs the alert it's sent, `TLSV1_ALERT_CERTIFICATE_REQUIRED`.
+- **The proxy's key isn't its certificate's**: through 4.11.0 the proxy started all the same, and each agent logs
+  `TLSV1_ALERT_INTERNAL_ERROR`. Later releases refuse to start, and name both settings.
 - For HTTPS **scrape targets** signed by a private CA, point the agent at
   `--https_truststore` rather than disabling validation with `--trust_all_x509`.
 

@@ -1582,9 +1582,11 @@ Three support helpers also live here (not test classes themselves):
 - **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; the Int, Long, and String
   options' resolution, given an environment, taking the flag, then the environment, then the config, and parsing the
   environment only without a flag; in a forked JVM whose environment leaves out every `EnvVars` variable, a standalone
-  agent given no config naming `--config` and `$AGENT_CONFIG` and exiting 1, and a standalone agent or proxy whose
+  agent given no config naming `--config` and `$AGENT_CONFIG` and exiting 1, a proxy or agent run in the directory of a
+  config it's given by its bare name reading the config's includes, and theirs, and a standalone agent or proxy whose
   config URL carries credentials exiting 1 on a setting it rejects, with one log line and no credentials or uncaught
-  stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at
+  stack trace; a config file that can't be read, or that requires one that can't, logged with the file and why; a
+  standalone process's `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at
   INFO, and its `warn` sets both
 - **ChannelsTest** — `receiveCatchingWithin`, every wait that ends in a keepalive: an element that comes as the wait
   times out returned and the channel left empty (`lateArrival`), where a receive inside `withTimeoutOrNull` loses it;
@@ -1765,6 +1767,12 @@ Three support helpers also live here (not test classes themselves):
 - **KeyedThrottlesTest** — a throttle for each kind of an owner's enum (`KeyedThrottles`): each kind's its own, a key
   that passed for one kind passing for another, each kind keeping its own cap on the clock it was given, and a warnings
   throttle by default
+- **LoggingIncluderTest** — a config's includes (`LoggingIncluder`), from a file or a URL: each read as Typesafe Config
+  reads it, those in an included file and those named without an extension too, each file as its extension says; one
+  left out logged with why, at WARN when it can't be read, for its permissions, a directory's, a directory in its place,
+  a missing extension, or an answer that breaks off, and at INFO when it isn't there, a `file:` URL's as a file is; an
+  included URL's login masked; and a load that failed before still failing: a required include, wherever it is, an error
+  in an included file, or a URL whose server fails, or whose answer breaks off, asked for only once
 - **LoginHtmlTest** (`dashboard/`) — a dashboard's login page: the heading it is given, escaped, a form posting to the
   login route with labeled, autocompleting, length-capped fields and one Log in button; after a failure the alert, the
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path
@@ -1889,7 +1897,11 @@ Three support helpers also live here (not test classes themselves):
   from PEM, an intermediate's that expires before its leaf (`staggered-chain.pem`), its certificates' for a source that
   holds its private key too, in either order, none for a source not given, read without logging the read again, and
   none, with a WARN naming the setting and not the value, for a source with no certificate it can read; and the expiries
-  by material, without a collection not given or not readable
+  by material, without a collection not given or not readable; RSA and EC keys in their older forms, from a file, PEM,
+  and base64, finishing a mutual TLS handshake over an in-memory channel; a text's first key the one used; a key that
+  can't be used refused on both sides with its setting, file, and reason, and never its content; and a server's key that
+  isn't its certificate's refused, where a client's isn't, nor one that finishes a handshake, however its chain is
+  written, nor any when a certificate can't be read
 - **TrustedProxiesTest** (`dashboard/`) — the reverse proxies whose `X-Forwarded-For` names a dashboard client: with
   none listed, or from a peer not listed, the peer is the client and its header is ignored; from a listed peer, the
   rightmost entry that isn't a listed proxy, across one header line or several, the leftmost when every entry is one,
@@ -1915,8 +1927,8 @@ These support helpers also live here (not test classes themselves):
   defaults. `TestUtils.startProxy` / `startAgent` bind the `HARNESS_*` gRPC, admin, and metrics ports unless a spec
   passes its own
 - **TestCerts** — the repository's test certificates (`testing/certs`): their paths, text, and base64, for the specs
-  that give TLS material as PEM, and their NotAfter dates, with a chain whose intermediate expires first, and a client
-  certificate and key another CA signed
+  that give TLS material as PEM, and their NotAfter dates, with a chain whose intermediate expires first, a client
+  certificate and key another CA signed, and RSA and EC keys in their older forms
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the

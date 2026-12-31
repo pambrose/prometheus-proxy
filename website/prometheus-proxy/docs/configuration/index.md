@@ -153,8 +153,19 @@ What the example uses, and two features it doesn't:
 - A simple value needs no quotes.
 - `${?VAR_NAME}` substitutes an environment variable, and leaves the setting alone when the variable isn't set.
 - A dotted key, such as `agent.proxy.hostname`, sets a nested setting.
-- `include "other.conf"` reads another file into this one. An object set twice is merged, and a value set twice
-  takes the later one.
+- `include "other.conf"` reads another file, from beside this one, into it. An object set twice is merged, and a value
+  set twice takes the later one. The file has to end in `.conf`, `.json`, or `.properties`: any other is skipped, with a
+  WARN in the log.
+
+An included file that isn't there is skipped, with an INFO line in the log, and one that can't be read, such as one the
+process's user has no access to, is skipped with a WARN. To have the proxy or agent refuse to start without the file, as
+for one with tokens in it, write `include required("other.conf")`.
+
+??? note "Through 4.11.0"
+
+    A config given by its name alone, as in `--config proxy.conf`, had its includes skipped: give it as `./proxy.conf`.
+    So did a file included as `include file("other.conf")`: write `include file("./other.conf")`. Nothing was logged of
+    any include that was skipped.
 
 ## Configuration Reference
 

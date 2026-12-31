@@ -11,6 +11,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.security.PublicKey
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -40,6 +41,9 @@ internal class TlsSource(
 
   /** The setting the material is given by: its PEM's when that's set, else its file's. */
   val givenSetting: String get() = if (pem.isNotEmpty()) pemSetting else pathSetting
+
+  /** [givenSetting], with the path when it's a file's, for a message about what the material holds. */
+  val givenFrom: String get() = if (pem.isNotEmpty()) pemSetting else "$pathSetting \"$path\""
 
   val isGiven: Boolean get() = path.isNotEmpty() || pem.isNotEmpty()
 
@@ -99,6 +103,15 @@ internal object TlsMaterial {
   // A PEM certificate block, which earliestExpiry reads apart from any other block beside it, such as a private key.
   private val CERTIFICATE_BLOCK =
     Regex("-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", RegexOption.DOT_MATCHES_ALL)
+
+  // The content of each certificate Netty's PemReader finds, whatever else is around its kind and its content, and of
+  // those it skips for their kind, such as a TRUSTED CERTIFICATE
+  private val CERTIFICATE_CONTENT =
+    Regex(
+      """-BEGIN\s[^-\r\n]*CERTIFICATE[^-\r\n]*-+\s+""" +
+        """[^\w+/=]*([\w+/=][\w+/=\r\n]*).*?-END\s[^-\r\n]*CERTIFICATE[^-\r\n]*-""",
+      RegexOption.DOT_MATCHES_ALL,
+    )
 
   /**
    * [value], the setting named [setting], as PEM text: the value itself when it holds a PEM block, or the base64 of it
@@ -160,13 +173,19 @@ internal object TlsMaterial {
       ?: logger.info { "No ${trust.settings} given; using the JVM default trust store" }
     val mutualAuth = certChain.isGiven
     if (mutualAuth)
-      certChain.withStream { certIn -> privateKey.withStream { keyIn -> builder.keyManager(certIn, keyIn) } }
+      certChain.withStream { certIn ->
+        privateKey.withStream { keyIn -> withKey(privateKey, keyPem(keyIn)) { builder.keyManager(certIn, it) } }
+      }
     return TlsContext(built(builder, certChain, privateKey, trust), mutualAuth)
   }
 
   /**
    * The server side's context, from [certChain] and [privateKey], which are required; [trust] enables mutual auth,
    * requiring a client certificate it trusts.
+   *
+   * Throws [IllegalArgumentException] when the key is none of the chain's, which neither Netty provider checks: the
+   * proxy started, reported itself healthy, and failed every agent's handshake. The client side doesn't check its own,
+   * since a client whose key is the wrong one still connects to a server that asks for no certificate.
    */
   fun serverContext(
     certChain: TlsSource,
@@ -175,10 +194,13 @@ internal object TlsMaterial {
   ): TlsContext {
     require(certChain.isGiven) { "Server ${certChain.settings} is required for TLS" }
     require(privateKey.isGiven) { "Server ${privateKey.settings} is required for TLS" }
-    val builder =
-      checkNotNull(
-        certChain.withStream { certIn -> privateKey.withStream { keyIn -> GrpcSslContexts.forServer(certIn, keyIn) } },
-      )
+    val certs = checkNotNull(certChain.withStream { it.readBytes() })
+    val key = checkNotNull(privateKey.withStream(block = ::keyPem))
+    val builder = withKey(privateKey, key) { GrpcSslContexts.forServer(certs.inputStream(), it) }
+    val publicKeys = publicKeysOf(certs)
+    require(publicKeys.isEmpty() || !publicKeys.all(key::isNotThatOf)) {
+      "The private key in ${privateKey.givenFrom} isn't the one of the certificate in ${certChain.givenFrom}"
+    }
     val mutualAuth = trust.isGiven
     if (mutualAuth) {
       trust.withStream { builder.trustManager(it) }
@@ -242,6 +264,34 @@ internal object TlsMaterial {
     logger.warn { "Unable to read the certificates in ${source.givenSetting} for their expiry: $why" }
     return null
   }
+
+  private fun keyPem(stream: InputStream) = PrivateKeyPem(stream.readBytes().decodeToString())
+
+  // What [use] makes of [key], from [source], given as Netty takes one. Netty's refusal says only that its stream holds
+  // no valid private key, so the message names the setting, the file, and the reason, never the key. A certificate
+  // Netty refuses, which it reads first, fails with Netty's own.
+  private fun <T> withKey(
+    source: TlsSource,
+    key: PrivateKeyPem,
+    use: (InputStream) -> T,
+  ): T =
+    try {
+      use(key.pkcs8.byteInputStream())
+    } catch (e: IllegalArgumentException) {
+      val problem = key.problem.takeUnless { e.cause is CertificateException } ?: throw e
+      throw IllegalArgumentException("Unable to use the private key in ${source.givenFrom}: $problem", e)
+    }
+
+  // The public key of each certificate in [certs], or none when one can't be read, since the proxy might present that
+  // one. A key is refused only when it's none of theirs, not when it isn't the first's, as which one Netty takes as the
+  // first is up to Netty.
+  private fun publicKeysOf(certs: ByteArray): List<PublicKey> =
+    runCatching {
+      CERTIFICATE_CONTENT.findAll(certs.decodeToString()).map {
+        val der = Base64.getMimeDecoder().decode(it.groupValues[1])
+        CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream()).publicKey
+      }.toList()
+    }.getOrDefault([])
 
   // [builder]'s context, from [sources]. Material the build can't use throws an SSLException, which isn't a setting the
   // agent or proxy rejects, as an IllegalArgumentException is: an embedded host got it in place of a

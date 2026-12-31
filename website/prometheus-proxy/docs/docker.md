@@ -90,8 +90,8 @@ authentication. For a Prometheus on another host, publish the scrape port on a p
     directory in `--mount` target paths.
 
     Both images run as a non-root user with UID and GID 1001, given by number, so a mounted
-    config or certificate must be readable by that user. In Kubernetes, `runAsNonRoot` can
-    check the user without a `runAsUser`.
+    config, a file it includes, or a certificate or key must be readable by that user. In
+    Kubernetes, `runAsNonRoot` can check the user without a `runAsUser`.
 
 ## Docker Compose
 
