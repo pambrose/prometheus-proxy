@@ -1,3 +1,5 @@
+package consumercheck;
+
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import io.prometheus.agent.EmbeddedAgentConfig;

@@ -235,12 +235,6 @@ All notable changes to this project are documented in this file.
   registers again there gets its scrape requests and path notices on its new streams alone
 - The proxy counts agent IDs up from a random number each time it starts, where it started at 1, so an ID from before a
   restart no longer names another agent after it. An ID has 15 or 16 digits
-
-### Documentation
-
-- The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
-  hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
-  `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path
 - An app with an optional embedded agent no longer exits at startup over a library too old for the agent. A Maven app
   that listed MySQL's driver, or imported Google Cloud's BOM, got a protobuf-java older than 4.36.2, which the agent's
   gRPC messages refused, once a proxy was set, as did a Spring Boot 4.1.0 or 4.1.1 app. The messages are now generated
@@ -266,6 +260,9 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
+  hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
+  `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path
 - The Embedded Agent page has a section on an app that uses the agent's libraries itself: the BOMs a Maven app imports
   for Micrometer 1.16 or older, for gRPC, for a library on an older Netty, and for an old `kotlin-stdlib`, and how an
   app on Jetty 11 or older leaves the agent's Jetty out. The Maven tabs import the Prometheus client's BOM, without

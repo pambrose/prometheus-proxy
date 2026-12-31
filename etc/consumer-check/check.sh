@@ -239,7 +239,7 @@ rm -f "$older_classpath"
 if mvn -B -q -f "$root/etc/consumer-check/older-libraries/pom.xml" "-Dprometheus-proxy.version=$version" \
   "-Dprometheus.version=$prometheus_metrics" "-Dprotoc.version=$protoc" \
   clean compile dependency:build-classpath "-Dmdep.outputFile=$older_classpath"; then
-  "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$out/older-libraries/classes:$(cat "$older_classpath")" OlderLibraries ||
+  "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$out/older-libraries/classes:$(cat "$older_classpath")" consumercheck.OlderLibraries ||
     fail "an app that lists Micrometer 1.16, OkHttp 5, and protobuf-java $protoc before the agent doesn't run with it"
 else
   fail "the app that lists other libraries before the agent doesn't compile"
