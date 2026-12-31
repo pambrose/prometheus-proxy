@@ -131,7 +131,9 @@ Expose it with a `LoadBalancer` Service (or an Ingress controller):
 
     gRPC runs over HTTP/2. A plain `LoadBalancer` (L4) forwards it transparently. If you put
     an Ingress in front instead, it must support HTTP/2 / gRPC backends (for example, the
-    NGINX Ingress `nginx.ingress.kubernetes.io/backend-protocol: GRPC` annotation). On NGINX
+    NGINX Ingress `nginx.ingress.kubernetes.io/backend-protocol: GRPC` annotation), and the
+    [transport filter](configuration/proxy.md#transport-filter) has to be off on the proxy and its
+    agents, as it does where a service mesh's sidecars carry the connection. On NGINX
     Ingress, also set `nginx.ingress.kubernetes.io/proxy-body-size: "0"`: its default, 1 MB,
     cuts off every agent each time its results add up to a megabyte, as
     [nginx Reverse Proxy](advanced.md#nginx-reverse-proxy) explains. Terminate

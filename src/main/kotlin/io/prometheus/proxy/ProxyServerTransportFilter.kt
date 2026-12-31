@@ -8,7 +8,6 @@ import io.grpc.Attributes
 import io.grpc.Grpc
 import io.grpc.ServerTransportFilter
 import io.prometheus.Proxy
-import io.prometheus.common.GrpcConstants.AGENT_ID
 import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
 import java.net.InetSocketAddress
 import java.net.SocketAddress
@@ -18,13 +17,8 @@ internal class ProxyServerTransportFilter(
 ) : ServerTransportFilter() {
   override fun transportReady(attributes: Attributes): Attributes {
     val remoteAddress = attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR)?.let(::displayAddress) ?: UNKNOWN_ADDRESS
-    val agentContext = AgentContext(remoteAddress)
-    // Pending until ProxyServerInterceptor sees the connection's first authenticated call: none has been made yet.
-    proxy.agentContextManager.addAgentContext(agentContext, announce = false)
-
     return attributes {
-      set(AGENT_ID_KEY, agentContext.agentId)
-      set(AGENT_CONTEXT_KEY, agentContext)
+      set(CONNECTION_KEY, AgentConnection(proxy, remoteAddress))
       setAll(attributes)
     }
   }
@@ -38,17 +32,18 @@ internal class ProxyServerTransportFilter(
       super.transportTerminated(null)
       return
     }
-    attributes.get(AGENT_ID_KEY)?.also { agentId ->
-      val context = proxy.removeAgentContext(agentId, RemovalReason.TERMINATION)
+    attributes.get(CONNECTION_KEY)?.close()?.also { closed ->
+      val context = proxy.removeAgentContext(closed.agentId, RemovalReason.TERMINATION)
       when {
-        context == null -> logAlreadyRemoved(agentId, attributes.get(AGENT_CONTEXT_KEY)?.announced == true)
+        // Once the cleanup service has evicted it, the manager can't say whether it was announced.
+        context == null -> logAlreadyRemoved(closed.agentId, closed.announced)
 
         // A connection that never made an authenticated call was never reported as connected.
         !context.announced -> logger.debug { "Closed unannounced connection $context" }
 
         else -> logger.info { "Disconnected from $context" }
       }
-    } ?: logger.error { "Missing agentId in transportTerminated()" }
+    } ?: logger.error { "Missing connection in transportTerminated()" }
     super.transportTerminated(attributes)
   }
 
@@ -64,11 +59,9 @@ internal class ProxyServerTransportFilter(
 
   companion object {
     private val logger = logger {}
-    internal val AGENT_ID_KEY: Attributes.Key<String> = Attributes.Key.create(AGENT_ID)
 
-    // The context transportReady created, kept only for transportTerminated's log level: once the cleanup service has
-    // evicted it, the manager can't say whether it was announced. Calls find their context through AGENT_ID_KEY.
-    private val AGENT_CONTEXT_KEY: Attributes.Key<AgentContext> = Attributes.Key.create("agent-context")
+    /** The connection a call came on, which transportReady made. */
+    internal val CONNECTION_KEY: Attributes.Key<AgentConnection> = Attributes.Key.create("agent-connection")
 
     // host:port without a reverse DNS lookup (see displayHost), an IPv6 host in brackets.
     private fun displayAddress(address: SocketAddress): String =

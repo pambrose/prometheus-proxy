@@ -990,6 +990,7 @@ class ProxyServiceImplTest : StringSpec() {
       val allowedPath = "team_a_metrics"
 
       every { mockAgentContext.agentId } returns testAgentId
+      every { mockAgentContext.hold } returns ConnectionHold()
       every { proxy.agentContextManager.getAgentContext(testAgentId) } returns mockAgentContext
       val pathManager = proxy.pathManager
       every { pathManager.addPath(allowedPath, any(), mockAgentContext) } returns null
@@ -3649,6 +3650,7 @@ class ProxyServiceImplTest : StringSpec() {
       val agentContextManager = proxy.agentContextManager
       val ownContext = mockk<AgentContext>(relaxed = true)
       every { ownContext.agentId } returns "own-agent"
+      every { ownContext.hold } returns ConnectionHold()
       every { agentContextManager.getAgentContext("own-agent") } returns ownContext
 
       val response =

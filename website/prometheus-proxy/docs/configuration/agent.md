@@ -381,8 +381,9 @@ A heartbeat's deadline is the shorter of `unaryDeadlineSecs` and `agent.internal
 
 ## Transport Filter
 
-Behind a reverse proxy such as nginx, disable the transport filter on each agent and on the proxy, since the proxy
-refuses an agent whose setting doesn't match the proxy's (see [Transport Filter](proxy.md#transport-filter) and
+Behind a reverse proxy that handles HTTP/2 itself, such as nginx, Envoy, or a service mesh's sidecars, disable the
+transport filter on each agent and on the proxy, since the proxy refuses an agent whose setting doesn't match the
+proxy's (see [Transport Filter](proxy.md#transport-filter) and
 [nginx Reverse Proxy](../advanced.md#nginx-reverse-proxy)):
 
 ```hocon

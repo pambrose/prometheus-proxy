@@ -363,6 +363,10 @@ class Proxy(
   // ProxyServiceImpl.connectAgentWithTransportFilterDisabled.
   internal val maxAgentsPerIdentity: Int get() = proxyConfigVals.internal.maxAgentsPerIdentity
 
+  // How long the proxy keeps an agent it hears nothing from. See AgentContextCleanupService, which evicts it, and
+  // AgentConnection.
+  internal val maxAgentInactivity: Duration get() = proxyConfigVals.internal.maxAgentInactivitySecs.seconds
+
   // How long a stream between the proxy and an agent goes without a message before a keepalive, both ways, as the proxy
   // tells the agent at registration; zero for none. An agent's streams carry nothing between scrapes, its connection
   // ends when any of them closes, and a reverse proxy in front of the proxy closes a quiet stream: nginx after its

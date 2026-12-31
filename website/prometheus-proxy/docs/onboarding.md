@@ -453,7 +453,7 @@ A path outside the team's patterns appears in the **Activity** view as `rejected
 With the dashboard off, the proxy's log tells the same. It logs each path it adds, so the team's prefix finds them:
 
 ``` { .text .pp-output .pp-output--ok title="The proxy's log" }
-Added path /team_b_orders for agentId 12
+Added path /team_b_orders for agentId 3446402293664822
 ```
 
 A path outside the team's patterns, and an agent whose token the proxy doesn't know, are logged at WARN:

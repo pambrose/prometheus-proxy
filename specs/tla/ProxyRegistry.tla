@@ -34,8 +34,11 @@
 (* sends one just waits again. So are the notices that a path is free and *)
 (* the waiting list that sends them, which only bring a reclaim forward:  *)
 (* the reclaim loop retries without them.                                 *)
-(* Eviction and transport termination both reach removeAgentContext, so   *)
-(* both are the nondeterministic Disconnect action.                        *)
+(* Eviction and transport termination both reach removeAgentContext, as   *)
+(* does a connect on a connection its agent has left, which a reverse     *)
+(* proxy kept open (AgentConnection.agentForConnect), so all three are    *)
+(* the nondeterministic Disconnect action, that connect's new context     *)
+(* being another connection's Connect.                                    *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
@@ -158,8 +161,8 @@ Older(o, c) == Rank[o] < Rank[c]
 -----------------------------------------------------------------------------
 (* Agent connection lifecycle *)
 
-\* ProxyServerTransportFilter.transportReady / connectAgent: a new AgentContext, as the agent clears its state
-\* (AgentPathManager.clear).
+\* AgentConnection, as its transport is ready or a connect renews it, or connectAgentWithTransportFilterDisabled: a new
+\* AgentContext, as the agent clears its state (AgentPathManager.clear).
 Connect(c) ==
     /\ phase[c] = "unborn"
     /\ \A o \in Conns : launch[o] = launch[c] /\ Older(o, c) => phase[o] # "unborn"
@@ -487,7 +490,7 @@ ForgeApply(c, s) ==
 (* readRequestsFromProxy with the transport filter disabled, naming another connection's agentId *)
 
 \* With the transport filter disabled there is no connection agentId to compare, so a caller may name any agentId,
-\* one not yet assigned included (agentIds are sequential), and the identity check is the only binding. One connection,
+\* one not yet assigned included (agentIds count up), and the identity check is the only binding. One connection,
 \* the Intruder, runs at most one such stream at a time, of another connection's context; a connection's stream of its
 \* own is Read and Emit, and the end of that one is Disconnect. Connections are interchangeable and Init tries every mix
 \* of identities, so one intruder covers them all, at half the states of letting each connection intrude. Contexts are

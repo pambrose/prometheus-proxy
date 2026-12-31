@@ -15,7 +15,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.captureLogs
-import io.prometheus.proxy.ProxyServerTransportFilter.Companion.AGENT_ID_KEY
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.CONNECTION_KEY
 import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
 import java.net.InetSocketAddress
 import java.net.SocketAddress
@@ -28,6 +28,9 @@ class ProxyServerTransportFilterTest : StringSpec() {
     return mockProxy to agentContextManager
   }
 
+  // The agentId of the connection these attributes, transportReady's, hold.
+  private val Attributes.agentId: String? get() = get(CONNECTION_KEY)?.agentContext?.agentId
+
   init {
     // ==================== transportReady Tests ====================
 
@@ -36,7 +39,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val filter = ProxyServerTransportFilter(mockProxy)
 
       val inputAttrs = Attributes.newBuilder().build()
-      val agentId = filter.transportReady(inputAttrs).get(AGENT_ID_KEY)
+      val agentId = filter.transportReady(inputAttrs).agentId
 
       agentContextManager.getAgentContext(agentId.shouldNotBeNull()).shouldNotBeNull()
     }
@@ -47,20 +50,20 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val (mockProxy, agentContextManager) = createMockProxy()
       val filter = ProxyServerTransportFilter(mockProxy)
 
-      val agentId = filter.transportReady(Attributes.newBuilder().build()).get(AGENT_ID_KEY).shouldNotBeNull()
+      val agentId = filter.transportReady(Attributes.newBuilder().build()).agentId.shouldNotBeNull()
 
       agentContextManager.agentContextSize shouldBe 0
       agentContextManager.getAgentContext(agentId).shouldNotBeNull().announced shouldBe false
     }
 
-    "transportReady should add AGENT_ID_KEY to returned attributes" {
+    "transportReady should add the connection to returned attributes" {
       val (mockProxy, _) = createMockProxy()
       val filter = ProxyServerTransportFilter(mockProxy)
 
       val inputAttrs = Attributes.newBuilder().build()
       val resultAttrs = filter.transportReady(inputAttrs)
 
-      resultAttrs.get(AGENT_ID_KEY).shouldNotBeNull()
+      resultAttrs.agentId.shouldNotBeNull()
     }
 
     "transportReady should use UNKNOWN_ADDRESS when remote addr is missing" {
@@ -68,7 +71,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val filter = ProxyServerTransportFilter(mockProxy)
 
       val inputAttrs = Attributes.newBuilder().build()
-      val agentId = filter.transportReady(inputAttrs).get(AGENT_ID_KEY).shouldNotBeNull()
+      val agentId = filter.transportReady(inputAttrs).agentId.shouldNotBeNull()
 
       // The AgentContext was created with the placeholder address
       agentContextManager.getAgentContext(agentId).shouldNotBeNull().remoteAddr shouldBe UNKNOWN_ADDRESS
@@ -86,7 +89,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val resultAttrs = filter.transportReady(inputAttrs)
 
       resultAttrs.get(customKey) shouldBe "custom-value"
-      resultAttrs.get(AGENT_ID_KEY).shouldNotBeNull()
+      resultAttrs.agentId.shouldNotBeNull()
     }
 
     "transportReady should handle multiple connections" {
@@ -94,7 +97,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val filter = ProxyServerTransportFilter(mockProxy)
 
       val agentIds =
-        List(5) { filter.transportReady(Attributes.newBuilder().build()).get(AGENT_ID_KEY).shouldNotBeNull() }
+        List(5) { filter.transportReady(Attributes.newBuilder().build()).agentId.shouldNotBeNull() }
 
       agentIds.toSet().size shouldBe 5
       agentIds.forEach { agentContextManager.getAgentContext(it).shouldNotBeNull() }
@@ -108,7 +111,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
 
       // First, create a context via transportReady
       val resultAttrs = filter.transportReady(Attributes.newBuilder().build())
-      val agentId = resultAttrs.get(AGENT_ID_KEY)!!
+      val agentId = resultAttrs.agentId.shouldNotBeNull()
       agentContextManager.getAgentContext(agentId).shouldNotBeNull()
 
       // Set up proxy.removeAgentContext to delegate to the manager
@@ -124,11 +127,11 @@ class ProxyServerTransportFilterTest : StringSpec() {
       agentContextManager.getAgentContext(agentId).shouldBeNull()
     }
 
-    "transportTerminated should handle missing agent-id gracefully" {
+    "transportTerminated should handle a missing connection gracefully" {
       val (mockProxy, _) = createMockProxy()
       val filter = ProxyServerTransportFilter(mockProxy)
 
-      // Attributes without AGENT_ID_KEY — should not throw
+      // Attributes without CONNECTION_KEY — should not throw
       val emptyAttrs = Attributes.newBuilder().build()
       filter.transportTerminated(emptyAttrs)
     }
@@ -162,7 +165,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
         val (mockProxy, agentContextManager) = createMockProxy()
         val attrs = Attributes.newBuilder().set(Grpc.TRANSPORT_ATTR_REMOTE_ADDR, address).build()
 
-        val agentId = ProxyServerTransportFilter(mockProxy).transportReady(attrs).get(AGENT_ID_KEY).shouldNotBeNull()
+        val agentId = ProxyServerTransportFilter(mockProxy).transportReady(attrs).agentId.shouldNotBeNull()
 
         agentContextManager.getAgentContext(agentId).shouldNotBeNull().remoteAddr shouldBe expected
       }
@@ -172,7 +175,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
       val (mockProxy, agentContextManager) = createMockProxy()
 
       val agentId =
-        ProxyServerTransportFilter(mockProxy).transportReady(Attributes.EMPTY).get(AGENT_ID_KEY).shouldNotBeNull()
+        ProxyServerTransportFilter(mockProxy).transportReady(Attributes.EMPTY).agentId.shouldNotBeNull()
 
       agentContextManager.getAgentContext(agentId).shouldNotBeNull().remoteAddr shouldBe UNKNOWN_ADDRESS
     }
@@ -185,7 +188,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
 
       // Create a context via transportReady
       val resultAttrs = filter.transportReady(Attributes.newBuilder().build())
-      val agentId = resultAttrs.get(AGENT_ID_KEY)!!
+      val agentId = resultAttrs.agentId.shouldNotBeNull()
       agentContextManager.getAgentContext(agentId).shouldNotBeNull()
 
       // Simulate cleanup service removing the agent first
@@ -214,7 +217,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
         }
         val filter = ProxyServerTransportFilter(mockProxy)
         val attrs = filter.transportReady(Attributes.EMPTY)
-        val agentId = attrs.get(AGENT_ID_KEY).shouldNotBeNull()
+        val agentId = attrs.agentId.shouldNotBeNull()
         if (announced)
           agentContextManager.announceAgentContext(agentId)
 

@@ -10,6 +10,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -175,6 +176,11 @@ class AgentContextTest : StringSpec() {
 
       val firstId = first.agentId.toLongOrNull().shouldNotBeNull()
       second.agentId.toLong() shouldBeGreaterThan firstId
+    }
+
+    // Counted from 0 in each proxy process, an agentId that one proxy gave out soon named another agent at the next.
+    "agentIds should start far from 0, and stay whole numbers in JSON" {
+      AgentContext("remote-addr").agentId.toLong() shouldBeInRange (1L shl 48)..<(1L shl 53)
     }
 
     "should be valid after creation" {

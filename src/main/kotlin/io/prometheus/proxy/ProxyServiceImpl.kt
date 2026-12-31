@@ -7,6 +7,7 @@ import io.github.oshai.kotlinlogging.Level
 import io.grpc.Status
 import io.grpc.StatusException
 import io.prometheus.Proxy
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.KeyedThrottle
@@ -53,9 +54,11 @@ import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.ProxyPathManager.PathRejection
 import io.prometheus.proxy.relay.RelayStreams
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.fetchAndIncrement
 import kotlin.time.Duration
@@ -109,6 +112,9 @@ internal class ProxyServiceImpl(
     /** A connect in the other transportFilterDisabled mode, by caller identity; the refusal metric. */
     MODE_MISMATCH,
 
+    /** A registration on another agent's connection, by the connection's agentId; the refusal metric. */
+    SHARED_CONNECTION,
+
     /** A registration with fields past their limits, by agentId. */
     CUT_FIELDS,
 
@@ -145,6 +151,9 @@ internal class ProxyServiceImpl(
   override suspend fun connectAgent(request: Empty): Empty {
     requireMatchingMode(agentDisabled = false)
 
+    // The answer's agent-id header gives the agent the ID of the connection's context, a new one when the agent the
+    // connection was for has gone.
+    ProxyServerInterceptor.CALL_CONNECTION_KEY.get()?.agentForConnect()
     proxy.metrics { connectCount.inc() }
     // The connection's context is already announced: ProxyServerInterceptor announces it on every authenticated call,
     // this one included, so a client can't stay unannounced by skipping this call (October #26).
@@ -195,8 +204,8 @@ internal class ProxyServiceImpl(
   /**
    * Rejects a request whose `agentId` is not the one the transport assigned to this connection.
    *
-   * `request.agentId` is caller-supplied, and agentIds are sequential integers that the proxy echoes
-   * back to every client in the `agent-id` response header — so without this check an authenticated
+   * `request.agentId` is caller-supplied, and agentIds count up by one from the first the proxy gives
+   * out, each echoed back in the `agent-id` response header — so without this check an authenticated
    * agent could enumerate its neighbors and pass a victim's agentId to act on the victim's
    * [AgentContext] while presenting its own valid token.
    *
@@ -227,8 +236,8 @@ internal class ProxyServiceImpl(
 
   // [agentId]'s context, when a call to [rpcName] may act on it, from one lookup; null when the proxy doesn't know the
   // agent, or it connected as another identity, which the callers answer alike, as an unknown agent
-  // ([unknownAgentReason]), so a caller probing the sequential agentIds can't tell which are other identities' agents;
-  // the WARNs and the binding mismatch count keep the difference (December 4 audit, #30).
+  // ([unknownAgentReason]), so a caller probing the agentIds, which count up, can't tell which are other identities'
+  // agents; the WARNs and the binding mismatch count keep the difference (December 4 audit, #30).
   private fun boundContext(
     agentId: String,
     rpcName: String,
@@ -264,9 +273,10 @@ internal class ProxyServiceImpl(
    * With `transportFilterDisabled` there is no transport-assigned agentId, so [connectionMismatchReason]
    * can't bind calls to a connection. The auth identity presented at connect is the remaining signal:
    * [connectAgentWithTransportFilterDisabled] records it on the context, and every later call naming that
-   * agent must present the same one. True when the context has no bound identity -- per-agent auth disabled, or a
-   * context created by the transport filter. Agents that share one identity, such as the legacy `proxy.agentToken`,
-   * remain indistinguishable from each other in this mode.
+   * agent must present the same one. With the transport filter, the calls on one connection can still come from
+   * several agents, through a reverse proxy that shares it, so each must present the identity of the first that named
+   * the agent ([ConnectionHold]). True with per-agent auth off. Agents that share one identity, such as the legacy
+   * `proxy.agentToken`, remain indistinguishable from each other in either mode.
    */
   private fun callerMayActOn(
     agentContext: AgentContext,
@@ -277,41 +287,66 @@ internal class ProxyServiceImpl(
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
     logger.warnThrottled(warnings[Warning.IDENTITY_MISMATCH], callerIdentityName.orEmpty()) {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
-        "which connected as identity '${agentContext.authIdentityName}'; rejecting"
+        "which connected as identity '${agentContext.authIdentityName.ifEmpty { agentContext.hold.identity }}'; " +
+        "rejecting"
     }
     countBindingMismatch(rpcName)
     return false
   }
 
-  // Whether this call may act on [agentContext]: it has no bound identity, or the call presented that one. The check
-  // callerMayActOn makes, without its warning.
+  // Whether this call may act on [agentContext], which is its connection's when it has one: the context has no bound
+  // identity, or the call presented that one. The check callerMayActOn makes, without its warning.
   private fun isCallerBoundTo(agentContext: AgentContext): Boolean {
+    if (ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get() != null)
+      return agentContext.hold.admits(callerIdentityName())
     val boundIdentityName = agentContext.authIdentityName
-    return boundIdentityName.isEmpty() || AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name == boundIdentityName
+    return boundIdentityName.isEmpty() || callerIdentityName() == boundIdentityName
+  }
+
+  // Why the agent registering with [request] may not, or null when it may: another agent has the connection it came
+  // on, which something in front of the proxy shares among agents. The two would read one queue of scrape requests, so
+  // each would lose the scrapes the other took. Another connection's agentId, and one the proxy doesn't know, are left
+  // to withCallerContext. The reason goes to the agent, which may be another team's, so only the log names the holder.
+  private fun sharedConnectionReason(request: RegisterAgentRequest): String? {
+    val agentId = request.agentId
+    val holder =
+      proxy.agentContextManager.getAgentContext(agentId)
+        ?.takeIf { ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get() == agentId }
+    val launchId = truncate(request.launchId, proxy.maxAgentFieldLength)
+    if (holder == null || holder.hold.register(callerIdentityName(), launchId))
+      return null
+    logger.warnThrottled(warnings[Warning.SHARED_CONNECTION], agentId) {
+      "Refused agent ${shownValue(request.agentName)}: the connection it came on is agent " +
+        "${shownValue(holder.agentName)}'s, so a reverse proxy or service mesh shares one among agents, which needs " +
+        "proxy.transportFilterDisabled and each agent's agent.transportFilterDisabled set"
+    }
+    countRefusal(ProxyMetrics.REFUSAL_SHARED_CONNECTION)
+    return SHARED_CONNECTION_REASON
   }
 
   override suspend fun registerAgent(request: RegisterAgentRequest): RegisterAgentResponse {
     var relayGranted = false
     val failureReason: String? =
-      withCallerContext(request.agentId, "registerAgent", refused = { it.reason }) { agentContext ->
-        // The identity is the operator's name for a token, not an agent-supplied value.
-        val registration = boundedRegistration(request, agentContext.agentId)
-        agentContext.assignProperties(registration, callerIdentityName())
-        // An agent registering again, on a connection that already serves paths, may name itself otherwise.
-        proxy.pathManager.noteAgentChanged(agentContext.agentId)
-        relayGranted = relayStreams.grantRelay(agentContext, registration)
-        agentContext.markActivityTime(false)
-        logger.warnThrottled(connectedLines, agentContext.agentId, Level.INFO) { "Connected to $agentContext" }
-        proxy.activityLog?.record(
-          ActivityKind.AGENT_CONNECTED,
-          agentContext,
-          detail = "From ${agentContext.remoteAddr}, host ${agentContext.hostName}",
-        )
-        // Identity is only populated here; AgentConnected fired at the connection's first authenticated call
-        // (connectAgent, for the stock agent), before the agent had told us who it is.
-        proxy.eventBus.emit(ProxyEvent.AgentRegistered(request.agentId))
-        null
-      }
+      sharedConnectionReason(request)
+        ?: withCallerContext(request.agentId, "registerAgent", refused = { it.reason }) { agentContext ->
+          // The identity is the operator's name for a token, not an agent-supplied value.
+          val registration = boundedRegistration(request, agentContext.agentId)
+          agentContext.assignProperties(registration, callerIdentityName())
+          // An agent registering again, on a connection that already serves paths, may name itself otherwise.
+          proxy.pathManager.noteAgentChanged(agentContext.agentId)
+          relayGranted = relayStreams.grantRelay(agentContext, registration)
+          agentContext.markActivityTime(false)
+          logger.warnThrottled(connectedLines, agentContext.agentId, Level.INFO) { "Connected to $agentContext" }
+          proxy.activityLog?.record(
+            ActivityKind.AGENT_CONNECTED,
+            agentContext,
+            detail = "From ${agentContext.remoteAddr}, host ${agentContext.hostName}",
+          )
+          // Identity is only populated here; AgentConnected fired at the connection's first authenticated call
+          // (connectAgent, for the stock agent), before the agent had told us who it is.
+          proxy.eventBus.emit(ProxyEvent.AgentRegistered(request.agentId))
+          null
+        }
 
     val isValid = failureReason == null
     return registerAgentResponse {
@@ -526,6 +561,11 @@ internal class ProxyServiceImpl(
       // Looked up, and checked, before the try/finally, so a call that is refused never reaches the cleanup, and the
       // context the cleanup removes is the one checked and streamed.
       val agentContext = readableAgentContext(request.agentId, "readRequestsFromProxy")
+      // With the transport filter on, the connection's end removes the agent. A reverse proxy can keep the connection
+      // open, though, so the stream's end tells the connection's next connect that this agent has left it.
+      val stream = currentCoroutineContext().job
+      if (!proxy.options.transportFilterDisabled)
+        agentContext.hold.streamOpened(stream)
       try {
         emitScrapeRequests(agentContext)
       } finally {
@@ -533,6 +573,8 @@ internal class ProxyServiceImpl(
         // detect agent disconnect and clean up. Handle cleanup here on stream termination.
         if (proxy.options.transportFilterDisabled)
           proxy.removeAgentContextIfCurrent(agentContext, RemovalReason.STREAM_TERMINATED)
+        else
+          agentContext.hold.streamEnded(stream)
       }
     }
 
@@ -544,6 +586,9 @@ internal class ProxyServiceImpl(
   override fun readPathNoticesFromProxy(request: AgentInfo): Flow<PathNotice> =
     flow {
       val agentContext = readableAgentContext(request.agentId, "readPathNoticesFromProxy")
+      // Which ends one the agent has left, that a reverse proxy still holds open: it would take some of the notices
+      if (!proxy.options.transportFilterDisabled)
+        agentContext.hold.noticesOpened(currentCoroutineContext().job)
       while (proxy.isStartingOrRunning) {
         val notices = agentContext.awaitPathNotices(keepaliveIdle) ?: break
         if (notices.isEmpty()) emit(KEEPALIVE_NOTICE) else notices.forEach { emit(it) }
@@ -633,7 +678,7 @@ internal class ProxyServiceImpl(
    *
    * Scrape IDs come from one process-wide counter, so without this check any authenticated agent could
    * answer, fail, or disrupt the chunked transfer of a scrape that was sent to a different agent. Compares the
-   * connection's transport-assigned agentId when there is one, and otherwise the owner's bound auth identity
+   * connection's transport-assigned agentId when there is one, and then the owner's bound auth identity
    * (see [callerMayActOn]).
    *
    * [owner] must come from the object the caller then acts on: the tracked wrapper it completes, or the chunked
@@ -646,19 +691,15 @@ internal class ProxyServiceImpl(
     scrapeId: Long,
     rpcName: String,
   ): Boolean =
-    if (connectionAgentId == null) {
-      // No transport-assigned agentId (transportFilterDisabled): fall back to the owner's bound auth identity.
+    if (connectionAgentId == null || connectionAgentId == owner.agentId) {
       callerMayActOn(owner, rpcName)
     } else {
-      (owner.agentId == connectionAgentId).also { owned ->
-        if (!owned) {
-          logger.warnThrottled(warnings[Warning.FOREIGN_SCRAPE], connectionAgentId) {
-            "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
-              "which was sent to agent ${owner.agentId}; ignoring"
-          }
-          countBindingMismatch(rpcName)
-        }
+      logger.warnThrottled(warnings[Warning.FOREIGN_SCRAPE], connectionAgentId) {
+        "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
+          "which was sent to agent ${owner.agentId}; ignoring"
       }
+      countBindingMismatch(rpcName)
+      false
     }
 
   // The owner check ScrapeRequestManager applies to the wrapper it completes or fails for this connection.
@@ -678,8 +719,8 @@ internal class ProxyServiceImpl(
    * `maxAgentInactivitySecs` while its data kept arriving. A late result isn't a completed request, so the mark
    * leaves the agent's last request time alone.
    *
-   * With the transport filter, the connection names the agent. Without it, a result or a chunked header names one,
-   * which is marked only when the call presents the identity that agent connected as, the check [sendHeartBeat]
+   * With the transport filter, the connection names the agent. Without it, a result or a chunked header names one.
+   * Either is marked only when the call presents the identity that agent connected as, the check [sendHeartBeat]
    * makes, so one identity can't keep another's agents connected. A chunk or a summary names no agent, so it marks
    * the one the stream's last accepted message named. Confined to one coroutine, as [ChunkedResponseReader] is.
    */
@@ -696,7 +737,7 @@ internal class ProxyServiceImpl(
       val contextManager = proxy.agentContextManager
       val sender =
         when {
-          connectionAgentId != null -> contextManager.getAgentContext(connectionAgentId)
+          connectionAgentId != null -> contextManager.getAgentContext(connectionAgentId)?.takeIf { isCallerBoundTo(it) }
           namedAgentId == null -> lastNamed
           else -> contextManager.getAgentContext(namedAgentId)?.takeIf { isCallerBoundTo(it) }?.also { lastNamed = it }
         }
@@ -1059,6 +1100,12 @@ internal class ProxyServiceImpl(
     private val KEEPALIVE_NOTICE: PathNotice = PathNotice.getDefaultInstance()
     private val KEEPALIVE_REQUEST: ScrapeRequest = scrapeRequest { keepalive = true }
     internal const val UNKNOWN_ADDRESS = "Unknown"
+
+    // What an agent on another's connection is told (sharedConnectionReason), short enough that the Go and Rust agents,
+    // which cut a reason they log at 256 characters, show it whole.
+    private const val SHARED_CONNECTION_REASON =
+      "Another agent already has this connection, which a reverse proxy or service mesh shares among agents: " +
+        "set transportFilterDisabled on the proxy and its agents"
 
     // [agentId] as a log line or a reason shows it, cut as a rejected path is. The proxy assigns agentIds, so a real
     // one is short, but request.agentId is caller-supplied, up to gRPC's 4 MiB message limit, until it's matched to a

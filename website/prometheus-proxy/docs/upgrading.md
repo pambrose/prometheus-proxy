@@ -96,6 +96,12 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     targets hangs, where it was 0 at the default timeouts. In place of an alert on `up`, alert on the
     `upstream_timed_out` and `timed_out` types of the proxy's
     [`proxy_scrape_requests_total`](monitoring.md#counters).
+    The proxy serves one agent on a connection while its [transport filter](configuration/proxy.md#transport-filter) is
+    on, the default, and refuses a second one there. If your agents reach it through something that handles HTTP/2
+    itself, such as Envoy, Caddy, an HTTP/2 ingress, or a service mesh's sidecars, set
+    `proxy.transportFilterDisabled = true` on the proxy and `agent.transportFilterDisabled = true` on every agent that
+    uses it, one that connects directly included, at the same time, since the proxy refuses an agent whose setting
+    differs. With no agent behind such a thing, or with nginx, which already needs this, there's nothing to change.
 
     The agents:
 
@@ -377,7 +383,7 @@ each agent's paths as the agent reconnects and registers them again:
 
 ``` { .text .pp-output .pp-output--ok title="The proxy's log" }
 All Proxy services healthy
-Added path /team_b_orders for agentId 12
+Added path /team_b_orders for agentId 3446402293664822
 ```
 
 Once the agents are back, `proxy_agent_map_size` and `proxy_path_map_size`, or the dashboard's Agents and Paths views,

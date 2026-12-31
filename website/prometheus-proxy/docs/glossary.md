@@ -144,10 +144,11 @@ The proxy's periodic eviction of agents that have been inactive longer than
 
 ### Transport Filter
 
-A gRPC server filter the proxy uses to detect agent disconnects promptly. Disabling it (`transportFilterDisabled`) is
-required when fronting the gRPC port with an L7 proxy such as nginx. Without it, an agent is removed when its request
-stream ends, and the inactivity timeout covers only an agent that dies before opening its stream, or whose connection
-stays half-open. See [Advanced Topics](advanced.md#nginx-reverse-proxy).
+A gRPC server filter with which the proxy serves one agent on each connection, and detects agent disconnects promptly.
+Disabling it (`transportFilterDisabled`) is required when fronting the gRPC port with an L7 proxy such as nginx or
+Envoy, or a service mesh. Without it, an agent is removed when its request stream ends, and the inactivity timeout
+covers only an agent that dies before opening its stream, or whose connection stays half-open. See
+[Transport Filter](configuration/proxy.md#transport-filter).
 
 ## Configuration and Security
 

@@ -98,6 +98,14 @@
   release that Helm 4 installed too, fails on the edit instead, naming `kubectl-edit` or whatever changed the ConfigMap;
   if it still does with the list in your values, add `--force-conflicts`. From then on, change the values, or keep the
   list in a ConfigMap of your own, named in `discovery.existingConfigMap`.
+- **Behind Envoy, Caddy, an HTTP/2 ingress, or a service mesh, turn the transport filter off.** The proxy now serves one
+  agent on a connection while its transport filter is on, which is the default, and refuses a second one there. If
+  anything between your agents and the proxy handles HTTP/2 itself, it can put several agents on one connection, and all
+  but one of them would lose their paths. Set `proxy.transportFilterDisabled = true` on the proxy and
+  `agent.transportFilterDisabled = true` on every agent that uses it, one that connects directly included, at the same
+  time, since the proxy refuses an agent whose setting differs. With no agent behind such a thing, or with nginx, which
+  already needs this, there's nothing to change. See
+  [Transport Filter](https://prometheus-proxy.com/configuration/proxy/#transport-filter).
 
 ### New Features
 
@@ -225,6 +233,16 @@
 - **The proxy no longer logs an error for each scrape Prometheus gives up on.** Each left an ERROR and a stack trace,
   `Unhandled server error: "Call context was cancelled…"`, in the proxy's log: thousands a day for one target that never
   answers. It's now one line at DEBUG. Real failures are still logged.
+- **With its transport filter on, the proxy serves one agent on a connection.** Envoy, Caddy, and a service mesh's
+  sidecars can put several agents on one. The proxy now takes the connection's calls only with the token its first agent
+  uses, and refuses the other agents until that one leaves, with a reason in both logs that names the setting to change.
+  The new `shared_connection` reason in `proxy_agent_connect_refusals_total` counts the refusals. Only the proxy needs
+  the upgrade.
+- **An agent gets back in when what's in front of the proxy keeps its connection open.** Once the proxy had dropped such
+  an agent for being quiet, it refused it with `Invalid agentId` at every try, until the proxy or what's in front of it
+  restarted. Only the proxy needs the upgrade.
+- **An agent's ID no longer names another agent after a proxy restart.** The proxy counts agent IDs up from a random
+  number each time it starts, not from 1, so an ID in a log line or a trace has 15 or 16 digits.
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.

@@ -79,11 +79,11 @@ the first relayed dashboard refused for a reason no reconnect gives. The excepti
 that reconnects before the proxy has dropped the connection it lost has its launch counted once as `connected` while it
 waits for the old connection to go. `ProxyTlsHandshakeFailures` warns on a client that spoke plaintext to a TLS agent
 port or a certificate one side refused, leaving out the closed and timed-out handshakes that TCP health checks and port
-scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit or a
-`transportFilterDisabled` that differs from the proxy's. `ProxyDashboardLoginFailures` and `AgentDashboardLoginFailures`
-warn past 10 wrong logins in 15 minutes, `ProxyDashboardLoginsBlocked` and `AgentDashboardLoginsBlocked` on any login
-refused for too many wrong ones, and `ProxyDashboardRefusals` and `AgentDashboardRefusals` on requests refused for their
-Origin or Host for 15 minutes.
+scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit, a
+`transportFilterDisabled` that differs from the proxy's, or a connection another agent has.
+`ProxyDashboardLoginFailures` and `AgentDashboardLoginFailures` warn past 10 wrong logins in 15 minutes,
+`ProxyDashboardLoginsBlocked` and `AgentDashboardLoginsBlocked` on any login refused for too many wrong ones, and
+`ProxyDashboardRefusals` and `AgentDashboardRefusals` on requests refused for their Origin or Host for 15 minutes.
 
 ```yaml
 --8<-- "grafana/alerts.yml"

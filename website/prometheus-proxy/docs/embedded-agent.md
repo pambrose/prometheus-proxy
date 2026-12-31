@@ -451,7 +451,7 @@ A config file or a `Config` takes the place of the second and third: its keys, t
 | `agent.http.maxContentLengthMBytes`    | 10      | The largest scrape it takes, in megabytes                                                                              |
 | `agent.http.trustStorePath`            | ""      | A trust store for HTTPS targets signed by a private CA, with `agent.http.trustStorePassword`                           |
 | `agent.proxy.httpProxy`                | ""      | An HTTP proxy the agent goes out through to reach the proxy, as `http://[user:password@]host:port` ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)) |
-| `agent.transportFilterDisabled`        | false   | Set it, as on the proxy, when [nginx fronts the proxy](advanced.md#nginx-reverse-proxy)                                |
+| `agent.transportFilterDisabled`        | false   | Set it, as on the proxy, behind nginx, Envoy, or a service mesh ([Transport Filter](configuration/proxy.md#transport-filter)) |
 | `agent.admin.enabled`                  | false   | The admin endpoints, on `agent.admin.port`, and `/debug` with `agent.admin.debugEnabled` ([Admin and Debug Endpoints](embedded-debugging.md#admin-and-debug-endpoints)) |
 | `agent.logLevel`                       | ""      | The level of the agent's `io.prometheus` loggers, and no others; unset, they follow your application's logging ([Logging](embedded-debugging.md#logging)) |
 | `agent.metrics.standardExportsEnabled` | false   | The process metrics, one of the [JVM metric groups](monitoring.md#jvm-metrics), which the agent's metrics port serves |

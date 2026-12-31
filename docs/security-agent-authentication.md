@@ -45,12 +45,16 @@ deployment.
    its globs match, an identity's agents may hold at most `proxy.internal.maxPathsPerIdentity` (100,000) together, and
    each connection at most `maxPathsPerAgent` (20,000), and its paths at most `maxPathMBytesPerIdentity` of the
    proxy's memory, as the proxy estimates it.
-3. **Binding calls to the agent they name.** Agent calls carry a caller-supplied `agentId`, and agentIds are
-   sequential, so the proxy checks that the caller is the agent it names:
+3. **Binding calls to the agent they name.** Agent calls carry a caller-supplied `agentId`, and agentIds count up,
+   from a number each proxy process picks at random, so the proxy checks that the caller is the agent it names:
    - **Transport filter enabled (the default).** `ProxyServerTransportFilter` assigns an agentId to each connection
      and `ProxyServerInterceptor` publishes it on the gRPC context. `registerAgent`, `registerPath`,
      `unregisterPath`, `readRequestsFromProxy`, `readPathNoticesFromProxy`, and `sendHeartBeat` reject a request whose
      agentId is not the connection's. Scrape results — unary and chunked — are accepted only from the agent the scrape was sent to.
+     A connection serves one agent (`ConnectionHold`): each of those calls, scrape results included, must also present
+     the identity of the first that named the agent, and `registerAgent` refuses a second agent, by its identity or its
+     launch ID, until the first has left, when `AgentConnection` gives the connection a new agentId. So a reverse proxy
+     or service mesh that puts several agents on one connection needs the transport filter disabled.
    - **Transport filter disabled (`transportFilterDisabled`, for example behind nginx).** There is no
      connection-assigned agentId. Instead, `connectAgentWithTransportFilterDisabled` records the caller's identity
      on the new agent context, and the same calls, including scrape results, must present that identity. Each call
@@ -60,9 +64,9 @@ deployment.
      another identity connects with under it. Each identity may hold at most `proxy.internal.maxAgentsPerIdentity`
      (10,000) agent contexts; a connect past that gets `RESOURCE_EXHAUSTED`.
 
-The binding checks are `connectionMismatchReason`, `identityMismatchReason`, and `isScrapeOwnedByConnection` in
-`proxy/ProxyServiceImpl.kt`. A rejected call never refreshes the named agent's activity time and never removes its
-context.
+The binding checks are `connectionMismatchReason`, `callerMayActOn`, `sharedConnectionReason`, and
+`isScrapeOwnedByConnection` in `proxy/ProxyServiceImpl.kt`. A rejected call never refreshes the named agent's activity
+time and never removes its context.
 
 ## Remaining gaps
 
@@ -77,7 +81,8 @@ context.
   identity. Agents that share one — the legacy token, or a single `proxy.auth` entry used by several agents — or
   that connect with no authentication at all are indistinguishable to the proxy. One of them can act on another's
   agent context: read its scrape requests (including a forwarded Prometheus `Authorization` header), unregister its
-  paths, or answer its scrapes. Give each agent its own identity, or keep the transport filter enabled.
+  paths, or answer its scrapes. Give each agent its own identity, or keep the transport filter enabled and give each
+  agent a connection of its own, as one that connects directly or through TCP pass-through has.
 - **One identity's agent limit is shared by its agents.** With the transport filter disabled, a peer of an
   identity that calls `connectAgentWithTransportFilterDisabled` in a loop can hold all
   `proxy.internal.maxAgentsPerIdentity` of that identity's contexts until they are evicted, about 70 seconds after
@@ -107,8 +112,8 @@ context.
 
 These code paths define the default, unauthenticated behavior:
 
-- `proxy/ProxyServerTransportFilter.kt` — `transportReady()` creates an `AgentContext` and assigns the next
-  `agentId` for every accepted transport, before any application message is exchanged.
+- `proxy/ProxyServerTransportFilter.kt` — `transportReady()` creates an `AgentContext`, through `AgentConnection`, and
+  assigns the next `agentId` for every accepted transport, before any application message is exchanged.
 - `proxy/ProxyServiceImpl.kt` — `connectAgent()` only checks that the agent's `transportFilterDisabled` setting
   matches the proxy's. With no identities configured, no token or client identity is required.
 - `proxy/ProxyServiceImpl.kt` → `proxy/ProxyPathManager.kt` — `registerPath()` → `addPath()`. For a
@@ -167,8 +172,8 @@ token — joining still answers a fraction of scrape requests with fabricated da
   full RPC surface.
 - **Confidentiality, in one configuration** — with the transport filter disabled, a peer that shares another
   agent's identity (or any peer, when no authentication is configured) can read that agent's scrape requests,
-  which include any `Authorization` header Prometheus forwards. With the transport filter enabled, the connection
-  binding prevents this.
+  which include any `Authorization` header Prometheus forwards. With the transport filter enabled, the connection and
+  identity bindings prevent this, but between peers that share both an identity and a connection.
 
 ## Current mitigations
 
@@ -185,7 +190,8 @@ token — joining still answers a fraction of scrape requests with fabricated da
   the `tls { … }` blocks in `config/config.conf`.
 - **Network segmentation** — restricting port `50051` to trusted agents (firewall rules, a private network, a
   service mesh) removes the reachability precondition, and should be treated as a hard requirement for any
-  plaintext deployment.
+  plaintext deployment. A service mesh whose sidecars handle HTTP/2 shares connections among agents, so disable the
+  transport filter with one, or have it pass the port through as TCP.
 
 ## Recommended remediation
 
@@ -282,6 +288,10 @@ In rough priority order:
   chart's 384 MiB heap. Since then, `proxy.internal.maxPathMBytes`, half the heap by default, and
   `maxPathMBytesPerIdentity` bound what the paths hold in bytes, metric series and dashboard history included, and
   refuse more as `PATH_BUDGET_FULL`, which an agent retries until paths go.
+- **A connection serves one agent** — with the transport filter on, calls are bound to the identity that has the
+  connection as well as to the connection, and a second agent there is refused, with a reason that names the setting to
+  change. An agent gets back in over a connection a reverse proxy kept open, once the proxy has seen the last one leave
+  or evicted it.
 
 ## References
 
@@ -290,7 +300,8 @@ In rough priority order:
   `src/main/kotlin/io/prometheus/proxy/AgentAuthServerInterceptor.kt`
 - Call binding and agent RPCs: `src/main/kotlin/io/prometheus/proxy/ProxyServiceImpl.kt`,
   `src/main/kotlin/io/prometheus/proxy/ProxyServerInterceptor.kt`
-- Transport filter (agentId assignment): `src/main/kotlin/io/prometheus/proxy/ProxyServerTransportFilter.kt`
+- Transport filter (agentId assignment): `src/main/kotlin/io/prometheus/proxy/ProxyServerTransportFilter.kt`,
+  `src/main/kotlin/io/prometheus/proxy/AgentConnection.kt`, `src/main/kotlin/io/prometheus/proxy/ConnectionHold.kt`
 - Path management and displacement: `src/main/kotlin/io/prometheus/proxy/ProxyPathManager.kt`
 - Interceptor and reflection registration: `src/main/kotlin/io/prometheus/proxy/ProxyGrpcService.kt`
 - TLS configuration: `config/config.conf` (`tls { … }` blocks), `common/BaseOptions.kt`

@@ -10,6 +10,7 @@ import io.prometheus.agent.AgentPathManager.Companion.RETRYABLE_CAUSES
 import io.prometheus.agent.MAX_ASKED_AT_ONCE
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.harness.support.AgentUnderTest
+import io.prometheus.proxy.ConnectionHold
 import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_CALLS_PER_CONNECTION
 import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_RST_FRAMES_PER_WINDOW
 import io.prometheus.proxy.ProxyGrpcService.Companion.RST_FRAMES_WINDOW_SECS
@@ -55,6 +56,10 @@ class AgentProtocolDocTest : StringSpec() {
       doc shouldContain "| Open calls on a connection | $MAX_CALLS_PER_CONNECTION |"
       doc shouldContain
         "| Stream resets on a connection | $MAX_RST_FRAMES_PER_WINDOW in $RST_FRAMES_WINDOW_SECS seconds |"
+    }
+
+    "the protocol should give how long an agent may take to open its request stream" {
+      doc shouldContain "${ConnectionHold.STREAM_WAIT.inWholeSeconds} seconds after an agent's last call without it"
     }
 
     "the protocol should give the time the conformance suite allows a program to exit" {

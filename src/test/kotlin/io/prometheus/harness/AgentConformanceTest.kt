@@ -563,6 +563,51 @@ class AgentConformanceTest : StringSpec() {
         }
       }
     }
+
+    // With the transport filter on, which takes a connection for one agent. The proxy refuses the second agent as it
+    // registers, and an agent tries again whatever it's refused for.
+    "an agent whose connection a reverse proxy shares with another should be served once that one has left" {
+      conformance {
+        val proxy = proxy()
+        ReverseProxyStandIn(REVERSE_PROXY_PORT, GRPC_PORT).use {
+          val first = agent(BEHIND_SHARING_PROXY.copy(name = "first"))
+          scrapeEventually(SMALL) shouldBe SMALL_BODY
+          val agentId = proxy.ownerOf(SMALL).shouldNotBeNull()
+
+          agent(BEHIND_SHARING_PROXY.copy(name = "second", bodies = mapOf("second" to "second 1\n")))
+          // Longer than one attempt after another, at the default 3 seconds between them
+          continually(7.seconds) {
+            scrape(SMALL).bodyAsText() shouldBe SMALL_BODY
+            proxy.ownerOf(SMALL) shouldBe agentId
+            proxy.ownerOf("second").shouldBeNull()
+          }
+
+          first.stop()
+          scrapeEventually("second") shouldBe "second 1\n"
+          proxy.ownerOf("second") shouldNotBe agentId
+        }
+      }
+    }
+
+    "an agent that restarts, or is evicted, should be served again over a connection a reverse proxy kept open" {
+      conformance {
+        val proxy = proxy()
+        ReverseProxyStandIn(REVERSE_PROXY_PORT, GRPC_PORT).use {
+          val first = agent(BEHIND_SHARING_PROXY)
+          scrapeEventually(SMALL) shouldBe SMALL_BODY
+          val stopped = proxy.ownerOf(SMALL)
+
+          first.stop()
+          agent(BEHIND_SHARING_PROXY)
+          val evicted = awaiting { proxy.ownerOf(SMALL).shouldNotBeNull().also { it shouldNotBe stopped } }
+          scrapeEventually(SMALL) shouldBe SMALL_BODY
+
+          proxy.removeAgentContext(evicted, RemovalReason.EVICTION)
+          awaiting { proxy.ownerOf(SMALL).shouldNotBeNull() shouldNotBe evicted }
+          scrapeEventually(SMALL) shouldBe SMALL_BODY
+        }
+      }
+    }
   }
 
   // How many times an agent took [path] from another while [block] ran, by the proxy's log: one can be over within
@@ -659,8 +704,8 @@ class AgentConformanceTest : StringSpec() {
     private val SMALL_METRICS = mapOf(SMALL to SMALL_BODY)
     private val SERVING_SMALL = AgentSettings(PROXY, bodies = SMALL_METRICS)
     private val OVER_TLS = SERVING_SMALL.copy(trustPem = read(CA_CERT), authority = SERVER_AUTHORITY)
-    private val BEHIND_REVERSE_PROXY =
-      SERVING_SMALL.copy(proxy = "localhost:$REVERSE_PROXY_PORT", transportFilterDisabled = true)
+    private val BEHIND_SHARING_PROXY = SERVING_SMALL.copy(proxy = "localhost:$REVERSE_PROXY_PORT")
+    private val BEHIND_REVERSE_PROXY = BEHIND_SHARING_PROXY.copy(transportFilterDisabled = true)
 
     private const val MANY_SCRAPES = 300
 

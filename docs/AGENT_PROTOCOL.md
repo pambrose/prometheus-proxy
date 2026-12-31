@@ -83,7 +83,8 @@ An agent can choose its own, but these work well, and the conformance suite allo
 ## Connecting
 
 The proxy gives the agent an ID, which every later request carries as `agent_id`. How it arrives depends on whether the
-proxy's operator turned the transport filter off, as they must with nginx in between:
+proxy's operator turned the transport filter off, as they must with anything in between that handles HTTP/2 itself,
+such as nginx, Envoy, or a service mesh:
 
 | Transport filter | Call | Where the ID is |
 |:-----------------|:-----|:----------------|
@@ -96,7 +97,12 @@ and Rust agents do: when the first is refused so, make the other on the same con
 proxy, since a proxy logs and counts every call it refuses.
 
 - **Take a new ID on every connection.** With the filter on, the ID belongs to the connection, and a call that names
-  another is refused. The proxy forgets it when the connection closes.
+  another is refused. The proxy forgets it when the connection closes. Take it from the answer to every `connectAgent`,
+  since a reverse proxy can keep its connection open, and the proxy then gives the next agent on it a new one.
+- **With the filter on, a connection serves one agent.** The proxy refuses another at [`registerAgent`](#registeragent),
+  telling it to have the filter turned off, until the first has left, which the end of its `readRequestsFromProxy`
+  tells. So open that stream as soon as the paths are registered: 10 seconds after an agent's last call without it, the
+  proxy gives the connection to the next that asks.
 - **Make every call of an attempt on one connection.** Don't let a client library balance or pool them. A connection can
   stop taking calls while its open streams go on (HTTP/2's `GOAWAY`): nginx does this to one that is an hour old, or has
   taken 1,000 calls, and a proxy to one past its `proxy.grpc.maxConnectionAgeSecs`. With the filter off, later calls can
@@ -120,7 +126,9 @@ proxy, since a proxy logs and counts every call it refuses.
 | `path_notices` | `true`, once the agent reads them and takes paths back as [Path Takeovers](#path-takeovers) says |
 | `dashboard_relay` | `false`, unless the agent implements it (see [What an Agent May Leave Out](#what-an-agent-may-leave-out)) |
 
-An answer with `valid` false fails the attempt. Keep `stream_keepalive_millis` from the answer.
+An answer with `valid` false fails the attempt. Log its `reason`, which can say what the proxy's operator has to change.
+Keep `stream_keepalive_millis` from the answer. Register once on each connection, before opening its streams: with the
+transport filter on, registering again ends the ones that are open there.
 
 ### `registerPath`
 
