@@ -309,6 +309,10 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   reported a status the proxy can't serve: one outside 200–599, or a 204, 205, or 304, which can't carry the body the
   proxy always sends. Check `proxy_chunk_validation_failures_total` and the proxy log, which names the status, at most
   once a minute for the path. A gzipped result the proxy can't unzip counts as `invalid_gzip`.
+- **No agent's answer can be served** (`invalid_response`): on a [consolidated](advanced.md#left-out-answers) path, the
+  first agent sent a web page, JSON, or OpenMetrics without its last line, `# EOF`, and no other agent's answer can be
+  served. The proxy log names each agent that sent one, and says which. While one agent's answer can be served, the path
+  answers with it, and the others are only counted and logged.
 - **Zipped payload too large** (`invalid_response`): a result sent in chunks passed
   `proxy.internal.maxZippedContentSizeMBytes` (default `5`) before it was unzipped, and the proxy log says `Zipped
   content size … exceeds maximum allowed size`, at most once a minute for the agent's connection. Raise the limit for a
@@ -391,6 +395,8 @@ instead.
 | `The result of scrapeId: …, of path /…, isn't kept: the in-flight results from the agents of identity '…' hold … of the … proxy.internal.maxInFlightResultMBytesPerIdentity allows` (or `the in-flight results hold … proxy.internal.maxInFlightResultMBytes allows`; proxy, at most once a minute for each identity) | The results of the scrapes in flight and their unzipped bodies, the identity's or every one, hold as much as their [budget](configuration/proxy.md#internal-settings) allows, so the scrape failed with a 503 `proxy_result_bytes_limit`. Raise the budget or the proxy's heap, or have fewer large scrapes in flight at once. |
 | `A metric series of path /…, for …, isn't recorded: …` (proxy, at most once a minute for each identity) | A path's scrape ended in a way, or sent a body in an encoding, it has no metric series for yet, with its identity's paths, or every path, at their budget. The scrape succeeds; only its series is missing. As above. |
 | `The agents of /… answered in more than one format: serving …, and leaving out the bodies of agentId … (…, …)` (proxy, at most once a minute for the path) | The agents of a [consolidated](advanced.md#consolidated-mode) path answered in different formats, OpenMetrics and the text format, which Prometheus can't parse joined, so the proxy served only the bodies in the format of the first that answered with metrics, and the named agents' series are missing. Have the path's agents scrape targets that serve the same format. |
+| `Leaving the answer of agentId … (…) out of /…: it's a page (text/html), not metrics` (proxy, at most once a minute for the path and agent) | One agent of a [consolidated](advanced.md#left-out-answers) path got a web page or JSON from its target, often a login or error page sent with a 200, so its series are missing. Check the `url` of that agent's path, and what its target answers there. |
+| `Leaving the answer of agentId … (…) out of /…: it's OpenMetrics without the # EOF line that ends it, …` (proxy, as above) | That agent's target sent an answer that was cut short, or never ends its OpenMetrics with the `# EOF` line the format requires. Fix the target, or have it serve the text format. |
 | `Invalid path: /… is the service discovery path, which the proxy serves itself` | The proxy serves that path itself, as it does `favicon.ico` and, when enabled, the [Blitz verification path](service-discovery.md#labels). Rename it. |
 
 See [Consolidated Mode](advanced.md#consolidated-mode) for the all-or-nothing rule. The agent retries the

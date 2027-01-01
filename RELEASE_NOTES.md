@@ -80,10 +80,28 @@
   to answer with the other agents' metrics when one target hangs. If a target on such a path takes almost the whole
   timeout, its series now go missing from the path's scrapes, which still succeed with the other agents': raise the
   job's `scrape_timeout`. Other paths' targets keep all of it.
-- **A consolidated path's `up` stays 1 while one of its targets hangs.** At the default timeouts, it was 0, as the whole
-  scrape failed. The scrape now succeeds without that target's series, so an alert on `up` no longer shows it. Alert on
-  the proxy's `proxy_scrape_requests_total` instead: its `type` is `upstream_timed_out` for a target that never answers,
-  and `timed_out` for an agent that doesn't.
+- **A consolidated path's `up` stays 1 while one of its targets hangs, or answers with a web page or JSON.** It was
+  usually 0, as the whole scrape failed. The scrape now succeeds without that target's series, so an alert on `up` no
+  longer shows it. Alert on the proxy's `proxy_scrape_requests_total` instead: its `type` is `upstream_timed_out` for a
+  target that never answers, `timed_out` for an agent that doesn't, and `invalid_response` for a target that answers
+  with a page, such as a login page.
+- **Check that the targets of a consolidated path end their OpenMetrics answers with `# EOF`.** The format requires that
+  last line, which tells a whole answer from one that was cut short. When several agents serve a path, the proxy now
+  leaves out an OpenMetrics answer without it, and logs a warning that names the agent. A target that never sends the
+  line was merged before, and its series now go missing, though the path's `up` stays 1: have it send the line, or serve
+  the text format. Such an answer counts as `invalid_response` too. A path with one agent is unchanged. To check a
+  target, run this on its agent's machine, with the target's URL:
+
+  ```bash
+  curl -s -H 'Accept: application/openmetrics-text' -w '%{content_type}\n' http://localhost:9100/metrics | tail -2
+  ```
+
+  It prints the answer's last line and its content type. If the type is `application/openmetrics-text`, the line has to
+  be `# EOF`. With any other type, there's nothing to check.
+- **Some consolidated paths found through service discovery start new series, once.** The `agentName` and `hostName`
+  labels now list a path's agents sorted by name, not in the order they registered. Where that order differs, the
+  path's labels change as you upgrade the proxy. Change a query, rule, or alert that names the old order, as
+  `agentName="web-2, web-1"` does.
 - **The Helm charts give each pod more memory.** Both charts' memory limit is now 768Mi, from 512Mi, and the proxy's
   memory request 512Mi, from 256Mi, since a pod was killed once its heap had filled. Check that your nodes and quotas
   have the room. The heap is now half of the limit, not three quarters, so check what your values set:
@@ -268,6 +286,21 @@
 - **A consolidated path keeps its other agents' metrics when one target hangs.** At the default timeouts, one target
   that never answered, or one agent that stopped responding, had every scrape of the path fail. Prometheus now gets the
   other agents' metrics, just before its timeout. Only the proxy needs the upgrade.
+- **One bad answer no longer spoils a consolidated path.** When one agent's target answered with a login page, an error
+  page, or JSON, Prometheus could read none of the path, and `up` was 0 with every agent's metrics lost. The path now
+  answers with the other agents' metrics. And when one agent's OpenMetrics answer was cut short, Prometheus could store
+  the number it was cut in, such as 98 for 98765, with no error. That answer is now left out. Both are logged with the
+  agent's name, and counted as `invalid_response` in `proxy_scrape_requests_total`: alert on that, since `up` stays 1.
+  Only the proxy needs the upgrade.
+- **Service discovery lists a consolidated path's agents in a fixed order.** A path's `agentName` and `hostName` labels
+  listed its agents in the order they registered, so one that reconnected could start new series for the whole path.
+  They're now sorted by name. The labels still change when an agent joins or leaves, and when Prometheus refreshes its
+  targets while one restarts. The docs site's
+  [Service Discovery](https://prometheus-proxy.com/service-discovery/#paths-several-agents-serve) page shows how to drop
+  them, so that the path keeps its series. Only the proxy needs the upgrade.
+- **A consolidated path with too much to send answers with what fits.** When its agents' answers passed
+  `maxUnzippedContentSizeMBytes` (10 MiB) together, some scrapes lost every agent's, even one that fit. Only those past
+  the limit are now left out. Only the proxy needs the upgrade.
 - **An agent that stops responding no longer gets other agents' scrapes refused behind nginx or HAProxy.** The proxy
   couldn't see Prometheus give up through one of them, and held each such scrape for up to 90 seconds. With a few
   hundred paths, they filled the proxy's limit on scrapes in flight, and it answered the rest with a 503. It now lets go

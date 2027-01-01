@@ -10,8 +10,18 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.spyk
 import io.prometheus.common.ScrapeResults
+import io.prometheus.proxy.ProxyUtils.DecodedContent
 import io.prometheus.proxy.relay.RelayFootprint
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 // ScrapeBodies holds what one scrape's bodies hold once decoded against the in-flight result budgets, and to
 // maxUnzippedContentSizeMBytes for all the path's agents together, until the scrape has been answered (December 16
@@ -59,6 +69,22 @@ class ScrapeBodiesTest : StringSpec() {
     srStatusCode = 200,
     srContentAsText = body,
   )
+
+  // Decodes a gzipped body of [size] characters, as a scrape's agent would have sent it.
+  private suspend fun ScrapeBodies.decodeZipped(size: Int): DecodedContent =
+    requestOf().let { decode(it, zipped(it, "a".repeat(size)), binary = false) }
+
+  // A budget that runs [action] once, as the second part of the first body is charged to it, and so with that body
+  // partly decoded.
+  private fun budgetThatPartway(action: () -> Unit): ResultBytes {
+    val charges = AtomicInteger()
+    return spyk(ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)).also { budget ->
+      every { budget.tryAdd(any(), any(), any()) } answers {
+        if (charges.incrementAndGet() == 2) action()
+        callOriginal()
+      }
+    }
+  }
 
   init {
     // The review's case: a body of one character repeated, which gzips to a few KiB and unzips to 10 MiB. Its result
@@ -177,6 +203,47 @@ class ScrapeBodiesTest : StringSpec() {
         tooLarge.shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>().message.orEmpty() shouldContain
           "together exceeds limit of 100000 bytes"
         budget.held shouldBe RelayFootprint.text("a".repeat(60_000))
+      }
+    }
+
+    // The bodies were decoded at the same time, so one that was refused once it had grown past what was left took room
+    // from the others until then: a body that fits was refused too, and on some scrapes none was kept.
+    "a body that's refused should cost one that fits nothing, though both come at once" {
+      coroutineScope {
+        lateinit var bodies: ScrapeBodies
+        lateinit var second: Deferred<Result<DecodedContent>>
+        // The second body comes when a part of the first has been charged, and the first is past the limit by itself.
+        val budget =
+          budgetThatPartway {
+            second = async(start = CoroutineStart.UNDISPATCHED) { runCatching { bodies.decodeZipped(140_000) } }
+          }
+        bodies = ScrapeBodies(budget, maxBytes = 200_000)
+
+        runCatching { bodies.decodeZipped(250_000) }.exceptionOrNull()
+          .shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>()
+        second.await().getOrThrow().byteCount shouldBe 140_000L
+        bodies.close()
+        budget.held shouldBe 0L
+      }
+    }
+
+    // The bodies take turns, so one whose scrape ends as it waits must leave its turn to the next.
+    "a body cancelled as it waits for its turn should hold up no other" {
+      coroutineScope {
+        lateinit var bodies: ScrapeBodies
+        lateinit var waiting: Job
+        val budget =
+          budgetThatPartway {
+            waiting = launch(start = CoroutineStart.UNDISPATCHED) { bodies.decodeZipped(1_000) }
+            waiting.cancel()
+          }
+        bodies = ScrapeBodies(budget, maxBytes = 1L shl 20)
+
+        bodies.decodeZipped(150_000).byteCount shouldBe 150_000L
+        waiting.join()
+        withTimeout(10.seconds) { bodies.decodeZipped(1_000) }.byteCount shouldBe 1_000L
+        bodies.close()
+        budget.held shouldBe 0L
       }
     }
 

@@ -76,8 +76,10 @@ internal object ScrapeDispatch {
   // The one exposition format that isn't text, whose bodies are carried as bytes (BinaryBody).
   private val PROTOBUF = ContentType.parse(Exposition.PROTOBUF_MEDIA_TYPE)
 
+  internal val OPEN_METRICS = ContentType("application", "openmetrics-text")
+
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
-  private val EXPOSITION_CONTENT_TYPES = [Text.Plain, ContentType("application", "openmetrics-text"), PROTOBUF]
+  private val EXPOSITION_CONTENT_TYPES = [Text.Plain, OPEN_METRICS, PROTOBUF]
 
   // The parameters an exposition content type keeps: those the text, OpenMetrics, and protobuf formats define. Any
   // other is dropped, as is one whose value isn't a token (RFC 9110) of at most MAX_PARAMETER_VALUE_LENGTH characters.
@@ -103,15 +105,19 @@ internal object ScrapeDispatch {
   internal const val MAX_SHOWN_RESULT_CHARS = ResultFields.MAX_RESULT_FIELD_LENGTH
 
   // The most scrape requests one agent's queue holds. One chunked stream's transfers under way are capped at the same
-  // number (ProxyServiceImpl's readHeader).
+  // number (ProxyServiceImpl's readHeader). Clamped, since a size whose double is past an Int came out negative, a cap
+  // every scrape was over.
   internal fun maxAgentBacklog(proxy: Proxy): Int =
-    proxy.proxyConfigVals.internal.scrapeRequestBacklogUnhealthySize * BACKLOG_CAPACITY_MULTIPLIER
+    (proxy.proxyConfigVals.internal.scrapeRequestBacklogUnhealthySize.toLong() * BACKLOG_CAPACITY_MULTIPLIER)
+      .coerceAtMost(Int.MAX_VALUE.toLong())
+      .toInt()
 
   // Combines the per-agent responses for a (possibly consolidated) path into a single HTTP response:
   // overall OK if any agent returned OK (otherwise the first distinct status code), the servedContentType, and the
   // merged bodies of the responses in its format, its type and subtype. A body in another format is left out: joined,
   // the two formats made a body that Prometheus's parser for either refuses, failing the path's every series
-  // (December 16 review, #4); submitScrapeRequests warns of it. Extracted as an internal seam so the status/contentType
+  // (December 16 review, #4); submitScrapeRequests warns of it. A page, or a body cut short, isn't among them, since it
+  // has failed its agent's part of the scrape (MergeCheck). Extracted as an internal seam so the status/contentType
   // selection is unit-testable without driving real scrapes.
   internal fun mergeResponseResults(results: List<ScrapeRequestResponse>): ResponseResults {
     val statusCodes = results.map { it.statusCode }.distinct()
@@ -211,7 +217,7 @@ internal object ScrapeDispatch {
       val line =
         "The agents of /${ProxyPathManager.shownPath(path)} answered in more than one format: serving $served, " +
           "and leaving out the bodies of $agents"
-      logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.PATH], line) { line }
+      logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.LEFT_OUT], line) { line }
     }
   }
 
@@ -236,7 +242,11 @@ internal object ScrapeDispatch {
       // budgets until the body it decodes does (December 16 review, #3).
       dispatchScrapeRequest(agentContext, proxy, scrapeRequest, timeoutTime) {
         logger.debug { "Results returned from $agentContext for $scrapeRequest" }
-        responseTo(proxy, scrape.path, scrapeRequest, bodies)
+        val response = responseTo(proxy, scrape.path, scrapeRequest, bodies)
+        if (pathInfo.agentContexts.size > 1)
+          MergeCheck.checked(proxy, scrape.path, scrapeRequest, response)
+        else
+          response
       }
     }
   }
@@ -260,7 +270,7 @@ internal object ScrapeDispatch {
   // is warned of through the proxy's throttle for its kind, a WARN once a minute for the path, the repeats at DEBUG: a
   // target answering so repeats it every scrape, and any client of the port can scrape the path in a loop
   // (December 16 review, #9).
-  private fun responseTo(
+  private suspend fun responseTo(
     proxy: Proxy,
     path: String,
     scrapeRequest: ScrapeRequestWrapper,
@@ -330,7 +340,7 @@ internal object ScrapeDispatch {
     proxy: Proxy,
     scrapeRequest: ScrapeRequestWrapper,
     timeoutTime: Duration,
-    answered: () -> ScrapeRequestResponse,
+    answered: suspend () -> ScrapeRequestResponse,
   ): ScrapeRequestResponse {
     // Checked before the try: a refused request was never tracked, so the finally must not try to remove it.
     val maxInFlight = proxy.proxyConfigVals.internal.maxInFlightScrapeRequests
@@ -442,7 +452,7 @@ internal object ScrapeDispatch {
   // terminal response instead when the body is past maxUnzippedContentSizeMBytes, gzipped or plain, alone or with the
   // path's other agents' (413), past what the in-flight result budgets leave (503), or a corrupt gzipped payload (502).
   // A plain body is unzipped content already, so the limit bounds it too (November 26 #38).
-  private fun buildSuccessResponse(
+  private suspend fun buildSuccessResponse(
     proxy: Proxy,
     path: String,
     scrapeRequest: ScrapeRequestWrapper,

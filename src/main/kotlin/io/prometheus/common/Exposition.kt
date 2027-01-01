@@ -23,6 +23,13 @@ internal object Exposition {
   // Keywords whose comment line opens a metric family.
   private val FAMILY_KEYWORDS = ["HELP", TYPE_KEYWORD, "UNIT"]
 
+  // The subtypes of a page's content type, or what such a one ends with after a +, as in application/xhtml+xml
+  private val PAGE_SUBTYPES = ["html", "xml", "json"]
+
+  // What a page or JSON begins with
+  private val PAGE_STARTS: Set<Char?> = ['<', '{', '[']
+  private const val BYTE_ORDER_MARK = '\uFEFF'
+
   /**
    * Whether a body of [contentType] is in one of the text formats, and so can be read line by line. Blank,
    * `text/plain`, and `application/openmetrics-text` are, whatever their parameters and case; anything else, such as
@@ -40,10 +47,24 @@ internal object Exposition {
     contentType.substringBefore(';').trim().equals(PROTOBUF_MEDIA_TYPE, ignoreCase = true)
 
   /**
+   * Whether [text], a body of [contentType], is a web page or JSON rather than metrics: its type is HTML's, XML's, or
+   * JSON's, whatever its parameters and case, and it begins as they do, after any byte order mark and blank space. The
+   * type alone doesn't tell, since a hand-written exporter's metrics can have it: PHP calls all it sends `text/html`.
+   */
+  fun isPage(
+    contentType: String,
+    text: String,
+  ): Boolean {
+    val subtype = contentType.substringBefore(';').substringAfter('/').trim().lowercase()
+    return PAGE_SUBTYPES.any { subtype == it || subtype.endsWith("+$it") } &&
+      text.firstOrNull { !it.isWhitespace() && it != BYTE_ORDER_MARK } in PAGE_STARTS
+  }
+
+  /**
    * Whether the last line of text[0, [end]) is [EOF_MARKER] alone, as OpenMetrics ends a body, rather than a line that
    * only ends in it, as a text-format HELP line may. Read in place, since a body may be several MB. The merge of a
-   * consolidated path's bodies, `ScrapeRequestResponse.holdsAnything`, and the scrape-now summary all ask it, so they
-   * agree on which bodies end with the marker.
+   * consolidated path's bodies, `ScrapeRequestResponse.holdsAnything`, and [hasEofLine] all ask it, so they agree on
+   * which bodies end with the marker.
    */
   fun endsWithEofLine(
     text: String,
@@ -52,6 +73,12 @@ internal object Exposition {
     val start = end - EOF_MARKER.length
     return text.startsWith(EOF_MARKER, start) && (start == 0 || text[start - 1] == '\n')
   }
+
+  /**
+   * Whether [text] ends with the [EOF_MARKER] line, whatever blank space or line ends follow it, as every OpenMetrics
+   * body does but one that was cut short.
+   */
+  fun hasEofLine(text: String): Boolean = endsWithEofLine(text, text.indexOfLast { !it.isWhitespace() } + 1)
 
   /**
    * The index of the first non-blank character in text[[start], [end]), or [end] when the range is blank, without

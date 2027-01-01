@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -83,6 +84,44 @@ class ExpositionTest : StringSpec() {
       Exposition.endsWithEofLine(text, 10).shouldBeTrue()
       Exposition.endsWithEofLine(text, 9).shouldBeFalse()
       Exposition.endsWithEofLine(text, 3).shouldBeFalse()
+    }
+
+    "hasEofLine should find the line before whatever blank space ends the text" {
+      ["# EOF", "up 1\n# EOF", "up 1\n# EOF\n", "up 1\r\n# EOF\r\n", "up 1\n# EOF \t\n\n"].forEach {
+        withClue(it) { Exposition.hasEofLine(it).shouldBeTrue() }
+      }
+      ["", " \n", "up 1", "up 1\n# EO", "up 1 # EOF\n", "# EOF\nup 1\n"].forEach {
+        withClue(it) { Exposition.hasEofLine(it).shouldBeFalse() }
+      }
+    }
+
+    // ==================== isPage ====================
+
+    "isPage should take a body for a page only by both its type and how it begins" {
+      [
+        "text/html" to "<!DOCTYPE html>",
+        " Text/HTML ;charset=utf-8" to "\uFEFF\r\n\t<html>",
+        "text/html" to "{}",
+        "application/json" to """{"up": 1}""",
+        "application/json" to "[]",
+        "text/xml" to "<?xml version=\"1.0\"?>",
+        "application/xhtml+xml" to "<html>",
+        "application/problem+json" to "{}",
+      ].forEach { (type, text) -> withClue("$type: $text") { Exposition.isPage(type, text).shouldBeTrue() } }
+
+      [
+        // A hand-written exporter's metrics, and a body with nothing in it
+        "text/html" to "# HELP up Up\nup 1",
+        "text/html" to "up 1",
+        "application/json" to "",
+        "text/html" to " \n",
+        // What a target calls metrics is left for Prometheus to judge.
+        "text/plain" to "<html>",
+        "application/openmetrics-text" to "<html>",
+        "" to "<html>",
+        "application/vnd.google.protobuf" to "{",
+        "application/jsonlines" to "{}",
+      ].forEach { (type, text) -> withClue("$type: $text") { Exposition.isPage(type, text).shouldBeFalse() } }
     }
 
     // ==================== commentFamily ====================
