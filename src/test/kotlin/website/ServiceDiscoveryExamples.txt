@@ -53,6 +53,15 @@ scrape_configs:
         target_label: metrics_path
 ; --8<-- [end:sd-prometheus-config]
 
+; --8<-- [start:sd-consolidated-relabel]
+    relabel_configs:
+      - source_labels: [__metrics_path__]
+        target_label: metrics_path
+      # Keeps a path's series the same as its agents come and go
+      - regex: agentName|hostName
+        action: labeldrop
+; --8<-- [end:sd-consolidated-relabel]
+
 ; --8<-- [start:sd-path-down-alert]
 groups:
   - name: my-app

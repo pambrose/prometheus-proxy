@@ -763,7 +763,9 @@ class Proxy(
             put("__metrics_path__", JsonPrimitive(target.pathPrefix + pathWithSlash))
             target.scheme?.also { put("__scheme__", JsonPrimitive(it)) }
 
-            val agentContexts = agentContextInfo.agentContexts
+            // By name, and then by host, not in the order they registered, which an agent changes by reconnecting:
+            // Prometheus starts new series for a path whose labels change, though the same agents serve it.
+            val agentContexts = agentContextInfo.agentContexts.sortedWith(compareBy({ it.agentName }, { it.hostName }))
             put("agentName", JsonPrimitive(agentContexts.joinToString { it.agentName }))
             put("hostName", JsonPrimitive(agentContexts.joinToString { it.hostName }))
 
@@ -825,11 +827,14 @@ class Proxy(
 
   /** The kinds of [scrapeWarnings], each with what its key is. */
   internal enum class ScrapeWarning {
-    /**
-     * A path the port can't serve, which the activity feed records every time, or whose agents answered in more than
-     * one format, by the line, whose path is cut.
-     */
+    /** A path the port can't serve, which the activity feed records every time, by the line, whose path is cut. */
     PATH,
+
+    /**
+     * An answer left out of a consolidated path's merge: a page, or an OpenMetrics body without its last line, by path
+     * and agent, or those in another format than the one served, by the line, whose path is cut.
+     */
+    LEFT_OUT,
 
     /** An agent's result with a status the proxy can't serve, by path. */
     STATUS,

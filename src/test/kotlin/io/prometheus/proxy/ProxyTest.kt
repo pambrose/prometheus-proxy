@@ -317,8 +317,8 @@ class ProxyTest : StringSpec() {
       paths.toSet() shouldBe ["/metrics1", "/metrics2"]
     }
 
-    // A consolidated path is one target, whichever agent answers, so its agents are named together in one entry, in
-    // the order they joined, rather than an entry each or the first agent's name alone.
+    // A consolidated path is one target, whichever agent answers, so its agents are named together in one entry rather
+    // than an entry each or the first agent's name alone.
     "buildServiceDiscoveryJson should give a consolidated path one entry naming each of its agents" {
       val proxy = createTestProxy("-Dproxy.service.discovery.targetPrefix=proxy:$PROXY_HTTP_PORT")
       ["agent-a" to "host-1", "agent-b" to "host-2"].forEach { (name, host) ->
@@ -334,6 +334,30 @@ class ProxyTest : StringSpec() {
       labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/shared_metrics"
       labels["agentName"]!!.jsonPrimitive.content shouldBe "agent-a, agent-b"
       labels["hostName"]!!.jsonPrimitive.content shouldBe "host-1, host-2"
+    }
+
+    // The agents were named in the order they registered, so one that reconnected, and so registered last, changed the
+    // labels of a path the same agents served. Prometheus then started new series for it, and an increase() over the
+    // change, and the one back, counted the time between them twice.
+    "buildServiceDiscoveryJson should name a consolidated path's agents in the same order however they registered" {
+      val agents = ["api" to "host-2", "api" to "host-1", "admin" to "host-3"]
+
+      fun labelsFor(order: List<Pair<String, String>>): List<String> {
+        val proxy = createTestProxy("-Dproxy.service.discovery.targetPrefix=proxy:$PROXY_HTTP_PORT")
+        order.forEach { (name, host) ->
+          val agent = createAgentContext(name, host, consolidated = true)
+          proxy.agentContextManager.addAgentContext(agent)
+          proxy.pathManager.addPath("shared_metrics", "", agent).shouldBeNull()
+        }
+        val labels = proxy.buildServiceDiscoveryJson().single().jsonObject["labels"]!!.jsonObject
+        return ["agentName", "hostName"].map { labels[it]!!.jsonPrimitive.content }
+      }
+
+      // By name, and then by host, so the two labels list the agents alike
+      val sorted = ["admin, api, api", "host-3, host-1, host-2"]
+      labelsFor(agents) shouldBe sorted
+      labelsFor(agents.reversed()) shouldBe sorted
+      labelsFor([agents[1], agents[2], agents[0]]) shouldBe sorted
     }
 
     "buildServiceDiscoveryJson should include custom labels from agent" {

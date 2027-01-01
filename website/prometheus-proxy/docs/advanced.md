@@ -194,6 +194,21 @@ agent it left out and its format, at most once a minute. A body with no metrics,
 dropped every family, decides nothing and is left out without a warning. The agents of a path should scrape targets
 that serve the same formats.
 
+<span id="left-out-answers"></span>Two kinds of answer are left out whatever the format, since either would spoil the
+others' metrics:
+
+- **A web page or JSON**, such as a login page: an answer whose `Content-Type` is HTML, XML, or JSON and that begins
+  with `<`, `{`, or `[`. Metrics that a target sends as `text/html` are still merged.
+- **OpenMetrics without the `# EOF` line that ends it**, as an answer that was cut short is, or an empty one. The
+  format requires the line, so a target that never sends it has to add it, or serve the text format.
+
+Each counts as `invalid_response` in [`proxy_scrape_requests_total`](monitoring.md#counters), and the proxy logs a
+warning that names the agent, at most once a minute. The path's `up` stays 1 as long as another agent's answer can be
+served, so alert on that type too. With none left, the scrape fails with the status of the path's first agent, a 502
+for an answer that was left out. One that was left out still counts toward the limit on the agents' bodies together.
+When a path has one agent, the proxy passes its answer on as it is, and Prometheus refuses a page or a cut answer
+itself.
+
 Use cases:
 
 - **Several instances behind one path** — each agent scrapes a separate instance of a service, whose
@@ -203,6 +218,10 @@ Use cases:
 
 A consolidated path's agents are asked for text, so Prometheus gets classic histograms from it, not
 [native ones](configuration/agent.md#native-histograms).
+
+Prometheus reads the joined answers, but a program that holds to every rule of the text format, as Telegraf does,
+refuses them, since a metric that two agents serve has its `HELP` and `TYPE` lines twice. Give each agent a separate
+path for such a program.
 
 !!! warning "Agents that scrape the same endpoint send each series twice"
 

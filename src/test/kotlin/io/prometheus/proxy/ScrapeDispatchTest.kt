@@ -4,6 +4,7 @@ package io.prometheus.proxy
 
 import brave.handler.MutableSpan
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
 import com.google.protobuf.ByteString
 import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.eventually
@@ -262,6 +263,45 @@ class ScrapeDispatchTest : StringSpec() {
     proxy.scrapeRequestManager.assignScrapeResults(plainResults(agentContext, wrapper, body, contentType)) { true }
   }
 
+  // What a scrape of a path with several agents came to: each agent's response, the merge of them, and the warnings it
+  // logged, or those it and the same scrapes before it did.
+  private class SharedScrape(
+    val agents: List<AgentContext>,
+    val responses: List<ScrapeRequestResponse>,
+    val warnings: List<String>,
+  ) {
+    val merged = ScrapeDispatch.mergeResponseResults(responses)
+    val outcomes = responses.map { it.updateMsg }
+  }
+
+  // The warnings [block] logs of answers left out of a merge, by either of the two that do.
+  private inline fun mergeWarnings(block: () -> Unit): List<String> {
+    var ofFormats: List<ILoggingEvent> = []
+    val ofAnswers = captureLogs<MergeCheck>(Level.WARN) { ofFormats = captureLogs<ScrapeDispatch>(Level.WARN, block) }
+    return (ofAnswers + ofFormats).map { it.formattedMessage }
+  }
+
+  // Scrapes a consolidated path, [times] times, whose agents answer with [answers], a content type and a body each.
+  private suspend fun scrapeShared(
+    vararg answers: Pair<String, String>,
+    times: Int = 1,
+  ): SharedScrape {
+    val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+    val agents = List(answers.size) { AgentContext("remote-$it") }
+    val info = ProxyPathManager.AgentContextInfo(isConsolidated = true, agentContexts = agents)
+    var responses: List<ScrapeRequestResponse> = []
+    val warnings =
+      mergeWarnings {
+        repeat(times) {
+          coroutineScope {
+            agents.zip(answers).forEach { (agent, answer) -> answerTyped(proxy, agent, answer.first, answer.second) }
+            responses = submitAll(info, proxy, ScrapeSpec("metrics"))
+          }
+        }
+      }
+    return SharedScrape(agents, responses, warnings)
+  }
+
   private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
 
   private val protobuf = ContentType.parse(PrometheusProtobufWriter.CONTENT_TYPE)
@@ -445,6 +485,22 @@ class ScrapeDispatchTest : StringSpec() {
       proxy.scrapeRequestManager.scrapeMapSize shouldBe 2
       agentContext.invalidate()
       queued.awaitAll()
+    }
+
+    // Doubled as an Int, a size above 1,073,741,823 came out negative, so every scrape was over the cap, and answered
+    // 503.
+    "the backlog cap should be twice scrapeRequestBacklogUnhealthySize, or the most an Int holds" {
+      fun proxyOf(size: Int) =
+        createSpyProxyForSubmit(args = ["-Dproxy.internal.scrapeRequestBacklogUnhealthySize=$size"])
+
+      ScrapeDispatch.maxAgentBacklog(proxyOf(25)) shouldBe 50
+      ScrapeDispatch.maxAgentBacklog(proxyOf(Int.MAX_VALUE / 2)) shouldBe Int.MAX_VALUE - 1
+      ScrapeDispatch.maxAgentBacklog(proxyOf(Int.MAX_VALUE / 2 + 1)) shouldBe Int.MAX_VALUE
+      ScrapeDispatch.maxAgentBacklog(proxyOf(Int.MAX_VALUE)) shouldBe Int.MAX_VALUE
+
+      // Queued, and given up on, rather than refused
+      submitOne(AgentContext("test-remote"), proxyOf(Int.MAX_VALUE), ScrapeSpec("metrics", timeout = 100.milliseconds))
+        .updateMsg shouldBe "timed_out"
     }
 
     "submitScrapeRequest should report agent_disconnected (not timed_out) when the agent disconnects mid-scrape" {
@@ -1693,6 +1749,144 @@ class ScrapeDispatchTest : StringSpec() {
         }
 
       warnings.shouldBeEmpty()
+    }
+
+    // A target's web page or JSON, answered with a 200, was joined to the other agents' metrics as text, or, when it
+    // came first, served in place of them, so Prometheus could parse none of it, and every agent's series were lost. It
+    // fails its agent's part of the scrape instead.
+    "a page one agent's target answers with should be left out of the path's metrics, and its agent named" {
+      val text = "text/plain; version=0.0.4"
+      val metrics = "# TYPE a_total counter\na_total 1"
+      val pages =
+        [
+          "text/html; charset=utf-8" to "<!DOCTYPE html>\n<html><body>Sign in</body></html>",
+          // PHP calls whatever a script prints text/html, JSON too.
+          "text/html" to """{"error": "expired"}""",
+          // A byte order mark, as IIS sends, and blank lines before the page
+          "TEXT/HTML" to "\uFEFF\r\n  <html></html>",
+          "application/xhtml+xml" to "<?xml version=\"1.0\"?><html/>",
+          "text/xml" to "<status/>",
+          "application/json" to """[{"up": 1}]""",
+          "application/problem+json; charset=utf-8" to """{"status": 401}""",
+        ]
+
+      pages.forEach { page ->
+        withClue(page) {
+          // Last, and first, where the page decided the format too
+          val last = scrapeShared(text to metrics, page)
+          val first = scrapeShared(page, "$openMetrics" to "$metrics\n# EOF")
+
+          last.outcomes shouldBe ["success", "invalid_response"]
+          last.merged.statusCode shouldBe HttpStatusCode.OK
+          last.merged.contentText shouldBe metrics
+          last.warnings.single() shouldContain "agentId ${last.agents[1].agentId} (Unassigned)"
+          last.warnings.single() shouldContain page.first.substringBefore(';')
+
+          first.outcomes shouldBe ["invalid_response", "success"]
+          first.merged.contentType shouldBe openMetrics
+          first.merged.contentText shouldBe "$metrics\n# EOF"
+          first.warnings.single() shouldContain "agentId ${first.agents[0].agentId} (Unassigned)"
+          first.warnings.single() shouldNotContain first.agents[1].agentId
+        }
+      }
+    }
+
+    // A hand-written exporter in PHP sends its metrics as text/html, PHP's default, and Prometheus takes them as text.
+    "metrics a target calls a page should still be merged" {
+      ["text/html; charset=UTF-8", "application/json", "text/xml"].forEach { type ->
+        withClue(type) {
+          val scrape = scrapeShared(type to "\n# HELP a_total Help <b>\na_total 1\n", "text/plain" to "b 2\n")
+
+          scrape.merged.contentText shouldBe "\n# HELP a_total Help <b>\na_total 1\nb 2"
+          scrape.outcomes shouldBe ["success", "success"]
+          scrape.warnings.shouldBeEmpty()
+        }
+      }
+    }
+
+    // OpenMetrics ends with a # EOF line so that a reader can tell a body that was cut short, but the merge ended the
+    // path's body with one if any agent's had it, so a cut body passed for whole, and Prometheus stored the number it
+    // was cut in.
+    "an OpenMetrics body without its # EOF line should be left out of the path's metrics, and its agent named" {
+      val whole = "b_total 1\n# EOF\n"
+
+      ["a_total 98", "a_total 98765\n# EO", "a_total 98765\n", "# HELP a Reads # EOF", ""].forEach { cut ->
+        withClue(cut) {
+          val scrape = scrapeShared("$openMetrics" to cut, "$openMetrics" to whole)
+
+          scrape.outcomes shouldBe ["invalid_response", "success"]
+          scrape.merged.statusCode shouldBe HttpStatusCode.OK
+          scrape.merged.contentText shouldBe whole
+          scrape.responses[0].failureReason shouldContain "# EOF"
+          scrape.warnings.single() shouldContain "agentId ${scrape.agents[0].agentId} (Unassigned)"
+          scrape.warnings.single() shouldContain "# EOF"
+        }
+      }
+    }
+
+    // What follows the line differs from target to target: nothing, a line feed, a CRLF, or blank lines.
+    "an OpenMetrics body should be whole whatever blank space follows its # EOF line" {
+      ["# EOF", "# EOF\n", "# EOF\r\n", "# EOF \t\n\n"].forEach { end ->
+        withClue(end) {
+          val scrape = scrapeShared("$openMetrics" to "a_total 1\r\n$end", "$openMetrics" to "b_total 2\n$end")
+
+          scrape.merged.contentText shouldBe "a_total 1\nb_total 2\n# EOF"
+          scrape.warnings.shouldBeEmpty()
+        }
+      }
+    }
+
+    // Such a target answers so every time, and any client of the port can scrape the path in a loop.
+    "an answer left out of the path's metrics should be warned of once a minute for each agent" {
+      val scrape = scrapeShared("text/html" to "<html></html>", "$openMetrics" to "a_total 98", times = 3)
+
+      scrape.outcomes shouldBe ["invalid_response", "invalid_response"]
+      scrape.warnings.size shouldBe 2
+      scrape.agents.forEach { agent ->
+        scrape.warnings.count { "agentId ${agent.agentId} (Unassigned)" in it } shouldBe 1
+      }
+    }
+
+    // An empty 200 would give `up` 1 with no metrics.
+    "a consolidated scrape with no body it can use should fail" {
+      val page = "text/html" to "<html></html>"
+      val cut = "$openMetrics" to "a_total 98"
+
+      [[page, page], [cut, cut], [page, cut]].forEach { answers ->
+        withClue(answers) {
+          val scrape = scrapeShared(*answers.toTypedArray())
+
+          scrape.merged.statusCode shouldBe HttpStatusCode.BadGateway
+          scrape.merged.contentText shouldBe ""
+          scrape.warnings.size shouldBe 2
+        }
+      }
+    }
+
+    // With one agent, Prometheus gets what the target sent, and refuses a page or a cut body itself.
+    "a path's only agent should have its body passed on as it is, a page or a cut one too" {
+      ["text/html" to "<html></html>", "$openMetrics" to "a_total 98"].forEach { (type, body) ->
+        [true, false].forEach { isConsolidated ->
+          withClue("$type, consolidated $isConsolidated") {
+            val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+            val agent = AgentContext("remote")
+            val info =
+              ProxyPathManager.AgentContextInfo(isConsolidated = isConsolidated, agentContexts = [agent])
+
+            val warnings =
+              mergeWarnings {
+                answerTyped(proxy, agent, type, body)
+                val merged = ScrapeDispatch.mergeResponseResults(submitAll(info, proxy, ScrapeSpec("metrics")))
+
+                merged.statusCode shouldBe HttpStatusCode.OK
+                merged.updateMsgs shouldBe ["success"]
+                merged.contentText shouldBe body
+              }
+
+            warnings.shouldBeEmpty()
+          }
+        }
+      }
     }
 
     // The dashboard's scrape-now submits through here, and must leave no trace in what the proxy reports: only the

@@ -119,7 +119,7 @@ Three more groups are off by default:
 | `missing_results`       | Internal error: results object was null                                      |
 | `path_not_found`        | The agent doesn't serve the path, or the target answered 404                 |
 | `upstream_error`        | Any other non-2xx from the target, or an unreachable target (503)            |
-| `invalid_response`      | Agent answered, but a chunk or summary failed validation (502)               |
+| `invalid_response`      | Agent answered, but the proxy can't use the answer: a chunk or summary failed validation, its status can't be served, or, on a consolidated path, it's a web page or cut short (502) |
 | `content_too_large`     | Over `agent.http.maxContentLengthMBytes`, or the target answered 413         |
 | `payload_too_large`     | Unzipped content exceeded `maxUnzippedContentSizeMBytes`                     |
 | `invalid_gzip`          | Gzip decompression failed                                                    |

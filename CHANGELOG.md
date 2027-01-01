@@ -198,6 +198,23 @@ All notable changes to this project are documented in this file.
   whole `scrape_timeout` now go missing**, though the path's scrape succeeds with the other agents': raise the timeout.
   And the path's `up` stays 1 while one of its targets hangs, so alert on `proxy_scrape_requests_total`'s
   `upstream_timed_out` and `timed_out` instead. Only the proxy needs the upgrade
+- A consolidated path leaves out a web page or JSON that one agent's target answers with, such as a login page, where it
+  merged it and Prometheus could read none of the path's metrics. An answer counts as one by its content type, HTML,
+  XML, or JSON, and its first character, so metrics sent as `text/html` are still merged. The proxy logs a WARN that
+  names the agent, and the scrape fails when no other agent's answer can be served. **The path's `up` now stays 1 while
+  one of its targets answers so**, so alert on `proxy_scrape_requests_total`'s `invalid_response` instead. A path with
+  one agent is unchanged
+- A consolidated path also leaves out an OpenMetrics answer without its last line, `# EOF`, in the same way. The merge
+  ended with that line if any agent's answer did, so Prometheus took one that was cut short for whole, and could store
+  the number it was cut in. **The series of a target that never sends the line now go missing from a path several agents
+  serve**: have it send the line, or serve the text format
+- Service discovery lists a consolidated path's agents, in `agentName` and `hostName`, by name and then host, not in the
+  order they registered, which changed as one reconnected and started new series for the whole path. **The labels of a
+  path listed in another order change once**
+- A consolidated path whose agents' bodies pass `maxUnzippedContentSizeMBytes` together keeps those that fit. Unzipped
+  at once, each took room from the others, so a scrape could lose them all. They're now unzipped one at a time
+- `scrapeRequestBacklogUnhealthySize`, the proxy's or the agent's, can be above 1,073,741,823. Twice such a value
+  overflowed, so the proxy answered every scrape with a 503, and the agent could never connect
 - The proxy waits for a scrape at most a second longer than its client said it would, and then counts it as `timed_out`.
   Behind a reverse proxy through which the proxy can't see a client hang up, as nginx before 1.29.7 is by default, a
   scrape Prometheus had given up on kept its place among those in flight for up to 90 seconds, so an agent that stopped
@@ -277,6 +294,10 @@ All notable changes to this project are documented in this file.
   an app's `path` label to `exported_path`
 - The docs say that a path found through service discovery has no `up`, not 0, once its agent has gone, and give an
   alert that fires all the same, `absent(up{metrics_path="/my_app_metrics"} == 1)`
+- The Service Discovery page shows how to drop the `agentName` and `hostName` labels for a consolidated path, whose
+  series start again each time an agent joins or leaves it
+- The docs say that a program that holds to every rule of the text format, as Telegraf does, can't read a path several
+  consolidated agents serve, and needs a separate path for each
 - The Running in Production page's job for a pair of proxies names a `metrics_path`, without which it got 404s from
   both, and gives its series one `instance` only where that's a proxy's address, so one that comes with the metrics
   stays

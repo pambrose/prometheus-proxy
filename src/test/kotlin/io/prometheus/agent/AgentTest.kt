@@ -738,6 +738,16 @@ class AgentTest : StringSpec() {
         .newConnectionContext().backlogCapacity shouldBe 1200
     }
 
+    // Doubled as an Int, a backlog above 1,073,741,823 came out negative, and so lost the room it asks for.
+    "a connection should have as much room as an Int holds for an unhealthy backlog whose double doesn't fit one" {
+      [Int.MAX_VALUE / 2 + 1, Int.MAX_VALUE].forEach { backlog ->
+        withClue(backlog) {
+          createTestAgent("-Dagent.internal.scrapeRequestBacklogUnhealthySize=$backlog")
+            .newConnectionContext().backlogCapacity shouldBe Int.MAX_VALUE
+        }
+      }
+    }
+
     // ==================== serviceName Tests ====================
 
     "serviceName should return Agent agentName format" {

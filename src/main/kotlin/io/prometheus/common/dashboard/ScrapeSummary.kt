@@ -78,7 +78,7 @@ internal data class ScrapeSummary(
         contentType = raw.contentType,
         families = families(counted),
         samples = samples(counted),
-        hasEof = endsWithEof(text),
+        hasEof = Exposition.hasEofLine(text),
         failure = if (raw.failure.isEmpty()) "" else AgentValues.shownValue(raw.failure, MAX_FAILURE_CHARS),
         // A body's own layout kept, and every other control character escaped, as a log line escapes it.
         excerpt = AgentValues.escaped(excerpt) { it == '\n' || it == '\t' || it == '\r' },
@@ -114,10 +114,6 @@ internal data class ScrapeSummary(
       val lineEnd = text.lastIndexOf('\n', MAX_EXCERPT_CHARS - 1)
       return if (lineEnd > 0) text.substring(0, lineEnd + 1) else AgentValues.truncate(text, MAX_EXCERPT_CHARS)
     }
-
-    // Whether the body's last line is the OpenMetrics end marker, without copying a body of several MB to trim it.
-    private fun endsWithEof(text: String): Boolean =
-      Exposition.endsWithEofLine(text, text.indexOfLast { !it.isWhitespace() } + 1)
   }
 }
 

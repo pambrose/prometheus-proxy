@@ -330,8 +330,8 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
   JVM `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly; a
   connection's results it can't send counted as dropped, and its room for as many scrape requests as a proxy has in
-  flight by default; `stop()` keeping an interrupted caller's flag, with no WARN that the channel failed to shut down; a
-  connect or registration the
+  flight by default, and for the most an `Int` holds when twice the unhealthy backlog is past that; `stop()` keeping an
+  interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
   through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
@@ -845,11 +845,11 @@ Five support helpers also live here (not test classes themselves):
   own metrics only with them on; and a gRPC shutdown that throws (MockK) still lets the scrape and metrics servers stop,
   the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; service discovery's response
   built again only once the path map or an agent on it changes, a consolidated path given one entry naming its agents
-  and hosts joined by `, `, with a URL target prefix's path advertised decoded and each path as registered; an
-  `initBlock` able to log activity and build that response; and `/debug` serving `logActivity`'s entries, newest first,
-  each with its time, as many as `recentRequestsQueueSize` keeps, read from the servlet the proxy adds (a MockK
-  constructor mock of `ServletGroup`), with `logActivity` and `/debug` each waiting for the queue's lock while the spec
-  holds it
+  and hosts joined by `, `, by name and then host however they registered, with a URL target prefix's path advertised
+  decoded and each path as registered; an `initBlock` able to log activity and build that response; and `/debug` serving
+  `logActivity`'s entries, newest first, each with its time, as many as `recentRequestsQueueSize` keeps, read from the
+  servlet the proxy adds (a MockK constructor mock of `ServletGroup`), with `logActivity` and `/debug` each waiting for
+  the queue's lock while the spec holds it
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed, and for an agent serving
   paths, having service discovery rebuilt and announcing it as registered), registerPath (a path the identity may not
@@ -961,21 +961,24 @@ Five support helpers also live here (not test classes themselves):
   its scrape's unfinished chunked transfer, counted as abandoned once; a scrape counted against its path's identity's
   share of the in-flight slots; a gzipped body that unzips past the in-flight result budget failing its scrape as
   `proxy_result_bytes_limit`, and a consolidated scrape's bodies held to `maxUnzippedContentSizeMBytes` together, the
-  agent past it answering 413; `submitScrapeRequests` answers in the agents' order and records nothing the proxy
+  agent past it answering 413; the agent's backlog cap twice the configured size, or the most an `Int` holds; one
+  agent's web page or JSON, or its OpenMetrics without the last `# EOF` line, left out of a consolidated path's answer
+  as an `invalid_response`, with a warning that names the agent, once a minute for each, the scrape a 502 with no other
+  answer to serve, while metrics sent as `text/html` are merged, blank space after `# EOF` is allowed, and a path's only
+  agent has either passed on as it is; `submitScrapeRequests` answers in the agents' order and records nothing the proxy
   reports, and warns once a minute of the bodies a merge leaves out, naming each one's agent and format, but for a body
   that holds nothing; a scrape request carries its `ScrapeSpec`'s query, headers, and origin (Prometheus or the
   dashboard) to the agent; an Authorization header sent without TLS is warned about once; `ScrapeHeaders` reads
-  Prometheus's scrape timeout; `ScrapeSpec.forClient` sets by it how long the agent is told and the proxy waits, for each
-  kind of path and at most the proxy's limit, and keeps what else the client asked for; `holdsAnything` says, reading a
-  body in place, what trimming a copy of it and taking off
-  a last `# EOF` line would; and `mergeResponseResults` and `mergeContentTexts` pick the merged status and content type,
-  the format served the first OK body's that holds anything, merge only the bodies in the format served, keep one `#
-  EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated path gets a forward span under
-  the scrape's, carried in its own request, a forward that timed out or found its agent gone ends as an error tagged
-  with how, a scrape without a trace gets none and sends none, and a forward span shows the agent's name cut and
-  escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't parse, or a body past
-  `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats at DEBUG, and never at
-  ERROR
+  Prometheus's scrape timeout; `ScrapeSpec.forClient` sets by it how long the agent is told and the proxy waits, for
+  each kind of path and at most the proxy's limit, and keeps what else the client asked for; `holdsAnything` says,
+  reading a body in place, what trimming a copy of it and taking off a last `# EOF` line would; and
+  `mergeResponseResults` and `mergeContentTexts` pick the merged status and content type, the format served the first OK
+  body's that holds anything, merge only the bodies in the format served, keep one `# EOF` at the end, and add no blank
+  line for a failed agent; each agent of a consolidated path gets a forward span under the scrape's, carried in its own
+  request, a forward that timed out or found its agent gone ends as an error tagged with how, a scrape without a trace
+  gets none and sends none, and a forward span shows the agent's name cut and escaped; and a result the proxy can't
+  serve as sent, a status, a content type that doesn't parse, or a body past `maxUnzippedContentSizeMBytes`, is warned
+  of once a minute for each kind and path, the repeats at DEBUG, and never at ERROR
 - **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access; a
   live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not a
   repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path with
@@ -1041,8 +1044,9 @@ Five support helpers also live here (not test classes themselves):
   counting it twice, in one change no other scrape can take a part of (a MockK spy of the budgets), and a chunk that
   comes after still charged and given back as the scrape ends; a protobuf body decoded to its bytes, and limited and
   charged for them; a body the in-flight result budgets refuse holding
-  nothing, a scrape's bodies held to `maxUnzippedContentSizeMBytes` together, a corrupt gzipped body giving back what it
-  took, and the close giving everything back once and charging nothing after
+  nothing, a scrape's bodies held to `maxUnzippedContentSizeMBytes` together, and decoded one at a time, so one that's
+  refused takes no room from one that fits, and one cancelled as it waits for its turn holds up no other; a corrupt
+  gzipped body giving back what it took, and the close giving everything back once and charging nothing after
 - **ResultBytesTest** — the in-flight result budgets: what each identity's in-flight results hold added up, an
   identity holding none dropped; bytes past an identity's budget or the total refused, naming its setting, without
   being added, and the total the only budget with a per-identity one no smaller; and a setting above 0 taken in MiB,
@@ -1761,7 +1765,9 @@ Three support helpers also live here (not test classes themselves):
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `isProtobufContentType` takes the Prometheus protobuf type alone, as loosely; `firstNonBlank` finds a
   line's first token within its range; `endsWithEofLine` finds a last line of
-  `# EOF` alone, before its end, and not one that only ends in it or is indented; `commentFamily` opens a family on a
+  `# EOF` alone, before its end, and not one that only ends in it or is indented, and `hasEofLine` one with blank space
+  after it; `isPage` takes HTML, XML, or JSON for a page by both its content type and its first character, past a byte
+  order mark and blank space; `commentFamily` opens a family on a
   HELP, TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all,
   and on nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with
   `#`; `familyComment` gives a TYPE line's type with its family, and a HELP or UNIT line's none; and `unquote` unescapes

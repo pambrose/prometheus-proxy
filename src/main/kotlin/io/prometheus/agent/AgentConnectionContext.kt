@@ -150,13 +150,15 @@ private const val MIN_BACKLOG_CAPACITY = 1_000
 // (backlog >= threshold) before the channel actually blocks senders (finding 28).
 private const val BACKLOG_CAPACITY_MULTIPLIER = 2
 
-/** A connection's channels for this agent, which count a result the connection can't send as dropped (November #6). */
+/**
+ * A connection's channels for this agent, which count a result the connection can't send as dropped (November #6).
+ * Twice the threshold is clamped to an Int, past which it came out negative.
+ */
 internal fun Agent.newConnectionContext() =
   AgentConnectionContext(
     backlogCapacity =
-      maxOf(
-        MIN_BACKLOG_CAPACITY,
-        agentConfigVals.internal.scrapeRequestBacklogUnhealthySize * BACKLOG_CAPACITY_MULTIPLIER,
-      ),
+      (agentConfigVals.internal.scrapeRequestBacklogUnhealthySize.toLong() * BACKLOG_CAPACITY_MULTIPLIER)
+        .coerceIn(MIN_BACKLOG_CAPACITY.toLong(), Int.MAX_VALUE.toLong())
+        .toInt(),
     onUndeliveredResult = { updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) },
   )

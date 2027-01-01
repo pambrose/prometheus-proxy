@@ -56,8 +56,8 @@ Each entry contains:
 | `targets`                 | The proxy's address, `host:port`, from `targetPrefix`             |
 | `labels.__metrics_path__` | The path to scrape on the proxy, after any path in `targetPrefix` |
 | `labels.__scheme__`       | The scheme, when `targetPrefix` is a URL                          |
-| `labels.agentName`        | Name(s) of agent(s) serving this path                             |
-| `labels.hostName`         | Hostname(s) of agent(s) serving this path                         |
+| `labels.agentName`        | Name(s) of agent(s) serving this path, sorted                     |
+| `labels.hostName`         | Their hostname(s), in the same order                              |
 | `labels.*`                | Custom labels from agent `pathConfigs`                            |
 
 ## Prometheus Configuration
@@ -80,6 +80,21 @@ error: its values, `up` among them, jump from one path's to the other's, and rat
     With service discovery enabled, you don't need to update `prometheus.yml` when agents
     register new paths. Prometheus automatically picks up new targets on the next
     refresh interval.
+
+### Paths Several Agents Serve
+
+On a [consolidated](advanced.md#consolidated-mode) path, `agentName` and `hostName` name every agent that serves it, as
+in `agent-01, agent-02`. They change when one joins or leaves, and when Prometheus refreshes its targets while one
+restarts. Prometheus then starts new series for the whole path, the other agents' included. To keep the same series,
+drop the two labels in such paths' job:
+
+```yaml
+--8<-- "ServiceDiscoveryExamples.txt:sd-consolidated-relabel"
+```
+
+The two are dropped from every path of the job. They never told a consolidated path's agents apart, since each of its
+series names them all: for that, the metrics need
+[a label that differs for each instance](cloud-platforms.md#a-label-for-each-instance).
 
 ### When a Path's Agent Goes Away
 

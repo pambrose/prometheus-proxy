@@ -20,7 +20,10 @@ internal enum class ProxyFailure(
   /** The proxy is shutting down. */
   PROXY_STOPPED("proxy_stopped", HttpStatusCode.ServiceUnavailable),
 
-  /** The agent answered, but the proxy could not use the answer: a chunk or summary failed validation, say. */
+  /**
+   * The agent answered, but the proxy could not use the answer: a chunk or summary failed validation, say, or its body
+   * can't be merged with those of the path's other agents ([MergeCheck]).
+   */
   INVALID_RESPONSE("invalid_response", HttpStatusCode.BadGateway),
 
   /**

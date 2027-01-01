@@ -7,6 +7,8 @@ import io.prometheus.proxy.ProxyUtils.DecodedContent
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
 import io.prometheus.proxy.relay.RelayFootprint
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * What one scrape's bodies hold once decoded, each of its agents' results unzipped, or as the agent sent it plain:
@@ -23,8 +25,12 @@ import io.prometheus.proxy.relay.RelayFootprint
  * setting always has. The merged body and the response's bytes, which the bodies bound, aren't charged again, nor is
  * the buffer a body is unzipped into, up to twice the body until its text is made.
  *
+ * The bodies are decoded one at a time, in the order they come, so each is held to what those before it left, and one
+ * that's refused has given back what it took before the next begins. Decoded at once, each took room from the others
+ * while it grew, and a body that fits was refused for one that didn't.
+ *
  * Thread-safe: every call takes the object's monitor, and then the budget's, a leaf; a plain body's handover takes its
- * result's lock first ([ScrapeRequestWrapper.handOverResult]).
+ * result's lock first ([ScrapeRequestWrapper.handOverResult]). A body waits for its turn without holding its thread.
  *
  * @param budget the in-flight result budgets, the ones the scrape's results are charged to, since a plain body takes
  *   over its result's charge
@@ -41,24 +47,29 @@ internal class ScrapeBodies(
   private var totalBytes = 0L
   private var closed = false
 
+  // Held by the body being decoded; see the class.
+  private val decoding = Mutex()
+
   /**
-   * Decodes the body of [results], the result of [scrapeRequest]'s scrape, charging it to the scrape's identity as it
-   * grows. A gzipped body is unzipped with its result still charged, as both are held until the scrape's part ends;
-   * a plain one is the result's own text, so it takes over the result's charge ([ScrapeRequestWrapper.handOverResult])
-   * rather than counting it twice. A gzipped body that is [binary], protobuf, is decoded to its bytes, not to text; an
-   * agent sends one gzipped whatever its size. Throws [ProxyUtils.ContentTooLargeException] for a body past [maxBytes],
-   * alone or with the scrape's others, [RefusedException] for one the budgets refuse, and an [java.io.IOException] for
-   * a corrupt one.
+   * Decodes the body of [results], the result of [scrapeRequest]'s scrape, once those before it have been, charging it
+   * to the scrape's identity as it grows. A gzipped body is unzipped with its result still charged, as both are held
+   * until the scrape's part ends; a plain one is the result's own text, so it takes over the result's charge
+   * ([ScrapeRequestWrapper.handOverResult]) rather than counting it twice. A gzipped body that is [binary], protobuf,
+   * is decoded to its bytes, not to text; an agent sends one gzipped whatever its size. Throws
+   * [ProxyUtils.ContentTooLargeException] for a body past [maxBytes], alone or with the scrape's others,
+   * [RefusedException] for one the budgets refuse, and an [java.io.IOException] for a corrupt one.
    */
-  fun decode(
+  suspend fun decode(
     scrapeRequest: ScrapeRequestWrapper,
     results: ScrapeResults,
     binary: Boolean,
   ): DecodedContent =
-    if (results.srZipped)
-      unzipped(scrapeRequest, results.srContentAsZipped, binary)
-    else
-      plain(scrapeRequest, results.srContentAsText)
+    decoding.withLock {
+      if (results.srZipped)
+        unzipped(scrapeRequest, results.srContentAsZipped, binary)
+      else
+        plain(scrapeRequest, results.srContentAsText)
+    }
 
   // Unzips [zipped], charging each part as it's decoded, and then what its text holds past its bytes, which a string
   // past Latin-1 does, holding two bytes a character, and a [binary] body, with no text, never does; a body whose

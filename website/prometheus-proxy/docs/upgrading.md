@@ -96,6 +96,29 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     targets hangs, where it was 0 at the default timeouts. In place of an alert on `up`, alert on the
     `upstream_timed_out` and `timed_out` types of the proxy's
     [`proxy_scrape_requests_total`](monitoring.md#counters).
+
+    Such a path's `up` also stays 1 while one of its targets answers with a web page or JSON, such as a login page. The
+    proxy [leaves that answer out](advanced.md#left-out-answers), where 4.11.0 merged it, and Prometheus could usually
+    read none of the path. Alert on the `invalid_response` type of the same metric.
+
+    On a path that several consolidated agents serve, the proxy also leaves out an OpenMetrics answer that doesn't end
+    with the `# EOF` line the format requires, where 4.11.0 merged it. If one of the targets never sends the line, its
+    series go missing: have it send the line, or serve the text format. The path's `up` stays 1, so look for
+    `invalid_response` here too, or the proxy's warning that names the agent. To check a target before you upgrade, run
+    this on its agent's machine, with the target's URL:
+
+    ```bash
+    curl -s -H 'Accept: application/openmetrics-text' -w '%{content_type}\n' http://localhost:9100/metrics | tail -2
+    ```
+
+    It prints the answer's last line and its content type. If the type is `application/openmetrics-text`, the line has
+    to be `# EOF`. With any other type, there's nothing to check.
+
+    In [service discovery](service-discovery.md#paths-several-agents-serve), such a path's `agentName` and `hostName`
+    labels now list its agents sorted by name, not in the order they registered. A path whose agents were listed in
+    another order starts new series, once. Change a query, rule, or alert that names the old order, as
+    `agentName="web-2, web-1"` does.
+
     The proxy serves one agent on a connection while its [transport filter](configuration/proxy.md#transport-filter) is
     on, the default, and refuses a second one there. If your agents reach it through something that handles HTTP/2
     itself, such as Envoy, Caddy, an HTTP/2 ingress, or a service mesh's sidecars, set
