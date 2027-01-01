@@ -157,6 +157,19 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     - End the line they log when they can't connect, `Cannot connect to proxy at …`, with why, such as
       `ConnectException: Connection refused`, where most ended with `StatusException: UNAVAILABLE: io exception`. Change
       a log alert that matches `UNAVAILABLE` there to match the start of the line.
+    - Refuse an HTTPS target whose certificate doesn't name the host in the target's URL in its `subjectAltName`, as
+      Prometheus does when it scrapes a target directly: a host name for a host name, and an IP address for an address.
+      The path then answers 503. Look for a certificate with only a common name, as `openssl` and `keytool` make by
+      default, and for a URL with an IP address whose target's certificate names its host but not the address, even the
+      host that reverse DNS gives for it. Before you upgrade, put a name the certificate has in the path's `url`, or
+      give the target a certificate that names what's there.
+      [What a Target's Certificate Must Name](security/index.md#what-a-targets-certificate-must-name) has the commands,
+      to see what one names and to make another. An agent with `--trust_all_x509`, which is for development only, still
+      takes one with only a common name and, at a host name or an IPv4 address, one with only names of the other kind.
+      At an IPv4 address, it now refuses one that names only other addresses.
+    - Ask an HTTPS target at an IPv4 address for its certificate by that address, where they gave its reverse DNS name.
+      A target that picks its certificate by the name it's asked for, and refuses the address, needs its host name in
+      the path's `url`.
 
     As it starts, an agent logs the HTTP proxy it uses, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or
     `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the

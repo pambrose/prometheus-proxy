@@ -283,9 +283,33 @@ All notable changes to this project are documented in this file.
 - The library holds the two htmx files its dashboards serve, in place of a dependency on htmx's WebJar. An app that
   served another version of that WebJar lost its own scripts, or the agent's dashboard did and never updated. **An app
   that got `org.webjars.npm:htmx.org` through the agent has to declare it**
+- The certificate of an HTTPS target must name the host in the target's URL in its `subjectAltName`, as Prometheus
+  requires of a target it scrapes itself: a host name for a host name, and an IP address for an address. **A target
+  whose certificate has only a common name, as `keytool` and `openssl req -x509` make by default, or only names of the
+  other kind, now fails with a 503.** The agent's log, and the scrape's reason, say what the URL needs and what the
+  certificate names: put one of its names in the URL, or give the target a certificate with the name, by the commands in
+  the release notes. `--trust_all_x509` still takes one with only a common name
+- An HTTPS target given by its IPv4 address has its certificate checked against that address, not the address's reverse
+  DNS name. One whose certificate named the address and a host was refused where reverse DNS gave the address another
+  name, and each scrape waited 10 seconds for a DNS server that didn't answer. **The certificate has to name the
+  address, even if it names the host that reverse DNS gives for it**: add the address, or put the host name in the URL.
+  With `--trust_all_x509`, one that names only other addresses is refused. The agent asks for the certificate by the
+  address too, so a target that picks it by the reverse DNS name needs its host name in the URL. An address the agent
+  dials is no longer looked up. An IPv6 address still is, and one behind the JVM's `-Dhttps.proxyHost`, so give such a
+  target a host name
+- The agent goes on to the next address of a target's name when one takes no connection. Together they have the 5
+  seconds to connect that the first had, and after a host that's gone, the next scrapes start with the address that
+  answered. It tried only the first, so `http://localhost:8000` didn't reach an app that listens on `::1` alone, as
+  Node's servers and the Prometheus Python client's do when given `localhost`. A target whose name doesn't resolve is
+  now logged as `UnknownHostException`, with the name, where it was `UnresolvedAddressException`
+- A user name alone in a target's URL, as in `http://token@host/metrics`, is sent as a login with an empty password. The
+  agent sent none, and the target answered 401
 
 ### Documentation
 
+- The Security and Agent Configuration pages say what a target's certificate must name, with the commands to make one,
+  and what the agent can't do for a target: show it a client certificate, or pass on any header of a job's but
+  `Authorization`
 - The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
   hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
   `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path

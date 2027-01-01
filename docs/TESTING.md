@@ -431,7 +431,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
   served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1 with
   no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting all
-  as when a trust store vouches for its CA, and for its chain by default; and a body a target cut short, shorter than
+  as when a trust store vouches for its CA, and for its chain by default; a URL's user name alone sent with an empty
+  password, and no login for an empty one; a scrape counted and recorded once, however many addresses of its target's
+  name it tried; and a body a target cut short, shorter than
   its Content-Length or a chunked body with no last chunk, from a raw socket, failing the scrape, never counted as a
   success; a target's non-2xx answer, a 413 included, counted as `unsuccessful`, with its code as the reason; retries
   run and cut short at the scrape timeout, and made after a connection dropped before its answer; a redirect followed
@@ -601,8 +603,24 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   and `agent_scrape_request_latency_seconds`'s count and sum for its launch
 - **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails, and no slot taken by
   the proxy's keepalive on the request stream
+- **EachAddressEngineTest** — a target's name with several addresses, which the spec gives it, scraped through the HTTP
+  service: the next address dialed once one takes no connection, refused or never answering; each scrape starting with
+  the first address, and so back there once it takes connections again, but after one that never answered, with the
+  address that did, until that fails or answers with an error, with no login from the URL in the log line of a failed
+  connect; a name whose addresses all refuse it, or never answer, failing as one address does, the latter in the 5
+  seconds of one; no other address dialed once one has taken the connection, whether it's then reset or its TLS fails;
+  two ports of a name, each at another address, scraped at once; each address's connect timeout; and which exceptions
+  are a failed connect's. The cases that need `::1` are skipped on a machine without IPv6
+- **TargetCertificatesTest** — what an HTTPS target's certificate must name, scraped over TLS with certificates the
+  JDK's `keytool` makes: the URL's host name, its IPv4 address, whatever the address's reverse DNS name, or its IPv6
+  address; one with only names of the other kind, or only a common name, refused with a reason that gives what the URL
+  needs and what the certificate names, with no login from the URL, and taken by an agent that trusts all; each form of
+  name, from mock certificates; the message whole; a certificate the trust store refuses refused for that, and the JVM's
+  trust store used when none is given; what each URL asks for, with an HTTP proxy in the JVM's settings or none; and a
+  target at an IPv4 address scraped through such an HTTP proxy, its certificate refused unless it names the address
 - **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials, whose string masks
-  the password; a client evicted while in use left open until released, then closed
+  the password, and by what an HTTPS target's certificate has to name; a client evicted while in use left open until
+  released, then closed
 - **HttpClientCacheCancellationTest** — a scrape cancelled while the client cache is busy still releases its client,
   so eviction or shutdown closes it: its release, on a test dispatcher, waits at the held lock, then finishes
 - **HttpClientCacheSweeperTest** — the cache's cleanup sweeper, on a test dispatcher (an injected `sweeperDispatcher`)
@@ -1980,17 +1998,17 @@ These support helpers also live here (not test classes themselves):
 - **RawSocketServer** — `rawServer(respond) { port -> … }`, a plain socket server on a loopback port that runs
   `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
-  sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`; and what the
-  specs that speak HTTP over a plain socket share, `Socket.readHead()`, a request's lines through its last header, and
-  `Socket.sendGet(target, headers)`
+  sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest`, `AgentHttpServiceTest`, and
+  `EachAddressEngineTest`; and what the specs that speak HTTP over a plain socket share, `Socket.readHead()`, a
+  request's lines through its last header, and `Socket.sendGet(target, headers)`
 - **WithoutAccess** — `File.withoutAccess { … }`, which runs a block with a file or directory closed to everyone, and
   skips it as root, which opens any file; shared by the specs of a config, an include, or a certificate that can't be
   read
 - **ConnectProxy** — `withConnectProxy(login) { httpProxy, address -> … }`, an HTTP proxy that only tunnels, on a
   loopback port for the length of a block, to anyone or to whoever sends its login, and lists the tunnels it opened and
-  refused, shared by `HttpConnectProxyTest` and `AgentHttpProxyTest`
+  refused, shared by `HttpConnectProxyTest`, `TargetCertificatesTest`, and `AgentHttpProxyTest`
 - **SilentPort** — `withSilentPort { port -> … }`, a loopback port that never answers a connect, as a gone host's
-  doesn't, by a listening socket whose backlog is full, for `AgentGrpcServiceTest`
+  doesn't, by a listening socket whose backlog is full, for `AgentGrpcServiceTest` and `EachAddressEngineTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
   at a lower level, restoring the logger's appenders and level afterward, `watchLogs`, which gives the block the events
   as they're logged, to wait for a line another thread logs, `levelsOf(text)`, the levels of the captured lines holding

@@ -9,7 +9,9 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -17,12 +19,14 @@ import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.http.Url
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.agent.HttpClientCache.CacheEntry
 import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.agent.HttpClientCache.ClientKey.Companion.NO_AUTH
+import io.prometheus.agent.HttpClientCache.Credentials
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -166,9 +170,9 @@ class HttpClientCacheTest : StringSpec() {
       cache.onFinishedWithClient(entry2)
     }
 
-    "should handle null username and password" {
+    "should use one client for every key with no login" {
       val key1 = ClientKey(null, null)
-      val key2 = ClientKey("user1", null)
+      val key2 = ClientKey("", null) // As an unset variable leaves the login of http://$USER@host
       val key3 = ClientKey(null, "pass1")
 
       val entry1 = cache.getOrCreateClient(key1) { createMockHttpClient() }
@@ -412,15 +416,42 @@ class HttpClientCacheTest : StringSpec() {
     "should handle client key toString correctly" {
       // toString() should mask credentials for security
       ClientKey("user", "pass").toString() shouldBe "***:***"
+      ClientKey("user", null).toString() shouldBe "***:***"
       ClientKey(null, "pass").toString() shouldBe NO_AUTH
-      ClientKey("user", null).toString() shouldBe NO_AUTH
+      ClientKey("", null).toString() shouldBe NO_AUTH
       ClientKey(null, null).toString() shouldBe NO_AUTH
+      ClientKey(Url("https://user:pass@192.0.2.7/metrics")).toString() shouldBe "***:*** IPV4"
+    }
+
+    // A URL with a user name alone, as one whose token is the user name, was asked for with no login
+    "a user name with no password should be a login with an empty one" {
+      ClientKey(Url("http://token@host/metrics")).credentials shouldBe Credentials("token", "")
+      ClientKey(Url("http://token:@host/metrics")).credentials shouldBe Credentials("token", "")
+      ClientKey(Url("http://@host/metrics")).credentials.shouldBeNull()
+      ClientKey(Url("http://host/metrics")).credentials.shouldBeNull()
+    }
+
+    // The client checks the certificate of each target it scrapes for one kind of host, or one IPv6 address
+    "HTTPS targets whose certificates have to name something else should have clients of their own" {
+      fun cacheKey(url: String) = ClientKey(Url(url)).cacheKey()
+
+      val byName = cacheKey("https://node.example.test/metrics")
+      val byIpv4 = cacheKey("https://192.0.2.7/metrics")
+      val byIpv6 = cacheKey("https://[2001:db8::7]/metrics")
+      setOf(byName, byIpv4, byIpv6, cacheKey("https://[2001:db8::8]/metrics")) shouldHaveSize 4
+      val withLogin = cacheKey("https://ops:s3cr3t@node.example.test/metrics")
+      cacheKey("https://ops:s3cr3t@192.0.2.7/metrics") shouldNotBe withLogin
+
+      cacheKey("https://other.example.test:9100/other") shouldBe byName
+      cacheKey("https://192.0.2.8:9100/other") shouldBe byIpv4
+      cacheKey("https://[2001:db8::7]:9100/other") shouldBe byIpv6
+      cacheKey("http://192.0.2.7/metrics") shouldBe cacheKey("http://node.example.test/metrics")
     }
 
     // A data class's toString() names every property, so a string naming the credentials would have held the
     // password; ClientKey's masks both already.
     "credentials' string should mask the password" {
-      HttpClientCache.Credentials("user", "s3cret").toString() shouldBe "Credentials(username=user, password=***)"
+      Credentials("user", "s3cret").toString() shouldBe "Credentials(username=user, password=***)"
     }
 
     // Item 25: the cache key must not embed the plaintext password. The raw "user:pass" string was
@@ -444,7 +475,7 @@ class HttpClientCacheTest : StringSpec() {
 
       // No-auth keys are left as the sentinel
       ClientKey(null, "pass").cacheKey() shouldBe NO_AUTH
-      ClientKey("user", null).cacheKey() shouldBe NO_AUTH
+      ClientKey("", null).cacheKey() shouldBe NO_AUTH
       ClientKey(null, null).cacheKey() shouldBe NO_AUTH
     }
 

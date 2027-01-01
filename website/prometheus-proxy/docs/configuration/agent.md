@@ -274,6 +274,10 @@ As it starts, the agent logs the HTTP proxy it uses and which setting named it, 
       -jar prometheus-agent.jar --proxy proxy-host.example.com:443 --config agent.conf
     ```
 
+    They apply to the agent's scrapes of its HTTPS targets too, but for the hosts `-Dhttp.nonProxyHosts` lists. For such
+    a target given by its IP address, each scrape waits for the address's reverse DNS lookup, so give it a host name if
+    your DNS server doesn't answer those.
+
     They can't give a login, and only the first address of the HTTP proxy's name is tried. With them set, the agent
     leaves `HTTPS_PROXY` alone, and `httpProxy` still takes precedence. The agent doesn't log them. gRPC no longer reads
     `GRPC_PROXY_EXP`, which older agents took.
@@ -407,14 +411,22 @@ Configure how the agent makes HTTP requests to scrape endpoints:
 | [`agent.http.maxConcurrentClients`](../cli-reference.md#agent.http.maxConcurrentClients)<br>`--max_concurrent_clients`<br>`MAX_CONCURRENT_CLIENTS`                  | 1       | Scrapes the agent runs at once                                                          |
 | [`agent.http.clientTimeoutSecs`](../cli-reference.md#agent.http.clientTimeoutSecs)<br>`--client_timeout_secs`<br>`CLIENT_TIMEOUT_SECS`                              | 90      | Deprecated, has no effect: a scrape's timeout is `agent.scrapeTimeoutSecs`              |
 | [`agent.http.maxContentLengthMBytes`](../cli-reference.md#agent.http.maxContentLengthMBytes)<br>`--max_content_length_mbytes`                                       | 10      | Largest scrape response, in megabytes                                                   |
-| [`agent.http.enableTrustAllX509Certificates`](../cli-reference.md#agent.http.enableTrustAllX509Certificates)<br>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | false   | Trust any certificate chain on HTTPS targets; the host name is still checked            |
+| [`agent.http.enableTrustAllX509Certificates`](../cli-reference.md#agent.http.enableTrustAllX509Certificates)<br>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | false   | Trust any certificate chain on HTTPS targets, for development only                      |
 | [`agent.http.trustStorePath`](../cli-reference.md#agent.http.trustStorePath)<br>`--https_truststore`<br>`HTTPS_TRUST_STORE_PATH`                                    | ""      | A JKS or PKCS12 trust store for HTTPS targets a private CA signed; empty uses the JDK's |
 | [`agent.http.trustStorePassword`](../cli-reference.md#agent.http.trustStorePassword)<br>`--https_truststore_password`<br>`HTTPS_TRUST_STORE_PASSWORD`               | ""      | The trust store's password                                                              |
 
+When a target's name has several addresses, the agent tries the next one when one takes no connection, as Prometheus
+does. So `http://localhost:8000` reaches an app that listens on `::1` alone. Together, the addresses have 5 seconds to
+connect, as a name's only address does. Once an address has taken the connection, a failure there fails the scrape.
+
+Each scrape starts with the first address. Once that one's host is gone, so that it never answers, the next scrapes
+start with the address that did, until it fails, or until its HTTP client is replaced (`maxAgeMins`, below).
+
 ### HTTP Client Cache
 
-The agent caches HTTP clients keyed by the basic auth credentials in a target's URL, if any. Configure
-cache behavior:
+The agent caches HTTP clients, one for each login in its targets' URLs, if any, with separate ones for HTTPS targets
+given by an IPv4 address, and for each given by an IPv6 address, or by an IPv4 address behind an HTTP proxy of the
+JVM's. Configure cache behavior:
 
 ```hocon
 --8<-- "ConfigExamples.txt:agent-cache-config"
@@ -432,11 +444,16 @@ cache behavior:
 For HTTPS scrape targets signed by a private or internal CA, point the agent at a trust store that
 contains that CA (`--https_truststore` / `HTTPS_TRUST_STORE_PATH` / `agent.http.trustStorePath`, with
 the matching `*_password`) so certificates are still validated. An empty path uses the JDK default
-trust store, and `--trust_all_x509` (which trusts any certificate chain, though the host name is still checked)
-takes precedence. The trust store is
+trust store, and `--trust_all_x509`, which trusts any certificate chain, takes precedence. The trust store is
 loaded as the agent starts, so a missing file or a wrong password fails the agent's startup with an error naming
-`agent.http.trustStorePath`, rather than every scrape. See
-[Scraping HTTPS Endpoints](../security/index.md#scraping-https-endpoints) for details.
+`agent.http.trustStorePath`, rather than every scrape.
+
+A target's certificate must name the host in its URL, a host name or an IP address, in its `subjectAltName`:
+[What a Target's Certificate Must Name](../security/index.md#what-a-targets-certificate-must-name) has the `openssl` and
+`keytool` commands. The agent has no client certificate to show a target that asks for one, and of a Prometheus job's
+login and `http_headers`, only `Authorization` reaches the target. See
+[Targets That Ask for a Client Certificate](../security/index.md#targets-that-ask-for-a-client-certificate) and
+[Auth Header Forwarding](../security/index.md#auth-header-forwarding) for what to do instead.
 
 ## Scrape Settings
 

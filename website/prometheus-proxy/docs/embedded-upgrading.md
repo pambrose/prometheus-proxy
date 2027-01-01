@@ -46,6 +46,15 @@ your app's agent connects to, and the standalone agents beside it, see
   port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host to the app's `NO_PROXY`. In a
   container, [Docker may have set `HTTPS_PROXY`](docker.md#dockers-http-proxy). The JVM's own proxy settings,
   `-Dhttps.proxyHost` or the app's default `ProxySelector`, take precedence over the variable.
+- The certificate of an HTTPS target, a path given by its URL, must name the URL's host in its `subjectAltName`, as
+  Prometheus requires of a target it scrapes directly: a host name for a host name, and an IP address for an address.
+  One with only a common name, or only names of the other kind, is refused, even at an address whose reverse DNS name it
+  has, and the path answers 503. Before you upgrade, put a name the certificate has in the URL, or give the target a
+  certificate that names what's there
+  ([What a Target's Certificate Must Name](security/index.md#what-a-targets-certificate-must-name)). An agent that
+  trusts every certificate, with `agent.http.enableTrustAllX509Certificates`, which is for development only, still takes
+  one with only a common name ([Trusting Any Certificate](security/index.md#trusting-any-certificate)). A path the agent
+  serves in-process has no certificate.
 - `startAsyncAgent` and `startSyncAgent` read the files a config includes when it's given by its name alone, as
   `"agent.conf"`, where they skipped them without a word, and, however it's given, those of a file it includes by its
   name alone, as `include file("other.conf")`. Settings in an included file that never applied now do, and an error in

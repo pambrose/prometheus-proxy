@@ -94,8 +94,31 @@ agent.http.trustStorePath = "/etc/agent/truststore.jks"
 agent.http.trustStorePassword = "changeit"
 ; --8<-- [end:https-truststore]
 
+; --8<-- [start:target-certificate-names]
+openssl s_client -connect app.internal:8443 </dev/null 2>/dev/null |
+  openssl x509 -noout -text | grep -A 1 "Subject Alternative Name"
+; --8<-- [end:target-certificate-names]
+
+; --8<-- [start:target-certificate-openssl]
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout app.key -out app.crt \
+  -subj "/CN=app.internal" -addext "subjectAltName=DNS:app.internal,IP:10.0.0.5"
+; --8<-- [end:target-certificate-openssl]
+
+; --8<-- [start:target-certificate-keytool]
+keytool -genkeypair -alias app -keyalg RSA -validity 365 -dname "CN=app.internal" \
+  -ext "SAN=dns:app.internal,ip:10.0.0.5" -keystore app.p12 -storetype PKCS12 -storepass changeit
+
+# The certificate alone, for the agent's trust store
+keytool -exportcert -rfc -alias app -file app.crt -keystore app.p12 -storepass changeit
+; --8<-- [end:target-certificate-keytool]
+
+; --8<-- [start:target-certificate-trust]
+keytool -importcert -noprompt -alias app-2027 -file app.crt \
+  -keystore /etc/agent/truststore.jks -storepass changeit
+; --8<-- [end:target-certificate-trust]
+
 ; --8<-- [start:trust-all-x509]
-Trust any certificate chain on HTTPS endpoints, still checking the host name (development only!):
+Trust any certificate chain on HTTPS endpoints (development only!):
 
 Via CLI:
 java -jar prometheus-agent.jar --trust_all_x509 --config myconfig.conf

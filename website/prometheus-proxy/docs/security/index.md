@@ -309,6 +309,7 @@ level should set that logger to `INFO` too: a Spring Boot app with `logging.leve
 The agent sends a URL's credentials as HTTP Basic auth with the first request to the target, and follows a
 redirect only within the target's origin, so they reach only that host. An `Authorization` header that
 Prometheus sends with the scrape takes precedence; the URL's credentials then answer only a 401 challenge.
+A user name alone, as in `http://token@host/metrics`, is sent with an empty password, as `curl` sends it.
 
 ## Scrape Port Access
 
@@ -381,6 +382,11 @@ header when fetching metrics from the target endpoint.
 --8<-- "PrometheusConfigs.txt:auth-scrape-config"
 ```
 
+Of a job's login and its `http_headers`, only `Authorization` reaches the target. Any other header, such as
+`X-Scope-OrgID`, is left out, and nothing logs it. For a target that needs one, put a reverse proxy beside it that adds
+the header, and point the path's `url` at that. The job's `tls_config` is for Prometheus's connection to the proxy, so
+[a target never sees the client certificate it names](#targets-that-ask-for-a-client-certificate).
+
 !!! danger "Credentials transmitted in plaintext without TLS"
 
     Without TLS, the `Authorization` header is transmitted in plaintext between the proxy
@@ -414,12 +420,69 @@ point the agent at a trust store containing that CA so certificates are **still 
 An empty path uses the JDK default trust store. The trust store is process-wide: it applies
 to every HTTPS target the agent scrapes, and it is ignored when `trust_all_x509` is enabled.
 
-As a last resort, you can trust any certificate chain. The agent still checks that a target's certificate names its
-host, so give a self-signed certificate the name the target's URL uses:
+### What a Target's Certificate Must Name
+
+A target's certificate must name the host in the target's URL in its `subjectAltName`, as Prometheus requires of a
+target it scrapes itself: a host name as `DNS:app.internal`, and an IP address as `IP:10.0.0.5`. A host name there
+doesn't stand for an address in the URL, nor an address for a host name, and a common name (`CN`) doesn't count. When
+the certificate doesn't name it, the scrape answers 503, and the agent's log says what the URL needs and what the
+certificate names. To see what a target's names:
+
+```shell
+--8<-- "TlsExamples.txt:target-certificate-names"
+```
+
+If that prints nothing, and the target is up, its certificate names nothing that counts. If one of the names is the
+target's, put it in the path's `url`. If not, give the target a certificate that has the name. `openssl req -x509` and
+`keytool` write only a common name unless you ask for more, so for a self-signed certificate, ask for the host name, the
+IP address, or both, as the URLs of the target use them:
+
+=== "openssl"
+
+    ```shell
+    --8<-- "TlsExamples.txt:target-certificate-openssl"
+    ```
+
+=== "keytool"
+
+    ```shell
+    --8<-- "TlsExamples.txt:target-certificate-keytool"
+    ```
+
+The agent trusts a self-signed certificate once it's in its trust store, which it reads as it starts. So import the new
+one, and restart the agent, before the target changes to it. Each certificate has an alias of its own, and `keytool`
+refuses one the store already has, so the old certificate can stay until the target has changed:
+
+```shell
+--8<-- "TlsExamples.txt:target-certificate-trust"
+```
+
+If a CA of yours signs the certificate, put the names in the request, with the same `-addext` or `-ext`, and check that
+the certificate has them: `openssl x509 -req` leaves them out unless it's given `-copy_extensions copy`.
+
+Give a target at an IPv6 address a host name, and use that in its URL. At an IPv6 address itself, as in
+`https://[2001:db8::7]/metrics`, the agent also looks up the address's name in reverse DNS, and refuses a certificate
+that names hosts but not that one.
+
+### Targets That Ask for a Client Certificate
+
+The agent has no client certificate to show a target, and the one in a Prometheus job's `tls_config` goes no farther
+than the proxy, so a target that requires one, such as a node_exporter whose `client_auth_type` is
+`RequireAndVerifyClientCert`, refuses the agent's connection, and the scrape answers 503. Give the target a listener for
+its metrics that asks for no client certificate and that only the agent's host can reach, or put a reverse proxy beside
+it that shows the certificate, and point the path's `url` at that.
+
+### Trusting Any Certificate
+
+As a last resort, you can trust any certificate chain:
 
 ```text
 --8<-- "TlsExamples.txt:trust-all-x509"
 ```
+
+The agent then also takes a certificate with only a common name. At a host name or an IPv4 address, it takes one with no
+name of the URL's kind, but still refuses one whose names of that kind are all other hosts'. At an IPv6 address, it
+still refuses one that names hosts, but not the one reverse DNS gives for the address.
 
 !!! warning "Development only"
 
