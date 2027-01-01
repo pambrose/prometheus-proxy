@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy.dashboard
 
+import ch.qos.logback.classic.Level
 import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
@@ -15,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.prometheus.Proxy
 import io.prometheus.common.ScrapeResults
+import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.dashboard.ScrapeSummary
@@ -68,11 +70,14 @@ class ScrapeNowTest : StringSpec() {
     }
 
   init {
-    "a scrape should summarize what came back and go in the activity feed, naming the browser it came from" {
+    // The feed keeps its last events, in memory; the log line, as the agent's for its own, is what's left of a scrape
+    // once they have gone.
+    "a scrape should summarize what came back and go in the feed and the log, naming the browser it came from" {
       val log = ActivityLog(100)
       val scrapes = ScrapeNow(proxy(log), submit = { _, key -> ScrapeSummary.of(key, [ok]) })
 
-      val result = scrapes.scrape("orders_metrics", "10.9.9.9")
+      lateinit var result: ScrapeNowResult
+      val logged = captureLogs<ScrapeNow> { result = scrapes.scrape("orders_metrics", "10.9.9.9") }
 
       result.shouldBeInstanceOf<ScrapeNowResult.Done>().summary.apply {
         path shouldBe "orders_metrics"
@@ -86,6 +91,8 @@ class ScrapeNowTest : StringSpec() {
         paths shouldBe ["orders_metrics"]
         detail shouldBe "200 success in 120 ms, from 10.9.9.9"
       }
+      logged.map { it.level to it.formattedMessage } shouldBe
+        [Level.INFO to "Dashboard scrape of /orders_metrics from 10.9.9.9: 200 success in 120 ms"]
     }
 
     // The agent is told a scrape-now is the dashboard's, so it leaves it out of the scrape metrics it reports to

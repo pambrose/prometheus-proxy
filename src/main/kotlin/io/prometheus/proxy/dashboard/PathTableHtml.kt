@@ -4,6 +4,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardPage.COPY_ATTR
 import io.prometheus.common.dashboard.DashboardPage.DASH
 import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
+import io.prometheus.common.dashboard.DashboardPage.MORPH
 import io.prometheus.common.dashboard.DashboardPage.PROXY_PATH_ATTR
 import io.prometheus.common.dashboard.DashboardPage.historyStrip
 import io.prometheus.common.dashboard.DashboardPage.scrapeNowButton
@@ -63,7 +64,7 @@ internal object PathTableHtml {
   ) {
     renderFilters(routeBase, DashboardLayout.PATH, filter, columns(snapshot))
     if (snapshot.scrapeNowEnabled) scrapeResultPanel(routeBase)
-    // The region a push replaces sits inside the scroller rather than being it, so the scroller stays and a table
+    // The region a push brings sits inside the scroller rather than being it, so the scroller stays and a table
     // scrolled sideways keeps its place across every refresh; a replaced scroller started again at the left.
     div("scroller") { div { pathTable(snapshot, filter, oob = false) } }
   }
@@ -83,7 +84,7 @@ internal object PathTableHtml {
   }
 
   /**
-   * The table region, `#path-table`, which a push for the Paths view replaces whenever it differs from the one the page
+   * The table region, `#path-table`, which a push for the Paths view updates whenever it differs from the one the page
    * last got (see [PathTableShown]): a row for each path matching the search, at most [MAX_PATH_ROWS], so a proxy with
    * thousands of paths doesn't render them all for every page on every push, with a line saying so when more match.
    */
@@ -93,7 +94,7 @@ internal object PathTableHtml {
     oob: Boolean,
   ) {
     attributes["id"] = PATH_TABLE_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
+    if (oob) attributes["hx-swap-oob"] = MORPH
     val rows = if (filter.isActive) snapshot.paths.filter(filter::matches) else snapshot.paths
     val drawn = rows.take(MAX_PATH_ROWS)
     if (filteredTableStart(TEXT, filter, rows.size, snapshot.paths.size, drawn.size)) pathRows(snapshot, drawn)
@@ -109,7 +110,7 @@ internal object PathTableHtml {
     TableText(
       noun = "paths",
       empty = "No paths registered",
-      noProblems = "No problems: every path's last scrape succeeded",
+      noProblems = "No problems: no path's last scrape failed",
       noMatch = "No paths match the filter",
     )
 
@@ -162,7 +163,8 @@ internal object PathTableHtml {
   private val AGENTS =
     TableColumn(
       label = "Agent(s)",
-      help = "The agent serving the path; +N counts the others sharing it, and gone marks a path whose agent left.",
+      help = "The agent serving the path, or of several sharing it, the first whose last scrape failed, or else the " +
+        "first; +N counts the others, and gone marks a path whose agent left.",
     )
   private val IDENTITY =
     TableColumn(
@@ -338,9 +340,8 @@ internal object PathTableHtml {
    * *Open in Grafana*, which the browser shows as the copy and scrape-now buttons' titles. Either way its `aria-label`
    * names the path and the tool.
    *
-   * Its id is built from [place] and the path, which is unique in the table, so the push that replaces the table every
-   * refresh hands focus back to it, as a copy button's id does; without one, a keyboard user lost their place on every
-   * refresh.
+   * Its id is built from [place] and the path, which is unique in the table, so a push that changes the table keeps the
+   * link, and the focus on it, as a copy button's id does ([MORPH]).
    */
   private fun FlowContent.pathLink(
     path: PathView,
@@ -365,9 +366,8 @@ internal object PathTableHtml {
    * A button that copies [what] for [path] to the clipboard; [value] puts what it copies in an attribute.
    *
    * The page's script does the copying (see dashboard.js). The [id] is built from the path, which is unique in the
-   * table, because the push loop replaces the whole table every frame: htmx gives focus back to the element whose id
-   * the focused one had, so a keyboard user keeps their place, and the script puts the copied mark back on the button
-   * with that id until the mark expires.
+   * table: a push that changes the table keeps the button with that id, so a click across it still lands, and a
+   * keyboard user keeps their place ([MORPH]), and the script puts the copied mark back on it until the mark expires.
    */
   private fun FlowContent.copyButton(
     id: String,

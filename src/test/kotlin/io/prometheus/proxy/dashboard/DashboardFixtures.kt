@@ -1,11 +1,14 @@
 package io.prometheus.proxy.dashboard
 
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.prometheus.Proxy
 import io.prometheus.common.TestPorts
 import io.prometheus.proxy.ActivityEntry
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.PathHistory
 import io.prometheus.proxy.ProxyMetrics
+import io.prometheus.proxy.ProxyPathManager.PathTarget
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.ScrapeRequestResponse
 import io.ktor.http.ContentType
@@ -37,15 +40,31 @@ internal object DashboardFixtures {
   /** The dashboard's name for [snapshot], as the bar and the tab's title give it. */
   val PROXY_NAME = "Proxy: $PROXY_HOST:${TestPorts.PROXY_HTTP_PORT}"
 
-  /** The ids of the regions a pushed [frame] replaces out of band, in its order. */
+  /** The ids of the regions a pushed [frame] replaces or changes out of band, in its order. */
   fun pushedIds(frame: String): List<String> =
-    Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
+    Regex("""id="([^"]+)" hx-swap-oob="[^"]+"""").findAll(frame).map { it.groupValues[1] }.toList()
+
+  /**
+   * Checks the regions of a pushed [frame] as a click needs them: one with something in it to click is morphed
+   * (`DashboardPage.MORPH`), never replaced, which would drop a click pressed before the frame and released after it,
+   * and each button in it has an id, which keeps a morph from making it another row's. Returns the ids of the regions
+   * with something to click.
+   */
+  fun shouldKeepClicks(frame: String): List<String> =
+    frame.split(Regex("""(?=<\w+[^>]* hx-swap-oob=")""")).filter { CLICKABLE.containsMatchIn(it) }.map { region ->
+      region.substringBefore(">") shouldContain """hx-swap-oob="outerMorph""""
+      Regex("""<button\b[^>]*>""").findAll(region).map { it.value }.filterNot { """ id="""" in it }.toList() shouldBe []
+      pushedIds(region).single()
+    }
+
+  private val CLICKABLE = Regex("""<(button|a|input|select|summary)\b""")
 
   /** [labels], a path's labels as an agent sends them, as the proxy keeps them once the path registers. */
   fun labelsOf(labels: String): JsonObject = Proxy.pathLabels(labels, reserveJobAndInstance = false).kept
 
-  // lastScrape is shorthand for a one-record history, since a path view's last scrape is its history's newest. The
-  // labels are given as an agent sends them, and kept as the proxy keeps them (see labelsOf).
+  // lastScrape is shorthand for a one-record history, whose agent, by its ID or its name, has to be the path's, or the
+  // row doesn't show it; targetUrl and pathSource, for every agent's target. The labels are given as an agent sends
+  // them, and kept as the proxy keeps them (see labelsOf).
   fun pathView(
     path: String = "app_metrics",
     agentIds: List<String> = ["1"],
@@ -57,7 +76,8 @@ internal object DashboardFixtures {
     agentNames: List<String> = agentIds.map { "agent-$it" },
     history: List<ScrapeRecord> = listOfNotNull(lastScrape),
     identity: String = "",
-  ) = PathView(path, agentIds, labelsOf(labels), targetUrl, pathSource, isDeparted, agentNames, history, identity)
+    targets: List<PathTarget> = List(maxOf(agentIds.size, 1)) { PathTarget(targetUrl, pathSource) },
+  ) = PathView(path, agentIds, labelsOf(labels), targets, isDeparted, agentNames, history, identity)
 
   /**
    * A path whose agent has gone, as [ProxySnapshot.buildPathViews] builds one: no agent ids, and named by its

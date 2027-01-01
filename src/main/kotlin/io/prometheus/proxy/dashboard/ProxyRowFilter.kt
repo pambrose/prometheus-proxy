@@ -18,8 +18,8 @@ internal fun RowFilter.matches(path: PathView): Boolean = matches(path.isProblem
 internal fun RowFilter.matches(entry: ActivityEntry): Boolean = matches(entry.kind.isProblem) { entry.searchFields() }
 
 // What the row shows, as it shows it: a path with its slash, an agent and an identity as their labels read, and the
-// agent the row names (servingAgent), the first of agentNames, or for a departed path with none, the one its last
-// scrape names.
+// agent the row names (servingAgent), one of agentNames, or for a departed path with none, the one its last scrape
+// names.
 private fun PathView.searchFields(): List<String> =
   listOfNotNull(pathAsShown(path), targetUrl, servingAgent?.let(::agentLabel), identityLabel(identity)) +
     agentNames.map(::agentLabel)

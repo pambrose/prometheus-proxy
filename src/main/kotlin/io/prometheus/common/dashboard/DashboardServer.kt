@@ -53,7 +53,6 @@ import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.BaseOptions.Companion.HTTPS_PREFIX
-import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.warnThrottled
@@ -79,11 +78,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.fetchAndUpdate
 import kotlin.concurrent.atomics.minusAssign
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.flow
@@ -316,6 +317,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   private val site: DashboardSite<V, S, M>,
   // The login page's sessions. A spec passes its own, with a time source it moves, to end one without waiting.
   private val logins: DashboardSessions = DashboardSessions(),
+  // How often a page's socket is pinged, and how long its browser has to answer. A spec passes a short one.
+  private val pingInterval: Duration = PING_INTERVAL,
   // Told of each request refused for its Origin or Host, for the owner's metrics.
   private val onRefusal: (DashboardRefusal) -> Unit = {},
   // Told how each login went, for the owner's metrics; see DashboardLoginOutcome for what counts as one.
@@ -337,9 +340,10 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
 
   /**
    * The address of [request]'s client, which the limit on wrong logins and the throttle on refused Origin and Host
-   * notices count by, the login warnings name, and the site's Scrape now records: the TCP peer's, or, when the peer is
-   * a reverse proxy listed in `trustedProxies`, the client its `X-Forwarded-For` names (see [TrustedProxies]). Every
-   * one of them reads it here, so they can't disagree.
+   * notices count by, the log's lines for a login, a wrong one, a Log out, and a page past `maxSessions` name, and the
+   * site's Scrape now records and logs: the TCP peer's, or, when the peer is a reverse proxy listed in
+   * `trustedProxies`, the client its `X-Forwarded-For` names (see [TrustedProxies]). Every one of them reads it here,
+   * so they can't disagree.
    */
   fun clientAddress(request: ApplicationRequest): String = settings.trustedProxies.clientAddress(request)
 
@@ -376,6 +380,14 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     // What the last frame sent to this page kept for the next to compare with (DashboardFrame.sent). Guarded by
     // pushing.
     var sent: M? = null
+
+    // Answers a page that asks whether its socket still works (checkQuiet in dashboard.js) with a message that holds
+    // nothing, which the page drops, having heard from its socket. Not behind two frames that wait for it, which will
+    // say as much, so a page that asks in a loop can't fill its outbox. One may be a frame the page has just had.
+    suspend fun answer() =
+      pushing.withLock {
+        if (outbox.waiting < 2) outbox.offer(BLANK)
+      }
   }
 
   private val sessions = ConcurrentHashMap.newKeySet<Session<V, M>>()
@@ -462,6 +474,25 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   // check alone.
   private val originGuard = guard("DashboardOriginGuard", ::originRefusal)
 
+  // Refuses a page's socket with a 503 before it opens, while as many are open as the limit allows, so the page counts
+  // itself disconnected and waits between its tries. Closed once open, as it was, each try counted as a connection: the
+  // page went between live and reconnecting twice a second. Installed after pageGuard, whose refusal stands. Two pages
+  // can find the last place free at once, so the socket's handler claims it (reserveSession), and closes the one that
+  // came second, which is refused here when it tries again.
+  private val roomGuard =
+    createRouteScopedPlugin("DashboardRoomGuard") {
+      onCall { call ->
+        if (!call.response.isCommitted && sessionCount.load() >= settings.maxSessions) {
+          val address = clientAddress(call.request)
+          logger.warnThrottled(warnings[Warning.NO_ROOM], address) {
+            "Refused a dashboard page from $address: ${settings.maxSessions} are open, the most " +
+              "${settings.role}.dashboard.maxSessions allows"
+          }
+          call.respondText(NO_ROOM, ContentType.Text.Plain, HttpStatusCode.ServiceUnavailable)
+        }
+      }
+    }
+
   // A route-scoped plugin answering a 403 with whatever [refusal] gives a request, which proceeds when it gives null.
   private fun guard(
     name: String,
@@ -513,8 +544,17 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   private val loginPath = "$routeBase/login"
   private val logoutPath = "$routeBase/logout"
 
-  // Which addresses' wrong logins may be logged at WARN now.
-  private val badLoginWarnings = KeyedThrottle.forWarnings<String>()
+  // The lines a client can repeat at will, each logged at WARN at most once a minute for its key and twenty a minute in
+  // all, and at DEBUG otherwise.
+  private enum class Warning {
+    /** A wrong login, by its client's address. */
+    BAD_LOGIN,
+
+    /** A page refused while as many are open as `maxSessions` allows, by its client's address. */
+    NO_ROOM,
+  }
+
+  private val warnings = KeyedThrottles(Warning::class)
 
   // The limit on wrong logins, which refuses every login from an address past it, or from any but those that logged in
   // rightly of late past the overall one, before its password is looked at, from the form or as Basic Auth.
@@ -568,8 +608,9 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     routeBase.isNotEmpty() && request.httpMethod == HttpMethod.Get && request.path() == "/"
 
   // A HEAD of the base path or of /session, which the proxy's screens page sends every few seconds to see whether a
-  // dashboard answers. It says only that the dashboard is up, as the login page does to anyone, so it needs no login,
-  // and the routes answer it with a 204, where it was a 405, or a 401 with a login set, in every log that counts them.
+  // dashboard answers, as a dashboard's page does that has heard nothing for a while (dashboard.js). It says only that
+  // the dashboard is up, as the login page does to anyone, so it needs no login, and the routes answer it with a 204,
+  // where it was a 405, or a 401 with a login set, in every log that counts them.
   private fun isLivenessCheck(request: ApplicationRequest) =
     request.httpMethod == HttpMethod.Head && request.path() in livenessPaths
 
@@ -681,7 +722,9 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   private fun recordBadLogin(address: String) {
     onLogin(DashboardLoginOutcome.FAILURE)
     val limited = limiter.recordFailure(address)
-    logger.warnThrottled(badLoginWarnings, address) { "Refused a dashboard request from $address with a wrong login" }
+    logger.warnThrottled(warnings[Warning.BAD_LOGIN], address) {
+      "Refused a dashboard request from $address with a wrong login"
+    }
     if (limited)
       logger.warn {
         "Too many wrong dashboard logins, from $address or in all: refusing them for up to a minute " +
@@ -731,8 +774,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
         // frames wait in its own SessionOutbox, bounded by their size, whose writer sends them through a buffer of
         // one, waiting on the browser, so the frames Ktor holds are a few, and a push never waits: one that finds the
         // outbox full drops the session (see push). A ping waiting on a full buffer past its timeout closes it too.
-        pingPeriodMillis = PING_PERIOD_MILLIS
-        timeoutMillis = PING_TIMEOUT_MILLIS
+        pingPeriodMillis = pingInterval.inWholeMilliseconds
+        timeoutMillis = pingInterval.inWholeMilliseconds
         // A browser message is a few dozen bytes; the default accepts, and buffers whole, a frame of any size.
         maxFrameSize = MAX_INCOMING_FRAME_BYTES
         channels { outgoing = bounded(1, ChannelOverflow.SUSPEND) }
@@ -846,11 +889,13 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     for (path in ["$routeBase/events"] + site.eventPaths) {
       route(path) {
         install(pageGuard)
+        install(roomGuard)
         webSocket {
           // Read before a slot is claimed, so a site's failure can't leave one claimed.
           val initialView = site.initialView(call.routeParameters)
+          // Another page took the last place since roomGuard looked.
           if (!reserveSession()) {
-            close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
+            close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, NO_ROOM))
             return@webSocket
           }
           val session =
@@ -875,6 +920,13 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
               readViews(session)
               writer.cancel()
             }
+          } catch (e: IOException) {
+            // The browser has gone without closing its socket, as a laptop that sleeps does: it answered no ping, or
+            // its connection failed. Ktor logs an IOException its handler throws at ERROR, with its stack trace, and a
+            // cancellation not at all, and ends the socket for either. Returning instead would leave Ktor's session in
+            // memory, waiting for the browser to close its side.
+            logger.debug { "Dashboard browser stopped answering, so its session is ended: ${e.simpleClassName}" }
+            throw CancellationException("The dashboard's browser stopped answering", e)
           } finally {
             session.outbox.close()
             sessions.remove(session)
@@ -910,7 +962,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   // be the page's whole table, so a push for every message would let a client sending them in a loop have the process
   // render as fast as it sends; a message that changes nothing pushes nothing, nor does one that changes only the
   // page's message count (DashboardSite.unstamped), which the next push stamps. The view is recorded as it comes, so a
-  // push from the loop in between renders it too.
+  // push from the loop in between renders it too. The same message again is a page's that has heard nothing for a
+  // while, asking whether its socket still works, and is answered.
   private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V, M>) =
     coroutineScope {
       // The socket route's, which the site reads a message with, as the proxy's agent pages name their agent.
@@ -922,14 +975,13 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
         }
       try {
         for (frame in incoming) {
-          val view = (frame as? Frame.Text)?.let { site.parseView(it.readText(), parameters) }
-          if (view != null && view != session.view) {
-            val redraws = session.view?.let(site::unstamped) != site.unstamped(view)
-            session.view = view
-            if (redraws) {
-              viewChanges.trySend(Unit)
-              changed.trySend(Unit)
-            }
+          val view = (frame as? Frame.Text)?.let { site.parseView(it.readText(), parameters) } ?: continue
+          val redraws = session.view?.let(site::unstamped) != site.unstamped(view)
+          if (view == session.view) session.answer()
+          session.view = view
+          if (redraws) {
+            viewChanges.trySend(Unit)
+            changed.trySend(Unit)
           }
         }
       } finally {
@@ -1227,8 +1279,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     private val NO_STORE = CacheControl.NoStore(visibility = null)
     private const val GRACE_MILLIS = 2_000L
     private const val TIMEOUT_MILLIS = 5_000L
-    private const val PING_PERIOD_MILLIS = 15_000L
-    private const val PING_TIMEOUT_MILLIS = 15_000L
+    private val PING_INTERVAL = 15.seconds
     private const val MAX_INCOMING_FRAME_BYTES = 64L * 1024
 
     // How long a session's close frame may wait to be written, before its connection is dropped instead. A reading
@@ -1237,6 +1288,12 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
 
     // Why a page's socket is closed when its login ends. The page then asks for its session and goes to the login page.
     private val SESSION_ENDED = CloseReason(CloseReason.Codes.VIOLATED_POLICY, "The dashboard session ended")
+
+    // What a page that asks whether its socket still works is told, which holds no region to change.
+    private const val BLANK = " "
+
+    // What a page's socket is refused with while as many are open as maxSessions allows.
+    private const val NO_ROOM = "Too many dashboard sessions"
 
     // The login session the login check let a request in with, for a page's socket (Session.login).
     private val ACCEPTED_LOGIN = AttributeKey<String>("DashboardAcceptedLogin")

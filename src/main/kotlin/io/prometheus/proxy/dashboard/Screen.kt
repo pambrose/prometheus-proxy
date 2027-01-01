@@ -37,9 +37,10 @@ internal data class Screen(
    */
   val identity: String = "",
   /**
-   * For an agent's screen, what a new launch of its agent must share to take it over: its [alias] and the name of its
-   * agent's identity, a space between, which an alias never holds; empty with no alias, and for a listed screen. Made
-   * from the identity's own name, not [identity], its label, which the shared token shares with an identity named so.
+   * For an agent's screen, what a new launch of its agent must share to take it over: its agent's name and the name of
+   * its agent's identity, as a JSON array; empty for an agent with no name, and for a listed screen. The name itself,
+   * not its [alias], which drops all but letters a to z and digits, so `web.1` and `web_1` share one and `京都` has none;
+   * and the identity's own name, not [identity], its label, which the shared token shares with an identity named so.
    */
   val namesake: String = "",
 ) {

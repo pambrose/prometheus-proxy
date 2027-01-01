@@ -11,6 +11,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.TestPorts
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.shouldPrecede
+import io.prometheus.proxy.ProxyPathManager.PathTarget
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
@@ -105,6 +106,31 @@ class PathColumnsHtmlTest : StringSpec() {
 
       html shouldContain "team-a-01"
       html shouldContain "+2"
+    }
+
+    // Every cell about the agent is about one agent: each was once the first agent's or the newest scrape's.
+    "a shared path's row should name the agent that failed, with its target, source, and last scrape" {
+      val shared =
+        DashboardFixtures.pathView(
+          path = "shared_svc",
+          agentIds = ["a1", "a2"],
+          agentNames = ["team-a-01", "team-a-02"],
+          targets = [PathTarget("http://one/metrics", "STATIC"), PathTarget("http://two/metrics", "DISCOVERED")],
+          history =
+            [
+              DashboardFixtures.scrapeRecord(agentId = "a2", statusCode = 500, durationMillis = 7),
+              DashboardFixtures.scrapeRecord(agentId = "a1", statusCode = 200, durationMillis = 41),
+            ],
+        )
+      val html = ProxyDashboardHtml.pushFragment(snapshot(paths = [shared]), null, "/dashboard", DashboardLayout.PATH)
+
+      html shouldContain """<td>team-a-02<span class="dim"> +1</span></td>"""
+      html shouldContain """<td class="dim">http://two/metrics"""
+      html shouldContain """<td class="dim">disc</td>"""
+      html shouldContain """<td class="num dim">7 ms</td>"""
+      html shouldContain "1 failing"
+      html shouldNotContain "team-a-01"
+      html shouldNotContain "http://one/metrics"
     }
 
     // An agent predating the proto fields sends neither, and a path may simply not have been scraped

@@ -23,6 +23,10 @@ import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -55,6 +59,11 @@ class ScreensHtmlTest : StringSpec() {
   ) = createHTML().html {
     renderScreens(ScreensHtml.Page(PROXY_NAME, routeBase, screens, loginEnabled, agents, agentScreens))
   }
+
+  // What the agent list gives each of [tabs] as its namesake, in its order.
+  private fun namesakesOf(tabs: List<AgentRelayRegistry.Tab>): List<String> =
+    Json.parseToJsonElement(ScreensHtml.agentList(tabs, "")).jsonArray
+      .map { it.jsonObject.getValue("namesake").jsonPrimitive.content }
 
   // The values of [attribute] on the elements of [tag] with [cssClass], in the page's order.
   private fun String.attributeValues(
@@ -186,7 +195,8 @@ class ScreensHtmlTest : StringSpec() {
         attributeValues("iframe", "frame", "data-probe") shouldBe
           ["/dashboard/session", "http://a:8095/dashboard", "http://g:3000", "", ""]
         this shouldContain
-          """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha" data-namesake="alpha ">"""
+          """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha" """ +
+          """data-namesake="[&quot;alpha&quot;,&quot;&quot;]">"""
         Regex("""<section\b[^>]*\sdata-agent=""").findAll(this).count() shouldBe 2
         this shouldNotContain "alpha isn't answering."
         // Each is selected in its own pane's picker, the only one that holds it until the script fills the others.
@@ -276,7 +286,7 @@ class ScreensHtmlTest : StringSpec() {
         attributeValues("section", "pane", "data-alias") shouldBe ["", "", "", "alpha", "beta", "ops-east"]
         this shouldContain
           """<section class="pane" data-screen="agent.LaunchC" data-agent="" data-alias="ops-east" """ +
-          """data-namesake="ops-east ">"""
+          """data-namesake="[&quot;Ops East&quot;,&quot;&quot;]">"""
       }
       ScreensHtml.agentList([namesake], "") shouldContain """"name":"Ops East (Launch)","alias":"ops-east","""
       // A name with no letter or digit gives no alias, so no link can name its agent.
@@ -295,7 +305,8 @@ class ScreensHtmlTest : StringSpec() {
       page(agents = [east, shared] + agents, agentScreens = true).apply {
         attributeValues("section", "pane", "data-identity").drop(3) shouldBe ["east", "shared token", "", ""]
         attributeValues("section", "pane", "data-namesake").drop(3) shouldBe
-          ["ops east", "ops $LEGACY_IDENTITY_NAME", "alpha ", "beta "]
+          [["ops", "east"], ["ops", LEGACY_IDENTITY_NAME], ["alpha", ""], ["beta", ""]]
+            .map { (name, identity) -> "[&quot;$name&quot;,&quot;$identity&quot;]" }
         attributeValues("a", "screen", "title").drop(3) shouldBe
           [
             "ops, through the proxy, identity east",
@@ -316,40 +327,69 @@ class ScreensHtmlTest : StringSpec() {
       }
     }
 
+    // A new launch takes over the tab of the agent whose name and identity it has, so the key is both as they are, each
+    // apart from the other. The alias a link uses drops all but letters and digits of ASCII: 東京-1 and 名古屋-1 are both
+    // 1 there, and web.1 and web_1 both web-1, and one that connected took over the other's tab. An agent with no name
+    // is nobody's namesake.
+    "only agents of the same name and identity should be namesakes, in any script" {
+      fun agent(
+        name: String,
+        identity: String = "",
+      ) = AgentRelayRegistry.Tab(launch = "L1", title = name, relayUp = true, name = name, identity = identity)
+
+      ["東京-1", "名古屋-1"].map(Screen::aliasOf).distinct() shouldBe ["1"]
+      ["web.1", "web_1"].map(Screen::aliasOf).distinct() shouldBe ["web-1"]
+      val apart =
+        [
+          agent("東京-1"),
+          agent("名古屋-1"),
+          agent("web.1"),
+          agent("web_1"),
+          agent("京都"),
+          // The same characters, parted elsewhere.
+          agent("a b", "c"),
+          agent("a", "b c"),
+          agent("""a","b""", "c"),
+          agent("a", """b","c"""),
+        ]
+      namesakesOf(apart).distinct().size shouldBe apart.size
+      namesakesOf([agent("京都", "team-a"), agent("京都", "team-a")]).distinct().size shouldBe 1
+      namesakesOf([agent(""), agent(" ")]) shouldBe ["", ""]
+      page(agents = [agent("")], agentScreens = true) shouldNotContain "data-namesake="
+    }
+
     // What the page's script reads to add a tab for an agent that connects, to set each agent's dot, and to keep a gone
     // agent's tab only while the proxy keeps its launch: the same id, name, and url the page renders an agent's screen
     // with, whether its relay is up, and whether its agent is connected.
     "the agent list should give each agent's id, name, alias, url, whether it's up and connected, and its identity" {
       ScreensHtml.agentList(agents, "/dashboard") shouldBe
         """[{"id":"agent.LaunchA","name":"alpha","alias":"alpha","url":"/dashboard/agent-dashboard/LaunchA",""" +
-        """"up":true,"connected":true,"identity":"","namesake":"alpha "},{"id":"agent.LaunchB","name":"beta",""" +
+        """"up":true,"connected":true,"identity":"","namesake":"[\"alpha\",\"\"]"},""" +
+        """{"id":"agent.LaunchB","name":"beta",""" +
         """"alias":"beta","url":"/dashboard/agent-dashboard/LaunchB","up":false,"connected":true,"identity":"",""" +
-        """"namesake":"beta "}]"""
+        """"namesake":"[\"beta\",\"\"]"}]"""
       ScreensHtml.agentList([], "/dashboard") shouldBe "[]"
       val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true, name = "a \"b\" <c>")
       ScreensHtml.agentList([quoted], "") shouldBe
         """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true,""" +
-        """"connected":true,"identity":"","namesake":"a-b-c "}]"""
+        """"connected":true,"identity":"","namesake":"[\"a \\\"b\\\" <c>\",\"\"]"}]"""
       // A gone agent's launch the proxy still keeps.
       val gone =
         AgentRelayRegistry.Tab(launch = "L0", title = "alpha (L0)", relayUp = false, name = "alpha", connected = false)
       ScreensHtml.agentList([gone], "") shouldBe
         """[{"id":"agent.L0","name":"alpha (L0)","alias":"alpha","url":"/agent-dashboard/L0","up":false,""" +
-        """"connected":false,"identity":"","namesake":"alpha "}]"""
+        """"connected":false,"identity":"","namesake":"[\"alpha\",\"\"]"}]"""
       // An agent's identity as the proxy's dashboard names it: the legacy token's as what it is.
       val identified =
         AgentRelayRegistry.Tab(launch = "L2", title = "a", relayUp = true, name = "a", identity = "team-a")
       val legacy = identified.copy(launch = "L3", identity = LEGACY_IDENTITY_NAME)
       Regex(""""identity":"([^"]*)"""").findAll(ScreensHtml.agentList([identified, legacy], ""))
         .map { it.groupValues[1] }.toList() shouldBe ["team-a", "shared token"]
-      // What a new launch must share to take a tab over: its alias and its identity's own name, so an identity named
+      // What a new launch must share to take a tab over: its name and its identity's own name, so an identity named
       // as the shared token's label is never the shared token's namesake.
       val namedAsLabel = identified.copy(launch = "L4", identity = "shared token")
-      Regex(""""namesake":"([^"]*)"""").findAll(ScreensHtml.agentList([identified, legacy, namedAsLabel], ""))
-        .map { it.groupValues[1] }.toList() shouldBe ["a team-a", "a $LEGACY_IDENTITY_NAME", "a shared token"]
-      // With no alias, none.
-      val unnamed = identified.copy(launch = "L5", title = "…", name = "…")
-      ScreensHtml.agentList([unnamed], "") shouldContain """"namesake":"""""
+      namesakesOf([identified, legacy, namedAsLabel]) shouldBe
+        ["""["a","team-a"]""", """["a","$LEGACY_IDENTITY_NAME"]""", """["a","shared token"]"""]
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"
       ScreensHtml.agentListPath("") shouldBe "/agent-screens"
     }

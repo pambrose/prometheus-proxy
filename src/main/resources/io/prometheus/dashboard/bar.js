@@ -2,8 +2,9 @@
 // works the same on every page that has it. It owns the theme button: its name, its listeners, and the click that
 // cycles the theme. And it offers the page scripts, as window.dashboardBar, what they share: `say`, which speaks into
 // the page's live region; `showTheme`, which names the theme button; `typingIn`, whether a key goes to a field being
-// typed in; and `request` and `sessionEnded`, a request of a page's script to its dashboard and the 401 that sends the
-// page to the login page.
+// typed in; `request` and `sessionEnded`, a request of a page's script to its dashboard and the 401 that sends the page
+// to the login page; and `giveUpAfter` and `isUp`, a time limit on a request and whether its answer says that what was
+// asked is up.
 //
 // The page loads it from its head, deferred, before its own script, so it runs once per page load, never again on a
 // back or forward (DashboardPage.dashboardHead says why).
@@ -94,11 +95,23 @@
     location.reload();
     return true;
   }
+  // The signal of a request given up after millis, where the browser can.
+  function giveUpAfter(millis) {
+    return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(millis) : undefined;
+  }
+  // Whether response says that what was asked is up: any but a 502 or above, which a reverse proxy gives for a server
+  // that doesn't answer it. A 500 or a 501 is the server's own, as a tool's that takes no HEAD. Another origin's status
+  // the browser hides, giving 0, so there any answer will do.
+  function isUp(response) {
+    return response.status < 502;
+  }
   window.dashboardBar = {
     say: say,
     showTheme: showTheme,
     typingIn: typingIn,
     request: request,
-    sessionEnded: sessionEnded
+    sessionEnded: sessionEnded,
+    giveUpAfter: giveUpAfter,
+    isUp: isUp
   };
 })();

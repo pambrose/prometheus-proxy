@@ -31,8 +31,10 @@ import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
+import io.prometheus.proxy.dashboard.DashboardFixtures.iconLinks
 import io.prometheus.proxy.dashboard.DashboardFixtures.pushedIds
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
+import io.prometheus.proxy.dashboard.DashboardFixtures.shouldKeepClicks
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -153,8 +155,9 @@ class ProxyDashboardHtmlTest : StringSpec() {
     "an agent row should carry the htmx attributes that drive selection" {
       val html = ProxyDashboardHtml.pushFragment(snapshot(), selectedId = null, routeBase = "/dashboard")
 
-      // Selection lives in the URL via hx-push-url, so it survives reload and is bookmarkable.
-      html shouldContain """hx-get="/dashboard/agents/1""""
+      // Selection lives in the URL via hx-push-url, so it survives reload and is bookmarkable, and names the agent by
+      // its launch ID, which outlasts its connection (ProxySnapshot.linkIdOf).
+      html shouldContain """hx-get="/dashboard/agents/launch-abc""""
       html shouldContain """hx-target="#${ProxyDashboardHtml.DETAIL_ID}""""
       html shouldContain """hx-push-url="true""""
     }
@@ -181,8 +184,36 @@ class ProxyDashboardHtmlTest : StringSpec() {
       Regex("""id="${ProxyDashboardHtml.AGENT_LIST_ID}"""").findAll(html).count() shouldBe 1
     }
 
+    // Each frame draws the pane again for every page with the agent selected: one agent may register 20,000 paths, and
+    // the pane drew, and sent, a row for each, where the Paths table draws its first 500.
+    "an agent's pane should draw at most 500 paths, and say how many it has and where the rest are" {
+      fun pane(paths: Int) =
+        ProxyDashboardHtml.detailFragment(
+          snapshot(agents = [agent(paths = (1..paths).map { path("path_%04d".format(it)) })]),
+          selectedId = "1",
+        )
+
+      fun rows(html: String) = Regex("""<div class="kv"><span class="k">/path_""").findAll(html).count()
+
+      pane(DashboardPage.MAX_PATH_ROWS + 100).apply {
+        rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
+        this shouldContain "/path_0500"
+        this shouldNotContain "/path_0501"
+        this shouldContain "<span>Registered paths</span><span>600</span>"
+        this shouldContain
+          """<div class="match-count">Showing 500 of 600 paths; the Paths view's search finds the rest</div>"""
+      }
+      pane(DashboardPage.MAX_PATH_ROWS).apply {
+        rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
+        this shouldNotContain "match-count"
+      }
+    }
+
     "the selected agent should be marked current" {
-      ProxyDashboardHtml.pushFragment(snapshot(), "1", "/dashboard") shouldContain """aria-current="true""""
+      // By the ID its row's link has, and by its agent ID, as the demos' screenshot scripts open it.
+      ["launch-abc", "1"].forEach { id ->
+        ProxyDashboardHtml.pushFragment(snapshot(), id, "/dashboard") shouldContain """aria-current="true""""
+      }
       ProxyDashboardHtml.pushFragment(snapshot(), null, "/dashboard") shouldNotContain "aria-current"
     }
 
@@ -354,6 +385,22 @@ class ProxyDashboardHtmlTest : StringSpec() {
       frame shouldNotStartWith "<div><"
       // The first tag itself is the OOB target -- hx-swap-oob appears before the region's closing markup.
       frame.substringBefore(">") shouldContain "hx-swap-oob"
+    }
+
+    // A browser drops a click whose element went between the press and the release, and a push that replaced the rows
+    // came every couple of seconds at least, so about one click in twenty was lost.
+    "a push should change a region with something to click in place, never replace it" {
+      val path = DashboardFixtures.pathView(targetUrl = "http://app:8080/metrics")
+      val snapshot =
+        DashboardFixtures.snapshot([agent(paths = [path], relayed = true)], scrapeNowEnabled = true, links = iconLinks)
+
+      fun clickable(layout: DashboardLayout) =
+        shouldKeepClicks(ProxyDashboardHtml.pushFragment(snapshot, "1", "/dashboard", layout))
+
+      clickable(DashboardLayout.AGENT) shouldBe [ProxyDashboardHtml.AGENT_LIST_ID, ProxyDashboardHtml.DETAIL_ID]
+      clickable(DashboardLayout.PATH) shouldBe [ProxyDashboardHtml.PATH_TABLE_ID]
+      clickable(DashboardLayout.ACTIVITY) shouldBe []
+      clickable(DashboardLayout.SETTINGS) shouldBe []
     }
 
     // A session that has not yet said which page it shows gets only the status bar. A guess at the rest
@@ -553,7 +600,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       page shouldContain """hx-ws:connect="/events""""
       page shouldContain """src="/${DashboardServer.ASSET_DIR}/htmx.min.js""""
       page shouldContain """href="/paths""""
-      page shouldContain """hx-get="/agents/1""""
+      page shouldContain """hx-get="/agents/launch-abc""""
       page shouldNotContain "\"//"
       // The Agents link is the root itself, which must stay "/" rather than collapse to an empty href.
       page shouldContain """href="/" class="tab-agents on""""
@@ -564,9 +611,10 @@ class ProxyDashboardHtmlTest : StringSpec() {
     // the head, deferred, which a back or forward's swap leaves out, so neither runs again (DashboardScriptTest). Only
     // the head's theme script stays inline, which runs before the page draws.
     "each view's page should load bar.js, then dashboard.js with the proxy's values, at a base path and at the root" {
-      val config =
+      fun config(routeBase: String) =
         buildJsonObject {
           put("subject", "proxy")
+          put("home", routeBase)
           putJsonObject("layouts") {
             put("paths", "PATH")
             put("activity", "ACTIVITY")
@@ -581,7 +629,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
           scriptTags(page) shouldBe
             [
               "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
-              "$routeBase/assets/app/${DashboardAssets.VERSION}/dashboard.js" to config,
+              "$routeBase/assets/app/${DashboardAssets.VERSION}/dashboard.js" to config(routeBase),
             ]
           bodyScripts(page).shouldBeEmpty()
           inlineScripts(page) shouldBe [DashboardPage.THEME_SCRIPT]

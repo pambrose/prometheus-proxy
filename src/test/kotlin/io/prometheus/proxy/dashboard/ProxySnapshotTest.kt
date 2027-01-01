@@ -19,7 +19,11 @@ import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.PathHistory
 import io.prometheus.proxy.ProxyOptions
+import io.prometheus.proxy.ProxyPathManager.PathMetadata
+import io.prometheus.proxy.ProxyPathManager.PathTarget
 import io.prometheus.proxy.ScrapeRecord
+import io.prometheus.grpc.registerAgentRequest
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -54,6 +58,34 @@ class ProxySnapshotTest : StringSpec() {
     path: String,
     secs: Int,
   ) = DashboardFixtures.scrapeRecord(agentId = agentId, path = path, at = at(secs))
+
+  // A path [agentIds] share, each scraping a target of its own for it, with [history], its scrapes, newest first.
+  private fun sharedPath(
+    agentIds: List<String>,
+    vararg history: ScrapeRecord,
+    agentNames: List<String> = agentIds.map { "agent-$it" },
+  ) = DashboardFixtures.pathView(
+      agentIds = agentIds,
+      agentNames = agentNames,
+      history = history.toList(),
+      targets = agentIds.map { PathTarget("http://target-$it/metrics", "SOURCE-$it") },
+    )
+
+  // [agentId]'s scrape of the shared path, answered with [statusCode].
+  private fun answer(
+    agentId: String,
+    statusCode: Int,
+  ) = DashboardFixtures.scrapeRecord(agentId = agentId, statusCode = statusCode)
+
+  // What the row says: its agent, that agent's target and source, its last scrape's status, and whether it's failing.
+  private fun PathView.row(): List<Any?> = [servingAgent, targetUrl, pathSource, lastScrape?.statusCode, isFailing]
+
+  // What the row says when it's about agent [id].
+  private fun rowOf(
+    id: String,
+    statusCode: Int?,
+    isFailing: Boolean,
+  ): List<Any?> = ["agent-$id", "http://target-$id/metrics", "SOURCE-$id", statusCode, isFailing]
 
   // A proxy with its dashboard and [args], built and never started, so it binds nothing.
   private fun unstartedProxy(vararg args: String) =
@@ -160,6 +192,35 @@ class ProxySnapshotTest : StringSpec() {
       DashboardFixtures.pathView(agentIds = ["a1", "a2", "a3"]).additionalAgents shouldBe 2
       DashboardFixtures.pathView(agentIds = ["a1"]).additionalAgents shouldBe 0
       DashboardFixtures.pathView(agentIds = []).additionalAgents shouldBe 0
+    }
+
+    // ==================== Path view: a path several agents share ====================
+
+    // A scrape of a shared path asks each of its agents, and Prometheus gets what those that answered sent, so the
+    // proxy's dashboard is where an agent's failure shows. The row named the first agent and its target beside the
+    // newest record, the last agent's: that one's failure read as the first's, and the first's didn't show at all.
+    "a shared path's row should be about the first agent whose last scrape failed, or else the first" {
+      // Newest first, as a path's history keeps them: each scrape's records are in the agents' order.
+      sharedPath(["1", "2"], answer("2", 200), answer("1", 200)).row() shouldBe rowOf("1", 200, isFailing = false)
+      sharedPath(["1", "2"], answer("2", 500), answer("1", 200)).row() shouldBe rowOf("2", 500, isFailing = true)
+      sharedPath(["1", "2"], answer("2", 200), answer("1", 503)).row() shouldBe rowOf("1", 503, isFailing = true)
+      sharedPath(["1", "2"], answer("2", 500), answer("1", 503)).row() shouldBe rowOf("1", 503, isFailing = true)
+      // One that has failed and answers again isn't failing.
+      sharedPath(["1", "2"], answer("2", 200), answer("1", 200), answer("2", 500), answer("1", 200)).row() shouldBe
+        rowOf("1", 200, isFailing = false)
+    }
+
+    // The records outlive the agents. Read without their agents, the newest was often one of an agent that had left,
+    // whose failure the row then gave as another's until the path was next scraped.
+    "an agent that left a path, or joined it since its last scrape, should have no say in its row" {
+      // Agent 2 left as it failed, agent 1 serving on, and then agent 3 joined.
+      sharedPath(["1"], answer("2", 500), answer("1", 200)).row() shouldBe rowOf("1", 200, isFailing = false)
+      sharedPath(["1", "3"], answer("2", 500), answer("1", 200)).row() shouldBe rowOf("1", 200, isFailing = false)
+      // Agent 2 took the path over from agent 1, and hasn't been scraped.
+      sharedPath(["2"], answer("1", 500)).row() shouldBe rowOf("2", null, isFailing = false)
+      // Agent 1 reconnected, which gives it another ID, and hasn't been scraped since: its last scrape is still its.
+      sharedPath(["3"], answer("1", 500), agentNames = ["agent-1"]).row() shouldBe
+        ["agent-1", "http://target-3/metrics", "SOURCE-3", 500, true]
     }
 
     // ==================== buildPathViews: join and union ====================
@@ -308,7 +369,7 @@ class ProxySnapshotTest : StringSpec() {
       val history =
         [
           DashboardFixtures.scrapeRecord(path = "orphan_metrics", agentName = "other-02", identity = "team-a"),
-          DashboardFixtures.scrapeRecord(path = "orphan_metrics", statusCode = 503),
+          DashboardFixtures.scrapeRecord(path = "orphan_metrics", agentName = "last-01", statusCode = 503),
         ]
       val departure =
         DashboardFixtures.departure(agentName = "last-01", identity = "team-a", targetUrl = "http://last/metrics")
@@ -320,6 +381,7 @@ class ProxySnapshotTest : StringSpec() {
       view.servingAgent shouldBe "last-01"
       view.identity shouldBe "team-a"
       view.targetUrl shouldBe "http://last/metrics"
+      view.lastScrape shouldBe history.last()
       view.history shouldBe history
     }
 
@@ -440,27 +502,75 @@ class ProxySnapshotTest : StringSpec() {
         agentId: String,
         agentName: String,
         secs: Int,
-      ) = DashboardFixtures.activityEntry(agentName = agentName, at = at(secs), agentId = agentId)
+      ) = DashboardFixtures
+        .activityEntry(agentName = agentName, at = at(secs), agentId = agentId)
+        .copy(launchId = "launch-$agentId")
       val scraped =
         DashboardFixtures.departedPathView(
           lastScrape = DashboardFixtures.scrapeRecord(agentId = "7", agentName = "east", at = at(3)),
         )
       val snapshot =
         DashboardFixtures.snapshot(
-          agents = [DashboardFixtures.agentView(agentId = "1", paths = [])],
+          agents = [DashboardFixtures.agentView(agentId = "1", paths = [], launchId = "launch-1")],
           paths = [scraped],
           activity = [line("8", "west", 9), line("8", "Unassigned", 2), line("7", "Unassigned", 1), line("1", "a", 5)],
         )
 
       snapshot.goneAgentName("7") shouldBe "east"
       snapshot.goneAgentName("8") shouldBe "west"
+      // By its launch ID too, as its row's link names it, from its activity, since a scrape's record has none.
+      snapshot.goneAgentName("launch-8") shouldBe "west"
       snapshot.goneAgentName("1").shouldBeNull()
+      snapshot.goneAgentName("launch-1").shouldBeNull()
       snapshot.goneAgentName("9").shouldBeNull()
       // A bad token's line names no agent, so it names none.
       DashboardFixtures
         .snapshot(activity = [DashboardFixtures.activityEntry(ActivityKind.BAD_TOKEN, agentName = "", agentId = "")])
         .goneAgentName("")
         .shouldBeNull()
+    }
+
+    // ==================== A link to an agent ====================
+
+    // The link is the page's URL, which is bookmarked and shared. It named the agent by its agent ID, which the proxy
+    // gives it afresh at each connect, so it named no agent once the agent had reconnected or the proxy restarted.
+    "a link to an agent should name it for as long as its process runs, however often it connects" {
+      fun connection(
+        agentId: String,
+        connectedFor: Duration,
+      ) = DashboardFixtures.agentView(agentId = agentId, launchId = "LaunchA").copy(connectedFor = connectedFor)
+      val first = connection("1", 2.minutes)
+      val second = connection("2", 1.seconds)
+      val link = DashboardFixtures.snapshot(agents = [first]).run { linkIdOf(agents.single()) }
+
+      link shouldBe "LaunchA"
+      DashboardFixtures.snapshot(agents = [second]).agent(link) shouldBe second
+      // While the proxy still holds the connection the agent has left, whichever the snapshot lists first.
+      [[first, second], [second, first]].forEach { agents ->
+        val both = DashboardFixtures.snapshot(agents = agents)
+        both.agent(link) shouldBe second
+        both.linkIdOf(second) shouldBe "LaunchA"
+        both.linkIdOf(first) shouldBe "1"
+      }
+      DashboardFixtures.snapshot(agents = []).agent(link).shouldBeNull()
+    }
+
+    "an agent ID should still name its agent, which another agent's launch ID can't take" {
+      val agent = DashboardFixtures.agentView(agentId = "7", launchId = "LaunchA")
+      val named = DashboardFixtures.agentView(agentId = "8", launchId = "7")
+      val snapshot = DashboardFixtures.snapshot(agents = [named, agent])
+
+      snapshot.agent("7") shouldBe agent
+      snapshot.linkIdOf(named) shouldBe "8"
+    }
+
+    // An agent written to the protocol may send any launch ID, and one that hasn't registered has every such agent's.
+    "an agent with no launch ID a URL can hold should be linked by its agent ID" {
+      ["", "a/b", "a b", "x".repeat(65), "Unassigned"].forEach { launchId ->
+        val agent = DashboardFixtures.agentView(agentId = "3", launchId = launchId)
+
+        DashboardFixtures.snapshot(agents = [agent]).linkIdOf(agent) shouldBe "3"
+      }
     }
 
     // Every session showing the agent renders the same snapshot, so the walk over the histories runs once, at the first
@@ -498,6 +608,39 @@ class ProxySnapshotTest : StringSpec() {
 
       log.record(ActivityKind.BAD_TOKEN, detail = "An unknown agent token")
       ProxySnapshot.collect(proxy).activityChangeCount shouldBe first.activityChangeCount + 1
+    }
+
+    // Each agent on a shared path reports a target of its own, which the path map keeps by agent.
+    "a collect should give a shared path's row the failing agent's target and source" {
+      val proxy = unstartedProxy()
+      val agents =
+        ["STATIC", "DISCOVERED"].map { source ->
+          val registration =
+            registerAgentRequest {
+              launchId = "launch-$source"
+              consolidated = true
+            }
+          AgentContext("10.0.0.1").also { agent ->
+            agent.assignProperties(registration)
+            proxy.agentContextManager.addAgentContext(agent)
+            val metadata = PathMetadata(targetUrl = "http://$source/metrics", pathSource = source)
+            proxy.pathManager.addPath("shared_metrics", "{}", agent, metadata).shouldBeNull()
+          }
+        }
+
+      fun record(
+        place: Int,
+        statusCode: Int,
+      ) = proxy.recordScrape(
+          DashboardFixtures.scrapeRecord(agents[place].agentId, "shared_metrics", statusCode = statusCode),
+        )
+
+      fun shown() = ProxySnapshot.collect(proxy).paths.single().let { it.targetUrl to it.pathSource }
+
+      shown() shouldBe ("http://STATIC/metrics" to "STATIC")
+      record(place = 0, statusCode = 200)
+      record(place = 1, statusCode = 500)
+      shown() shouldBe ("http://DISCOVERED/metrics" to "DISCOVERED")
     }
 
     // The agent detail's uptime, measured by the agent's context on the monotonic clock: a wall-clock difference, from

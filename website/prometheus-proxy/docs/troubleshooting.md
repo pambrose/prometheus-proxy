@@ -604,6 +604,9 @@ the login form says it instead, and the page never loads.
   scheme the browser uses, in `proxy.dashboard.allowedOrigins`; see
   [Behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy).
 
+A dashboard with no room for another page looks the same, with a reverse proxy or without. The proxy's log then says
+`Refused a dashboard page`: close a page, or raise `proxy.dashboard.maxSessions`, 50 by default.
+
 ## Still Stuck?
 
 - Check what each metric means in [Monitoring](monitoring.md).

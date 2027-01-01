@@ -5,6 +5,7 @@ package io.prometheus.common.dashboard
 import ch.qos.logback.classic.Level
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -12,13 +13,16 @@ import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.server.response.respond
@@ -54,8 +58,9 @@ import kotlin.time.TestTimeSource
  * proxy or agent: a socket on one of the site's extra event paths, shown the site's initial view of its route until its
  * first message, which the site reads with the route's parameters; a targeted change pushing at once to the pages whose
  * view it matches and to no other; an empty frame sent to no page; the site told every open page's view as sockets
- * open, change, and close; a quiet path's login check not counting as a request; and an extra path's sockets sharing
- * the base's login sweep and session cap.
+ * open, change, and close; a quiet path's login check, and a check of whether the dashboard is up, not counting as a
+ * request; an extra path's sockets sharing the base's login sweep and session cap; and a page over the cap refused
+ * before its socket opens.
  *
  * Every server ticks once an hour, so a frame a case waits for can come only from what it tests, and a case waits
  * [PATIENCE] for it.
@@ -199,15 +204,36 @@ class DashboardServerSecondPageTest : StringSpec() {
       thing: String? = null,
       token: String? = null,
       query: String = "",
+      origin: String? = null,
     ): DefaultClientWebSocketSession {
       val path = (if (thing == null) "/dashboard/events" else "/dashboard/things/$thing/events") + query
-      return client.webSocketSession("ws://$LOOPBACK_HOST:$port$path") { session(token) }.also { pages += it }
+      val opened =
+        client.webSocketSession("ws://$LOOPBACK_HOST:$port$path") {
+          session(token)
+          origin?.also { header(HttpHeaders.Origin, it) }
+        }
+      return opened.also { pages += it }
     }
+
+    // The status a page's socket is refused with, on the base's route, or on [thing]'s when given, by what the client
+    // says of a handshake that failed.
+    suspend fun refusal(
+      thing: String? = null,
+      token: String? = null,
+      origin: String? = null,
+    ): String? =
+      shouldThrow<WebSocketException> { page(thing, token, origin = origin) }
+        .message?.substringAfterLast(' ')?.trim('.')
 
     suspend fun status(
       path: String,
       token: String?,
-    ): HttpStatusCode = client.get("$base$path") { session(token) }.status
+      method: HttpMethod = HttpMethod.Get,
+    ): HttpStatusCode =
+      client.request("$base$path") {
+        this.method = method
+        session(token)
+      }.status
 
     suspend fun logOut(token: String): HttpStatusCode = client.post("$base/dashboard/logout") { session(token) }.status
 
@@ -420,7 +446,7 @@ class DashboardServerSecondPageTest : StringSpec() {
 
           site.awaitViews(within = TOLD_PATIENCE)
           // Told while the socket, which never answers its close, still holds the one slot.
-          page(token = logins.create()).closedWith() shouldBe CloseReason.Codes.TRY_AGAIN_LATER
+          refusal(token = logins.create()) shouldBe NO_ROOM
         }
       }
     }
@@ -464,8 +490,9 @@ class DashboardServerSecondPageTest : StringSpec() {
       }
     }
 
-    // The screens page polls the proxy's agent list every few seconds, with the login's cookie; a page left open must
-    // not keep its login from going idle.
+    // The screens page polls the proxy's agent list every few seconds, and a dashboard's page that hears nothing asks
+    // whether the dashboard is up, each with the login's cookie; a page left open must not keep its login from going
+    // idle.
     "a quiet path should check the login without counting it as activity" {
       val clock = TestTimeSource()
       val logins = DashboardSessions(idleTimeout = 1.minutes, timeSource = clock)
@@ -475,6 +502,8 @@ class DashboardServerSecondPageTest : StringSpec() {
         repeat(59) {
           clock += 1.seconds
           status(QUIET_PATH, quiet) shouldBe HttpStatusCode.NoContent
+          // How a page that has heard nothing asks whether its dashboard is up (dashboard.js).
+          status("/dashboard/session", quiet, HttpMethod.Head) shouldBe HttpStatusCode.NoContent
           status("/dashboard/session", busy) shouldBe HttpStatusCode.NoContent
         }
 
@@ -507,14 +536,37 @@ class DashboardServerSecondPageTest : StringSpec() {
       withServer(TestPorts.DASHBOARD_SECOND_PAGE_CAP_PORT, maxSessions = 1) {
         val plain = page()
         plain.nextText() shouldBe "snapshot 1"
-        page(THING_A).closedWith() shouldBe CloseReason.Codes.TRY_AGAIN_LATER
+        refusal(THING_A) shouldBe NO_ROOM
 
         plain.close()
         // Once its slot is free, the one socket the cap allows is on the extra path, and a second, on the base, is
         // refused.
         eventually(PATIENCE) { server.sessionsOpen shouldBe 0 }
         page(THING_A).nextText() shouldStartWith "snapshot"
-        page().closedWith() shouldBe CloseReason.Codes.TRY_AGAIN_LATER
+        refusal() shouldBe NO_ROOM
+      }
+    }
+
+    // A socket opened and then closed counts as a connection in the page: one over the cap went between live and
+    // reconnecting twice a second, for as long as it was open, with nothing in the log to say why.
+    "a page over maxSessions should be refused before its socket opens, and the log name the setting" {
+      withServer(TestPorts.DASHBOARD_SECOND_PAGE_ROOM_PORT, login = true, maxSessions = 1) {
+        val token = logins.create()
+        page(token = token).nextText() shouldBe "snapshot 1"
+        val logged =
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
+            // A reader without a login, or a page of another site, learns nothing of it.
+            refusal() shouldBe "${HttpStatusCode.Unauthorized.value}"
+            refusal(token = token, origin = "http://evil.example") shouldBe "${HttpStatusCode.Forbidden.value}"
+            repeat(3) { refusal(token = token) shouldBe NO_ROOM }
+          }
+
+        // A page tries again every couple of seconds, so the warning isn't each one's.
+        val refused =
+          "Refused a dashboard page from $LOOPBACK_HOST: 1 are open, the most $ROLE.dashboard.maxSessions allows"
+        logged.filter { it.formattedMessage == refused }.map { it.level } shouldBe
+          [Level.WARN, Level.DEBUG, Level.DEBUG]
+        server.sessionsOpen shouldBe 1
       }
     }
   }
@@ -525,6 +577,9 @@ class DashboardServerSecondPageTest : StringSpec() {
     private const val THING_B = "b"
     private const val QUIET = "quiet"
     private const val QUIET_PATH = "/dashboard/quiet"
+
+    // The status a page over the cap is refused with.
+    private val NO_ROOM = "${HttpStatusCode.ServiceUnavailable.value}"
 
     private const val HANDSHAKE_TIMEOUT_MILLIS = 10_000
 

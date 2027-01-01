@@ -245,7 +245,7 @@ The connection's state, `connected`, `connecting`, or `failing`, and the endpoin
   in the agent's log. [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy) and
   [TLS Handshake Failures](troubleshooting.md#tls-handshake-failures) say how to fix each.
 - **Discovery**, when it's on: the file, how often it's read, whether the last read failed, and the entries it skipped,
-  missing a path or a URL, or found colliding with a static path or listed twice.
+  without a single-segment path and a URL, or found colliding with a static path or listed twice.
 
 The agent's settings are on the [Settings view](#the-settings-view).
 
@@ -324,7 +324,7 @@ The bar along the top shows, on every view:
 - its backlog of scrapes waiting to run.
 
 The tab's title names the agent the same way and counts the problems, each path refused or retrying and a failing
-connection, as `(2 problems) Agent: agent-east`, so a dashboard in a background tab still says when something is
-wrong. At the bar's end, the theme button moves the dashboard through light,
+connection, as `(2 problems) Agent: agent-east`. A tab in the background gets no updates, so its count is as of when
+you last had it in view. At the bar's end, the theme button moves the dashboard through light,
 dark, and **auto**, the default, which follows your system's, a click at a time, as on the proxy's
 [dashboard](web-dashboard.md#the-status-bar); the browser remembers the choice for each dashboard.

@@ -35,6 +35,7 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.slf4j.Logger
 import java.net.InetSocketAddress
@@ -59,8 +61,9 @@ import kotlin.time.TestTimeSource
 /**
  * [DashboardServer]'s push loop, against a site the spec stands in for, with no proxy or agent: a change pushes to
  * every page at once, a collect that throws doesn't end the loop or close a page, a Log out closes only its own pages
- * and one naming no session wakes nothing, a script's Basic login keeps its socket open, and a page that has stopped
- * reading holds up no other page's pushes, and is closed, its slot given up, once its buffer is full.
+ * and one naming no session wakes nothing, a script's Basic login keeps its socket open, a page that has stopped
+ * reading holds up no other page's pushes, and is closed, its slot given up, once its buffer is full, and so is one
+ * whose browser answers no ping, with nothing logged as a failure.
  *
  * Every server but the last case's ticks once an hour, so a frame a case waits for can come only from the wake it
  * tests, and a case waits [PATIENCE] for it, failing within seconds when nothing wakes the loop. The pages served by a
@@ -212,7 +215,7 @@ class DashboardPushTest : StringSpec() {
         }
       socket.connect(InetSocketAddress(LOOPBACK_HOST, port), HANDSHAKE_TIMEOUT_MILLIS)
       try {
-        socket.handshake(token?.let { "$cookie=$it" })
+        socket.handshake(STALLED_PAGE, token?.let { "$cookie=$it" })
         withTimeout(PATIENCE) { site.bigRendered.await() }
         // The next push to the page renders after the big frame's send, which is then behind it.
         change()
@@ -224,11 +227,22 @@ class DashboardPushTest : StringSpec() {
       return socket
     }
 
-    // Opens the stalled page's WebSocket, reading the server's answer up to its blank line and no further.
-    private fun Socket.handshake(cookieValue: String?) {
+    // A page's socket whose browser has gone without closing it, as a laptop that sleeps does: it takes what it's sent,
+    // and answers nothing, a ping included.
+    fun silentPage(): Socket =
+      Socket(LOOPBACK_HOST, port).apply {
+        soTimeout = HANDSHAKE_TIMEOUT_MILLIS
+        handshake(PAGE, cookieValue = null)
+      }
+
+    // Opens the WebSocket at [path], reading the server's answer up to its blank line and no further.
+    private fun Socket.handshake(
+      path: String,
+      cookieValue: String?,
+    ) {
       val request =
         buildString {
-          append("GET $STALLED_PAGE HTTP/1.1\r\n")
+          append("GET $path HTTP/1.1\r\n")
           append("Host: $LOOPBACK_HOST:$port\r\n")
           append("Upgrade: websocket\r\nConnection: Upgrade\r\n")
           append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n")
@@ -256,6 +270,7 @@ class DashboardPushTest : StringSpec() {
     login: Boolean = false,
     logins: DashboardSessions = DashboardSessions(),
     maxSessions: Int = 10,
+    pingInterval: Duration = 15.seconds,
     block: suspend Fixture.() -> Unit,
   ) {
     val site = CountingSite()
@@ -273,7 +288,7 @@ class DashboardPushTest : StringSpec() {
         login = if (login) DashboardLogin(USERNAME, PASSWORD) else null,
         loginHeading = "Push test",
       )
-    val server = DashboardServer(settings, site, logins)
+    val server = DashboardServer(settings, site, logins, pingInterval = pingInterval)
     val client =
       HttpClient(CIO) {
         install(WebSockets)
@@ -409,7 +424,10 @@ class DashboardPushTest : StringSpec() {
 
         repeat(MESSAGE_BURST) { page.send(Frame.Text("a")) }
         page.send(Frame.Text("b"))
-        page.nextText() shouldBe "snapshot 1 for b"
+        var next = page.nextText()
+        // Each a sent again is answered with no frame, but a blank message (below).
+        while (next.isBlank()) next = page.nextText()
+        next shouldBe "snapshot 1 for b"
         site.rendered.count { it == "a" } shouldBe 1
 
         (1..MESSAGE_BURST).forEach { page.send(Frame.Text("c$it")) }
@@ -445,6 +463,28 @@ class DashboardPushTest : StringSpec() {
             change()
           } while (!page.nextText().endsWith(" for $counted"))
         }
+      }
+    }
+
+    // A page that has heard nothing for a while sends its last message again (checkQuiet in dashboard.js), to learn
+    // whether its socket still works: a firewall that has forgotten the connection drops both ways' packets, closing
+    // nothing. The answer is no frame, so a page that asks in a loop has nothing rendered.
+    "a page's last message, sent again, should be answered with a blank one, and render nothing" {
+      withServer(TestPorts.DASHBOARD_PUSH_SAME_MESSAGE_PORT) {
+        val page = page()
+        page.nextText() shouldBe "snapshot 1"
+        page.send(Frame.Text("a#1"))
+        page.nextText() shouldBe "snapshot 1 for a#1"
+
+        repeat(2) {
+          page.send(Frame.Text("a#1"))
+          page.nextText() shouldBe " "
+        }
+        // One that changes the count alone is another message, which a frame follows when there's one to send.
+        page.send(Frame.Text("a#2"))
+        page.send(Frame.Text("a#2"))
+        page.nextText() shouldBe " "
+        site.rendered.filterNotNull() shouldBe ["a#1"]
       }
     }
 
@@ -544,6 +584,28 @@ class DashboardPushTest : StringSpec() {
       }
     }
 
+    // A laptop that sleeps, or loses its network, with a dashboard open doesn't close the page's socket, so the
+    // server's ping finds it gone. Ktor logged each such page at ERROR, "Websocket handler failed", with a stack trace,
+    // though nothing had failed.
+    "a page whose browser stops answering should be closed, giving up its slot, with nothing logged above DEBUG" {
+      withServer(TestPorts.DASHBOARD_PUSH_PING_TIMEOUT_PORT, pingInterval = 200.milliseconds) {
+        val logged =
+          captureLogs(Logger.ROOT_LOGGER_NAME) {
+            captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
+              silentPage().use { socket ->
+                // To its end: the server has closed its side.
+                withContext(Dispatchers.IO) { socket.getInputStream().readAllBytes() }
+                // Before the page's side closes, which a browser that's gone never does, and which would end the
+                // session as a closed page's ends.
+                eventually(PATIENCE) { server.sessionsOpen shouldBe 0 }
+              }
+            }.map { it.formattedMessage }.filter { "stopped answering" in it }.size shouldBe 1
+          }
+
+        logged.filter { it.level.isGreaterOrEqual(Level.INFO) }.map { it.formattedMessage } shouldBe []
+      }
+    }
+
     // A write to a gone browser's socket fails, its channel closed, or cancelled, which fails a send with a
     // CancellationException that isn't the writer's own; either way the session ends then, rather than holding a slot
     // of maxSessions until its socket times out. Ktor closes a socket's incoming frames before its outgoing ones, so a
@@ -589,6 +651,8 @@ class DashboardPushTest : StringSpec() {
     private const val USERNAME = "admin"
     private const val PASSWORD = "push-test-password"
     private const val BIG = "big"
+
+    private const val PAGE = "/dashboard/events"
 
     // The socket of a page that shows the view its route names from the start, and the stalled page's, which shows BIG.
     private const val STALLED_ROUTE = "/dashboard/stalled/{view}/events"

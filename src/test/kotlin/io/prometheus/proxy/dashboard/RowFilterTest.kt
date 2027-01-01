@@ -65,7 +65,7 @@ class RowFilterTest : StringSpec() {
       matches("registering", departedPathView(lastScrape = scrapeRecord(agentName = "Unassigned"))).shouldBeTrue()
     }
 
-    // A consolidated path lists every agent in agentNames, though its row names only the first.
+    // A consolidated path lists every agent in agentNames, though its row names only one.
     "a query should match any agent on a consolidated path" {
       matches("agent-west-2", pathView(agentIds = ["1", "2"], agentNames = ["agent-west-1", "agent-west-2"]))
         .shouldBeTrue()
@@ -110,7 +110,7 @@ class RowFilterTest : StringSpec() {
     }
 
     "a query and problems only should both have to match" {
-      val failingEast = payments.copy(history = [scrapeRecord(statusCode = 500)])
+      val failingEast = payments.copy(history = [scrapeRecord(agentId = "3", statusCode = 500)])
       val filter = RowFilter.of("east", problemsOnly = true)
 
       filter.matches(failingEast).shouldBeTrue()

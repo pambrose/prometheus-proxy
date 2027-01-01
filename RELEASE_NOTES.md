@@ -371,6 +371,34 @@
 - **An agent told to connect to `https://…` without TLS settings says so.** The scheme doesn't turn TLS on, so the agent
   connects in plaintext, as before, but now logs a warning. Set `agent.tls.enabled`, or a certificate to trust, to use
   TLS.
+- **A dashboard that has lost its proxy says so.** When the proxy froze, or its host or the network went without closing
+  the connection, a page went on saying *live* over old figures, for minutes. It now says *reconnecting…* within 15
+  seconds. On the screens page, the relayed agents' tabs turn red too while the proxy doesn't answer, and one first
+  opened meanwhile loads its page once the proxy is back, where it kept an error page. The proxy's tab keeps the agent
+  or path you selected.
+- **Behind a reverse proxy, the screens page shows which tools are down.** A tool at the page's own address stayed green
+  when the reverse proxy answered for it, and so did the proxy. A 502 or above from that address now turns a tab red. If
+  a tool there answers a `HEAD` of its `url` so while it works, give it a `probe` that it answers.
+- **Clicks on the dashboards aren't lost.** A click on a row, a button, or a link did nothing when an update came
+  between the press and the release, about one click in twenty.
+- **The screens page tells agents with similar names apart.** A new agent could take over the tab of a stopped one when
+  the names differed only in punctuation, as `web.1` and `web_1` do, or in letters other than a to z, as `東京-1` and
+  `名古屋-1` do. Reload a screens page that stays open through the upgrade, or its agents' old tabs stay down beside
+  their new ones.
+- **A dashboard with too many pages open says why one won't update.** A page past `proxy.dashboard.maxSessions`, 50 by
+  default, flickered between *live* and *reconnecting…*. It now stays at *reconnecting…* until there's room, and the
+  proxy's log names the setting. An agent's dashboard does the same with `agent.dashboard.maxSessions`.
+- **The Paths view shows a failure by any agent that shares a path.** A
+  [consolidated](https://prometheus-proxy.com/advanced/#consolidated-mode) path's row is now about the first agent whose
+  last scrape failed, with its name, target, and status. It showed the last agent's result beside the first one's name,
+  so a failure could look like another agent's, or not show at all. Such a path now counts as failing in the bar and in
+  **Problems only**.
+- **A link to an agent on the proxy's dashboard lasts.** It works for as long as the agent's process runs, where a
+  reconnect or a restart of the proxy left it showing no agent, or another one.
+- **An agent with thousands of paths no longer slows the Agents view.** The view draws the first 500, and the Paths
+  view's search finds the rest. On a slow link, the page kept losing its connection.
+- **The log is clearer about the dashboards.** A viewer whose laptop sleeps no longer leaves an ERROR with a stack
+  trace, and the proxy logs each Scrape now from its dashboard, with the browser's address and the result.
 - **Check your Prometheus config against the docs.** These corrections are to configs the docs gave, whatever release
   you run:
   - A job that reads the proxy's service discovery needs `relabel_configs` that keep `__metrics_path__` as a label, or

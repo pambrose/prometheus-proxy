@@ -102,10 +102,11 @@ internal fun DIV.filteredTableStart(
 
 /**
  * The line a table or list capped at [DashboardPage.MAX_PATH_ROWS] rows shows when it drew [drawn] of the [matching]
- * [noun] its filter kept, so the reader searches for the rest.
+ * [noun] its filter kept, with [rest], how the reader finds the others: with its search, unless it has none.
  */
 internal fun DIV.rowCapNotice(
   drawn: Int,
   matching: Int,
   noun: String,
-) = div("match-count") { +"Showing $drawn of $matching $noun; search to narrow" }
+  rest: String = "search to narrow",
+) = div("match-count") { +"Showing $drawn of $matching $noun; $rest" }

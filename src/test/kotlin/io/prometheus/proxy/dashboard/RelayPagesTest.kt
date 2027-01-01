@@ -114,8 +114,10 @@ class RelayPagesTest : StringSpec() {
     """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="$seq""""
 
   // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
-  private fun subjectOf(page: String): String =
-    scriptTags(page).last().second.shouldNotBeNull().getValue("subject").jsonPrimitive.content
+  private fun scriptValue(
+    page: String,
+    name: String,
+  ): String = scriptTags(page).last().second.shouldNotBeNull().getValue(name).jsonPrimitive.content
 
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {
@@ -134,7 +136,9 @@ class RelayPagesTest : StringSpec() {
         // socket's end.
         scriptTags(this).map { it.first } shouldBe
           ["bar.js", "dashboard.js"].map { "$BASE/assets/app/${DashboardAssets.VERSION}/$it" }
-        subjectOf(this) shouldBe "proxy"
+        scriptValue(this, "subject") shouldBe "proxy"
+        // Where the script asks whether the proxy is up, with a HEAD, which the agent's own session route doesn't take.
+        scriptValue(this, "home") shouldBe BASE
         this shouldContain """data-scrape-url="$RELAY_BASE/scrape""""
         this shouldContain "/orders"
         // Nothing to say while the agent is connected and its state current.
@@ -262,7 +266,7 @@ class RelayPagesTest : StringSpec() {
       val first = pages.frame(view, null, BASE)
       first.text shouldStartWith
         statusBar(1)
-      first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
+      first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="outerMorph""""
 
       pages.frame(view, first.sent, BASE).text shouldBe ""
 
@@ -305,7 +309,8 @@ class RelayPagesTest : StringSpec() {
         scriptTags(waiting).map { it.first } shouldBe
           ["bar.js", "dashboard.js"].map { DashboardAssets.url(BASE, it) }
         bodyScripts(waiting).shouldBeEmpty()
-        subjectOf(waiting) shouldBe "proxy"
+        scriptValue(waiting, "subject") shouldBe "proxy"
+        scriptValue(waiting, "home") shouldBe BASE
         // Every region a frame for the view replaces is there for it to replace.
         val ids = pushedIds(AgentDashboardHtml.agentFrame(relaySnapshot(), view, null, RELAY_BASE, chrome).text)
         ids.shouldNotBeEmpty()
@@ -329,7 +334,7 @@ class RelayPagesTest : StringSpec() {
       // The first state fills the page.
       relayed.feed(relaySnapshot([relayView("orders")]))
       pages.frame(RelayView(LAUNCH, AgentPageView(seq = 3)), null, BASE).text.apply {
-        this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
+        this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="outerMorph""""
         this shouldContain "/orders"
         this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}" hx-swap-oob="true"></div>"""
       }

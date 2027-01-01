@@ -5,15 +5,16 @@
 // says why), and keeps one set of listeners on the body, the document, and the window, all of which outlive a swap.
 //
 // It reads the selection back out of the URL that hx-push-url already set, and tells the server, so the push loop
-// knows whether this session wants a detail pane. It also runs the connection indicator and the session check, the
-// socket's pause while the proxy's screens page hides the page's pane, its reconnect on a page the browser shows again
-// from its back/forward cache, the table search, the copy and scrape-now buttons, the column guide, the tabs' arrow
-// keys, the tab's title, and the scrape times' conversion to the viewer's zone, the only things on the page that htmx
-// does not model; everything else is htmx. The theme button is bar.js's.
+// knows whether this session wants a detail pane. It also runs the connection indicator, the check on a socket that
+// has gone quiet, and the session check, the socket's pause while the proxy's screens page hides the page's pane, its
+// reconnect on a page the browser shows again from its back/forward cache, the table search, the copy and scrape-now
+// buttons, the column guide, the tabs' arrow keys, the tab's title, and the scrape times' conversion to the viewer's
+// zone, the only things on the page that htmx does not model; everything else is htmx. The theme button is bar.js's.
 //
-// The page hands it four values, as JSON in its tag's data-config (DashboardScript.config): subject, the process the
-// page reports on, proxy or agent, as the connection's announcements name it; layouts, each view with a route of its
-// own, by that route's segment; defaultLayout, the view served at the dashboard's base, also shown with a row
+// The page hands it five values, as JSON in its tag's data-config (DashboardScript.config): subject, the process the
+// page reports on, proxy or agent, as the connection's announcements name it; home, the base of the dashboard that
+// serves the page, the page's own but for a relayed agent's, whose is the proxy's; layouts, each view with a route of
+// its own, by that route's segment; defaultLayout, the view served at the dashboard's base, also shown with a row
 // selected; and selectionSegment, the route segment a selected row's id follows, as in <base>/agents/<id>. The ids
 // and names it spells that Kotlin spells too are held to Kotlin's by DashboardScriptContractTest.
 (function () {
@@ -25,6 +26,13 @@
   // How long a copy button shows its result: long enough to notice after the click, brief enough that it reads as the
   // click's answer rather than as a state of the row.
   var COPY_MARK_MILLIS = 1500;
+  // How long the page may hear nothing before it asks whether the dashboard still answers (checkQuiet): longer than the
+  // default refresh, every 2 seconds.
+  var QUIET_MILLIS = 10000;
+  // How long the dashboard may take to answer, and the page's socket, which it asks too.
+  var ANSWER_MILLIS = 4000;
+  // How often the page looks how long it has heard nothing.
+  var QUIET_CHECK_MILLIS = 1000;
   // How much of a plain-text refusal of a scrape-now the panel shows: the guard's are a few words, and a reverse
   // proxy's can run on.
   var REFUSAL_CHARS = 200;
@@ -54,20 +62,30 @@
   // shows. Without it a row click raced the push loop: a tick rendered from the previous selection could
   // land after the click's own swap and put the previous agent back until the next frame.
   var seq = 0;
-  function announce() {
+  // The page's socket while it's open, or null.
+  function openSocket() {
     var s = conn && conn.socket;
+    return s && s.readyState === WebSocket.OPEN ? s : null;
+  }
+  function announce() {
+    var s = openSocket();
     // Only on an open socket. Nothing is lost by skipping: every open announces again from the URL.
-    if (!s || s.readyState !== WebSocket.OPEN) return false;
+    if (!s) return false;
     seq += 1;
-    // The URL's query carries the view's filter, the Paths or Activity table's (see applyFilter), which the server
-    // applies to the table each push renders, so a reload or a shared link shows the same rows.
-    s.send(JSON.stringify({ select: selectedId(), layout: layout(), seq: seq, search: window.location.search }));
+    tellView(s);
     return true;
+  }
+  // Tells the server what the page shows. The URL's query carries the view's filter, the Paths or Activity table's (see
+  // applyFilter), which the server applies to the table each push renders, so a reload or a shared link shows the same
+  // rows.
+  function tellView(s) {
+    s.send(JSON.stringify({ select: selectedId(), layout: layout(), seq: seq, search: window.location.search }));
   }
   // Drops a frame rendered from an older message. The stamp is on the frame's first tag, the status
   // region, which the server writes whole; the match is anchored there, so no agent-supplied value can
   // stand in for it.
   document.body.addEventListener('htmx:ws:before:message:incoming', function (evt) {
+    heard();
     var data = evt.detail.message.data;
     var m = typeof data === 'string' && /^<span[^>]*\sdata-view="(\d+)"/.exec(data);
     if ((m ? Number(m[1]) : 0) < seq) evt.preventDefault();
@@ -84,7 +102,8 @@
   // A hidden tab is the other exception. The extension closes the socket while the tab is hidden and
   // reopens it when the tab is shown again, which frees the session for the server. That is a pause, not
   // an outage, so a close while the tab is hidden changes nothing. An outage that begins while the tab is
-  // hidden still shows: the reconnect that runs when the tab is shown fails while it is visible.
+  // hidden still shows: the reconnect that runs when the tab is shown fails while it is visible, or hears
+  // nothing (checkQuiet).
   //
   // The same transition is spoken into the live region. The beacon reports this visually with colour
   // and a change of rhythm, neither of which reaches a screen reader; without this the page goes
@@ -106,10 +125,74 @@
   }
   document.body.addEventListener('htmx:ws:after:connection', function (evt) {
     conn = evt.detail.connection;
+    listenAfresh();
     connected(true);
     // At once: until this message arrives, the server pushes a new session only the status bar.
     announce();
   });
+  // A page that hears nothing. A host or a link that goes without closing its connections leaves the page's socket
+  // open, or still connecting, for minutes, and the page would say "live" over figures that no longer change. Silence
+  // alone doesn't say so: a page with nothing new is sent nothing, and its refreshes can be half a minute apart. So a
+  // page that has heard nothing for QUIET_MILLIS asks twice. It asks the dashboard that serves it whether it's up, and
+  // counts the connection as lost when nothing answers, or a reverse proxy answers in its place. And it tells the
+  // server over its open socket what it shows, again, which the server answers with a blank message
+  // (DashboardServer.readViews), so a healthy page hears from its socket at once. It goes on asking while it hears
+  // nothing. When the dashboard is up, but the socket hasn't answered in ANSWER_MILLIS, or hasn't opened, the page
+  // connects again: that socket is one a firewall, a VPN, or a restarted host has forgotten.
+  //
+  // A HEAD of /session needs no login, and doesn't count as the reader's, so a page left open doesn't keep its login
+  // from going idle. Asked at cfg.home, the proxy's dashboard for a relayed agent's page, whose own /session takes no
+  // HEAD. Never by a hidden tab's page or a paused one, whose socket is closed on purpose.
+  //
+  // Since when the page has listened: its last message, or the last time it began to, as its socket opened, or was
+  // about to connect, which every retry of the extension's is too, or as its tab was shown. And when it first asked,
+  // since then, or null.
+  var quietSince = Date.now();
+  var askedAt = null;
+  var asking = false;
+  function listenAfresh() {
+    quietSince = Date.now();
+    askedAt = null;
+  }
+  function heard() {
+    listenAfresh();
+    if (wasDown && openSocket()) connected(true);
+  }
+  function isQuiet() {
+    return !paused && !document.hidden && Date.now() - quietSince >= QUIET_MILLIS;
+  }
+  function checkQuiet() {
+    if (asking || !isQuiet()) return;
+    asking = true;
+    askSocket();
+    window.dashboardBar.request(cfg.home + '/session', {
+      method: 'HEAD', cache: 'no-store', redirect: 'manual', signal: window.dashboardBar.giveUpAfter(ANSWER_MILLIS)
+    })
+      .then(window.dashboardBar.isUp, function () { return false; })
+      .then(function (up) {
+        asking = false;
+        // Nothing to do once the page heard something after all, was hidden or paused, or began to connect again.
+        if (isQuiet()) answered(up);
+      });
+  }
+  // Asks over the socket, if it's open, the first time only, since a server that's gone may read none of it.
+  function askSocket() {
+    if (askedAt !== null) return;
+    askedAt = Date.now();
+    var s = openSocket();
+    if (s) tellView(s);
+  }
+  function answered(up) {
+    if (!up) connected(false);
+    else if (Date.now() - askedAt >= ANSWER_MILLIS) connectAgain();
+  }
+  // Through htmx's teardown and wiring of the page, as resume does, which drops the old socket and its listeners.
+  function connectAgain() {
+    listenAfresh();
+    window.htmx.process(document.body, true);
+  }
+  document.addEventListener('visibilitychange', listenAfresh);
+  setInterval(checkQuiet, QUIET_CHECK_MILLIS);
   // Whether this page may still use the dashboard, asked when its socket closes: a session that has ended, by
   // expiring, a Log out elsewhere, or a restart, gets a 401, and a reload, which the server answers with the
   // login page (bar.js's sessionEnded). Only on a page with a login, which has Log out, and one check at a time, since
@@ -185,7 +268,7 @@
     window.parent.postMessage({ screensLink: screensLink }, location.origin);
   });
   document.body.addEventListener('htmx:ws:before:connection', function (evt) {
-    if (paused) evt.preventDefault();
+    if (paused) evt.preventDefault(); else listenAfresh();
   });
   // A page the browser shows again from its back/forward cache, on a Back or Forward, without loading it again. The
   // extension closes the socket as the page is hidden (its pagehide listener, with code 1000), so the browser can keep
@@ -204,6 +287,8 @@
   var hiddenSocket = null;
   window.addEventListener('pagehide', function () {
     hiddenSocket = conn && conn.socket;
+    // The screens page is told its frame goes to another page, which may be the browser's error page (screens.js).
+    if (inScreens) window.parent.postMessage({ screensLeaving: true }, location.origin);
   });
   window.addEventListener('pageshow', function (evt) {
     var s = conn && conn.socket;
@@ -215,9 +300,8 @@
   document.addEventListener('htmx:after:history:push', announce);
   window.addEventListener('popstate', announce);
   // The copy buttons beside the path table's paths and target URLs. One listener on <body> rather than one per
-  // button: the push loop replaces the table every frame, so a button's own listener would last one
-  // frame. The result mark is kept here for the same reason, by button id, and put back on that id's
-  // new button after each frame until it expires.
+  // button, since rows come and go with the frames. The result mark is kept here, by button id, and put back on that
+  // id's button after each frame, which gives the button the server's class again, until it expires.
   var mark = null;
   var markTimer = 0;
   function applyMark() {
@@ -354,9 +438,9 @@
     });
   }
   // Scrape now: a path's Scrape button has the server scrape it at once, and the result shows in the panel above the
-  // Paths view's table or list. A request of the script's own, not hx-post: the push loop replaces the button's
-  // region every frame, which would drop a request its button made. The panel is outside every pushed region, so a
-  // push never clears a result. The request is bar.js's, with the header htmx sends, which the route requires, so no
+  // Paths view's table or list. A request of the script's own, not hx-post: a frame can take the button's row out of
+  // the page, which would drop a request its button made. The panel is outside every pushed region, so a push
+  // never clears a result. The request is bar.js's, with the header htmx sends, which the route requires, so no
   // page on another site can make the server scrape. Closing the panel hands focus back to the button that filled it.
   //
   // Each request is numbered, and closing the panel counts as one, so only the latest request's answer shows: a
@@ -476,8 +560,8 @@
     var toggle = document.getElementById(GUIDE_TOGGLE_ID);
     if (toggle) toggle.focus();
   }
-  // One listener on <body> for every button in the table, the result panel, and the column guide:
-  // the push loop replaces the table every frame, so a button's own listener would last one frame.
+  // One listener on <body> for every button in the table, the result panel, and the column guide, since the table's
+  // rows come and go with the frames.
   document.body.addEventListener('click', function (evt) {
     if (!evt.target.closest) return;
     var copy = evt.target.closest('button.copy');

@@ -4,10 +4,10 @@ package io.prometheus.harness
 
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeIn
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -15,6 +15,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.HttpRequestBuilder
@@ -551,7 +552,7 @@ class ProxyWebDashboardTest : StringSpec() {
     }
 
     // Every session costs a socket and a render per push, on a port with no authentication, so the count is capped.
-    // A session over the cap is closed at once with a retry-later code, and closing a session frees its slot.
+    // A page over the cap is refused with a 503 before its socket opens, and closing a session frees its slot.
     "sessions beyond maxSessions should be turned away until one closes" {
       withDashboard(
         CAP_HTTP_PORT,
@@ -563,10 +564,7 @@ class ProxyWebDashboardTest : StringSpec() {
         client.webSocket(socketUrl) {
           nextText() shouldContain "hx-swap-oob"
 
-          client.webSocket(socketUrl) {
-            withTimeout(10.seconds) { incoming.receiveCatching().getOrNull().shouldBeNull() }
-            closeReason.await()?.knownReason shouldBe CloseReason.Codes.TRY_AGAIN_LATER
-          }
+          shouldThrow<WebSocketException> { client.webSocket(socketUrl) {} }.message shouldContain "503"
         }
 
         // The slot is released when the first session closes, which may land just after the client returns.

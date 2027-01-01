@@ -13,8 +13,8 @@ import io.prometheus.common.dashboard.SettingText.limit
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secs
 import io.prometheus.common.dashboard.SettingsGroup
+import io.prometheus.proxy.IdentityBytes
 import io.prometheus.proxy.ProxyOptions
-import io.prometheus.proxy.ResultBytes
 import io.prometheus.proxy.ScrapeDispatch
 
 /**
@@ -122,8 +122,9 @@ internal object ProxySettings {
     return if (warning.isEmpty()) mode else "$mode; $warning"
   }
 
-  // The most the in-flight results may hold, all of them and one identity's.
-  private fun inFlightResults(budget: ResultBytes): String =
+  // The most what [budget] counts may hold, every identity's and one's: of the heap as the proxy worked it out, where
+  // the setting is 0.
+  private fun budgetOf(budget: IdentityBytes): String =
     "${DashboardPage.size(budget.maxTotal)}, ${DashboardPage.size(budget.maxPerIdentity)} for one identity's"
 
   // What the proxy allows a scrape: its time, how many at once, and how large.
@@ -137,7 +138,7 @@ internal object ProxySettings {
         Setting("Scrape timeout", secs(internal.scrapeRequestTimeoutSecs)),
         Setting("Max in flight", "${internal.maxInFlightScrapeRequests} scrapes"),
         Setting("Max in flight per identity", "${proxy.scrapeRequestManager.maxInFlightPerIdentity} scrapes"),
-        Setting("In-flight results", inFlightResults(proxy.scrapeRequestManager.resultBytes)),
+        Setting("In-flight results", budgetOf(proxy.scrapeRequestManager.resultBytes)),
         Setting("Agent backlog", "unhealthy at ${internal.scrapeRequestBacklogUnhealthySize}, full at $backlogFull"),
         Setting("Scrapes in flight", "unhealthy at ${options.scrapeRequestMapUnhealthySize}"),
         Setting("Chunked transfers", "unhealthy at ${options.chunkContextMapUnhealthySize}"),
@@ -164,6 +165,7 @@ internal object ProxySettings {
         Setting("Paths per agent", limit(internal.maxPathsPerAgent)),
         Setting("Paths per identity", limit(internal.maxPathsPerIdentity)),
         Setting("Agents per path", limit(internal.maxAgentsPerPath)),
+        Setting("Path memory", budgetOf(proxy.pathManager.pathBytes)),
         Setting(
           "Freed path notice",
           if (internal.freedPathNoticeDelaySecs == 0) "at once" else "after ${secs(internal.freedPathNoticeDelaySecs)}",

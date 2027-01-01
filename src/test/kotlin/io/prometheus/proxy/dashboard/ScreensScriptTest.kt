@@ -74,7 +74,8 @@ class ScreensScriptTest : StringSpec() {
       body("screenOf") shouldContain "return panes[id] ? id : agentNamed(id);"
       body("agentNamed").apply {
         this shouldContain "return panes[id].getAttribute('data-alias') === alias;"
-        this shouldContain "return !tabs[id].classList.contains('down');"
+        // While the agent list isn't answered, every agent is down, and the name goes by what the list last said.
+        this shouldContain "return !isDown(id) || panes[id].getAttribute('data-missed') === 'up';"
         this shouldContain "if (live.length > 1) return null;"
         this shouldContain "return live.length ? live[0] : named[named.length - 1] || null;"
       }
@@ -189,27 +190,34 @@ class ScreensScriptTest : StringSpec() {
 
     // ==================== The dots ====================
 
-    // A request the page can't read, which succeeds whenever the screen answers, and none while the page is hidden.
-    "each screen should be probed without reading its answer, and not while the page is hidden" {
-      // Without the session cookie, so a page left open doesn't keep its login from going idle.
+    // A request that succeeds whenever the screen answers, whose status the page can read only from its own origin,
+    // where a reverse proxy can answer for a screen that's down (screens.test.js, which runs the script); and none
+    // while the page is hidden.
+    "each screen should be probed in a way any origin allows, and not while the page is hidden" {
+      // Without a tool's cookies, so a page left open doesn't keep a login there from going idle, but with the proxy's,
+      // whose dashboard counts no HEAD, for a reverse proxy that has a login.
       // A HEAD, so no screen renders a page for it, one at a time for each screen.
       js shouldContain "fetch(frame.getAttribute('data-probe'), {"
-      js shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()"
+      body("probe") shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store',"
+      body("probe") shouldContain "credentials: id === PROXY_ID ? 'same-origin' : 'omit',"
+      body("probe") shouldContain "signal: window.dashboardBar.giveUpAfter(PROBE_TIMEOUT_MILLIS)"
       body("probe") shouldContain "if (probing[id] || isAgent(id)) return;"
       // A screen whose host drops the request counts as not answering once the interval is up, not when the browser
       // gives up on the connection.
       // Given up before the next round, so that round finds the screen free to check again; and free before it's
       // marked, so a mark that throws can't leave it checked forever.
-      body("probeSignal") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
       literal("PROBE_TIMEOUT_MILLIS") shouldBeLessThan literal("PROBE_INTERVAL_MILLIS")
-      body("probe") shouldContain "function () { probing[id] = false; mark(id, true); }"
-      body("probe") shouldContain "function () { probing[id] = false; mark(id, false); }"
+      body("probe") shouldContain
+        "function (response) { probing[id] = false; probed(id, window.dashboardBar.isUp(response)); }"
+      body("probe") shouldContain "function () { probing[id] = false; probed(id, false); }"
       js shouldContain "document.addEventListener('visibilitychange'"
       js shouldContain "if (document.hidden) return;"
-      // A screen that comes back reloads its frame, now if it's shown, else when it next is.
-      body("mark") shouldContain "var cameBack = up && tab.classList.contains('down');"
+      // A tool that comes back reloads its frame, now if it's shown, else when it next is. The proxy's dashboard
+      // reconnects itself (screens.test.js, which runs the script).
+      body("mark") shouldContain "var cameBack = up && isDown(id);"
+      body("mark") shouldContain "coverPane(id, up, cameBack && !isDashboard(id));"
       body("coverPane").apply {
-        this shouldContain "if (cameBack && frameOf(id).getAttribute('src')) {"
+        this shouldContain "if (reloads && frameOf(id).getAttribute('src')) {"
         this shouldContain "pane.setAttribute('data-reload', '');"
         this shouldContain "if (pane.classList.contains('shown')) show(id);"
       }
@@ -599,13 +607,19 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // The proxy's dashboard in a frame asks the page to follow a Paths row's link into a tool it lists (dashboard.js),
-    // which opens the tool's screen beside the dashboard. Only a frame of this page, of its own origin, can ask, and
-    // only the copy of the page that took over a handoff follows it.
+    // which opens the tool's screen beside the dashboard, and each dashboard's page says it leaves for another. Only a
+    // frame of this page, of its own origin, can send either, and only the copy of the page that took over a handoff
+    // takes them.
     "a link a frame of the page asks for should be followed, from the page's own origin and its own frames only" {
-      js shouldContain "typeof e.data.${DashboardScript.SCREENS_LINK} !== 'string'"
-      js shouldContain
-        "if (isThePage && fromFrame(e.source)) follow(parseLink(e.data.${DashboardScript.SCREENS_LINK}));"
-      body("fromFrame") shouldContain "return frameOf(id).contentWindow === source;"
+      js.substringAfter("window.addEventListener('message', function (e) {").substringBefore("\n  });").shouldPrecede(
+        "if (e.origin !== location.origin || !e.data || !isThePage) return;",
+        "var id = senderOf(e.source);",
+        "if (!id) return;",
+        "if (typeof e.data.${DashboardScript.SCREENS_LINK} === 'string') " +
+          "follow(parseLink(e.data.${DashboardScript.SCREENS_LINK}));",
+        "else if (e.data.${DashboardScript.SCREENS_LEAVING} === true) frameLoads(id);",
+      )
+      body("senderOf") shouldContain "return frameOf(id).contentWindow === source;"
     }
 
     // Whenever a pane's visibility changes: as the layout and the screens shown change, as a tile comes near All's view
@@ -616,21 +630,31 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "near[id] = entry.isIntersecting;"
         this shouldContain "tellShown(id);"
       }
-      body("watch") shouldContain "tellShown(frame.closest('.pane').getAttribute('data-screen'));"
+      body("watch").shouldPrecede(
+        "frame.addEventListener('load', function () {",
+        "var loadedId = frame.closest('.pane').getAttribute('data-screen');",
+        "tellShown(loadedId);",
+      )
       js shouldNotContain "removeAttribute('src')"
     }
 
     // Its page keeps showing the agent's last state, with a notice of its own, which the cover would hide; and its page
-    // reconnects itself, so it isn't reloaded.
-    "an agent pane should never get the down cover, nor reload when it comes back" {
+    // reconnects itself, so it isn't reloaded, but for a frame loaded while the agent list didn't name its agent, when
+    // it can hold an error page (screens.test.js, which runs the script).
+    "an agent pane should never get the down cover, and reload only when its frame may hold an error page" {
       body("mark").apply {
-        shouldPrecede("updateMore();", "if (isAgent(id)) return;", "coverPane(id, up, cameBack);")
+        shouldPrecede("updateMore();", "if (isAgent(id)) return;", "coverPane(id, up, cameBack ")
       }
-      // The cover and the reload are coverPane's alone, which mark calls only past an agent's return.
+      // The cover is coverPane's alone, which mark calls only past an agent's return, and the reload its and proven's,
+      // which reads no frame to see what it holds, since Safari logs each refusal as an error.
       body("coverPane") shouldContain "pane.classList.toggle('is-down', !up);"
       Regex("""coverPane\(""").findAll(js).count() shouldBe 2
       Regex("""'is-down'""").findAll(js).count() shouldBe 1
-      Regex("""'data-reload', ''""").findAll(js).count() shouldBe 1
+      Regex("""'data-reload', ''""").findAll(js).count() shouldBe 2
+      body("proven").apply {
+        this shouldContain "pane.hasAttribute('data-missed') && pane.hasAttribute('data-unproven')"
+        shouldPrecede("if (!broken) return;", "pane.setAttribute('data-reload', '');", "if (isShown(id)) show(id);")
+      }
     }
 
     // The page loads bar.js first (ScreensHtmlTest), which owns the theme button: its name, its listeners, and the

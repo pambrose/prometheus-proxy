@@ -137,12 +137,12 @@ class PathTableHtmlTest : StringSpec() {
 
     // A table wider than the window scrolls sideways in its scroller. The push replaces the region inside it, not the
     // scroller, which kept starting again at the left on every refresh when it was the region itself.
-    "the path table's scroller should stay on the page, and a push should replace only the region inside it" {
+    "the path table's scroller should stay on the page, and a push should change only the region inside it" {
       val page = renderFullPage(snapshot(), DashboardLayout.PATH)
       val push = pathPush()
 
       page shouldContain Regex("""<div class="scroller">\s*<div id="${ProxyDashboardHtml.PATH_TABLE_ID}"""")
-      push shouldContain """<div id="${ProxyDashboardHtml.PATH_TABLE_ID}" hx-swap-oob="true""""
+      push shouldContain """<div id="${ProxyDashboardHtml.PATH_TABLE_ID}" hx-swap-oob="outerMorph""""
       push shouldNotContain "scroller"
     }
 
@@ -413,7 +413,7 @@ class PathTableHtmlTest : StringSpec() {
       pathPush(filter = RowFilter.of("nothing-like-this", problemsOnly = false)) shouldContain
         "No paths match the filter"
       pathPush(filter = RowFilter.of(null, problemsOnly = true)) shouldContain
-        "No problems: every path's last scrape succeeded"
+        "No problems: no path's last scrape failed"
     }
 
     // The search is a plain GET form, so it works without the script; the page echoes the filter it was served with.

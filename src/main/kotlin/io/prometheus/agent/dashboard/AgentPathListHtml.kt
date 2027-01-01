@@ -12,6 +12,7 @@ import io.prometheus.agent.dashboard.AgentScrapesHtml.scrapesLine
 import io.prometheus.common.dashboard.DashboardPage.DASH
 import io.prometheus.common.dashboard.DashboardPage.MATCH_COUNT_ATTR
 import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
+import io.prometheus.common.dashboard.DashboardPage.MORPH
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.RowFilter.Companion.pathAsShown
 import io.prometheus.common.dashboard.TableColumn
@@ -49,7 +50,7 @@ internal object AgentPathListHtml {
         label = "Source",
         help = "Where the agent got the path, its config or its discovery file, and its target.",
       ),
-      TableColumn(label = "Scrapes", help = "How the path's latest scrapes went, newest first."),
+      TableColumn(label = "Scrapes", help = "How the path's latest scrapes went, oldest on the left."),
     ]
 
   fun DIV.pathListInner(
@@ -60,7 +61,7 @@ internal object AgentPathListHtml {
     oob: Boolean,
   ) {
     attributes["id"] = PATH_LIST_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
+    if (oob) attributes["hx-swap-oob"] = MORPH
     val total = snapshot.paths.size
     val matching = if (filter.isActive) snapshot.paths.filter(filter::matches) else snapshot.paths
     val shown = matching.take(MAX_PATH_ROWS)
