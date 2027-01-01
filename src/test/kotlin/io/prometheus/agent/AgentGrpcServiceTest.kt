@@ -598,7 +598,9 @@ class AgentGrpcServiceTest : StringSpec() {
             }
           }.filter { proxy in it.formattedMessage }
 
-        events.count { "from its first address again" in it.formattedMessage } shouldBeGreaterThan 6
+        // Not each minute here: gRPC fails a connect just before its channel says that the proxy is down, and one the
+        // agent looks at in between doesn't count
+        events.count { "from its first address again" in it.formattedMessage } shouldBeGreaterThan 1
         events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.single() shouldContain
           "Connection refused"
         log.snapshot().entries.size shouldBe 1
