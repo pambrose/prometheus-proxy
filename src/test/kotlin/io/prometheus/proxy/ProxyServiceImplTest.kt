@@ -3541,6 +3541,38 @@ class ProxyServiceImplTest : StringSpec() {
       results.srContentAsText shouldBe "metric $long"
     }
 
+    // An older agent masks fewer of them, and the proxy logs a failure's reason and shows it on its dashboard.
+    "a result's URL and failure reason should have the logins in them masked, sent whole or chunked" {
+      val sentUrl = "http://ops:Sek/ret2@host/metrics?token=abc"
+      val shownUrl = "http://***@host/metrics?token=***"
+      val sentReason = "Request timeout has expired [url=$sentUrl, request_timeout=5 ms]"
+      val response = scrapeResponse {
+        agentId = "agent-1"
+        url = sentUrl
+        failureReason = sentReason
+        contentType = "text/plain"
+      }
+      val chunked = chunkedScrapeResponse {
+        header = headerData {
+          headerAgentId = "agent-1"
+          headerUrl = sentUrl
+          headerFailureReason = sentReason
+          headerContentType = "text/plain"
+        }
+      }
+
+      val whole = ResultFields.boundedResponse(response)
+      val header = ResultFields.boundedHeader(chunked).header
+
+      [whole.url, header.headerUrl].forEach { it shouldBe shownUrl }
+      [whole.failureReason, header.headerFailureReason].forEach {
+        it shouldBe "Request timeout has expired [url=$shownUrl, request_timeout=5 ms]"
+      }
+      [whole.agentId, header.headerAgentId] shouldBe ["agent-1", "agent-1"]
+      // A newer agent's are masked already, and stay as they are
+      ResultFields.boundedResponse(whole) shouldBe whole
+    }
+
     // ==================== late results logged at DEBUG (November #3) ====================
     //
     // A scrape that hits Prometheus's timeout usually gets its answer just after the handler stopped tracking it, which

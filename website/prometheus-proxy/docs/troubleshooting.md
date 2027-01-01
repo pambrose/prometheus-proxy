@@ -140,6 +140,8 @@ The proxy refuses to start with:
   token has, or a path pattern no path can match: one with a `/` after its leading one, such as `team_a/*`, a blank
   one (`""` or `"/"`), or one with whitespace, a control or invisible formatting character, or `#`
   ([Security](security/index.md#per-agent-identities-and-path-authorization)).
+- **An agent token of line breaks alone:** the shared token, `proxy.agentToken`, or an identity's, which counts as empty
+  ([What a Token Can Hold](security/index.md#what-a-token-can-hold)).
 - **A service discovery address it can't serve:** a `targetPrefix` with a query, a fragment, a port outside
   1-65535, or an encoded `/` (`%2F`) in its path, or, with service discovery on, a `proxy.service.discovery.path` of
   whitespace, `/` alone, or more than one leading slash ([Prometheus Service Discovery](service-discovery.md)).
@@ -158,7 +160,9 @@ The agent refuses to start with:
   a bracketed IPv6 address, such as `[::1]50051`.
 
 Either refuses to start with a TLS certificate, key, or trust collection file it can't read, or with a private key it
-can't use, such as one with a passphrase ([Private Keys](security/tls.md#private-keys)).
+can't use, such as one with a passphrase ([Private Keys](security/tls.md#private-keys)). So does either with an agent
+token that has a character a gRPC header can't carry, such as a tab, an accented letter, or a line break before its end
+([What a Token Can Hold](security/index.md#what-a-token-can-hold)).
 
 ??? note "Which release added these"
 
@@ -167,7 +171,8 @@ can't use, such as one with a passphrase ([Private Keys](security/tls.md#private
     fails startup from 4.7.0. These fail it from 4.8.0: a `proxy.auth` path pattern with a `/`, the service discovery
     path, a path of more than one segment, the agent's proxy endpoint, the screens, and a TLS file the proxy or agent
     can't read, which ended in a stack trace before. Through 4.11.0, a proxy started with a private key that isn't its
-    certificate's, and then failed every agent's TLS handshake.
+    certificate's, and then failed every agent's TLS handshake, and the proxy and the agent took an agent token with any
+    character in it.
 
 ## The Proxy or Agent Ends with Status 3 { #out-of-memory }
 
@@ -275,7 +280,9 @@ The proxy has an agent token configured and the agent's token is missing or does
   `proxy.auth` identity. An [embedded agent](embedded-agent.md)'s is its builder's `token()`, which
   `fromEnvironment()` reads from `PROMETHEUS_AGENT_TOKEN`; the agent's own `AGENT_TOKEN`, if the app's environment has
   one, takes precedence over it. An empty token on the proxy disables the check only when no `proxy.auth` identities
-  are configured. See [Security](security/index.md#agent-authentication-pre-shared-token).
+  are configured. A token read from a file usually ends in a line break, which a proxy or an agent through 4.11.0 can't
+  use: take it out of the token, or upgrade both. See
+  [Security](security/index.md#agent-authentication-pre-shared-token).
 
 ??? note "Through 4.6.0"
 

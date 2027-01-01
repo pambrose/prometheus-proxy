@@ -7,6 +7,7 @@ import com.pambrose.common.service.AdminConfig
 import com.pambrose.common.service.MetricsConfig
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Proxy
+import io.prometheus.common.AgentToken
 import io.prometheus.common.BaseOptions
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.ConfigWrappers.newAdminConfig
@@ -79,8 +80,9 @@ class ProxyOptions internal constructor(
    * Pre-shared token agents must present on every gRPC call to authenticate to the Proxy. When set, a server
    * interceptor rejects any agent RPC with a missing or mismatched token (`UNAUTHENTICATED`).
    * Empty (default) adds no shared token. With no `proxy.auth` identities either, that leaves the agent port open,
-   * subject only to TLS/network controls. Resolved from CLI → [AGENT_TOKEN] env var → `proxy.agentToken` config.
-   * Never logged.
+   * subject only to TLS/network controls. A line break at its end, as a token read from a file has, is dropped; a token
+   * of nothing else, or with any other character a gRPC header can't carry, fails startup. Resolved from CLI →
+   * [AGENT_TOKEN] env var → `proxy.agentToken` config. Never logged.
    */
   @Parameter(names = ["--agent_token"], description = "Pre-shared agent authentication token")
   var agentToken = ""
@@ -289,7 +291,7 @@ class ProxyOptions internal constructor(
     assignBlitzPath(proxyConfigVals.internal.blitz)
 
     // Resolved after assignCommonOptions so the trust collection, as a file or PEM, reflects the CLI/env/config value.
-    agentToken = resolveStringOption(agentToken, AGENT_TOKEN, proxyConfigVals.agentToken)
+    agentToken = sharedToken(resolveStringOption(agentToken, AGENT_TOKEN, proxyConfigVals.agentToken))
     // Never log the token value -- only whether one is configured.
     logger.info { "agentToken: ${if (agentToken.isEmpty()) "(none)" else "***"}" }
     // Warn only when the agent port is genuinely open to any reachable peer.
@@ -315,6 +317,17 @@ class ProxyOptions internal constructor(
     }
 
     assignLogLevel("proxy", PROXY_LOG_LEVEL, proxyConfigVals.logLevel)
+  }
+
+  // The shared token [given], as AgentToken reads it. One of line breaks alone, as a token file with nothing else in it
+  // has, fails startup: with them dropped it's empty, which asks agents for no token, and the proxy was set to ask.
+  private fun sharedToken(given: String): String {
+    val token = AgentToken.of(SHARED_TOKEN_SETTING, given)
+    require(token.isNotEmpty() || given.isEmpty()) {
+      "$SHARED_TOKEN_SETTING holds nothing but a line break, so there is no token to ask agents for. Give the token, " +
+        "or leave the setting empty to let agents connect without one"
+    }
+    return token
   }
 
   private fun assignServiceDiscoveryOptions(discovery: ConfigVals.Proxy2.Service.Discovery2) {
@@ -568,6 +581,9 @@ class ProxyOptions internal constructor(
     // dashboard's Settings view name them.
     internal const val GRPC_HANDSHAKE_TIMEOUT_SECS = 120
     internal const val GRPC_PERMIT_KEEPALIVE_TIME_SECS = 300
+
+    // How a message about the shared token names it.
+    private const val SHARED_TOKEN_SETTING = "proxy.agentToken (--agent_token, AGENT_TOKEN)"
 
     /**
      * True when the agent gRPC port accepts any reachable peer: no per-agent identities, no legacy

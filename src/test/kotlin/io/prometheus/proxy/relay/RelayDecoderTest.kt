@@ -157,6 +157,19 @@ class RelayDecoderTest : StringSpec() {
       path.url shouldNotContain "pw"
     }
 
+    "the credentials in a scrape's failure should be redacted again on the proxy" {
+      val sent = "Connect timeout has expired [url=http://bob:Sek/ret2@host/metrics, connect_timeout=5 ms]"
+      val shown = "Connect timeout has expired [url=http://***@host/metrics, connect_timeout=5 ms]"
+
+      val path =
+        decoded {
+          path = "p"
+          history.add(relayScrape { failure = sent })
+        }.shouldNotBeNull()
+      path.history.single().failure shouldBe shown
+      RelayDecoder.summaryOf(relayScrapeSummary { failure = sent }, cut).failure shouldBe shown
+    }
+
     // Each kind of string to its own setting's limit, below the 4,096 characters of free text: a 5,000-character value
     // in every field, each kind's limit apart, so a field cut as another kind fails.
     "each relayed string should be cut to its kind's limit, and free text to 4,096 characters" {

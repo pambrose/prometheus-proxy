@@ -216,9 +216,9 @@ internal class ConfigUrlHandler(
 
     /**
      * [configName], a config URL, as a message names it: masked from its `://` to its last `@`, and its query's values
-     * redacted. A password may hold a `/`, `?`, `#`, `\`, or space left unencoded, where [sanitizeUrl] ends the user
-     * info, as the [URI] and [URL] classes end the authority, showing the rest; masked to its last `@` whatever a parse
-     * makes of it, it's masked whole. A URL with an `@` in its path or query is masked to that `@` too.
+     * redacted. With a `/`, `?`, `#`, `\`, or space a password left unencoded, its start can read as a host, which
+     * [sanitizeUrl] shows, as the [URI] and [URL] classes take it; masked to its last `@` whatever a parse makes of it,
+     * it's masked whole. A URL with an `@` in its path or query is masked to that `@` too.
      */
     fun shownUrl(configName: String): String = sanitizeUrl(masked(configName, configName))
 

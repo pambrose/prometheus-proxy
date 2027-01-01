@@ -440,12 +440,30 @@ class ConfigFileKeysTest : StringSpec() {
 
     // Keys that are wrong on purpose, relative to agent, as setting() takes them, and as -D gives them under agent:
     // toString() must leave out a secret whose key is in another case, as Spring Boot gives a settings.<key> read from
-    // an environment variable, the agent must warn about a key it doesn't know, and the evals' settings check must
-    // find one.
+    // an environment variable, or has hyphens, as an app writes its own properties, the agent must warn about a key it
+    // doesn't know, and the evals' settings check must find one.
     private val NOT_SETTING_KEYS =
       mapOf(
         "src/test/kotlin/io/prometheus/agent/EmbeddedAgentConfigTest.kt" to
-          setOf("agenttoken", "tls.privatekeypem", "dashboard.PASSWORD"),
+          setOf(
+            "agenttoken",
+            "tls.privatekeypem",
+            "dashboard.PASSWORD",
+            "agent-token",
+            "agent_token",
+            "token",
+            "proxy.http-proxy",
+            "proxy.http_proxy",
+            "tls.private-key-pem",
+            "tls.private-key",
+            "http.trust-store-password",
+            "https-proxy",
+            "HTTPS_PROXY",
+            "http.proxy",
+            "proxy.httpProxyUrl",
+            "target-url",
+            "app.endpoint",
+          ),
         "src/test/kotlin/io/prometheus/common/SettingsSchemaTest.kt" to setOf("http.maxConcurrentClient"),
         "src/test/kotlin/io/prometheus/evals/SettingsCheckTest.kt" to setOf("scrapeTimeoutSec"),
       )

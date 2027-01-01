@@ -329,6 +329,27 @@ All notable changes to this project are documented in this file.
   now logged as `UnknownHostException`, with the name, where it was `UnresolvedAddressException`
 - A user name alone in a target's URL, as in `http://token@host/metrics`, is sent as a login with an empty password. The
   agent sent none, and the target answered 401
+- The proxy and the agent drop a line break at the end of an agent token, as one read from a file has, so the token
+  works with it or without it. **Upgrade both sides**, or take the line break out of the token: a 4.11.0 agent can't
+  connect with one, nor any agent to a 4.11.0 proxy whose token has one. Any other character a gRPC header can't carry,
+  such as a tab or an accented letter, now stops startup, with the setting named and the token left out, and so does a
+  token of line breaks alone on the proxy
+- A login in a target's URL is masked whole with a `/`, `?`, `#`, or `\` in it that should have been percent-encoded,
+  and in a URL with no scheme, or with more or fewer slashes than two, in the log, on both dashboards, and in what the
+  Spring Boot starter shows. The proxy masks it in an older agent's scrape results and relayed dashboard too. Where the
+  HTTP client can't read such a URL, the failure now says to percent-encode the login. One that begins as a host does,
+  such as `ops:80/…`, can't be told from one, and is still shown, so percent-encode a login
+- The settings the Spring Boot starter and the Ktor plugin log as they start the agent mask a secret under a `settings`
+  key that isn't quite the agent's, such as `agent-token` or `proxy.http-proxy`, as they do under the agent's keys, and
+  a login in a URL under any key
+- The error for an option the proxy or the agent doesn't know, such as one with its value after an equals sign, as
+  `--port=8080`, names the option without the value or a stack trace, and says that the two are separate arguments. An
+  argument that's neither an option nor an option's value isn't shown: the error says where it is. `--usage` leaves out
+  the values given with `-D`
+- The proxy logs why it refused to unregister a path at INFO once a minute for each agent, and the repeats at DEBUG. A
+  path that one agent adds and removes over and over is logged at INFO for its first 20 changes within a minute, and
+  then at DEBUG until the minute is over
+- The proxy's `/debug` page shows each path's target URL, source, and labels escaped, so a path's entry is one line
 - A click on a dashboard's row, button, or link isn't lost when an update lands in the middle of it. Each update
   replaced the list or the table, and a browser drops a click whose row goes between the press and the release. The
   update now changes the rows in place, which is quicker too for a long table few of whose rows changed

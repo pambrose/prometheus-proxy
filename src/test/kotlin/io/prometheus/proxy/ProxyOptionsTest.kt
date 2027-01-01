@@ -14,6 +14,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.mockk.every
 import io.mockk.spyk
@@ -529,6 +530,27 @@ class ProxyOptionsTest : StringSpec() {
     "proxyAgentPort above 65535 should be rejected" {
       val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["--agent_port", "70000"]) }
       exception.message shouldContain "proxyAgentPort"
+    }
+
+    "the shared token should lose the line breaks at its end" {
+      proxyOptions(["--agent_token", "tok-3n7\r\n"]).agentToken shouldBe "tok-3n7"
+      proxyOptions(["-Dproxy.agentToken=tok-3n7\n"]).agentToken shouldBe "tok-3n7"
+    }
+
+    // Empty, which it would be without them, means that the proxy asks agents for no token
+    "a shared token of line breaks alone should fail startup, never open the agent port" {
+      ["\n", "\r\n", "\n\n"].forEach { token ->
+        shouldThrow<IllegalArgumentException> { proxyOptions(["--agent_token", token]) }.message shouldStartWith
+          "proxy.agentToken (--agent_token, AGENT_TOKEN) holds nothing but a line break"
+      }
+      proxyOptions([]).agentToken shouldBe ""
+    }
+
+    "a shared token no gRPC header can carry should fail startup, named and not shown" {
+      val message =
+        shouldThrow<IllegalArgumentException> { proxyOptions(["--agent_token", "tok\n3n7"]) }.message.orEmpty()
+      message shouldStartWith "proxy.agentToken (--agent_token, AGENT_TOKEN) has a character a gRPC header can't carry"
+      message shouldNotContain "3n7"
     }
 
     // The startup "agent gRPC port is unauthenticated" warning predates per-agent identities. Left

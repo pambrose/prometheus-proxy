@@ -15,6 +15,12 @@ option overrides the variable, which overrides the config file (see [Configurati
 argument `@<file>` reads more arguments from the file, each line an option, or an option and its value, which override
 the variables as they do on the command line.
 
+An option's value follows a space, as in `--port 8080`, not an equals sign: with `--port=8080`, the process stops with
+`Unknown option: --port=***`. In a list of arguments, such as a container's, the option and its value are two. In a
+shell, put a value with a space in it in quotes. In a file given with `@`, leave them out: the rest of the line is the
+value, quotes included. A switch, such as `--admin`, takes no value. [`-D`](#dynamic-properties) takes `key=value`, with
+a space before it or without one, as `-Dkey=value`, but in a file given with `@`, only with one.
+
 A variable set to an empty string counts as set, as a `${?VAR}` substitution in a config file reads it. An empty
 string variable replaces the config file's value: an empty `DASHBOARD_PASSWORD` turns the dashboard's login off, and an
 empty `AGENT_TOKEN` sets no token, even where the config file sets one. An empty number or boolean stops the process

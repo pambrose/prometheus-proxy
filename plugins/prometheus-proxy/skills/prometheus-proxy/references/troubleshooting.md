@@ -21,7 +21,8 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
 - **`The proxy at <host:port> refused the agent's token`**, or `requires an agent token, and the agent sends none`: set
   the same token on both sides, `AGENT_TOKEN` (`--agent_token`) on the proxy and the agent, or the token of the agent's
   `proxy.auth` identity. An embedded agent's comes from `token()`, or `PROMETHEUS_AGENT_TOKEN` through
-  `fromEnvironment()`; an `AGENT_TOKEN` in the app's environment takes precedence over it.
+  `fromEnvironment()`; an `AGENT_TOKEN` in the app's environment takes precedence over it. A token read from a file may
+  end in a line break, which a proxy or an agent through 4.11.0 can't use: take it out, or upgrade both.
 - **`Cannot connect to proxy at <host:port>`:** the line ends with why, one of the next three. Through 4.11.0 it often
   ends with `UNAVAILABLE: io exception` instead, and the last `Caused by:` under it says why.
 - **`Connection refused`, `UnknownHostException`, or a timeout, `connection timed out` or `DEADLINE_EXCEEDED`:** the

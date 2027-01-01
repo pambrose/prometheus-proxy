@@ -385,6 +385,21 @@ class BaseOptionsTest : StringSpec() {
       runCliMain("io.prometheus.Proxy", "--usage").exitCode shouldBe 0
     }
 
+    // The usage gives each option's default, and -D's is the map its values go in
+    "the usage should leave out what -D sets" {
+      val result = runCliMain("io.prometheus.Proxy", "--usage", "-Dproxy.agentToken=s3cr3t")
+      result.exitCode shouldBe 0
+      result.output shouldContain "--agent_token"
+      result.output shouldNotContain "s3cr3t"
+    }
+
+    "standalone Proxy CLI exits 1 on an option given its value with an equals sign, without the value" {
+      val result = runCliMain("io.prometheus.Proxy", "--agent_token=s3cr3t")
+      result.exitCode shouldBe 1
+      result.output shouldContain "Unknown option: --agent_token=***"
+      result.output shouldNotContain "s3cr3t"
+    }
+
     "standalone Agent CLI prints the version and exits 0" {
       val result = runCliMain("io.prometheus.Agent", "--version")
       result.exitCode shouldBe 0

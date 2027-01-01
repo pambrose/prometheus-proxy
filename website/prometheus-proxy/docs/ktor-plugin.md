@@ -208,6 +208,9 @@ warns about it at startup, naming the nearest key below:
 | `settings.<key>`           |                            | Any other [agent setting](configuration/agent.md), by its key under `agent`, such as `settings.scrapeTimeoutSecs = 20`. It takes precedence over the keys above              |
 | `enabled`                  | `true`                     | Whether to run the agent at all                                                                                                                                               |
 
+Spell a `settings` key as the agent does, `settings.proxy.httpProxy`, not `settings.proxy.http-proxy`: another spelling
+has no effect, and the agent's warning names the nearest setting.
+
 `enabled`, `required`, `path`, and `labels` are the install block's properties too; the rest are the builder's. An
 `agent { }` block sets only the builder's: the plugin has read the install block's by the time the block runs, so
 setting `path` or `registry` there, which would do nothing, doesn't compile. To read one of the install block's in it,

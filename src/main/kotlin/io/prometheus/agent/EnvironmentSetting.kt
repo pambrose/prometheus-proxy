@@ -1,5 +1,6 @@
 package io.prometheus.agent
 
+import io.prometheus.common.AgentToken
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars
 import io.prometheus.common.TlsMaterial
@@ -19,10 +20,10 @@ internal enum class EnvironmentSetting(
   ;
 
   // What the agent throws for [value] in this setting as it starts, its message in the agent's words, or null when it
-  // takes it: an endpoint it can't parse, or a certificate it can't read, checked as the agent checks them. It takes
-  // any token or authority as it starts: the proxy refuses a wrong token once the agent connects, and a wrong authority
-  // fails the TLS handshake. The message quotes an endpoint it can't parse, as the agent's parser does, but never holds
-  // a certificate, and no token is checked here.
+  // takes it: an endpoint it can't parse, a token with a character a gRPC header can't carry, or a certificate it can't
+  // read, checked as the agent checks them. It takes any other token, and any authority, as it starts: the proxy
+  // refuses a wrong token once the agent connects, and a wrong authority fails the TLS handshake. The message quotes an
+  // endpoint it can't parse, as the agent's parser does, but never holds a certificate or a token.
   //
   // Only an IllegalArgumentException is the value's, what the checks throw for a value they refuse, as
   // BaseOptions.failOnInvalidConfig reads the agent's own check of the same material. Anything else, such as a
@@ -39,7 +40,11 @@ internal enum class EnvironmentSetting(
           TlsMaterial.checkTrustCollection(TRUST_SETTING, value)
         }
 
-        TOKEN, AUTHORITY -> {}
+        TOKEN -> {
+          val _ = AgentToken.of(key, value)
+        }
+
+        AUTHORITY -> {}
       }
       null
     } catch (e: IllegalArgumentException) {

@@ -4,6 +4,7 @@ import com.google.common.math.LongMath
 import io.prometheus.common.AgentValues
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.Utils.sanitizeUrl
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.ScrapeSummary
 import kotlin.time.Instant
 
@@ -66,7 +67,10 @@ internal class RelayCut(
   /** A path's labels JSON. */
   fun labels(value: String): String = AgentValues.truncate(value, limits.labels)
 
-  /** Free text: a failure's message, an activity entry's detail, a setting's value, a filter's pattern, or the like. */
+  /** Why a scrape failed, which can quote the target's URL: that redacted again, as [url] is, before it's cut. */
+  fun scrapeFailure(value: String): String = text(sanitizeUrlsInText(value))
+
+  /** Free text: any other failure's message, an activity entry's detail, a setting's value, a filter's pattern, etc. */
   fun text(value: String): String = AgentValues.truncate(value, RelayLimits.TEXT)
 
   /** A Scrape now's excerpt, as long as the panel shows one ([ScrapeSummary.MAX_EXCERPT_CHARS]). */

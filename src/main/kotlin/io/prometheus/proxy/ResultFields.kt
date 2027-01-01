@@ -2,6 +2,8 @@ package io.prometheus.proxy
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.AgentValues.truncate
+import io.prometheus.common.Utils.sanitizeUrl
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.ScrapeResponse
 
@@ -11,6 +13,9 @@ import io.prometheus.grpc.ScrapeResponse
  * limit was their only bound, so an agent's content type of megabytes reached the scrape's response header (November 26
  * #38), and each transfer could hold up to 4 MiB of header besides its chunks while it lasted (November #13). A real
  * one is far shorter, so they are cut rather than refused.
+ *
+ * The login and query values are masked in the URL, and in any the failure reason quotes, as they are in a target's URL
+ * as its path registers: the agent masked them too, but an older one leaves some logins as they are.
  */
 internal object ResultFields {
   private val logger = logger {}
@@ -22,41 +27,54 @@ internal object ResultFields {
    */
   const val MAX_RESULT_FIELD_LENGTH = 4096
 
-  /** [response] with each of its strings but its body cut to [MAX_RESULT_FIELD_LENGTH] characters. */
+  // A result's strings, whether it's sent whole or its header leads its chunks
+  private data class Strings(
+    val agentId: String,
+    val url: String,
+    val failureReason: String,
+    val contentType: String,
+  ) {
+    // These as the proxy keeps them: masked first, since a cut can leave the start of a login without the "@" that
+    // tells it is one.
+    fun bounded() =
+      Strings(
+        agentId = cut(agentId),
+        url = cut(sanitizeUrl(url)),
+        failureReason = cut(sanitizeUrlsInText(failureReason)),
+        contentType = cut(contentType),
+      )
+  }
+
+  /** [response] with each of its strings but its body bounded: cut, and the logins in it masked. */
   fun boundedResponse(response: ScrapeResponse): ScrapeResponse {
-    if (!anyTooLong(response.agentId, response.url, response.failureReason, response.contentType))
-      return response
-    logger.debug {
-      "Cut the scrape result for scrapeId: ${response.scrapeId} to $MAX_RESULT_FIELD_LENGTH characters a field"
-    }
+    val sent = with(response) { Strings(agentId, url, failureReason, contentType) }
+    val kept = sent.bounded()
+    if (kept == sent) return response
+    logger.debug { "Cut or masked the strings of the scrape result for scrapeId: ${response.scrapeId}" }
     return response.toBuilder()
-      .setAgentId(cut(response.agentId))
-      .setUrl(cut(response.url))
-      .setFailureReason(cut(response.failureReason))
-      .setContentType(cut(response.contentType))
+      .setAgentId(kept.agentId)
+      .setUrl(kept.url)
+      .setFailureReason(kept.failureReason)
+      .setContentType(kept.contentType)
       .build()
   }
 
-  /** [response] with each string in its header cut to [MAX_RESULT_FIELD_LENGTH] characters. */
+  /** [response] with each string in its header bounded, as [boundedResponse] bounds a result's. */
   fun boundedHeader(response: ChunkedScrapeResponse): ChunkedScrapeResponse {
     val header = response.header
-    if (!anyTooLong(header.headerAgentId, header.headerUrl, header.headerFailureReason, header.headerContentType))
-      return response
-    logger.debug {
-      "Cut the chunked header for scrapeId: ${header.headerScrapeId} to $MAX_RESULT_FIELD_LENGTH characters a field"
-    }
+    val sent = with(header) { Strings(headerAgentId, headerUrl, headerFailureReason, headerContentType) }
+    val kept = sent.bounded()
+    if (kept == sent) return response
+    logger.debug { "Cut or masked the strings of the chunked header for scrapeId: ${header.headerScrapeId}" }
     return response.toBuilder()
       .setHeader(
         header.toBuilder()
-          .setHeaderAgentId(cut(header.headerAgentId))
-          .setHeaderUrl(cut(header.headerUrl))
-          .setHeaderFailureReason(cut(header.headerFailureReason))
-          .setHeaderContentType(cut(header.headerContentType)),
+          .setHeaderAgentId(kept.agentId)
+          .setHeaderUrl(kept.url)
+          .setHeaderFailureReason(kept.failureReason)
+          .setHeaderContentType(kept.contentType),
       ).build()
   }
-
-  // Whether any of [fields] is longer than MAX_RESULT_FIELD_LENGTH characters.
-  private fun anyTooLong(vararg fields: String) = fields.any { it.length > MAX_RESULT_FIELD_LENGTH }
 
   private fun cut(value: String) = truncate(value, MAX_RESULT_FIELD_LENGTH)
 }

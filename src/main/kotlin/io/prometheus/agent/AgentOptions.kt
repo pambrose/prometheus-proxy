@@ -8,6 +8,7 @@ import com.pambrose.common.service.MetricsConfig
 import com.typesafe.config.Config
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
+import io.prometheus.common.AgentToken
 import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.BaseOptions
@@ -149,7 +150,8 @@ class AgentOptions internal constructor(
   /**
    * Pre-shared token presented to the Proxy on every gRPC call. Must match the Proxy's `proxy.agentToken`, or the
    * token of one of its `proxy.auth` identities; the Proxy rejects calls with a missing or mismatched token
-   * (`UNAUTHENTICATED`). Empty (default) sends no token.
+   * (`UNAUTHENTICATED`). Empty (default) sends no token. A line break at its end, as a token read from a file has, is
+   * dropped; any other character a gRPC header can't carry fails startup.
    * Resolved from CLI → [AGENT_TOKEN] env var → `agent.agentToken` config. Never logged.
    */
   @Parameter(names = ["--agent_token"], description = "Pre-shared token presented to the Proxy")
@@ -397,7 +399,11 @@ class AgentOptions internal constructor(
       resolveBooleanOption(consolidated, CONSOLIDATED, agentConfigVals.consolidated, "-o", "--consolidated")
     logger.info { "consolidated: $consolidated" }
 
-    agentToken = resolveStringOption(agentToken, AGENT_TOKEN, agentConfigVals.agentToken)
+    agentToken =
+      AgentToken.of(
+        "agent.agentToken (--agent_token, AGENT_TOKEN)",
+        resolveStringOption(agentToken, AGENT_TOKEN, agentConfigVals.agentToken),
+      )
     // Never log the token value -- only whether one is configured.
     logger.info { "agentToken: ${if (agentToken.isEmpty()) "(none)" else "***"}" }
 

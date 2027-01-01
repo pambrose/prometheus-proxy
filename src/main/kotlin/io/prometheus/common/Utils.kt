@@ -16,21 +16,29 @@ import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 
 internal object Utils {
-  private const val REDACTED = "***"
+  // What a secret is shown as.
+  const val REDACTED = "***"
 
   // The characters an encoded query may hold: printable ASCII, from '!' to '~'.
   private val PRINTABLE_ASCII = '!'..'~'
 
-  // A URL's user info: from "://" to the last "@" before the authority ends, at "/", "?", "#", or a backslash, as
-  // Ktor's URL parser reads it. A user name that's an email address, or a password with an "@" in it, is masked whole;
-  // stopping at the first "@" showed the rest of it (November 26 #37).
+  // A URL's user info anywhere in it, such as in a URL another's path holds: from "://" to the last "@" before the
+  // authority ends, at "/", "?", "#", or a backslash, as Ktor's URL parser reads it. A user name that's an email
+  // address, or a password with an "@" in it, is masked whole; stopping at the first "@" showed the rest of it
+  // (November 26 #37).
   private val USERINFO_REGEX = Regex("""(://)[^/?#\\]+@""")
 
   // A URL inside free text: a scheme, "://", then everything up to the next whitespace. Nothing shorter, such as
   // punctuation after what looks like a host and port, can end it: user info may hold any of those characters
   // (`http://bob:2024'pw@host`), and a password left whole is worse than a path-less URL masked to an "@" in the text
-  // after it (November 26 #37).
-  private val URL_IN_TEXT_REGEX = Regex("""[A-Za-z][A-Za-z0-9+.-]*://\S+""")
+  // after it (November 26 #37). It's looked for only where a run of a scheme's characters begins, as what comes before
+  // the run's first letter says, so a long run without "://", which an agent can send, is read once, not from each of
+  // its characters.
+  private val URL_IN_TEXT_REGEX = Regex("""(?<![A-Za-z0-9+.-])([0-9+.-]*+)([A-Za-z][A-Za-z0-9+.-]*+://\S+)""")
+
+  // What Ktor says before a URL it can't parse, which ends its message. An agent through 4.11.0 gives that as why a
+  // scrape failed.
+  private const val BAD_URL = "Fail to parse url: "
   private const val TRAILING_PUNCTUATION = ",.;:)]}>'\""
   private const val KOTLIN_LOGGING_STARTUP_PROPERTY = "kotlin-logging.logStartupMessage"
   private const val KOTLIN_LOGGING_STARTUP_ENV_VAR = "KOTLIN_LOGGING_STARTUP_MESSAGE"
@@ -52,15 +60,24 @@ internal object Utils {
    * every query-parameter value (`?token=secret&job=x` becomes `?token=***&job=***`). Query values are
    * redacted unconditionally rather than via a key allowlist, since custom secret parameter names
    * (api_key, access_token, sig, …) cannot be enumerated in advance. The fragment is preserved.
+   *
+   * The login is masked as [UrlLogin] finds it, in a URL that leaves one of its characters unencoded too. A `?` in one
+   * may have begun the query, so what follows such a login is masked as a query is.
    */
   fun sanitizeUrl(url: String): String {
-    val userRedacted = url.replace(USERINFO_REGEX, "$1***@")
-    if ('?' !in userRedacted) return userRedacted
-    val prefix = userRedacted.substringBefore('?') + "?"
-    val afterQuery = userRedacted.substringAfter('?')
-    val query = afterQuery.substringBefore('#')
-    val fragment = if ('#' in afterQuery) "#" + afterQuery.substringAfter('#') else ""
-    return prefix + redactQueryValues(query) + fragment
+    val login = UrlLogin.find(url)
+    val start = if (login == null) "" else url.substring(0, login.first) + REDACTED
+    // Any other user info is in a URL this one holds
+    val rest = url.substring(login?.run { last + 1 } ?: 0).replace(USERINFO_REGEX, "$1$REDACTED@")
+    val query =
+      when {
+        login != null && '?' in url.substring(login) -> 0
+        '?' in rest -> rest.indexOf('?') + 1
+        else -> rest.length
+      }
+    val queryEnd = rest.indexOf('#', query).let { if (it < 0) rest.length else it }
+    return start + rest.substring(0, query) + redactQueryValues(rest.substring(query, queryEnd)) +
+      rest.substring(queryEnd)
   }
 
   /**
@@ -76,14 +93,19 @@ internal object Utils {
    * HTTP client exceptions embed the request URL verbatim (Ktor's timeout messages read
    * `[url=http://user:pass@host/path?token=..., ...]`). A URL runs to the next whitespace rather than
    * to the next comma, since a comma is legal inside a query value and stopping there would leave the
-   * rest of the query unredacted. Punctuation trailing the URL (a comma, `]`, `.` …) is kept outside it.
+   * rest of the query unredacted. Punctuation trailing the URL (a comma, `]`, `.` …) is kept outside it. Behind
+   * [BAD_URL], all the rest is a URL, which can have a space in it, or no scheme.
    */
-  fun sanitizeUrlsInText(text: String): String =
-    URL_IN_TEXT_REGEX.replace(text) { match ->
-      val token = match.value
-      val url = token.trimEnd { it in TRAILING_PUNCTUATION }
-      sanitizeUrl(url) + token.substring(url.length)
-    }
+  fun sanitizeUrlsInText(text: String): String {
+    val badUrl = text.indexOf(BAD_URL).let { if (it < 0) text.length else it + BAD_URL.length }
+    val shown =
+      URL_IN_TEXT_REGEX.replace(text.substring(0, badUrl)) { match ->
+        val (before, token) = match.destructured
+        val url = token.trimEnd { it in TRAILING_PUNCTUATION }
+        before + sanitizeUrl(url) + token.substring(url.length)
+      }
+    return shown + sanitizeUrl(text.substring(badUrl))
+  }
 
   private fun redactQueryValues(query: String): String =
     query.split("&").joinToString("&") { param ->

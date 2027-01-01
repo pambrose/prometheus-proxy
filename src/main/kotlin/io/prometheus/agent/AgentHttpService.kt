@@ -58,6 +58,7 @@ import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
 import io.prometheus.common.ScrapeTracing.Companion.TAG_RETRIES
 import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
+import io.prometheus.common.UrlLogin
 import io.prometheus.common.Utils.EMPTY_BYTE_ARRAY
 import io.prometheus.common.Utils.appendQueryParams
 import io.prometheus.common.Utils.causeChain
@@ -330,7 +331,7 @@ internal class AgentHttpService(
       try {
         if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
       } catch (e: IllegalArgumentException) {
-        return failedResults(e, req, sanitizeUrl(target.url))
+        return failedResults(e, req, target.url)
       }
     // Timed for agent_scrape_request_latency_seconds, unless the proxy's dashboard asked for the scrape.
     val requestTimer = if (req.dashboardScrape) null else agent.startTimer()
@@ -358,7 +359,7 @@ internal class AgentHttpService(
           fetchFromSource(source, target.url, req, filter)
       }
     } catch (e: Throwable) {
-      failedResults(e, req, sanitizeUrl(target.url))
+      failedResults(e, req, target.url)
     }
 
   // Reads [source], a path served in-process, whose target shows as [label], as a target's body is read: on a thread
@@ -437,11 +438,11 @@ internal class AgentHttpService(
       throw e
     }
 
-  // The results of a fetch of [logUrl] that failed with [e], unless [e] must propagate.
+  // The results of a fetch of [url] that failed with [e], unless [e] must propagate.
   private fun failedResults(
     e: Throwable,
     req: ScrapeRequest,
-    logUrl: String,
+    url: String,
   ): ScrapeResults {
     // Catch regular exceptions, Ktor's HttpRequestTimeoutException (an IOException) among them, and the scrape
     // timeout's TimeoutCancellationException, but let other CancellationExceptions propagate (like system shutdown).
@@ -455,11 +456,13 @@ internal class AgentHttpService(
     if (e is Error)
       throw e
 
+    val logUrl = sanitizeUrl(url)
+    val redact = { message: String -> UrlLogin.withoutLogin(message, url) }
     return ScrapeResults(
       srAgentId = req.agentId,
       srScrapeId = req.scrapeId,
-      srStatusCode = errorCode(e, logUrl),
-      srFailureReason = scrapeFailureReason(e, req.debugEnabled),
+      srStatusCode = errorCode(e, logUrl, redact),
+      srFailureReason = scrapeFailureReason(e, req.debugEnabled, redact),
       srUrl = if (req.debugEnabled) logUrl else "",
       // A fetch that got no answer: the agent's own timeout, or a refused connection, DNS failure, and the like.
       scrapeCounterMsg = if (e.hasTimeoutCause()) AgentMetrics.TIMED_OUT else AgentMetrics.FAILURE,
@@ -842,12 +845,14 @@ internal class AgentHttpService(
     private val FETCH_TRACE_SPAN = AttributeKey<Span>("FetchTraceSpan")
 
     // The failure reason is sent to the proxy -- which writes it to its activity log -- even with debug off,
-    // and HTTP client exception messages embed the request URL, credentials included.
+    // and HTTP client exception messages embed the request URL, credentials included. [redact] masks first what only a
+    // caller that knows the URL can find, as errorCode's does.
     internal fun scrapeFailureReason(
       e: Throwable,
       debugEnabled: Boolean,
+      redact: (String) -> String = { it },
     ): String {
-      val safeMessage = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeUrlsInText(it) }
+      val safeMessage = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeUrlsInText(redact(it)) }
       return when {
         safeMessage == null -> e.simpleClassName
         debugEnabled -> "${e.simpleClassName} - $safeMessage"

@@ -1,12 +1,12 @@
 package io.prometheus.agent.spring;
 
+import io.prometheus.common.Utils;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.StringJoiner;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.convert.DurationUnit;
 
@@ -302,27 +302,10 @@ public class PrometheusProxyAgentProperties {
     return secret == null || secret.isBlank() ? "(none)" : "(set)";
   }
 
-  // A URL as toString shows it, masked as the agent's logs mask one: its user info, up to the last @ before the host,
-  // where the authority ends at /, ?, #, or a backslash, so a user name that's an email address or a password with an
-  // @ in it is masked whole; and each query value, whose key is kept, since a credential such as an api_key can be
-  // either
+  // A URL as toString shows it: as the agent's logs show one, by the same function, with its login and each query value
+  // masked
   static String shownUrl(String url) {
-    if (url == null) {
-      return null;
-    }
-    String masked = url.replaceAll("(://)[^/?#\\\\]+@", "$1***@");
-    int query = masked.indexOf('?');
-    if (query < 0) {
-      return masked;
-    }
-    int fragment = masked.indexOf('#', query);
-    int end = fragment < 0 ? masked.length() : fragment;
-    StringJoiner params = new StringJoiner("&");
-    for (String param : masked.substring(query + 1, end).split("&", -1)) {
-      int equals = param.indexOf('=');
-      params.add(equals < 0 ? param : param.substring(0, equals) + "=***");
-    }
-    return masked.substring(0, query + 1) + params + masked.substring(end);
+    return url == null ? null : Utils.INSTANCE.sanitizeUrl(url);
   }
 
   /** The agent's dashboard: its connection, each path and why the proxy refused one, its activity and settings. */

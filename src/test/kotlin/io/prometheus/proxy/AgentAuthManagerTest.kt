@@ -10,6 +10,9 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Proxy
@@ -244,6 +247,26 @@ class AgentAuthManagerTest : StringSpec() {
       shouldThrow<IllegalArgumentException> {
         AgentAuthManager.create([AuthEntry("team_a", "", [])], "")
       }
+    }
+
+    // A token read from a file ends in a line break, and no agent's ever does
+    "an identity's token loses the line breaks at its end, before the checks" {
+      val manager = AgentAuthManager.create([AuthEntry("team_a", "tok_a\r\n", ["*"])], "")
+      manager.resolveToken("tok_a")?.name shouldBe "team_a"
+
+      shouldThrow<IllegalArgumentException> { AgentAuthManager.create([AuthEntry("team_a", "\n", [])], "") }
+        .message shouldBe "proxy.auth identity 'team_a' has an empty token"
+      shouldThrow<IllegalArgumentException> {
+        AgentAuthManager.create([AuthEntry("team_a", "tok", []), AuthEntry("team_b", "tok\n", [])], "")
+      }.message.orEmpty() shouldContain "proxy.auth identities share a token"
+    }
+
+    "an identity's token no gRPC header can carry is refused, naming the identity and not the token" {
+      val message =
+        shouldThrow<IllegalArgumentException> { AgentAuthManager.create([AuthEntry("team_a", "tok\t7q", [])], "") }
+          .message.orEmpty()
+      message shouldStartWith "The token of proxy.auth identity 'team_a' has a character a gRPC header can't carry"
+      message shouldNotContain "7q"
     }
 
     "duplicate identity names are rejected" {

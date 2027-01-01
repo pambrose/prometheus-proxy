@@ -499,22 +499,21 @@ abstract class BaseOptions protected constructor(
     fun exitOrThrow(
       exitCode: Int,
       message: String,
-      cause: Throwable? = null,
     ): Nothing =
       if (embedded)
-        throw ConfigLoadException(message, cause)
+        throw ConfigLoadException(message)
       else
         exitProcess(exitCode)
 
     fun parseArgs() {
+      val jcom =
+        JCommander(this)
+          .apply {
+            programName = progName
+            setCaseSensitiveOptions(false)
+          }
       try {
-        val jcom =
-          JCommander(this)
-            .apply {
-              programName = progName
-              setCaseSensitiveOptions(false)
-              parse(*args)
-            }
+        jcom.parse(*args)
         givenOptionNames =
           jcom.parameters
             .filter { it.isAssigned }
@@ -525,6 +524,8 @@ abstract class BaseOptions protected constructor(
         if (usage) {
           // Not jcom.usage(): it writes with print, which the console's writer doesn't flush, so on JDK 17 with a
           // terminal the text was lost when exitOrThrow() ended the process. println flushes it.
+          // The usage gives each option's default, and -D's is its map, which may hold a token by now.
+          dynamicParamsMap.clear()
           val sb = StringBuilder()
           jcom.usageFormatter.usage(sb)
           jcom.console.println(sb.toString().trimEnd())
@@ -536,8 +537,10 @@ abstract class BaseOptions protected constructor(
           exitOrThrow(0, "Version requested via -v/--version")
         }
       } catch (e: ParameterException) {
-        logger.error(e) { e.message }
-        exitOrThrow(1, e.message ?: "Invalid command-line options", e)
+        // Without the exception, whose message quotes an argument whole, a token after an equals sign among them
+        val message = CommandLineError(jcom, args.asList()).shown(e)
+        logger.error { message }
+        exitOrThrow(1, message)
       }
     }
 
@@ -909,9 +912,9 @@ abstract class BaseOptions protected constructor(
   private fun String.isUrlPrefix() = isPlainHttpUrl(this) || startsWith(HTTPS_PREFIX, ignoreCase = true)
 
   // How a message about the config at [configName] is shown: a config URL masked from its "://" to its last '@'
-  // wherever the message names it (ConfigUrlHandler.shownText), since a '/', '?', '#', '\', or space a password should
-  // have percent-encoded ends its user info early for a parse and for sanitizeUrl, which showed the rest of it; and
-  // every URL's credentials and query values redacted, which is all a file's message needs.
+  // wherever the message names it (ConfigUrlHandler.shownText), since with a '/', '?', '#', '\', or space a password
+  // should have percent-encoded, its start can read as a host, which sanitizeUrl shows, and a URL in text ends at a
+  // space; and every URL's credentials and query values redacted, which is all a file's message needs.
   private fun configShow(configName: String): (String) -> String =
     if (configName.isUrlPrefix())
       { text -> ConfigUrlHandler.shownText(text, configName) }

@@ -3,6 +3,7 @@ package io.prometheus.proxy
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Context
 import io.prometheus.Proxy
+import io.prometheus.common.AgentToken
 import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.AgentValues.escaped
 import io.prometheus.common.Utils.sha256
@@ -99,8 +100,10 @@ internal class AgentAuthManager private constructor(
      * Builds the manager from raw entries, validating up front (fail-fast at startup).
      *
      * Rejects empty names/tokens, an entry named [LEGACY_IDENTITY_NAME], duplicate identity names, identities that
-     * share a token, and path patterns no path can match. Each pattern loses one leading slash, as a path does. A
-     * non-empty [legacyToken] is appended as an allow-all identity named [LEGACY_IDENTITY_NAME].
+     * share a token, and path patterns no path can match. Each entry's token is read with [AgentToken], so the checks
+     * see it without the line breaks at its end, as [ProxyOptions.agentToken], the [legacyToken], already is. Each
+     * pattern loses one leading slash, as a path does. A non-empty [legacyToken] is appended as an allow-all identity
+     * named [LEGACY_IDENTITY_NAME].
      */
     internal fun create(
       authEntries: List<AuthEntry>,
@@ -115,8 +118,9 @@ internal class AgentAuthManager private constructor(
           require(entry.name != LEGACY_IDENTITY_NAME) {
             "proxy.auth identity name '${entry.name}' is reserved for the legacy proxy.agentToken"
           }
-          require(entry.token.isNotEmpty()) { "proxy.auth identity '${entry.name}' has an empty token" }
-          AgentIdentity(entry.name, sha256(entry.token), pathGlobs(entry))
+          val token = AgentToken.of("The token of proxy.auth identity '${entry.name}'", entry.token)
+          require(token.isNotEmpty()) { "proxy.auth identity '${entry.name}' has an empty token" }
+          AgentIdentity(entry.name, sha256(token), pathGlobs(entry))
         }
 
       val legacyIdentity =

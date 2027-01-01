@@ -181,6 +181,32 @@ class PrometheusProxyAgentAutoConfigurationTest {
         "https://grinder\\@alice");
   }
 
+  // The agent's own rule, so what its logs mask, the properties do
+  @Test
+  void aTargetUrlsLoginIsMaskedWithASlashInItOrWithoutAScheme() {
+    assertThat(PrometheusProxyAgentProperties.shownUrl("http://ops:Sek/ret2@grinder:9100/metrics")).isEqualTo(
+        "http://***@grinder:9100/metrics");
+    assertThat(PrometheusProxyAgentProperties.shownUrl("//ops:secret@grinder/metrics")).isEqualTo(
+        "//***@grinder/metrics");
+  }
+
+  // The starter logs these settings as it starts the agent. Spring Boot's own names have hyphens, where the settings'
+  // have none, so a settings key may have one by mistake
+  @Test
+  void theSettingsShownLeaveOutASecretUnderASettingsKeyWithHyphens() {
+    runner
+        .withPropertyValues(
+            "prometheus-proxy.agent.proxy=proxy.example.com",
+            "prometheus-proxy.agent.settings.agent-token=s3cret",
+            "prometheus-proxy.agent.settings.client-key=s3cret",
+            "prometheus-proxy.agent.settings.proxy.http-proxy=http://user:s3cret@127.0.0.1:9",
+            "prometheus-proxy.agent.settings.scrapeTimeoutSecs=5")
+        .run(context -> assertThat(config(context))
+            .contains(
+                "agent-token=(set)", "client-key=(set)", "http-proxy=***@127.0.0.1:9", "scrapeTimeoutSecs=5")
+            .doesNotContain("s3cret"));
+  }
+
   @Test
   void theAppsRegistryIsServedAtTheGivenPath() {
     runner

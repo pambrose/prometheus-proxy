@@ -399,6 +399,28 @@ class ProxyPathManagerTest : StringSpec() {
       manager.toPlainText().length shouldBeLessThan 4_096
     }
 
+    // Each entry is one line of the page, whatever its agent sent, and a terminal reads none of it as its own codes
+    "toPlainText should show a path's target URL, source, and labels whole and escaped" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val esc = Char(0x1b)
+      val rlo = Char(0x202e)
+      val long = "u".repeat(300)
+
+      manager.addPath(
+        "metrics",
+        """{"team":"web$rlo","__x":"${Char(0x9b)}"}""",
+        createMockAgentContext(),
+        PathMetadata(targetUrl = "http://t/$long\n$esc[31mx", pathSource = "file\r\n$esc[0m$long"),
+      ).shouldBeNull()
+
+      val entry = manager.toPlainText().lines().drop(2).single()
+      entry shouldContain """targetUrl=http://t/$long\n\u001b[31mx,"""
+      entry shouldContain """pathSource=file\r\n\u001b[0m$long,"""
+      entry shouldContain """"team":"web\u202e""""
+      entry shouldContain """"__x":"\u009b""""
+      [esc, rlo, Char(0x9b), '\r'].forEach { entry shouldNotContain it.toString() }
+    }
+
     "addPath should throw when path is blank" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
 
@@ -487,6 +509,69 @@ class ProxyPathManagerTest : StringSpec() {
         events.levelsOf("registered path /other with targetUrl") shouldBe [Level.WARN]
         events.levelsOf("Added path /other for") shouldBe [Level.INFO]
       }
+    }
+
+    // Each pair of calls logged two lines at INFO, for as long as the agent went on
+    "a path added and removed in a loop should log its first 20 changes at INFO, and the rest at DEBUG" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = false)
+      val context = createMockAgentContext()
+      val other = createMockAgentContext()
+      val added = "Added path /metrics for agentId ${context.agentId}"
+      val removed = "Removed path /metrics for agentId ${context.agentId}"
+
+      val events =
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
+          repeat(12) {
+            manager.addPath("metrics", "{}", context).shouldBeNull()
+            manager.removePath("metrics", context.agentId).valid.shouldBeTrue()
+          }
+          // Another path, and another agent on the same one
+          manager.addPath("other", "{}", context).shouldBeNull()
+          manager.addPath("metrics", "{}", other).shouldBeNull()
+        }
+
+      val levels = List(10) { Level.INFO } + List(2) { Level.DEBUG }
+      assertSoftly {
+        events.levelsOf(added) shouldBe levels
+        events.levelsOf(removed) shouldBe levels
+        // The last line at INFO says more may follow, so it isn't taken for how things stand
+        events.filter { "the rest go to DEBUG" in it.formattedMessage }.map { it.formattedMessage } shouldBe
+          ["$removed (change 20 of it within a minute: the rest go to DEBUG)"]
+        events.levelsOf("Added path /other") shouldBe [Level.INFO]
+        events.levelsOf("Added path /metrics for agentId ${other.agentId}") shouldBe [Level.INFO]
+      }
+    }
+
+    "an agent joining and leaving a consolidated path in a loop should log its first 20 changes at INFO" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = false)
+      val staying = createMockAgentContext(consolidated = true)
+      val context = createMockAgentContext(consolidated = true)
+      manager.addPath("metrics", "{}", staying).shouldBeNull()
+
+      val events =
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
+          repeat(12) {
+            manager.addPath("metrics", "{}", context).shouldBeNull()
+            manager.removePath("metrics", context.agentId).valid.shouldBeTrue()
+          }
+        }
+
+      val levels = List(10) { Level.INFO } + List(2) { Level.DEBUG }
+      events.levelsOf("Added path /metrics for") shouldBe levels
+      events.levelsOf("Removed agentId ${context.agentId} from") shouldBe levels
+    }
+
+    // A fleet that connects at once adds every path within a minute, and each is news
+    "many paths added at once should each log at INFO" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = false)
+      val context = createMockAgentContext()
+
+      val events =
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
+          repeat(200) { manager.addPath("metrics_$it", "{}", context).shouldBeNull() }
+        }
+
+      events.levelsOf("Added path /metrics_") shouldBe List(200) { Level.INFO }
     }
 
     // The scrape port answers these paths itself, so an agent's registration of one was advertised in service
@@ -3126,7 +3211,7 @@ class ProxyPathManagerTest : StringSpec() {
 
     // A displaced agent unregistering the path another agent took is expected, as is one unregistering a path that's
     // gone: the agent's view is stale, not the proxy's. Both were logged at ERROR.
-    "removePath should log a path it can't remove at INFO" {
+    "removePath should log why it can't remove a path at INFO once a minute for each agent" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val oldAgent = noticed("launch-old")
       val newAgent = noticed("launch-new")
@@ -3134,12 +3219,16 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", newAgent)
 
       val events =
-        captureLogs<ProxyPathManager>(Level.INFO) {
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
           manager.removePath("metrics", oldAgent.agentId).valid.shouldBeFalse()
-          manager.removePath("nonexistent", oldAgent.agentId).valid.shouldBeFalse()
-        }.filter { "Unable to remove path" in it.formattedMessage }
+          repeat(3) { manager.removePath("nonexistent$it", oldAgent.agentId).valid.shouldBeFalse() }
+          manager.removePath("nonexistent", newAgent.agentId).valid.shouldBeFalse()
+        }
 
-      events.map { it.level } shouldBe [Level.INFO, Level.INFO]
+      events.levelsOf("Unable to remove path /metrics - agentId ${oldAgent.agentId} doesn't serve it") shouldBe
+        [Level.INFO]
+      events.levelsOf("Unable to remove path /nonexistent") shouldBe
+        [Level.DEBUG, Level.DEBUG, Level.DEBUG, Level.INFO]
     }
 
     // It gave the path up, so it isn't told the path is free once the holder leaves.

@@ -326,7 +326,8 @@ its log, which step 4 follows:
 | The log says | What's wrong |
 |:---|:---|
 | `Could not resolve substitution to a value: ${TEAM_B_TOKEN}` | The variable isn't in the proxy's environment |
-| `proxy.auth identity 'team-b' has an empty token` | The variable is set, but empty |
+| `proxy.auth identity 'team-b' has an empty token` | The variable is set, but empty, or has only line breaks in it |
+| `The token of proxy.auth identity 'team-b' has a character a gRPC header can't carry` | The token has a tab, an accented letter, or a line break before its end, for example ([What a Token Can Hold](security/index.md#what-a-token-can-hold)) |
 | `proxy.auth identities share a token: team-a, team-b` | Another identity has the same token, where `legacy-agent-token` is the shared `proxy.agentToken` |
 | `Duplicate proxy.auth identity names: team-b` | Another identity has the name |
 | `proxy.auth identity 'team-b' has path pattern 'team_b/*', which no path can match` | A pattern has a `/` after its first character, is blank, or has a character no path may hold, such as a space or `#` |

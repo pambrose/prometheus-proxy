@@ -193,8 +193,9 @@ Each is under `prometheus-proxy.agent`, and an IDE completes and describes them 
 | `settings.<key>`           |                                  | Any other [agent setting](configuration/agent.md), by its key under `agent`, such as `settings.scrapeTimeoutSecs: 20`. It takes precedence over the properties above        |
 | `enabled`                  | `true`                           | Whether to run the agent at all                                                                                                                                               |
 
-A `settings` key keeps its case only in a properties or YAML file: Spring Boot lowercases one read from an environment
-variable, which then names no setting.
+Spell a `settings` key as the agent does, `settings.proxy.httpProxy`, not `settings.proxy.http-proxy`: another spelling
+has no effect, and the agent's warning names the nearest setting. A key keeps its case only in a properties or YAML
+file: Spring Boot lowercases one read from an environment variable, which then names no setting.
 
 A proxy with agent screens on shows the agent's relayed dashboard on its screens page, whether or not `dashboard.port`
 turns its direct dashboard on. The proxy reaches it through the agent's connection, and shows it to everyone who can
