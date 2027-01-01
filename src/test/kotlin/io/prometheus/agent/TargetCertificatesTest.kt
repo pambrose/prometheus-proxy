@@ -101,7 +101,7 @@ class TargetCertificatesTest : StringSpec() {
       else
         ["--https_truststore", keyStoreFile.path, "--https_truststore_password", PASSWORD]
     val agent = mockk<Agent>(relaxed = true) { every { options } returns agentOptions(args, false) }
-    val service = AgentHttpService(agent) { { listOf(address) } }
+    val service = AgentHttpService(agent) { listOf(address) }
     return try {
       block(server.address.port) { url -> service.fetchForDashboard(url, filter = null, timeout = 10.seconds) }
     } finally {

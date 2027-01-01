@@ -268,7 +268,9 @@ Or give them as [environment variables](#certificates-as-environment-variables),
 
 When the proxy's certificate doesn't list the host name the agent dials among its subject alternative names, as with
 a test certificate, or one issued to a fixed name as on [Cloud Platforms](../cloud-platforms.md#securing-the-link),
-name the one it does list:
+name the one it does list. Do so too when the agent dials a name with an underscore, such as `prom_proxy`, even if the
+certificate lists it, since Java can't check a certificate for such a name. The name you give can't have an underscore
+either:
 
 ```hocon
 agent.tls.overrideAuthority = "expected.hostname.com"

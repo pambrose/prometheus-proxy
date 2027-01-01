@@ -10,18 +10,20 @@ import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.credentialsIn
 import io.prometheus.common.ipAddressOf
+import java.net.Authenticator
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.URI
+import java.net.URL
 
 /**
  * An HTTP proxy the agent reaches a proxy endpoint through, for a network whose only way out is one: the agent asks it,
  * with HTTP CONNECT, for a tunnel to the endpoint, which carries the gRPC connection, and its TLS, as they are. It logs
  * in with the user name and password in the proxy's URL, when it has them.
  *
- * The HTTP proxy's own name is looked up as the agent connects ([HttpProxyNameResolver]), and the endpoint's never is:
+ * The HTTP proxy's own name is looked up as the agent connects ([ProxyNameResolver]), and the endpoint's never is:
  * the HTTP proxy resolves it. `toString()` gives its address and [source], what named it, and never its login.
  */
 internal class HttpConnectProxy private constructor(
@@ -40,7 +42,7 @@ internal class HttpConnectProxy private constructor(
     lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
   ) {
     // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
-    builder.nameResolverFactory(HttpProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
+    builder.nameResolverFactory(ProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
   }
 
   /** What to dial for a tunnel to [endpoint]: each address of the HTTP proxy's name, looked up now, with its login. */
@@ -115,10 +117,40 @@ internal class HttpConnectProxy private constructor(
      */
     internal fun jvmRoutes(endpoint: HostPort): Boolean =
       !System.getProperty("https.proxyHost").isNullOrBlank() ||
-        runCatching {
-          val uri = URI("https", null, endpoint.host, endpoint.port, null, null, null)
-          ProxySelector.getDefault()?.select(uri).orEmpty().any { it.type() != Proxy.Type.DIRECT }
-        }.getOrDefault(false)
+        jvmProxiesFor(endpoint).any { it.type() != Proxy.Type.DIRECT }
+
+    /**
+     * The HTTP proxy the JVM's own settings reach [endpoint] through, or null for none, for an endpoint whose name gRPC
+     * refuses ([lookedUpChannel]). It's the one gRPC's default detector gives any other: the first the JVM names, with
+     * a login from the host app's [Authenticator], asked as gRPC asks it, for a proxy's.
+     */
+    fun ofJvm(endpoint: HostPort): HttpConnectProxy? =
+      // A direct connection's address is null
+      (jvmProxiesFor(endpoint).firstOrNull()?.address() as? InetSocketAddress)?.let { proxy ->
+        val login =
+          Authenticator.requestPasswordAuthentication(
+            proxy.hostString,
+            proxy.address,
+            proxy.port,
+            "https",
+            "",
+            null,
+            URL("https", proxy.hostString, proxy.port, ""),
+            Authenticator.RequestorType.PROXY,
+          )
+        HttpConnectProxy(
+          address = HostPort(proxy.hostString, proxy.port),
+          credentials = login?.let { it.userName to String(it.password) },
+          source = "the JVM's settings",
+        )
+      }
+
+    // The endpoint goes in the URI as its authority, since as its host java.net.URI takes no name with an underscore.
+    // The JVM's own selector finds the host in either.
+    private fun jvmProxiesFor(endpoint: HostPort): List<Proxy> =
+      runCatching {
+        ProxySelector.getDefault()?.select(URI("https", endpoint.spec, null, null, null)).orEmpty()
+      }.getOrDefault([])
 
     /**
      * [url], a proxy's, as a setting's value is shown: with whatever stands before its last `@` masked. One with no

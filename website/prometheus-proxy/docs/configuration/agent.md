@@ -238,6 +238,11 @@ java -jar prometheus-agent.jar \
   --proxy proxy-host.example.com:50051 --config agent.conf
 ```
 
+Write the proxy's address as its host, or its host and port. The agent refuses to start with anything after those, such
+as a `/`. It drops an `http://` or `https://` in front, which turns no TLS on, and a login, which it warns of. The host
+can be a name with an underscore, such as `prom_proxy`, as a Compose service or a container can have, but for TLS the
+agent then needs [another name to check the certificate for](../security/tls.md#override-authority).
+
 ### Going Out through an HTTP Proxy
 
 On a network whose only way out is an HTTP proxy, such as Squid, the agent asks it for a tunnel to the Prometheus Proxy

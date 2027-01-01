@@ -78,6 +78,13 @@
   agent that reaches its proxy by such a name needs `NO_PROXY` set to it, as `NO_PROXY: proxy`, or it can't connect once
   it's upgraded. If you started from `etc/compose/proxy.yml` or the docs' Docker commands, add it: they now have it. See
   [Docker's HTTP Proxy](https://prometheus-proxy.com/docker/#dockers-http-proxy).
+- **Check your agents' proxy addresses for anything after the host and port.** The agent now refuses to start with an
+  address such as `https://proxy.example.com/`, whether it's in `--proxy`, `PROXY_HOSTNAME`, the config, a chart's
+  values, or an app's code, and even when it's only one of a failover list. Most such agents never connected: they used
+  port 443 with TLS, and 80 without, though the log named 50051. One that does connect, as through nginx on port 443,
+  stops at its upgrade, so write the host and that port before you upgrade it: `proxy.example.com:443`. An `http://` or
+  `https://` in front is still fine. The agent also refuses a list with a host it could never dial, such as `127.1`,
+  which earlier releases found out only when they got to it.
 - **Settings in included files may start to apply.** When a config was given by its name alone, as in
   `--config proxy.conf` or `PROXY_CONFIG=proxy.conf`, earlier releases skipped the files it includes, without a word.
   However the config was given, they also skipped those of a file it includes as `include file("other.conf")`, by its
@@ -270,6 +277,20 @@
   line and on its dashboard, with the cause only in the log's stack trace. Both now name the cause, and the docs site's
   Troubleshooting page says what to do about each. When the cause changes, such as a proxy that comes back with a bad
   certificate, the agent logs a warning at once, not up to 10 minutes later.
+- **A proxy's name can have an underscore.** An agent told to connect to one such as `prom_proxy`, as a Compose service
+  or a container can be named, exited with `Invalid host or port`. It now connects. With TLS, set
+  `agent.tls.overrideAuthority` to a name without an underscore that the proxy's certificate has, as Java can't check
+  one for such a name.
+- **The agent hides a login in a proxy's address, which it doesn't use.** It warns of one as it starts.
+- **Redeployed containers no longer answer for one another.** When containers on a Docker network were redeployed
+  together, one could get the address another had, and for up to 30 seconds the agent's path for one app gave the
+  other's metrics, with nothing logged. A standalone agent now keeps a container's address for only 2 seconds, unless
+  the container's name has a dot in it. See
+  [How Long an Address Is Kept](https://prometheus-proxy.com/production/#address-cache).
+- **The embedded agent connects from an app packed into one JAR.** Packed with Shadow or Maven Shade at their defaults,
+  an app's agent never connected, though it did in development. It now does, with no change to the build. The app's
+  other libraries may still need their files merged, as
+  [Packaging the App](https://prometheus-proxy.com/cloud-platforms/#packaging-the-app) shows.
 - **A config's includes are read, and logged when they aren't.** The files a config includes were skipped when it was
   given by its name alone, as in `--config proxy.conf`. They're now read. An included file that can't be read, such as
   one a container's user has no access to, is logged as a warning that says why, and one that isn't there gets an

@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy.relay
 
+import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.collections.shouldContainExactly
@@ -46,6 +47,56 @@ class RelayDecoderTest : StringSpec() {
   private fun decoded(block: RelayPathKt.Dsl.() -> Unit) = RelayDecoder.pathOf(relayPath(block), cut)
 
   init {
+    "a login in a proxy's address should be masked wherever the agent names the proxy" {
+      val endpoint = "[bob:hunter2@proxy-b:1]:50051"
+      val header =
+        relayHeader {
+          connection =
+            relayConnection {
+              endpoints +=
+                relayEndpoint {
+                  spec = endpoint
+                  failure = relayFailure { message = "Connection refused: $endpoint" }
+                }
+            }
+        }
+      val endpoints = RelayDecoder.headerOf(header, cut).connection.endpointsList
+      val settings =
+        RelayDecoder.settingsOf(
+          [
+            relaySettingsGroup {
+              rows +=
+                ["Proxy endpoints", "Agent name"].map { row ->
+                  relaySetting {
+                    name = row
+                    value = "a:1, $endpoint"
+                  }
+                }
+            },
+          ],
+          cut,
+        )
+      val entries =
+        RelayDecoder.heldActivityOf(
+          AgentActivityKind.entries.map { entry ->
+            relayActivityEntry {
+              kind = entry.name
+              detail = "from a:1 to $endpoint"
+            }
+          },
+          cut,
+        )
+
+      assertSoftly {
+        endpoints.single().spec shouldBe "***@proxy-b:1]:50051"
+        endpoints.single().failure.message shouldBe "Connection refused: [***@proxy-b:1]:50051"
+        settings.single().rows.map { it.value } shouldBe
+          ["a:1, [***@proxy-b:1]:50051", "a:1, $endpoint"]
+        entries.filter { "hunter2" !in it.detail }.map { it.kind } shouldContainExactly
+          ["CONNECTED", "DISCONNECTED", "CONNECT_FAILED", "FAILED_OVER", "FAILED_BACK"]
+      }
+    }
+
     "a snapshot should come back as it was sent, but for the retry's mark" {
       val sent =
         relaySnapshot(

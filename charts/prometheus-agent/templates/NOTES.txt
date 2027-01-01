@@ -1,5 +1,6 @@
+{{- $proxy := .Values.proxy.hostname | toString -}}
 The Prometheus agent is running as {{ include "prometheus-agent.fullname" . }} in namespace {{ .Release.Namespace }},
-connecting to the proxy at {{ .Values.proxy.hostname }}.
+connecting to the proxy {{ if contains "@" $proxy }}that proxy.hostname names{{ else }}at {{ $proxy }}{{ end }}.
 
 Each path in the agent's config is scraped through the proxy's HTTP port: http://<proxy>:8080/<path>
 {{- if .Values.discovery.enabled }}

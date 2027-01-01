@@ -13,6 +13,7 @@ import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
+import io.prometheus.common.shownEndpoints
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -736,7 +737,12 @@ class EmbeddedAgentConfig private constructor(
         value is Map<*, *> -> {
           value.entries
             .sortedBy { it.key.toString() }
-            .joinToString(prefix = "{", postfix = "}") { (k, v) -> "$k=${shown(v, k.toString())}" }
+            .joinToString(prefix = "{", postfix = "}") { (k, v) -> "$k=${shown(v, keyOf(k.toString(), key))}" }
+        }
+
+        // Together, since a comma in a login splits a proxy's address
+        value is List<*> && name == "endpoints" -> {
+          shownEndpoints(value.map { it.toString() }).joinToString(prefix = "[", postfix = "]")
         }
 
         value is List<*> -> {
@@ -751,19 +757,30 @@ class EmbeddedAgentConfig private constructor(
           value.toString()
         }
 
-        name.endsWith("proxy") -> {
-          HttpConnectProxy.shownUrl(value.toString())
-        }
-
-        name.endsWith("url") || URL.matches(value.toString()) -> {
-          sanitizeUrl(value.toString())
-        }
-
         else -> {
-          sanitizeUrlsInText(value.toString())
+          shownText(value.toString(), name)
         }
       }
     }
+
+    // The value of a setting that's no secret, which can be a URL or a proxy's address, with a login in it masked.
+    private fun shownText(
+      value: String,
+      name: String,
+    ): String =
+      when {
+        name.endsWith("proxy") -> HttpConnectProxy.shownUrl(value)
+        name == "endpoints" || name == "hostname" -> shownEndpoints(value)
+        name.endsWith("url") || URL.matches(value) -> sanitizeUrl(value)
+        else -> sanitizeUrlsInText(value)
+      }
+
+    // The key that says how to show the entry [key] of [parent]'s map: the parent's for a number, which is an entry of
+    // a list, as Spring Boot gives one and Typesafe Config reads it.
+    private fun keyOf(
+      key: String,
+      parent: String,
+    ): String = if (key.all(Char::isDigit)) parent else key
   }
 }
 

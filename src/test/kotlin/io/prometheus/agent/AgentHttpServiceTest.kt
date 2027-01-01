@@ -1744,7 +1744,7 @@ class AgentHttpServiceTest : StringSpec() {
         val history = AgentScrapeHistory(historySize = 5, pathCount = { 2 })
         val mockAgent = createMockAgentWithPaths(maxRetries = 1)
         every { mockAgent.scrapeHistory } returns history
-        val service = AgentHttpService(mockAgent) { { ["::1", LOOPBACK_HOST] } }.also { openServices += it }
+        val service = AgentHttpService(mockAgent) { ["::1", LOOPBACK_HOST] }.also { openServices += it }
         mockAgent.pathManager.registerPath("up", "http://target.example.test:$port/metrics")
         mockAgent.pathManager.registerPath("down", "http://target.example.test:$AGENT_HTTP_REFUSED_PORT/metrics")
 

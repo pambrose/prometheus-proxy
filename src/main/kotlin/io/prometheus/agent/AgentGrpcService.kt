@@ -8,7 +8,6 @@ import io.prometheus.common.shownRootCause
 import io.prometheus.common.summary
 import kotlin.concurrent.atomics.AtomicBoolean
 import com.pambrose.common.delegate.AtomicDelegates.atomicBoolean
-import com.pambrose.common.dsl.GrpcDsl.channel
 import com.pambrose.common.util.hostInfo
 import io.prometheus.common.MetricBuilders.metricLabel
 import com.pambrose.common.utils.TlsContext
@@ -471,19 +470,7 @@ internal class AgentGrpcService(
       val endpoint = currentEndpoint
       binding = ConnectionBinding(agent, timeSource)
       channel =
-        channel(
-          hostName = endpoint.host,
-          port = endpoint.port,
-          // Retry, which with no retry policy gives only transparent retries, makes gRPC buffer each message a call
-          // sends until the call commits. A client stream commits once that buffer passes its per-RPC limit, counted
-          // from the message sizes the transport reports, and the in-process transport reports none, so in-process
-          // the agent's result streams kept every message they sent for the whole connection. In-process has no
-          // network for a transparent retry to help with, so retry is on only for a real transport (November #43).
-          enableRetry = inProcessServerName.isEmpty(),
-          tlsContext = tlsContext,
-          overrideAuthority = agent.options.overrideAuthority,
-          inProcessServerName = inProcessServerName,
-        ) {
+        proxyChannel(endpoint, tlsContext, agent.options.overrideAuthority, inProcessServerName) {
           if (agent.isZipkinEnabled)
             intercept(tracingInterceptor)
 

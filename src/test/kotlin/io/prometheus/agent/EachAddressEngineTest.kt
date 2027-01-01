@@ -64,7 +64,7 @@ class EachAddressEngineTest : StringSpec() {
       mockk<Agent>(relaxed = true) {
         every { options } returns agentOptions([], exitOnMissingConfig = false)
       }
-    val service = AgentHttpService(agent) { { lookup() } }
+    val service = AgentHttpService(agent) { lookup() }
     return try {
       block { url -> service.fetchForDashboard(url, filter = null, timeout = SCRAPE_TIMEOUT) }
     } finally {

@@ -6,6 +6,8 @@ import io.prometheus.common.ConfigVals
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.ScrapeSummary
+import io.prometheus.common.shownEndpoint
+import io.prometheus.common.withoutEndpointLogins
 import kotlin.time.Instant
 
 /**
@@ -63,6 +65,12 @@ internal class RelayCut(
 
   /** A target URL, its userinfo and query values redacted again before it's cut, which could cut what hides them. */
   fun url(value: String): String = AgentValues.truncate(sanitizeUrl(value), limits.url)
+
+  /** The address of one of the agent's proxies, a login in it masked before it's cut, as [url]'s is. */
+  fun endpoint(value: String): String = field(shownEndpoint(value))
+
+  /** Text that can quote such an address, as a failed connect's message does, masked and cut the same way. */
+  fun endpointText(value: String): String = text(withoutEndpointLogins(value))
 
   /** A path's labels JSON. */
   fun labels(value: String): String = AgentValues.truncate(value, limits.labels)

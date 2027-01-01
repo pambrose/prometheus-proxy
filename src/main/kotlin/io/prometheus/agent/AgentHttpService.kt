@@ -19,7 +19,6 @@ import com.pambrose.common.util.zip
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
-import io.ktor.client.engine.cio.JvmDnsResolver
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.Sender
@@ -71,7 +70,6 @@ import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.copy
 import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -118,9 +116,12 @@ import kotlin.time.TimeSource
  */
 internal class AgentHttpService(
   val agent: Agent,
-  // Finds the addresses of a target's name, on a client's threads; injectable so a test can give a name any addresses.
-  private val lookup: (CoroutineDispatcher) -> suspend (String) -> List<String> = ::JvmDnsResolver,
+  // Finds the addresses of a target's name; injectable so a test can give a name any addresses.
+  lookup: (String) -> List<String> = TargetAddresses::lookUp,
 ) {
+  /** The addresses of the targets' names, which every client shares. */
+  val targetAddresses = TargetAddresses(find = lookup)
+
   internal val httpClientCache =
     agent.run {
       HttpClientCache(
@@ -770,7 +771,10 @@ internal class AgentHttpService(
         // there, and no certificate would name it.
         if (name.kind != CertificateName.Kind.IPV6) {
           https.serverName = name.host
-          dnsResolver = EachAddressEngine.resolver(lookup(threads))
+          dnsResolver =
+            EachAddressEngine.resolver { host ->
+              withContext(threads) { runInterruptible { targetAddresses.of(host) } }
+            }
         }
       }
 

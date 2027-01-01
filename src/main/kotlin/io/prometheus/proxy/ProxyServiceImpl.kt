@@ -17,6 +17,7 @@ import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.SENT_TO_AGENT
 import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
+import io.prometheus.common.shownEndpoint
 import io.prometheus.common.shownSummary
 import io.prometheus.common.warnThrottled
 import io.prometheus.grpc.AgentInfo
@@ -365,8 +366,9 @@ internal class ProxyServiceImpl(
   /**
    * [request] with its agent name, host name, launch ID, and each proxy endpoint cut to
    * `proxy.internal.maxAgentFieldLength` characters, and its endpoint list to `maxAgentProxyEndpoints` entries;
-   * 0 leaves either whole. Logs one warning naming what was cut, and how long it was, when anything was: at WARN once a
-   * minute for the agent, and at DEBUG otherwise, since an agent can call registerAgent again and again.
+   * 0 leaves either whole. A login in an endpoint is masked before that's cut. Logs one warning naming what was cut,
+   * and how long it was, when anything was: at WARN once a minute for the agent, and at DEBUG otherwise, since an agent
+   * can call registerAgent again and again.
    *
    * The proxy only shows these fields, but it repeats them for every path the agent serves: in logs, service
    * discovery, the dashboard, and `/debug`. Bounded only by gRPC's 4 MiB message limit, one agent's fields times
@@ -403,7 +405,7 @@ internal class ProxyServiceImpl(
         } else {
           all
         }
-      }
+      }.map(::shownEndpoint)
     val longEndpoints = endpoints.count { isLong(it) }
     if (longEndpoints > 0)
       cut += "$longEndpoints proxy endpoints (up to ${endpoints.maxOf { it.length }} characters)"

@@ -42,6 +42,17 @@ class EnvironmentSettingTest : StringSpec() {
       refused.cause.shouldBeInstanceOf<IllegalArgumentException>()
     }
 
+    "a URL in PROMETHEUS_PROXY is refused as what it should be, without its login" {
+      val env = mapOf("PROMETHEUS_PROXY" to "https://bob:$SECRET@proxy.example.com/")
+      val refused = embeddedAgent { fromEnvironment(env::get) }.refused()
+
+      refused.message shouldBe
+        "Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: " +
+        "Proxy endpoint 'https://***@proxy.example.com/' isn't a host and port: " +
+        "write only those, such as proxy.example.com:443"
+      messages(refused).filter { SECRET in it }.shouldBeEmpty()
+    }
+
     "a certificate that isn't PEM names PROMETHEUS_PROXY_CERT and the setting, never the value" {
       val env = mapOf("PROMETHEUS_PROXY" to "proxy:50051", "PROMETHEUS_PROXY_CERT" to "not-a-certificate-$SECRET")
 

@@ -156,8 +156,9 @@ The agent refuses to start with:
 - **A path the proxy refuses:** a `pathConfigs` path with whitespace, a control character, an invisible formatting
   character, `?`, or `#`, or a `pathConfigs` path or `agent.metrics.proxyPath` of more than one segment, such as
   `app/metrics` or `//metrics`, or that is `.` or `..` ([Path Rules](configuration/agent.md#path-rules)).
-- **A proxy endpoint it can't dial:** one with no host, such as `:50051` or `[]`, or with anything but `:port` after
-  a bracketed IPv6 address, such as `[::1]50051`.
+- **A proxy endpoint it can't dial:** one with no host, such as `:50051` or `[]`, or with anything after its host and
+  port, such as `https://proxy.example.com/`, or a host that can't be one, such as `127.1`. Write only the host and
+  port, as `proxy.example.com:443` ([Proxy Connection](configuration/agent.md#proxy-connection)).
 
 Either refuses to start with a TLS certificate, key, or trust collection file it can't read, or with a private key it
 can't use, such as one with a passphrase ([Private Keys](security/tls.md#private-keys)). So does either with an agent
@@ -172,7 +173,9 @@ token that has a character a gRPC header can't carry, such as a tab, an accented
     path, a path of more than one segment, the agent's proxy endpoint, the screens, and a TLS file the proxy or agent
     can't read, which ended in a stack trace before. Through 4.11.0, a proxy started with a private key that isn't its
     certificate's, and then failed every agent's TLS handshake, and the proxy and the agent took an agent token with any
-    character in it.
+    character in it. An agent started with a `/` after its proxy's host too, and then dialed port 443 with TLS, or 80
+    without, whatever port its log named; and it exited with `Invalid host or port` for a host with an underscore, which
+    later releases connect to.
 
 ## The Proxy or Agent Ends with Status 3 { #out-of-memory }
 
@@ -556,6 +559,10 @@ agent takes its path back the same way. It has no dashboard or metrics to show t
 - **Host name not in the certificate**: the certificate's SAN must match the host name the agent dials, or the agent
   must set `tls.overrideAuthority` to a name it does carry, as the test fixtures set `foo.test.google.fr`. The agent
   logs `No subject alternative … matching <host> found`.
+- **A proxy whose name has an underscore**, such as `prom_proxy`: Java can't check a certificate for such a name, so the
+  agent warns as it starts that it can't connect with TLS, and then logs `Contains non-LDH ASCII characters`. Set
+  `agent.tls.overrideAuthority` to a name without an underscore that the certificate carries
+  ([Override Authority](security/tls.md#override-authority)).
 - **Mutual TLS**: the **agent** must also present a certificate and key, with `certChainFilePath` and
   `privateKeyFilePath`, and the proxy must trust the CA that signed it. The proxy rejects an agent configured for
   server-only TLS, which logs the alert it's sent, `TLSV1_ALERT_CERTIFICATE_REQUIRED`.

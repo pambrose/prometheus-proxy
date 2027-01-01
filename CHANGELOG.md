@@ -205,6 +205,26 @@ All notable changes to this project are documented in this file.
   path as refused, though the path still answered scrapes, and the same edit made again wasn't tried
 - An agent whose proxy is given with `https://` warns when it has no TLS settings, since the scheme is dropped and the
   agent connects in plaintext
+- The agent refuses to start with a proxy address that has more than a host and a port, such as
+  `https://proxy.example.com/`, one in a failover list included, and the message says what to write. It dialed port 443
+  with TLS, and 80 without, though its log named port 50051. **An agent that connects that way, as through nginx on port
+  443, stops at its upgrade until the address is changed** to `proxy.example.com:443`. It refuses a host it could never
+  dial, such as `127.1`, wherever it is in the list
+- The agent connects to a proxy whose name has an underscore, as a Docker Compose service or a container can have, such
+  as `prom_proxy`, or whose last part starts with a digit. It exited with `Invalid host or port`, or, for such a name
+  later in a failover list, never got to that proxy. With TLS, it needs `agent.tls.overrideAuthority`, as Java can't
+  check a certificate for such a name
+- The agent hides a login in a proxy's address, which it doesn't use, and warns of one as it starts
+- The standalone agent keeps a container's address for 2 seconds on a Docker network, where the JVM remembered it for
+  30, so it soon follows one that's redeployed. Docker gives a new container the lowest address that's free, so
+  containers redeployed together could trade theirs, and the agent then served one app's metrics on another's path, with
+  nothing logged. A target's name with a dot in it, as one outside Docker has, keeps its address for 30 seconds still,
+  since Docker asks the machine's DNS server for it. A time set for the JVM is kept, and nothing changes outside Docker
+  or for an embedded agent
+- An embedded agent connects from an app packed into one JAR whose `META-INF/services` files weren't merged, as Shadow
+  and Maven Shade don't by default. gRPC then had no DNS resolver or no `pick_first` load balancer, so the agent logged
+  `Address types of NameResolver 'unix'` or `Could not find policy 'pick_first'`, and never connected. The app's gRPC
+  keeps the resolvers and load balancers it has
 - An agent with many paths connects sooner over a slow link, since it registers up to 16 at once, static or discovered,
   where it waited for the proxy's answer to each before the next. With a 40 ms round trip, 1,000 paths take 3 seconds in
   place of 45. When an agent has more paths than one of the proxy's limits allows, which of them are refused can now

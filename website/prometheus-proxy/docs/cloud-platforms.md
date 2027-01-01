@@ -122,6 +122,35 @@ environment variables. A two-stage Dockerfile, for a Gradle app named `my-app` t
       does without. Java 22 and earlier don't know it and won't start with it, so leave it out there.
 - An app built as a fat JAR starts with `java -jar`, which doesn't read `JAVA_OPTS`: give the options in
   `JDK_JAVA_OPTIONS`, which the `java` launcher reads, or on its command line.
+- A tool that packs the app and its libraries into one JAR, such as Shadow or Maven Shade, can keep only one of the
+  `META-INF/services` files that several libraries have under one name. The agent connects without the others, but
+  another library, such as the app's own gRPC client, may not work without its own, so have the tool merge them. An
+  agent through 4.11.0 doesn't connect unless they're merged, and logs `Address types of NameResolver 'unix'` or
+  `Could not find policy 'pick_first'`. Spring Boot's JAR and `installDist` keep each library's JAR whole, so they need
+  none of this.
+
+    === "Gradle (Kotlin DSL)"
+
+        ```kotlin
+        // build.gradle.kts, with the Shadow plugin
+        tasks.shadowJar {
+          mergeServiceFiles()
+          // Shadow's default drops the files before they can be merged
+          filesMatching("META-INF/services/**") {
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+          }
+        }
+        ```
+
+    === "Maven"
+
+        ```xml
+        <!-- pom.xml, in the configuration of maven-shade-plugin -->
+        <transformers>
+          <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+        </transformers>
+        ```
+
 - Any JDK 17 or later runs the agent; the stock images run 25.
 
 The [Ktor Demo](ktor-demo.md)'s coffee shop is built the same way.
