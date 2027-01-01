@@ -18,6 +18,8 @@ internal object UrlLogin {
     "The target's URL can't be read as it's written. It has to start with http:// or https://, with the user name " +
       "and password in it percent-encoded"
 
+  private const val SCHEME_END = "://"
+
   // What ends a URL's authority, as Ktor's URL parser reads it.
   private const val AUTHORITY_END = "/?#\\"
 
@@ -43,6 +45,7 @@ internal object UrlLogin {
    * one is in the value of a query parameter, what follows it may be the value's rest, so the login is all of the URL.
    */
   fun find(url: String): IntRange? {
+    if ('@' !in url) return null
     val start = AUTHORITY_START.find(url)?.run { range.last + 1 } ?: return null
     val authority = url.substring(start).takeWhile { it !in AUTHORITY_END }
     val at = authority.lastIndexOf('@')
@@ -53,6 +56,16 @@ internal object UrlLogin {
         else -> url.lastIndexOf('@')
       }
     return if (end <= start) null else start..<end
+  }
+
+  /**
+   * Everything from after [text]'s first "://" to its last "@", or null when it doesn't have both, in that order: where
+   * a login can be when a space may end the URL early too, which [find] doesn't look for. It can take in more than one.
+   */
+  fun widest(text: String): IntRange? {
+    val start = text.indexOf(SCHEME_END)
+    val end = text.lastIndexOf('@')
+    return if (start in 0..<end) start + SCHEME_END.length..<end else null
   }
 
   /**

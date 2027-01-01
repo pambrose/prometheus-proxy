@@ -1,9 +1,9 @@
 package io.prometheus.agent
 
-import com.pambrose.common.util.simpleClassName
-import io.prometheus.agent.GzipMembers.Companion.isGzipped
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Exposition
+import io.prometheus.common.GzipMembers
+import io.prometheus.common.GzipMembers.Companion.isGzipped
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 import java.io.IOException
@@ -62,7 +62,7 @@ internal object TargetEncoding {
 
   private fun isControl(byte: Byte): Boolean = byte in 0..<' '.code && byte.toInt().toChar() !in "\t\n\r"
 
-  private fun isUtf8(bytes: ByteArray): Boolean =
+  fun isUtf8(bytes: ByteArray): Boolean =
     try {
       val _ = bytes.decodeToString(throwOnInvalidSequence = true)
       true
@@ -90,7 +90,7 @@ internal object TargetEncoding {
         }
       }
     } catch (e: IOException) {
-      throw IOException("The target's gzipped body can't be unzipped: ${e.message ?: e.simpleClassName}", e)
+      throw IOException("The target's gzipped body can't be unzipped: ${e.message}", e)
     }
     return text.readByteArray()
   }

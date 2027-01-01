@@ -65,6 +65,9 @@ internal object Utils {
    * may have begun the query, so what follows such a login is masked as a query is.
    */
   fun sanitizeUrl(url: String): String {
+    // A login ends with an "@", and what else is masked is in a query. Most URLs have neither, and the proxy masks
+    // thousands at a time.
+    if ('@' !in url && '?' !in url) return url
     val login = UrlLogin.find(url)
     val start = if (login == null) "" else url.substring(0, login.first) + REDACTED
     // Any other user info is in a URL this one holds
@@ -97,6 +100,7 @@ internal object Utils {
    * [BAD_URL], all the rest is a URL, which can have a space in it, or no scheme.
    */
   fun sanitizeUrlsInText(text: String): String {
+    if ("://" !in text && BAD_URL !in text) return text
     val badUrl = text.indexOf(BAD_URL).let { if (it < 0) text.length else it + BAD_URL.length }
     val shown =
       URL_IN_TEXT_REGEX.replace(text.substring(0, badUrl)) { match ->

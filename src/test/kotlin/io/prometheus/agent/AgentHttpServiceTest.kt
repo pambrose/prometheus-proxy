@@ -2,8 +2,7 @@
 
 package io.prometheus.agent
 
-import io.prometheus.common.MetricBuilders.metricLabel
-import io.prometheus.agent.filter.FailOpenReason
+import com.pambrose.common.util.zip
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
@@ -107,7 +106,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeout
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -372,11 +370,6 @@ class AgentHttpServiceTest : StringSpec() {
         service.close()
       }
     }
-
-  private fun ByteArray.gzipped(): ByteArray =
-    ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(this) } }.toByteArray()
-
-  private fun String.gzipped(): ByteArray = encodeToByteArray().gzipped()
 
   // [mockAgent]'s scrape of a target that sends [body] with the Content-Encoding [encoding], if there is one
   private suspend fun scrapeOfEncoded(
@@ -2386,7 +2379,7 @@ class AgentHttpServiceTest : StringSpec() {
         fun failedOpen(reason: String) =
           metrics.filterFailOpenCount.labelValues("test-launch-id", "metrics", reason).get()
 
-        failedOpen(FailOpenReason.NON_TEXT.metricLabel) shouldBe 1.0
+        failedOpen("non_text") shouldBe 1.0
         failedOpen("invalid_utf8") shouldBe 0.0
       } finally {
         server.stop(0, 0)
@@ -3741,7 +3734,7 @@ class AgentHttpServiceTest : StringSpec() {
       val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(DENY_TEXT_METRIC)
       val body = "kept 1\n# TYPE text_metric gauge\ntext_metric 2\n"
 
-      val results = scrapeOfEncoded(body.gzipped(), "gzip", mockAgent)
+      val results = scrapeOfEncoded(body.zip(), "gzip", mockAgent)
 
       results.srStatusCode shouldBe 200
       results.srContentAsText shouldBe "kept 1\n"
@@ -3753,7 +3746,7 @@ class AgentHttpServiceTest : StringSpec() {
     "a gzipped protobuf body should reach the proxy as the target wrote it" {
       val body = Random(1).nextBytes(500)
 
-      val results = scrapeOfEncoded(body.gzipped(), "gzip", contentType = protobufType)
+      val results = scrapeOfEncoded(body.zip(), "gzip", contentType = protobufType)
 
       results.srZipped.shouldBeTrue()
       gunzipToBytes(results.srContentAsZipped) shouldBe body
@@ -3776,7 +3769,7 @@ class AgentHttpServiceTest : StringSpec() {
     "a body in an encoding the agent can't undo, or gzipped and damaged, should fail the scrape and say so" {
       val deflated =
         ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(CUT_BODY.encodeToByteArray()) } }
-      val damaged = CUT_BODY.gzipped().let { it.copyOf(it.size - 12) }
+      val damaged = CUT_BODY.zip().let { it.copyOf(it.size - 12) }
       val cannotUndo = "The agent can't undo the Content-Encoding of the target's body: deflate"
       val failures =
         [
@@ -3798,11 +3791,11 @@ class AgentHttpServiceTest : StringSpec() {
       val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 1)
       val limit = 1024 * 1024
 
-      val whole = scrapeOfEncoded(ByteArray(limit) { '\n'.code.toByte() }.gzipped(), "gzip", mockAgent)
+      val whole = scrapeOfEncoded(ByteArray(limit) { '\n'.code.toByte() }.zip(), "gzip", mockAgent)
       whole.srStatusCode shouldBe 200
       whole.rawSize shouldBe limit
 
-      val over = scrapeOfEncoded(ByteArray(limit + 1) { '\n'.code.toByte() }.gzipped(), "gzip", mockAgent)
+      val over = scrapeOfEncoded(ByteArray(limit + 1) { '\n'.code.toByte() }.zip(), "gzip", mockAgent)
       over.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
       over.srFailureReason shouldContain "Unzipped content size exceeds maximum allowed size"
       over.srContentAsText shouldBe ""

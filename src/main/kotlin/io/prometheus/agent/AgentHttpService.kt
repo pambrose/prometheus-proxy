@@ -10,7 +10,6 @@ import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownTargetUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
-import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.util.AttributeKey
 import com.google.common.net.HttpHeaders.ACCEPT
 import com.google.common.net.HttpHeaders.CONTENT_TYPE
@@ -376,7 +375,7 @@ internal class AgentHttpService(
     val written = runCatchingCancellable { callSource(source, req, targetAccept(req, filter), out) }
     // Checked first, so a source that caught the cap's exception, or wrapped it in its own, is refused all the same.
     if (out.exceeded) {
-      val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
+      val msg = pastLimit(isUnzipped = false)
       logger.warn { "$msg for $label (scrapeId: ${req.scrapeId})" }
       return tooLarge(req, label, msg)
     }
@@ -726,8 +725,8 @@ internal class AgentHttpService(
     // fetchScrapeUrl looked the path up by, so a path's series is the same whichever proxy asked.
     val path = AgentPathManager.requestedPathKey(scrapeRequest.path)
     val outcome =
-      filter.filterBytes(bytes, contentType, ensureActive) { reason ->
-        agent.metrics { filterFailOpenCount.labelValues(agent.launchId, path, reason.metricLabel).inc() }
+      filter.filterBytes(bytes, contentType, ensureActive) {
+        agent.metrics { filterFailOpenCount.labelValues(agent.launchId, path, MetricFilter.NON_TEXT).inc() }
       }
     outcome?.also {
       agent.metrics {

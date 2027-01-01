@@ -1206,9 +1206,9 @@ Five support helpers also live here (not test classes themselves):
   twenty a minute leaves a refused agent's WARN
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith, a protobuf body's bytes included; the
   unknown-path WARNs throttled by their line and in all, the repeats at DEBUG, and every one in the activity feed; unzip
-  keeping a body of exactly its limit and refusing one a byte longer, and giving its caller each part of a body, in
-  steps, before keeping it, and stopping when the caller throws; `incrementScrapeRequestCount` counting under the type's
-  label
+  reading every gzip member of a body, keeping a body of exactly its limit, refusing one a byte longer or damaged past
+  its start, and giving its caller each part of a body, in steps, before keeping it, and stopping when the caller
+  throws; `incrementScrapeRequestCount` counting under the type's label
 - **ProxyMetricsTest** — Prometheus metrics registration and gauge updates; `observeLatency` and `observeResponseBytes`
   recording a registered path's scrape under its labels and nothing for a path never registered; the agent, rejection,
   queue-wait, and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed

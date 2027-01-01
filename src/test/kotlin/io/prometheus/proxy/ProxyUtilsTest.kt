@@ -38,6 +38,7 @@ import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.captureLogs
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
+import java.io.IOException
 import kotlin.time.TestTimeSource
 import io.ktor.server.cio.CIO as ServerCIO
 
@@ -298,6 +299,16 @@ class ProxyUtilsTest : StringSpec() {
     "unzip should throw ContentTooLargeException when the decoded size exceeds the limit" {
       val zipped = "a".repeat(1000).zip()
       shouldThrow<ProxyUtils.ContentTooLargeException> { zipped.unzip(100) }
+    }
+
+    // An agent writes one gzip member, but the proxy reads whatever it's sent, and takes a result only whole
+    "unzip should read every member of a body, however many hold nothing, and refuse one damaged past its start" {
+      val empty = "".zip()
+      val body = ByteArray(200_000 * empty.size) { empty[it % empty.size] } + "up 1\n".zip() + "up 2\n".zip()
+      val damaged = "up 1\n".zip() + "up 2\n".zip().also { it[0] = 0 }
+
+      body.unzip(1_000_000).text shouldBe "up 1\nup 2\n"
+      shouldThrow<IOException> { damaged.unzip(1_000_000) }.message shouldBe "it's damaged"
     }
 
     // The limit is a body's most bytes, so a body of exactly that many is kept, and one a byte longer refused.

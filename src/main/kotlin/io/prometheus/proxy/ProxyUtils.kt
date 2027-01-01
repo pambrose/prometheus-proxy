@@ -12,13 +12,11 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.prometheus.Proxy
 import io.prometheus.Proxy.ScrapeWarning
+import io.prometheus.common.GzipMembers
 import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.ProxyConstants.CACHE_CONTROL_VALUE
 import io.prometheus.proxy.ProxyConstants.MISSING_PATH_MSG
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.util.zip.GZIPInputStream
 
 internal object ProxyUtils {
   private val logger = logger {}
@@ -54,18 +52,17 @@ internal object ProxyUtils {
     take: (Long) -> Unit = {},
   ): DecodedContent {
     val decoded = ByteArrayOutputStream()
-    val byteCount =
-      if (isEmpty()) 0L else GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(decoded, maxSize, take) }
+    val byteCount = GzipMembers(this).use { it.copyWithin(decoded, maxSize, take) }
     return if (binary)
       DecodedContent("", byteCount, BinaryBody(decoded.toByteArray()))
     else
       DecodedContent(decoded.toString(Charsets.UTF_8), byteCount)
   }
 
-  // Copies this stream into [out], giving each part to [take] before it's kept, and returns how many bytes it copied;
+  // Unzips these members into [out], giving each part to [take] before it's kept, and returns how many bytes they hold;
   // throws ContentTooLargeException past [maxSize], which the scrape logs, throttled (ScrapeDispatch), as an agent can
   // send such a body every scrape.
-  private fun InputStream.copyWithin(
+  private fun GzipMembers.copyWithin(
     out: ByteArrayOutputStream,
     maxSize: Long,
     take: (Long) -> Unit,
@@ -75,7 +72,7 @@ internal object ProxyUtils {
     var taken = 0L
     while (true) {
       val len = read(buffer)
-      if (len <= 0) break
+      if (len < 0) break
       totalBytes += len
       if (totalBytes > maxSize)
         throw ContentTooLargeException("Unzipped content size exceeds limit of $maxSize bytes")

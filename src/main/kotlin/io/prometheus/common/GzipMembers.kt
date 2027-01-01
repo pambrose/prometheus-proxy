@@ -1,4 +1,4 @@
-package io.prometheus.agent
+package io.prometheus.common
 
 import java.io.IOException
 import java.nio.BufferUnderflowException
@@ -14,7 +14,8 @@ import java.util.zip.Inflater
  *
  * It's here in place of `GZIPInputStream`, which takes a member whose header it can't read for the body's end, and so
  * leaves out the metrics from there on and says nothing. That class also goes from a member that holds nothing to the
- * next by calling itself, where this one returns, so its caller sees each.
+ * next by calling itself, where this one returns, so its caller sees each. The agent reads a target's body with it, and
+ * the proxy an agent's result.
  */
 internal class GzipMembers(
   private val bytes: ByteArray,
