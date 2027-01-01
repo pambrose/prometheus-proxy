@@ -2,6 +2,7 @@ package io.prometheus.common
 
 import com.google.common.net.InetAddresses
 import java.net.InetAddress
+import java.net.URI
 import java.net.URLDecoder
 
 /**
@@ -18,3 +19,10 @@ private fun decoded(part: String): String = URLDecoder.decode(part.replace("+", 
 
 /** [text] as an IP address, or null when it isn't one. Never a name lookup. */
 internal fun ipAddressOf(text: String): InetAddress? = runCatching { InetAddresses.forString(text) }.getOrNull()
+
+/**
+ * Whether [host], a name, or an IP address, an IPv6 one without its brackets, can be a URL's, as [URI] has it. It takes
+ * no name with an underscore, nor one whose last part starts with a digit but for an IPv4 address, and gRPC takes only
+ * what it does.
+ */
+internal fun isUrlHost(host: String): Boolean = runCatching { URI(null, null, host, -1, null, null, null) }.isSuccess

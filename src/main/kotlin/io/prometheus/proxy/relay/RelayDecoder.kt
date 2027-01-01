@@ -9,6 +9,7 @@ import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
 import io.prometheus.agent.dashboard.AgentPathView
+import io.prometheus.agent.dashboard.AgentSettings
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
@@ -91,11 +92,21 @@ internal object RelayLimits {
 /**
  * Decodes the relay's protocol messages into the dashboard's views, bounding each as the proxy must for values an agent
  * supplies: strings cut, each kind to its own limit ([RelayCut]), lists capped, unknown names given a neutral value,
- * and URLs redacted again.
+ * and URLs, and the addresses of the agent's proxies, redacted again.
  */
 internal object RelayDecoder {
   // A retry further off than this is clamped to it, so a hostile value can't overflow a time mark.
   private const val MAX_RETRY_MILLIS = 366L * 24 * 60 * 60 * 1000
+
+  // The kinds of feed entry whose detail names the agent's proxy.
+  private val CONNECTION_KINDS: Set<String> =
+    [
+      AgentActivityKind.CONNECTED,
+      AgentActivityKind.DISCONNECTED,
+      AgentActivityKind.CONNECT_FAILED,
+      AgentActivityKind.FAILED_OVER,
+      AgentActivityKind.FAILED_BACK,
+    ].map { it.name }.toSet()
 
   /** The snapshot of the agent's state: [header] already through [headerOf], with the rest as decoded. */
   fun snapshotOf(
@@ -154,7 +165,8 @@ internal object RelayDecoder {
       SettingsGroup(
         cut.field(group.title),
         group.rowsList.take(RelayLimits.SETTINGS_ROWS).map {
-          Setting(cut.field(it.name), cut.text(it.value), if (it.atMillis == 0L) null else cut.instant(it.atMillis))
+          val value = if (it.name == AgentSettings.PROXY_ENDPOINTS) cut.endpointText(it.value) else cut.text(it.value)
+          Setting(cut.field(it.name), value, if (it.atMillis == 0L) null else cut.instant(it.atMillis))
         },
       )
     }
@@ -192,7 +204,7 @@ internal object RelayDecoder {
         .setKind(cut.field(it.kind))
         .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::path))
         .setCount(it.count)
-        .setDetail(cut.text(it.detail))
+        .setDetail(if (it.kind in CONNECTION_KINDS) cut.endpointText(it.detail) else cut.text(it.detail))
         .setGroup(cut.field(it.group))
         .setPathCount(it.pathCount)
         .build()
@@ -234,8 +246,8 @@ internal object RelayDecoder {
         .setTokenSet(connection.tokenSet)
     if (connection.sinceMillis != 0L) b.sinceMillis = cut.instant(connection.sinceMillis).toEpochMilliseconds()
     connection.endpointsList.take(RelayLimits.LIST).forEach { endpoint ->
-      val eb = RelayEndpoint.newBuilder().setSpec(cut.field(endpoint.spec)).setCurrent(endpoint.current)
-      if (endpoint.hasFailure()) eb.failure = failureOf(endpoint.failure, cut)
+      val eb = RelayEndpoint.newBuilder().setSpec(cut.endpoint(endpoint.spec)).setCurrent(endpoint.current)
+      if (endpoint.hasFailure()) eb.failure = failureOf(endpoint.failure, cut, cut::endpointText)
       b.addEndpoints(eb)
     }
     return b.build()
@@ -285,9 +297,10 @@ internal object RelayDecoder {
   private fun failureOf(
     proto: RelayFailure,
     cut: RelayCut,
+    message: (String) -> String = cut::text,
   ): RelayFailure =
     RelayFailure.newBuilder()
-      .setMessage(cut.text(proto.message))
+      .setMessage(message(proto.message))
       .setAtMillis(cut.instant(proto.atMillis).toEpochMilliseconds())
       .build()
 

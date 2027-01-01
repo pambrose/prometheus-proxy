@@ -106,7 +106,7 @@ throws `ConfigLoadException` as the method is called, as `start()` does for a se
 | `startIfConfigured(logBanner, onFailure)` | `EmbeddedAgentInfo?` | Since 4.7.0, starts the agent where the settings or `PROXY_HOSTNAME` name a proxy, and returns `null` without one, or for a start that fails, which it logs and tells the builder's `onFailure` handlers, then `onFailure`, optional, with why and what was thrown ([Starting Where There's a Proxy](embedded-agent.md#starting-where-theres-a-proxy)) |
 | `namesProxy()`                       | `Boolean`            | Since 4.7.0, whether the settings or `PROXY_HOSTNAME` name a proxy, the rule `startIfConfigured()` starts by |
 | `toConfig()`                         | `Config`             | The settings as the tree a config file holds, rooted at `agent`, without the paths `source` adds, which are code |
-| `toString()`                         | `String`             | The settings, with the token, passwords, and PEMs shown only as set, a path's credentials masked, and a `source` path as `in-process`, so an app can log them |
+| `toString()`                         | `String`             | The settings, with the token, passwords, and PEMs shown only as set, a path's credentials and a login in a proxy's address masked, and a `source` path as `in-process`, so an app can log them |
 
 `MetricsSource.of(registry)`, a static method from Java, is the `MetricsSource` that `source(path, registry)` serves a
 `PrometheusRegistry` with.

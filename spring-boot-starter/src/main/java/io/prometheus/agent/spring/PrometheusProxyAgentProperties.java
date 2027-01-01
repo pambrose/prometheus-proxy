@@ -1,5 +1,6 @@
 package io.prometheus.agent.spring;
 
+import io.prometheus.common.ProxyEndpointKt;
 import io.prometheus.common.Utils;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -14,7 +15,7 @@ import org.springframework.boot.convert.DurationUnit;
  * The embedded agent's settings, the {@code prometheus-proxy.agent.*} properties. Only {@link #getProxy() proxy} is
  * needed: without it, or a proxy from a customizer, a {@code settings} key, or the agent's own {@code PROXY_HOSTNAME},
  * as on a developer's machine, the agent stays off. {@link #toString()} shows the token, the passwords, and the PEMs
- * only as set or not, so the settings can be logged.
+ * only as set or not, and leaves out a login in the proxy's address, so the settings can be logged.
  */
 @ConfigurationProperties("prometheus-proxy.agent")
 public class PrometheusProxyAgentProperties {
@@ -288,7 +289,8 @@ public class PrometheusProxyAgentProperties {
 
   @Override
   public String toString() {
-    return "PrometheusProxyAgentProperties[enabled=" + enabled + ", proxy=" + proxy + ", token=" + shown(token)
+    return "PrometheusProxyAgentProperties[enabled=" + enabled + ", proxy=" + shownProxy(proxy)
+        + ", token=" + shown(token)
         + ", tls=" + tls + ", trustCertificate=" + shown(trustCertificate) + ", authority=" + authority
         + ", clientCertificate=" + shown(clientCertificate) + ", clientKey=" + shown(clientKey) + ", name=" + name
         + ", path=" + path + ", labels=" + labels + ", source=" + source + ", paths=" + paths
@@ -306,6 +308,11 @@ public class PrometheusProxyAgentProperties {
   // masked
   static String shownUrl(String url) {
     return url == null ? null : Utils.INSTANCE.sanitizeUrl(url);
+  }
+
+  // The proxy's address, or a list of them, as toString shows it: as the agent's settings do, by the same function
+  static String shownProxy(String proxy) {
+    return proxy == null ? null : ProxyEndpointKt.shownEndpoints(proxy);
   }
 
   /** The agent's dashboard: its connection, each path and why the proxy refused one, its activity and settings. */

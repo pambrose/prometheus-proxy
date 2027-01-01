@@ -420,6 +420,27 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    // gRPC refuses the name, as a Compose service or a container can have, so the agent never started.
+    "a proxy whose name has an underscore should be connected to, and named as it is" {
+      val proxy = InProcessProxy("agent-underscored-${System.nanoTime()}")
+      val server = proxy.overNetty()
+      try {
+        withService("prom_proxy:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
+          service.channel.authority() shouldBe "prom_proxy:$PROXY_AGENT_PORT"
+          service.dialsEachOf(server.port)
+
+          val lines = captureLogs("io.prometheus.agent") { service.connectAgent().shouldBeTrue() }
+          service.sendHeartBeat()
+
+          proxy.calls shouldBe ["connectAgent", "sendHeartBeat"]
+          lines.map { it.formattedMessage }.single { it.startsWith("Connected to proxy") } shouldContain
+            "prom_proxy:$PROXY_AGENT_PORT"
+        }
+      } finally {
+        server.shutdownNow().awaitTermination()
+      }
+    }
+
     // As the standalone agent has gRPC do (AgentLauncher). The host that takes the connection and then says nothing is
     // still being tried as the other answers, so gRPC drops one connection as the agent gets its ID on another, which
     // ConnectionBinding mustn't take for a connection that was retired.
@@ -3428,7 +3449,7 @@ class AgentGrpcServiceTest : StringSpec() {
     val addresses = ports.map { InetSocketAddress(LOOPBACK_HOST, it) }
     val route = mockk<HttpConnectProxy>()
     every { route.routeTo(any(), any(), any()) } answers {
-      secondArg<NettyChannelBuilder>().nameResolverFactory(HttpProxyNameResolver.Factory { addresses })
+      secondArg<NettyChannelBuilder>().nameResolverFactory(ProxyNameResolver.Factory { addresses })
     }
     // The mock the service holds: stubbed through agent.options, agent would get another
     val options = agent.options

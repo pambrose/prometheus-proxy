@@ -42,8 +42,8 @@ import io.prometheus.common.EnvVars.UNARY_DEADLINE_SECS
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
-import io.prometheus.common.Utils.parseHostPort
-import io.prometheus.common.Utils.stripScheme
+import io.prometheus.common.isUrlHost
+import io.prometheus.common.parseEndpoint
 import io.prometheus.common.requirePositive
 import io.prometheus.common.requireSampleRate
 import kotlin.time.Duration.Companion.seconds
@@ -442,8 +442,10 @@ class AgentOptions internal constructor(
     }
 
     // Checked here, after assignCommonOptions resolves the TLS material.
-    if (!usesTls)
-      warnOfPlaintext(givenProxies)
+    if (usesTls)
+      warnOfUncheckedNames()
+    else
+      warnOfPlaintext(givenProxies, agentConfigVals.proxy.port)
 
     assignDashboardConfigVals(agentConfigVals.dashboard)
 
@@ -453,9 +455,29 @@ class AgentOptions internal constructor(
     assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
   }
 
+  // Warns of each name no certificate can be checked for, so the agent can't connect: without an override, a proxy's
+  // that a URL can't have, which gRPC looks for in a certificate with its port on, and an override with an underscore,
+  // which Java refuses wherever it comes from.
+  private fun warnOfUncheckedNames() {
+    val unchecked =
+      if (overrideAuthority.isBlank())
+        parseEndpointList(proxyHostname, DEFAULT_GRPC_PORT).filterNot { isUrlHost(it.host) }.map { it.spec }
+      else
+        [overrideAuthority].filter { '_' in it }
+    if (unchecked.isNotEmpty())
+      logger.warn {
+        "The agent can't connect with TLS to a proxy called ${unchecked.joinToString()}: no certificate can be " +
+          "checked for such a name. Set agent.tls.overrideAuthority to a name without an underscore that the proxy's " +
+          "certificate has."
+      }
+  }
+
   // Warns of an agent without TLS that sends a token, or whose settings read as if it had TLS: any of [givenProxies]
   // given with https://, a scheme that is dropped.
-  private fun warnOfPlaintext(givenProxies: String) {
+  private fun warnOfPlaintext(
+    givenProxies: String,
+    defaultPort: Int,
+  ) {
     val howToUseTls =
       "Set trustCertCollectionFilePath or trustCertCollectionPem to use TLS, or tls.enabled for a proxy certificate " +
         "the JVM trusts."
@@ -468,7 +490,8 @@ class AgentOptions internal constructor(
     val httpsProxies = proxies.filter { it.startsWith(HTTPS_PREFIX, ignoreCase = true) }
     if (httpsProxies.isNotEmpty())
       logger.warn {
-        "The agent connects in plaintext to ${httpsProxies.joinToString()}: https:// doesn't turn TLS on. $howToUseTls"
+        "The agent connects in plaintext to ${httpsProxies.joinToString { parseEndpoint(it, defaultPort).spec }}: " +
+          "https:// doesn't turn TLS on. $howToUseTls"
       }
   }
 
@@ -517,6 +540,10 @@ class AgentOptions internal constructor(
     val failoverSuffix =
       if (endpoints.size == 1) "" else " (${endpoints.size} failover endpoints, tried in order)"
     logger.info { "proxyHostname: $proxyHostname$failoverSuffix" }
+    if ('@' in given)
+      logger.warn {
+        "The login in a proxy's address isn't used. Set agent.agentToken to the token the proxy asks for, if it does."
+      }
     httpProxies = HttpConnectProxy.byEndpoint(endpoints, proxy.httpProxy, System::getenv)
     logger.info { "httpProxy: ${httpProxyDesc ?: "(none)"}" }
   }
@@ -730,11 +757,10 @@ class AgentOptions internal constructor(
     /**
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
      * (`PROXY_HOSTNAME`, as `EnvVars.valueIn` reads it) when it's set, else the config's `agent.proxy.endpoints`, or,
-     * when that's empty, its `agent.proxy.hostname`, each entry with the scheme it has, if any, and `agent.proxy.port`
-     * as its default port. The two aren't merged: with the hostname put in front of the endpoints, an agent whose
-     * config sets both would dial a proxy its operator meant the endpoints to replace.
+     * when that's empty, its `agent.proxy.hostname`. The two aren't merged: with the hostname put in front of the
+     * endpoints, an agent whose config sets both would dial a proxy its operator meant the endpoints to replace.
      *
-     * The config's entries are parsed only when they're the value used, so a malformed or blank one doesn't fail an
+     * The config's entries are checked only when they're the value used, so a malformed or blank one doesn't fail an
      * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). A blank `PROXY_HOSTNAME`, as Compose's
      * `${PROXY_HOSTNAME}` gives with nothing exported, comes as null, naming no proxy, as it does for
      * [EmbeddedAgentConfig.namesProxy]: as an empty list of endpoints, it failed an agent whose config named one
@@ -747,12 +773,9 @@ class AgentOptions internal constructor(
     ): String =
       cliValue.ifEmpty {
         envValue ?: proxy.endpoints
+          .onEach { require(it.isNotBlank()) { "agent.proxy.endpoints has a blank entry" } }
           .ifEmpty { [proxy.hostname] }
-          .joinToString(",") {
-            val entry = it.trim()
-            val hostPort = stripScheme(entry)
-            entry.removeSuffix(hostPort) + parseHostPort(hostPort, proxy.port).spec
-          }
+          .joinToString(",")
       }
   }
 }

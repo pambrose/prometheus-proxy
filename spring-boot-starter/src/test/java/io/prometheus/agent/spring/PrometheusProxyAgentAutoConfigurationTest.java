@@ -147,6 +147,15 @@ class PrometheusProxyAgentAutoConfigurationTest {
         });
   }
 
+  @Test
+  void theLoggedPropertiesLeaveOutALoginInTheProxysAddress() {
+    runner
+        .withPropertyValues("prometheus-proxy.agent.proxy=proxy-a:443,bob:hunter2,x@proxy-b:443")
+        .run(context -> assertThat(context.getBean(PrometheusProxyAgentProperties.class).toString())
+            .contains("proxy=proxy-a:443,***,***@proxy-b:443, ")
+            .doesNotContain("hunter2"));
+  }
+
   // The properties' toString, there so they can be logged, masks a target URL as the agent's logs do: its user info, up
   // to the last @ before the host, and each query value, keeping the keys
   @Test

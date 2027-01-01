@@ -319,7 +319,7 @@ the defaults and adjust against the backlog and latency metrics:
 
 | Parameter                                     | Default | When to change                                                        |
 |:----------------------------------------------|:--------|:----------------------------------------------------------------------|
-| `agent.http.maxConcurrentClients`             | 1       | Raise for many endpoints or slow targets                              |
+| `agent.http.maxConcurrentClients`             | 1       | Raise for many endpoints, slow targets, or slow DNS                   |
 | `agent.scrapeTimeoutSecs`                     | 15      | Raise for slow targets                                                |
 | `agent.chunkContentSizeKbs`                   | 32      | Raise for large payloads to cut chunk count                           |
 | `agent.minGzipSizeBytes`                      | 512     | Lower to compress more aggressively                                   |
@@ -335,6 +335,48 @@ heap by default, until each scrape is answered, and a scrape past it fails with 
 `proxy_result_bytes_limit`, so raise the budget with the heap where it's set. Watch
 `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`: a steadily growing
 backlog means agents can't keep up. See [Performance Tuning](advanced.md#performance-tuning).
+
+### How Long an Address Is Kept { #address-cache }
+
+The agent looks up a target's name when it scrapes it, and keeps the address for a while. When a target moves to another
+address, the agent goes on scraping the old one until that time is up:
+
+| Agent                                                     | How long an address is kept                                     |
+|:----------------------------------------------------------|:----------------------------------------------------------------|
+| Standalone, on a Docker network that you or Compose made  | 2 seconds for a name without a dot, such as `app`, 30 otherwise |
+| Standalone, anywhere else, such as Kubernetes or a VM     | 30 seconds                                                      |
+| Embedded in an app                                        | 30 seconds, unless the app sets it                              |
+
+Docker gives a new container the lowest address that's free, so containers redeployed together can trade theirs. Until
+the old addresses are forgotten, the agent serves one app's metrics on another's path, and nothing shows it. An agent
+through 4.11.0 keeps every address for 30 seconds on a Docker network too.
+
+So on a Docker network, name your targets this way:
+
+- **A container** by a name without a dot, as most Compose services have. If yours has one, give it an alias without, as
+  `aliases` under its network in Compose, or with `docker run --network-alias`.
+- **A target outside Docker** by its full name, such as `db.example.com`. Docker asks the machine's DNS server for it,
+  and for a short name, such as `db`, nearly every scrape would wait for the answer. With the full name, a scrape waits
+  at most once every 30 seconds.
+
+A few cases differ:
+
+- If the agent scrapes a container's name while no container has it, as during a redeploy, the JVM remembers that for 10
+  seconds, and the path's scrapes fail until then.
+- An agent whose JVM looks up a name before the agent starts, as one with remote JMX on does, keeps an address for 30
+  seconds on a Docker network too, and up to 60 for a name with a dot, unless you set the time.
+- On a Docker network, an HTTPS target reached through an HTTP proxy given to the JVM, as with `-Dhttps.proxyHost`, has
+  its address kept for 2 seconds whatever its name. If you have hundreds of them and a slow DNS server, set the time to
+  30 seconds.
+
+To set it, for every name, give the JVM these options, before `-jar` or in `JAVA_TOOL_OPTIONS`:
+
+- `-Dsun.net.inetaddr.ttl=30`: how many seconds the JVM keeps an address. It's the one for targets.
+- `-Dnetworkaddress.cache.ttl=30`: how many seconds gRPC keeps the proxy's address. gRPC asks the JVM for it, so a
+  shorter time for the proxy takes both options.
+
+If you set either one, or `networkaddress.cache.ttl` in the JDK's `java.security`, the agent changes neither, so on a
+Docker network, what you don't set goes back to 30 seconds.
 
 ## Observability
 

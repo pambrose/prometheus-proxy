@@ -28,6 +28,9 @@ internal object AgentSettings {
   // What an unset trust collection means on an agent that uses TLS: it trusts the proxy's certificate by the JVM's.
   internal const val JVM_TRUST_STORE = "the JVM's trust store"
 
+  // The setting whose value is the addresses of the agent's proxies, by which a proxy that's relayed it knows it.
+  internal const val PROXY_ENDPOINTS = "Proxy endpoints"
+
   fun of(agent: Agent): List<SettingsGroup> {
     val options = agent.options
     val config = agent.agentConfigVals
@@ -63,7 +66,7 @@ internal object AgentSettings {
     return SettingsGroup(
       "Proxy connection",
       [
-        Setting("Proxy endpoints", names(agent.grpcService.endpointSpecs, empty = DASH)),
+        Setting(PROXY_ENDPOINTS, names(agent.grpcService.endpointSpecs, empty = DASH)),
         Setting("HTTP proxy", options.httpProxyDesc ?: DASH),
         Setting("Token", secret(options.agentToken)),
         Setting("Consolidated", yesNo(options.consolidated)),

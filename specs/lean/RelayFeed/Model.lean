@@ -330,7 +330,7 @@ fun heldActivityOf(
       .setKind(cut.field(it.kind))
       .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::path))
       .setCount(it.count)
-      .setDetail(cut.text(it.detail))
+      .setDetail(if (it.kind in CONNECTION_KINDS) cut.endpointText(it.detail) else cut.text(it.detail))
       .setGroup(cut.field(it.group))
       .setPathCount(it.pathCount)
       .build()

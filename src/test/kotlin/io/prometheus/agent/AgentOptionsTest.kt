@@ -664,7 +664,7 @@ class AgentOptionsTest : StringSpec() {
         ["", "  "].forEach { blank ->
           val envValue = PROXY_HOSTNAME.valueIn(mapOf(PROXY_HOSTNAME.name to blank)::get)
           AgentOptions.proxyHostnameSpec(cliValue = "", envValue = envValue, proxy = proxy) shouldBe
-            "proxy-a:50052,proxy-b:50051"
+            "proxy-a:50052,proxy-b"
         }
       }
     }
@@ -677,11 +677,69 @@ class AgentOptionsTest : StringSpec() {
     }
 
     // The config value is still checked when it's the one used.
-    "a malformed agent.proxy.endpoints entry should still fail with no override" {
-      val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:5005x"]""").agent.proxy
+    "a malformed or blank agent.proxy.endpoints entry should still fail with no override" {
+      shouldBeRejected { agentOptionsFromConfig("""agent.proxy.endpoints = ["proxy-a:5005x"]""") }
+        .message.orEmpty() shouldContain "5005x"
+      shouldBeRejected { agentOptionsFromConfig("""agent.proxy.endpoints = ["proxy-a", " "]""") }
+        .message.orEmpty() shouldContain "agent.proxy.endpoints has a blank entry"
+      shouldBeRejected { agentOptionsFromConfig("""agent.proxy.hostname = "" """) }
+        .message.orEmpty() shouldContain "No proxy endpoints found in ''"
+    }
 
-      val e = shouldThrow<IllegalArgumentException> { AgentOptions.proxyHostnameSpec("", null, proxy) }
-      e.message.orEmpty() shouldContain "5005x"
+    "an address with more than a host and port should fail startup, from the CLI or the config" {
+      val message = "Proxy endpoint 'https://proxy.example.com/' isn't a host and port: write only those, such as"
+      val config = ["""proxy.hostname = "$SLASHED"""", """proxy.endpoints = ["good:1234", "$SLASHED"]"""]
+      assertSoftly {
+        config.forEach { setting ->
+          shouldBeRejected { agentOptionsFromConfig("agent.$setting") }.message.orEmpty() shouldContain message
+        }
+        shouldBeRejected { agentOptions(["--name", "test", "--proxy", SLASHED], false) }
+          .message.orEmpty() shouldContain message
+      }
+    }
+
+    // A hostname with a comma is a list, as --proxy and PROXY_HOSTNAME have one
+    "agent.proxy.hostname should take a list too" {
+      agentOptionsFromConfig("""agent.proxy.hostname = "proxy-a,proxy-b:1234" """).proxyHostname shouldBe
+        "proxy-a:50051,proxy-b:1234"
+    }
+
+    "a login in a proxy's address should be left out of the endpoints and the log" {
+      val address = "HTTPS://bob:hunter2@proxy-a"
+      [
+        { agentOptionsFromConfig("""agent.proxy.hostname = "$address"""") },
+        { agentOptionsFromConfig("", extraArgs = ["--proxy", address]) },
+      ].forEach { options ->
+        val events =
+          captureLogs("io.prometheus") { options().proxyHostname shouldBe "proxy-a:50051" }.map { it.formattedMessage }
+
+        events.single { it.startsWith("proxyHostname:") } shouldBe "proxyHostname: proxy-a:50051"
+        events.single { "connects in plaintext" in it } shouldContain "proxy-a:50051"
+        events.single { "login in a proxy's address isn't used" in it } shouldContain "agent.agentToken"
+        events.forEach {
+          it shouldNotContain "bob"
+          it shouldNotContain "hunter2"
+        }
+      }
+    }
+
+    // Neither gRPC nor Java can check a certificate for a name a URL can't have
+    "a proxy whose name no certificate is checked for should be warned of with TLS, unless another is set" {
+      fun warnings(vararg args: String) =
+        captureLogs<AgentOptions> { agentOptionsFromConfig("", extraArgs = args.toList()) }
+          .filter { it.level == Level.WARN && "can't connect with TLS" in it.formattedMessage }
+          .map { it.formattedMessage }
+
+      warnings("--tls", "--proxy", "proxy-a,prom_proxy:1234,proxy.1a").single().apply {
+        this shouldContain "called prom_proxy:1234, proxy.1a:50051:"
+        this shouldContain "agent.tls.overrideAuthority to a name without an underscore"
+      }
+      warnings("--tls", "--proxy", "prom_proxy", "--override", "proxy.example.com").shouldBeEmpty()
+      // Java refuses such a name from an override too, but takes one a URL can't have for another reason
+      warnings("--tls", "--proxy", "proxy-a", "--override", "prom_proxy").single() shouldContain "called prom_proxy:"
+      warnings("--tls", "--proxy", "proxy.1a", "--override", "proxy.1a").shouldBeEmpty()
+      warnings("--tls", "--proxy", "proxy-a,127.0.0.1,[::1]").shouldBeEmpty()
+      warnings("--proxy", "prom_proxy").shouldBeEmpty()
     }
 
     "a malformed endpoint should fail at option resolution rather than at connect time" {
@@ -882,6 +940,7 @@ class AgentOptionsTest : StringSpec() {
     private const val MAX_PAYLOAD_BYTES = 4 * 1024 * 1024 - 64 * 1024
     private const val MAX_CHUNK_KBS = MAX_PAYLOAD_BYTES / 1024
 
+    private const val SLASHED = "https://proxy.example.com/"
     private const val ENDPOINTS_CONFIG_FILE = "config/test-configs/proxy-endpoints.conf"
     private const val DISCOVERY_FILE_ARG = "-Dagent.discovery.file.path=discovered.conf"
   }

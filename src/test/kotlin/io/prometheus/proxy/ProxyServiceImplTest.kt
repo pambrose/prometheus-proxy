@@ -560,6 +560,21 @@ class ProxyServiceImplTest : StringSpec() {
       agentContext.currentEndpointIndex shouldBe 1
     }
 
+    // Masked before the cut, which could drop the "@" the login ends at
+    "registerAgent should keep no login in an endpoint, even one that's cut" {
+      val (proxy, agentContext) = proxyWithRealAgentContext(maxAgentFieldLength = 16)
+      val request =
+        registerAgentRequest {
+          agentId = agentContext.agentId
+          proxyEndpoints +=
+            ["proxy-a:50051", "[bob:hunter2@proxy-b:50051]:50051", "eve:${"hunter2".repeat(9)}@proxy-c:1"]
+        }
+
+      ProxyServiceImpl(proxy).registerAgent(request).valid.shouldBeTrue()
+
+      agentContext.proxyEndpoints shouldBe ["proxy-a:50051", "***@proxy-b:5005", "***@proxy-c:1"]
+    }
+
     "registerAgent should warn about the fields it cut without logging their values" {
       val (proxy, agentContext) = proxyWithRealAgentContext(maxAgentFieldLength = 16, maxAgentProxyEndpoints = 2)
       val longName = "agent-name-" + "x".repeat(5_000)

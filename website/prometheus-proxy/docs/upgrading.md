@@ -175,6 +175,13 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       proxy, which can't find a container or a compose service by its name. An agent that reaches its proxy by such a
       name needs `NO_PROXY` set to it, as the Docker page's examples now have
       ([Docker's HTTP Proxy](docker.md#dockers-http-proxy)).
+    - Refuse to start with a proxy address that has anything after its host and port, such as
+      `https://proxy.example.com/`, even as one of a failover list. Most such agents never connected: they used port 443
+      with TLS, and 80 without, though their log named 50051. One that does connect, as through nginx on port 443, stops
+      at its upgrade, so look in `--proxy`, `PROXY_HOSTNAME`, the config, and your chart's values, and write the host
+      and that port before you upgrade it: `proxy.example.com:443`. An `http://` or `https://` in front is still fine.
+      They refuse a list with a host they could never dial too, such as `127.1`, which 4.11.0 found out only when it got
+      to it.
     - End the line they log when they can't connect, `Cannot connect to proxy at …`, with why, such as
       `ConnectException: Connection refused`, where most ended with `StatusException: UNAVAILABLE: io exception`. Change
       a log alert that matches `UNAVAILABLE` there to match the start of the line.

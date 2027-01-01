@@ -14,6 +14,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.extensions.system.OverrideMode
+import io.kotest.extensions.system.withSystemProperties
 import io.kotest.extensions.system.withSystemProperty
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.maps.shouldBeEmpty
@@ -23,6 +24,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.mockk
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
@@ -33,8 +36,10 @@ import io.prometheus.common.rootCause
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.withConnectProxy
 import io.prometheus.grpc.ProxyServiceGrpcKt.ProxyServiceCoroutineStub
+import java.net.Authenticator
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.ProxySelector
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
@@ -54,6 +59,19 @@ class HttpConnectProxyTest : StringSpec() {
     env: Map<String, String> = emptyMap(),
     jvmRoutes: (HostPort) -> Boolean = { false },
   ) = HttpConnectProxy.byEndpoint(endpoints, setting, env::get, jvmRoutes)
+
+  private fun withProxySelector(
+    selector: ProxySelector?,
+    block: () -> Unit,
+  ) {
+    val before = ProxySelector.getDefault()
+    ProxySelector.setDefault(selector)
+    try {
+      block()
+    } finally {
+      ProxySelector.setDefault(before)
+    }
+  }
 
   private fun dialed(proxy: HttpConnectProxy?) = proxy.shouldNotBeNull().addressesFor(REMOTE).single()
 
@@ -217,19 +235,52 @@ class HttpConnectProxyTest : StringSpec() {
         HttpConnectProxy.jvmRoutes(REMOTE) shouldBe true
       }
 
-      val before = ProxySelector.getDefault()
-      try {
-        ProxySelector.setDefault(ProxySelector.of(InetSocketAddress.createUnresolved("corp", 3128)))
-        HttpConnectProxy.jvmRoutes(REMOTE) shouldBe true
-        ProxySelector.setDefault(ProxySelector.of(null))
-        HttpConnectProxy.jvmRoutes(REMOTE) shouldBe false
-        // No URI has such a host, so gRPC asks no selector about it
-        HttpConnectProxy.jvmRoutes(HostPort("my_proxy", PROXY_AGENT_PORT)) shouldBe false
-        ProxySelector.setDefault(null)
-        HttpConnectProxy.jvmRoutes(REMOTE) shouldBe false
-      } finally {
-        ProxySelector.setDefault(before)
+      // gRPC asks a selector about the first, and the agent itself about the second, which no URI has as its host
+      [REMOTE, UNDERSCORED].forEach { endpoint ->
+        withProxySelector(ProxySelector.of(InetSocketAddress.createUnresolved("corp", 3128))) {
+          HttpConnectProxy.jvmRoutes(endpoint) shouldBe true
+        }
+        withProxySelector(ProxySelector.of(null)) { HttpConnectProxy.jvmRoutes(endpoint) shouldBe false }
+        withProxySelector(null) { HttpConnectProxy.jvmRoutes(endpoint) shouldBe false }
       }
+    }
+
+    "the JVM's HTTP proxy for a name gRPC refuses should be its selector's first, with its authenticator's login" {
+      fun dialed(endpoint: HostPort) = HttpConnectProxy.ofJvm(endpoint)?.addressesFor(endpoint) { [UP] }?.single()
+
+      withSystemProperties(
+        mapOf("https.proxyHost" to "corp", "https.proxyPort" to "3128", "http.nonProxyHosts" to "in_*"),
+        OverrideMode.SetOrOverride,
+      ) {
+        dialed(UNDERSCORED).shouldNotBeNull().apply {
+          proxyAddress shouldBe InetSocketAddress(UP, 3128)
+          targetAddress shouldBe InetSocketAddress.createUnresolved("prom_proxy", PROXY_AGENT_PORT)
+          username.shouldBeNull()
+        }
+        HttpConnectProxy.ofJvm(HostPort("in_house", PROXY_AGENT_PORT)).shouldBeNull()
+
+        val before = Authenticator.getDefault()
+        // As an app's does, it gives the login only to a proxy, and knows it by its URL
+        Authenticator.setDefault(
+          object : Authenticator() {
+            override fun getPasswordAuthentication() =
+              if (requestorType == RequestorType.PROXY)
+                PasswordAuthentication("$requestingHost at $requestingURL", SECRET.toCharArray())
+              else
+                null
+          },
+        )
+        try {
+          dialed(UNDERSCORED).shouldNotBeNull().let { it.username to it.password } shouldBe
+            ("corp at https://corp:3128" to SECRET)
+        } finally {
+          Authenticator.setDefault(before)
+        }
+      }
+      withProxySelector(ProxySelector.of(null)) { HttpConnectProxy.ofJvm(UNDERSCORED).shouldBeNull() }
+      // As an app's may, since such a URI has no host
+      val throwing = mockk<ProxySelector> { every { select(any()) } throws IllegalArgumentException("no host") }
+      withProxySelector(throwing) { HttpConnectProxy.ofJvm(UNDERSCORED).shouldBeNull() }
     }
 
     // ==================== The HTTP Proxy's Addresses ====================
@@ -368,6 +419,7 @@ class HttpConnectProxyTest : StringSpec() {
     private const val HTTP_PROXY_URL = "http://corp:3128"
     private const val SECRET = "hunter2"
     private val REMOTE = HostPort("proxy.example.com", PROXY_AGENT_PORT)
+    private val UNDERSCORED = HostPort("prom_proxy", PROXY_AGENT_PORT)
 
     // withConnectProxy listens on 127.0.0.1 alone, so its port at the IPv6 loopback address refuses a connection
     private val DOWN = InetAddress.getByName("::1")

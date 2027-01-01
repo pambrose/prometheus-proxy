@@ -59,6 +59,13 @@ your app's agent connects to, and the standalone agents beside it, see
   port 443 alone, not 50051. To keep the agent direct, add the Prometheus Proxy's host to the app's `NO_PROXY`. In a
   container, [Docker may have set `HTTPS_PROXY`](docker.md#dockers-http-proxy). The JVM's own proxy settings,
   `-Dhttps.proxyHost` or the app's default `ProxySelector`, take precedence over the variable.
+- A proxy address with anything after its host and port, such as `https://proxy.example.com/`, fails the start, even as
+  one of several. Most such agents never connected: they used port 443 with TLS, and 80 without, though the log named
+  50051. If yours connects, as through nginx on port 443, its app runs on without its metrics once you upgrade, or
+  doesn't start where the agent is required or `start()` is called. So look at what the app gives `proxy()`, the
+  `proxy` property, `PROMETHEUS_PROXY`, or `PROXY_HOSTNAME`, and write the host and that port before you upgrade:
+  `proxy.example.com:443`. An `http://` or `https://` in front is still fine. A host the agent could never dial, such as
+  `127.1`, fails the start too, where 4.11.0 found out only when it got to it in the list.
 - The certificate of an HTTPS target, a path given by its URL, must name the URL's host in its `subjectAltName`, as
   Prometheus requires of a target it scrapes directly: a host name for a host name, and an IP address for an address.
   One with only a common name, or only names of the other kind, is refused, even at an address whose reverse DNS name it

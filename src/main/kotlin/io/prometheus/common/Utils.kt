@@ -286,7 +286,7 @@ internal object Utils {
    * A single entry yields a one-element list, which is what keeps every pre-failover configuration
    * behaving exactly as it did before.
    *
-   * @param spec one or more `host[:port]` entries separated by commas, each optionally scheme-prefixed
+   * @param spec one or more `host[:port]` entries separated by commas, each as [parseEndpoint] takes it
    * @param defaultPort port applied to any entry that does not carry one
    * @throws IllegalArgumentException if [spec] yields no entries, or if any entry is malformed
    */
@@ -296,12 +296,14 @@ internal object Utils {
   ): List<HostPort> {
     val entries = spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     require(entries.isNotEmpty()) { "No proxy endpoints found in '$spec'" }
-    return entries.map { entry ->
-      val stripped = stripScheme(entry)
-      // A scheme-only entry ("http://") survives the isNotEmpty filter above but strips to nothing.
-      // parseHostPort would reject it with a message naming neither the entry nor the list, so name it.
-      require(stripped.isNotEmpty()) { "Proxy endpoint '$entry' in '$spec' has no host" }
-      parseHostPort(stripped, defaultPort)
+    return entries.mapIndexed { i, entry ->
+      try {
+        parseEndpoint(entry, defaultPort)
+      } catch (e: IllegalArgumentException) {
+        // A comma in a login splits it, so what's ahead of an "@" may be part of one, which the message would quote
+        val mayBeLogin = entries.drop(i + 1).any { '@' in it }
+        throw if (mayBeLogin) IllegalArgumentException("Proxy endpoint ${i + 1} $NOT_AN_ENDPOINT") else e
+      }
     }
   }
 

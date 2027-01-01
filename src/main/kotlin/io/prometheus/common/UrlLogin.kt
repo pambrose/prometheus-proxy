@@ -90,8 +90,8 @@ internal object UrlLogin {
     return if (isGiven) listOfNotNull(url.encodedUser, url.encodedPassword).joinToString(":") else null
   }
 
-  // Whether the "@" at [at] stands in the value of a parameter of [url]'s query, which its first "?" begins
-  private fun isInQueryValue(
+  /** Whether the "@" at [at] stands in the value of a parameter of [url]'s query, which its first "?" begins. */
+  fun isInQueryValue(
     url: String,
     at: Int,
   ): Boolean {

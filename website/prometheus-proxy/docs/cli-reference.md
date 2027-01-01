@@ -274,3 +274,7 @@ java -jar prometheus-agent.jar \
   -Dagent.http.maxConcurrentClients=5 \
   --config agent.conf
 ```
+
+Only configuration values go there, after the JAR's name. An option for the JVM goes before `-jar`, or in
+`JAVA_TOOL_OPTIONS`, as for a container. One is `-Dsun.net.inetaddr.ttl=30`, which sets
+[how long an address is kept](production.md#address-cache).

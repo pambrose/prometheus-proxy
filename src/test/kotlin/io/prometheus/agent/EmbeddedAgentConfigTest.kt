@@ -391,6 +391,19 @@ class EmbeddedAgentConfigTest : StringSpec() {
       [TOKEN, "user", "p%40ss", read(CLIENT_KEY).lines()[1]].forEach { shown shouldNotContain it }
     }
 
+    "toString leaves out a login in a proxy's address" {
+      fun shown(block: EmbeddedAgentConfig.Builder.() -> Unit) = embeddedAgent(block).toString()
+
+      shown { proxy("proxy-a:50051", "bob:$PASSWORD@proxy-b") } shouldContain "endpoints=[proxy-a:50051, ***@proxy-b]"
+      shown { setting("proxy.hostname", "http://a/$PASSWORD@proxy-b") } shouldContain "hostname=http://***@proxy-b"
+      shown { proxy("https://proxy-a:443") } shouldContain "endpoints=[https://proxy-a:443]"
+      // A comma in a password splits the address, as the builder takes a list of them
+      shown { proxy("bob:$PASSWORD,x@proxy-b") } shouldContain "endpoints=[***, ***@proxy-b]"
+      // As Spring Boot gives a list in the starter's settings
+      shown { setting("proxy.endpoints.0", "bob:$PASSWORD@proxy-b") } shouldContain "endpoints={0=***@proxy-b}"
+      shown { proxy("https://proxy-a/?token=hunter2") } shouldContain "endpoints=[https://proxy-a/?token=***]"
+    }
+
     // It's read from the built tree, so what setting() overrides shows too, and a secret set that way stays out.
     "toString shows what setting sets, with its secrets left out" {
       val shown =

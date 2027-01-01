@@ -373,10 +373,11 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
   [a gRPC header can't carry](security/index.md#what-a-token-can-hold), or a `PROMETHEUS_PROXY_CERT` it can't read as a
   certificate, fails `start()`, or has `startIfConfigured()` log, with the variable, the setting, and the agent's
   reason: `Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: Invalid port in
-  'proxy:abc': 'abc' is not a valid integer`. An endpoint it can't parse is quoted, as here, but never a token or a
-  certificate. The agent takes any other token, and any authority, as it starts: a token the proxy refuses is logged
-  once the agent connects ([Troubleshooting](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token)), and a
-  wrong authority fails the TLS handshake.
+  'proxy:abc': 'abc' is not a valid integer`. An endpoint it can't parse is quoted, as here, without a login in it, but
+  never a token or a certificate. The agent takes any other token, and any authority, as it starts: a token the proxy
+  refuses is logged once the agent connects
+  ([Troubleshooting](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token)), and a wrong authority fails
+  the TLS handshake.
 
 ### Starting Where There's a Proxy
 
