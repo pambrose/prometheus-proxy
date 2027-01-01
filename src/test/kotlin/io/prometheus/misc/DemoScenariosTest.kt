@@ -277,7 +277,6 @@ class DemoScenariosTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
             env["PATH"] = bin.path + File.pathSeparator + env["PATH"].orEmpty()
             env["MAKE"] = "make"
             env["DEMO_SH"] = File(DEMOS_DIR, "$demo/demo.sh").path

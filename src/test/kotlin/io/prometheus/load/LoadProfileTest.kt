@@ -194,8 +194,7 @@ class LoadProfileTest : StringSpec() {
     val errors: String,
   )
 
-  // Runs make from the project directory, with a parent make's flags left out, since the build can run under one
-  // (make ci-build).
+  // Runs make from the project directory.
   private fun make(
     args: List<String>,
     env: Map<String, String> = emptyMap(),
@@ -203,7 +202,6 @@ class LoadProfileTest : StringSpec() {
     val process =
       ProcessBuilder(["make", "-s", "--no-print-directory"] + args)
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment().putAll(env)
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }

@@ -273,7 +273,7 @@ class ProxySnapshotTest : StringSpec() {
       views.single().apply {
         path shouldBe "orphan_metrics"
         isDeparted.shouldBeTrue()
-        agentIds.shouldBeEmpty()
+        agents.mapNotNull { it.id }.shouldBeEmpty()
         // The departed agent is the only attribution left, and it is what an operator needs -- by the
         // name the agent list used for it, not the id, which is why ScrapeRecord captures the name.
         servingAgent shouldBe "warehouse-01"
@@ -353,7 +353,7 @@ class ProxySnapshotTest : StringSpec() {
       view.apply {
         path shouldBe "never_scraped"
         isDeparted.shouldBeTrue()
-        agentIds.shouldBeEmpty()
+        agents.mapNotNull { it.id }.shouldBeEmpty()
         history.shouldBeEmpty()
         lastScrape.shouldBeNull()
         servingAgent shouldBe "warehouse-01"
@@ -399,7 +399,7 @@ class ProxySnapshotTest : StringSpec() {
       view.servingAgent shouldBe "newest-01"
       view.identity shouldBe "team-b"
       view.targetUrl shouldBe ""
-      view.agentNames.shouldBeEmpty()
+      view.agents.shouldBeEmpty()
     }
 
     // A departure from an agent that reported no name names no one; the last scrape's name is better than a blank.

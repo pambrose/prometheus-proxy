@@ -30,6 +30,7 @@ import io.prometheus.common.dashboard.DashboardScript.SCREENS_LEAVING
 import io.prometheus.common.dashboard.DashboardScript.SCREENS_LINK
 import io.prometheus.common.dashboard.DashboardScript.SCREENS_SHOWN
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
+import io.prometheus.common.dashboard.DashboardServer.Companion.SESSION_SEGMENT
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.SCREENS_LINK_ATTR
 import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
 import io.prometheus.proxy.dashboard.Screen.Companion.ALL_ID
@@ -89,6 +90,8 @@ class DashboardScriptContractTest : StringSpec() {
       "dashboard.js" to
         [
           "getElementById('$STATUS_ID')",
+          "request(cfg.home + '/$SESSION_SEGMENT', {",
+          "request(base + '/$SESSION_SEGMENT')",
           "var TABS = '#${DashboardPage.NAV_ID} a';",
           """\s$VIEW_ATTR="(\d+)"""",
           "getAttribute('$VIEW_ATTR')",

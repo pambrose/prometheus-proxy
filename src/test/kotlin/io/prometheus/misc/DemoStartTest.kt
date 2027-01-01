@@ -118,7 +118,7 @@ class DemoStartTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(["JAVA_HOME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
+            env.remove("JAVA_HOME")
             env["PATH"] = File(root, "stubs").path + File.pathSeparator + env["PATH"].orEmpty()
             env["MAKE"] = "make"
             env["DEMO_SH"] = File(root, "demos/${demo.name}/demo.sh").path

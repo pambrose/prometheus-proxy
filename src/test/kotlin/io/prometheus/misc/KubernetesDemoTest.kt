@@ -170,7 +170,6 @@ class KubernetesDemoTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val environment = environment()
-            environment.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
             environment.keys.removeAll { it.startsWith("KUBERNETES_DEMO_") }
             environment["PATH"] = bin.path + File.pathSeparator + environment["PATH"].orEmpty()
             environment["MAKE"] = "false"

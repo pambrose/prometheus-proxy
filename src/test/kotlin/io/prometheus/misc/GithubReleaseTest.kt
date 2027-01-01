@@ -189,7 +189,6 @@ class GithubReleaseTest : StringSpec() {
       ProcessBuilder("make", "-s", "--no-print-directory", "-o", "release-sums", "github-release", "VERSION=$version")
         .directory(dir)
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["PATH"] = "${File(stub, "bin").path}${File.pathSeparator}${System.getenv("PATH")}"
           environment()["STUB_GH"] = stub.path
           environment()["STUB_FINGERPRINT"] = fingerprint
@@ -204,7 +203,6 @@ class GithubReleaseTest : StringSpec() {
   private fun makeVariable(name: String): String {
     val process =
       ProcessBuilder("make", "-s", "--no-print-directory", "-p", "-n", "_require-version")
-        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     process.errorStream.bufferedReader().use { it.readText() }

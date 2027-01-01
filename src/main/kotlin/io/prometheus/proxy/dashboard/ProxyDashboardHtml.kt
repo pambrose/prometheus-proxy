@@ -21,6 +21,7 @@ import io.prometheus.common.dashboard.DashboardView
 import io.prometheus.common.dashboard.TabIcon
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
+import io.prometheus.proxy.AgentContext.Companion.UNASSIGNED
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.ActivityHtml.activityTable
 import io.prometheus.proxy.dashboard.ActivityHtml.renderActivity
@@ -327,7 +328,7 @@ internal object ProxyDashboardHtml {
         div("kv") {
           span("k") { +"/${path.path}" }
           span("v") {
-            +if (path.agentIds.size > 1) "shared with ${path.agentIds.size - 1} other agent(s)" else "${path.labels}"
+            +if (path.additionalAgents > 0) "shared with ${path.additionalAgents} other agent(s)" else "${path.labels}"
           }
         }
       }
@@ -516,7 +517,4 @@ internal object ProxyDashboardHtml {
       views = DashboardLayout.entries,
       selectionSegment = "agents",
     )
-
-  /** An agent's name, and its launch ID, until it registers ([io.prometheus.proxy.AgentContext]). */
-  const val UNASSIGNED = "Unassigned"
 }

@@ -113,7 +113,7 @@ class RelayPagesTest : StringSpec() {
   private fun statusBar(seq: Int) =
     """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="$seq""""
 
-  // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
+  // The value [name] that a relayed page hands dashboard.js, in its script tag's data-config.
   private fun scriptValue(
     page: String,
     name: String,

@@ -8,10 +8,9 @@ import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.proxy.ActivityEntry
 import io.prometheus.proxy.ActivityLog
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
+import io.prometheus.proxy.AgentContext.Companion.UNASSIGNED
 import io.prometheus.proxy.PathHistory
-import io.prometheus.proxy.ProxyPathManager.PathTarget
 import io.prometheus.proxy.ScrapeRecord
-import io.prometheus.proxy.dashboard.ProxyDashboardHtml.UNASSIGNED
 import io.prometheus.proxy.relay.LAUNCH_ID
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -33,11 +32,8 @@ import kotlin.time.Instant
  * once came from two agents, the first one's name and target beside the newest scrape, whichever agent's it was: a
  * failure read as another agent's, or went unseen behind another's success.
  *
- * @param agentIds the agents backing the path, in the order they joined it; none for a departed path
- * @param targets what each of [agentNames] scrapes for the path and where it got it, in their order; for a departed
- *   path, what its agent scraped as it left, or none, when the proxy kept only its scrapes
- * @param agentNames the names of the agents backing the path, in the order of [agentIds]; for a departed path, the
- *   agent its departure names, or none, when the proxy kept only its scrapes
+ * @param agents the agents backing the path, in the order they joined it; for a departed path, the one its departure
+ *   tells of, which has no ID, or none, when the proxy kept only its scrapes
  * @param labels the labels the path registered with, as the proxy keeps them (see [Proxy.pathLabels]); none for a
  *   departed path, whose labels went with its entry
  * @param history the path's recent scrapes, newest first, at most `proxy.dashboard.pathHistorySize` of them
@@ -46,11 +42,9 @@ import kotlin.time.Instant
  */
 internal data class PathView(
   val path: String,
-  val agentIds: List<String>,
+  val agents: List<PathAgent>,
   val labels: JsonObject,
-  val targets: List<PathTarget> = [],
   val isDeparted: Boolean = false,
-  val agentNames: List<String> = [],
   val history: List<ScrapeRecord> = [],
   val identity: String = "",
 ) {
@@ -61,7 +55,7 @@ internal data class PathView(
    * has no say in which agent the row is about. Computed once per snapshot, as the two at the end are.
    */
   val lastScrape: ScrapeRecord? by lazy(LazyThreadSafetyMode.PUBLICATION) {
-    val latest = agentIds.mapNotNull { id -> history.firstOrNull { it.agentId == id } }
+    val latest = agents.mapNotNull { agent -> history.firstOrNull { it.agentId == agent.id } }
     latest.firstOrNull { !it.isSuccess } ?: latest.firstOrNull() ?: earlierScrape()
   }
 
@@ -69,18 +63,19 @@ internal data class PathView(
   // and a reconnected agent's, whose ID is new: the newest by the name the row gives, never another agent's, such as
   // the one the path was taken over from. With no name to go by, the newest, whose agent names the row.
   private fun earlierScrape(): ScrapeRecord? {
-    val name = agentNames.firstOrNull() ?: return history.firstOrNull()
+    val name = agents.firstOrNull()?.name ?: return history.firstOrNull()
     return history.firstOrNull { it.agentName == name }
   }
 
-  // The place of the agent the row is about among the path's: its last scrape's, or the first.
-  private val shownPlace: Int get() = agentIds.indexOf(lastScrape?.agentId).coerceAtLeast(0)
+  // The agent the row is about: its last scrape's, or the first.
+  private val shownAgent: PathAgent?
+    get() = agents.firstOrNull { it.id != null && it.id == lastScrape?.agentId } ?: agents.firstOrNull()
 
   /** The URL the row's agent scrapes, or empty when the agent, or a departed path's departure, gave none. */
-  val targetUrl: String get() = targets.getOrNull(shownPlace)?.targetUrl.orEmpty()
+  val targetUrl: String get() = shownAgent?.targetUrl.orEmpty()
 
   /** Where the row's agent got the path, its config or its discovery, as it names it; empty when unknown. */
-  val pathSource: String get() = targets.getOrNull(shownPlace)?.pathSource.orEmpty()
+  val pathSource: String get() = shownAgent?.pathSource.orEmpty()
 
   /** Whether this registered path's last scrape failed for any of its agents. A departed path counts separately. */
   val isFailing: Boolean get() = !isDeparted && lastScrape?.isSuccess == false
@@ -92,15 +87,15 @@ internal data class PathView(
    * The agent the row is about, named the way the agent list names it; a departed path's is the one that last served
    * it.
    *
-   * Deliberately a name and not an [agentIds] entry: the two layouts are read together — an operator
+   * Deliberately a name and not a [PathAgent.id]: the two layouts are read together — an operator
    * finds a failing path here and then looks that agent up in the agent view — and an internal id would
    * force them to translate between the two by hand. For a departed path the name comes from its
    * departure, or, when the proxy kept only its scrapes, from the last scrape, both of which outlive the agent.
    */
-  val servingAgent: String? get() = agentNames.getOrNull(shownPlace) ?: lastScrape?.agentName
+  val servingAgent: String? get() = shownAgent?.name ?: lastScrape?.agentName
 
   /** How many agents beyond the one the row names back this path, for the `+N` marker on a consolidated row. */
-  val additionalAgents: Int get() = (agentIds.size - 1).coerceAtLeast(0)
+  val additionalAgents: Int get() = (agents.size - 1).coerceAtLeast(0)
 
   // The two below are computed once per snapshot, not on every read: a snapshot is rendered for every session and
   // page that shows it.
@@ -125,6 +120,21 @@ internal data class PathView(
       }.toMap()
   }
 }
+
+/**
+ * One of a path's agents, as its row shows it. A departed path's is what its departure kept: no [id], and no [name]
+ * when the departure had none.
+ *
+ * @param id its agent ID
+ * @param targetUrl what it scrapes for the path, or empty when it didn't say
+ * @param pathSource where it got the path, its config or its discovery, as it names it; empty when it didn't say
+ */
+internal data class PathAgent(
+  val id: String?,
+  val name: String?,
+  val targetUrl: String,
+  val pathSource: String,
+)
 
 /** One connected agent as the dashboard shows it. */
 internal data class AgentView(
@@ -405,12 +415,11 @@ internal data class ProxySnapshot(
       val lastScrape = records.firstOrNull()
       return PathView(
         path = path,
-        agentIds = [],
+        // Without a departure's name, servingAgent falls through to the last scrape's.
+        agents =
+          listOfNotNull(departure?.let { PathAgent(null, it.agentName.ifEmpty { null }, it.targetUrl, it.pathSource) }),
         labels = Proxy.NO_LABELS,
-        targets = listOfNotNull(departure?.let { PathTarget(it.targetUrl, it.pathSource) }),
         isDeparted = true,
-        // Left empty without a departure's name, so servingAgent falls through to the last scrape's.
-        agentNames = listOfNotNull(departure?.agentName?.ifEmpty { null }),
         history = records,
         identity = departure?.identity ?: lastScrape?.identity.orEmpty(),
       )
@@ -455,11 +464,18 @@ internal data class ProxySnapshot(
           .map { (path, info) ->
             PathView(
               path = path,
-              agentIds = info.agentContexts.map { it.agentId },
+              agents =
+                info.agentContexts.map { context ->
+                  // Every agent on the path has its target there
+                  val target = info.agentTargets[context.agentId]
+                  PathAgent(
+                    id = context.agentId,
+                    name = context.agentName,
+                    targetUrl = target?.targetUrl.orEmpty(),
+                    pathSource = target?.pathSource.orEmpty(),
+                  )
+                },
               labels = info.labels,
-              // Every agent on the path has its target there; an empty one would only keep the two lists in step.
-              targets = info.agentContexts.map { info.agentTargets[it.agentId] ?: PathTarget("", "") },
-              agentNames = info.agentContexts.map { it.agentName },
               identity = info.identityName,
             )
           }
@@ -514,7 +530,7 @@ internal data class ProxySnapshot(
       val pathsByAgent =
         paths
           .filterNot { it.isDeparted }
-          .flatMap { view -> view.agentIds.map { it to view } }
+          .flatMap { view -> view.agents.mapNotNull { agent -> agent.id?.let { it to view } } }
           .groupBy({ it.first }, { it.second })
 
       val agentScreens = proxy.options.dashboardAgentScreens

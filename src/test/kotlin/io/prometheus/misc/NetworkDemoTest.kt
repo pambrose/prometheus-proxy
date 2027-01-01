@@ -123,7 +123,6 @@ class NetworkDemoTest : StringSpec() {
         .redirectErrorStream(true)
         .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["DEMO_SH"] = File(DEMO_SH).absolutePath
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }

@@ -425,7 +425,7 @@
   // The result goes to the live region too: the mark is an icon and a colour, which a screen reader
   // does not report. A click is the user's own act, so this speaks once per click, never per push.
   function copyFrom(btn) {
-    // The id, not the element: a push can replace the button before the clipboard write settles.
+    // The id, not the element: a push can take the button away before the clipboard write settles.
     var id = btn.id;
     var path = btn.getAttribute('data-proxy-path');
     var what = path ? 'Proxy URL' : 'Target URL';

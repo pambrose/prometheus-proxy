@@ -614,7 +614,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
   private fun isLivenessCheck(request: ApplicationRequest) =
     request.httpMethod == HttpMethod.Head && request.path() in livenessPaths
 
-  private val livenessPaths: Set<String> = [basePath, "$routeBase/session"]
+  private val livenessPaths: Set<String> = [basePath, "$routeBase/$SESSION_SEGMENT"]
 
   // A script's Basic login, [header]: true when it is let in, or refused for the limit on wrong logins, which answers
   // it here; false when it is wrong, which counts against the limit and is answered as no login is.
@@ -793,7 +793,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
         settings.login?.also { loginRoutes(it) }
         // Whether this request may use the dashboard: the auth check answers first, so this is a 204 only when it may.
         // The page's script asks when its WebSocket closes, so an expired session lands on the login page.
-        get("$routeBase/session") { call.respond(HttpStatusCode.NoContent) }
+        get("$routeBase/$SESSION_SEGMENT") { call.respond(HttpStatusCode.NoContent) }
         // Whether the dashboard is up, for the screens page's checks, before any login (see isLivenessCheck).
         livenessPaths.forEach { path -> head(path) { call.respond(HttpStatusCode.NoContent) } }
         assetRoutes()
@@ -1236,6 +1236,12 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
       }
 
     private val logger = logger {}
+
+    /**
+     * Where a page asks whether it may still use the dashboard, under the route base, and, with a `HEAD`, whether the
+     * dashboard is up.
+     */
+    internal const val SESSION_SEGMENT = "session"
 
     // Generated from libs.versions.toml, whose htmx the build extracts these files from (configureDashboardHtmx).
     internal const val HTMX_VERSION = BuildConfig.HTMX_VERSION

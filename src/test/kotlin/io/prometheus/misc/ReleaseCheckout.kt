@@ -113,7 +113,6 @@ internal class ReleaseCheckout private constructor(
       ProcessBuilder(command)
         .directory(dir)
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["PATH"] = "${File(stub, "bin").path}${File.pathSeparator}${System.getenv("PATH")}"
           environment()["STUB_DIR"] = stub.path
           environment()["STUB_ORIGIN"] = origin.path

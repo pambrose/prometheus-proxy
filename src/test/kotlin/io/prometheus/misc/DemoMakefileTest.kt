@@ -91,8 +91,7 @@ class DemoMakefileTest : StringSpec() {
     script.setExecutable(true).shouldBeTrue()
   }
 
-  // The lines the stand-ins printed, in order, as this make command ran them in this directory. A parent make's flags
-  // are left out, since the build can run under one (make ci-build).
+  // The lines the stand-ins printed, in order, as this make command ran them in this directory
   private fun make(
     from: File,
     command: List<String>,
@@ -101,7 +100,6 @@ class DemoMakefileTest : StringSpec() {
       ProcessBuilder(command)
         .directory(from)
         .redirectErrorStream(true)
-        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()

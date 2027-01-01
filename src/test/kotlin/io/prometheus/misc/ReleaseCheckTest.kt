@@ -468,8 +468,7 @@ class ReleaseCheckTest : StringSpec() {
     setExecutable(true).shouldBeTrue()
   }
 
-  // Runs the project's Makefile from dir, with a parent make's flags left out, since the build can run under one (make
-  // ci-build), and env's variables set.
+  // Runs the project's Makefile from dir, with env's variables set.
   private fun make(
     vararg args: String,
     dir: File? = null,
@@ -480,7 +479,6 @@ class ReleaseCheckTest : StringSpec() {
       ProcessBuilder(["make", "-s", "--no-print-directory", "-f", makefile] + args)
         .apply {
           dir?.let { directory(it) }
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment().putAll(env)
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }

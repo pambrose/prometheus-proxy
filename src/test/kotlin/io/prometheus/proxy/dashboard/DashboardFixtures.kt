@@ -77,7 +77,13 @@ internal object DashboardFixtures {
     history: List<ScrapeRecord> = listOfNotNull(lastScrape),
     identity: String = "",
     targets: List<PathTarget> = List(maxOf(agentIds.size, 1)) { PathTarget(targetUrl, pathSource) },
-  ) = PathView(path, agentIds, labelsOf(labels), targets, isDeparted, agentNames, history, identity)
+  ): PathView {
+    val agents =
+      targets.mapIndexed { i, target ->
+        PathAgent(agentIds.getOrNull(i), agentNames.getOrNull(i), target.targetUrl, target.pathSource)
+      }
+    return PathView(path, agents, labelsOf(labels), isDeparted, history, identity)
+  }
 
   /**
    * A path whose agent has gone, as [ProxySnapshot.buildPathViews] builds one: no agent ids, and named by its
