@@ -77,6 +77,7 @@ function openPage({ pathAndHash, body, script, config, agents = [] }) {
   const intervals = [];
   const limits = [];
   let now = Date.now();
+  const isDue = ({ due }) => due <= now;
   let agentList = agents;
   let statusOf = () => 200;
   const dom = new JSDOM(`<!doctype html><html lang="en"><head></head>${body}</html>`, {
@@ -143,12 +144,12 @@ function openPage({ pathAndHash, body, script, config, agents = [] }) {
     async elapse(seconds) {
       for (let second = 0; second < seconds; second += 1) {
         now += 1000;
-        limits.filter(({ due }) => due <= now).forEach((limit) => {
+        limits.filter(isDue).forEach((limit) => {
           limits.splice(limits.indexOf(limit), 1);
           limit.controller.abort();
         });
         await settle();
-        for (const interval of intervals.filter(({ due }) => due <= now)) {
+        for (const interval of intervals.filter(isDue)) {
           interval.due += interval.every;
           interval.run();
         }

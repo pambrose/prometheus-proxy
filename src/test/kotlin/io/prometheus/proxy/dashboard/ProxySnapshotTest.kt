@@ -564,6 +564,35 @@ class ProxySnapshotTest : StringSpec() {
       snapshot.linkIdOf(named) shouldBe "8"
     }
 
+    // An agent chooses its launch ID, and no process has two identities, so a launch ID that two of them sent names
+    // neither: whoever sent it second, or once the other had left, would have got the other's links.
+    "a launch ID that agents of two identities sent should name neither, connected or gone" {
+      fun agentOf(
+        agentId: String,
+        identity: String,
+      ) = DashboardFixtures.agentView(agentId = agentId, identity = identity, launchId = "LaunchA")
+      val east = agentOf("1", "east")
+      val west = agentOf("2", "west").copy(connectedFor = 1.seconds)
+
+      fun left(identity: String) =
+        DashboardFixtures
+          .activityEntry(ActivityKind.AGENT_DISCONNECTED, agentName = identity, identity = identity, agentId = "9")
+          .copy(launchId = "LaunchA")
+
+      [[east, west], [west, east]].forEach { agents ->
+        val both = DashboardFixtures.snapshot(agents = agents)
+        both.agent("LaunchA").shouldBeNull()
+        both.linkIdOf(east) shouldBe "1"
+        both.linkIdOf(west) shouldBe "2"
+      }
+      val alone = DashboardFixtures.snapshot(agents = [west], activity = [left("east")])
+      alone.agent("LaunchA").shouldBeNull()
+      alone.linkIdOf(west) shouldBe "2"
+      DashboardFixtures.snapshot(activity = [left("west"), left("east")]).goneAgentName("LaunchA").shouldBeNull()
+      // Its own earlier connection's lines don't count against it.
+      DashboardFixtures.snapshot(agents = [west], activity = [left("west")]).linkIdOf(west) shouldBe "LaunchA"
+    }
+
     // An agent written to the protocol may send any launch ID, and one that hasn't registered has every such agent's.
     "an agent with no launch ID a URL can hold should be linked by its agent ID" {
       ["", "a/b", "a b", "x".repeat(65), "Unassigned"].forEach { launchId ->

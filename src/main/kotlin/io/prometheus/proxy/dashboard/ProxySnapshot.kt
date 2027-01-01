@@ -239,15 +239,30 @@ internal data class ProxySnapshot(
   val dashboardName: String get() = dashboardName(hostName, scrapePort)
 
   /**
+   * The launch IDs that agents of more than one auth identity have sent, whether connected or in the [activity]. An
+   * agent chooses its launch ID, and no process has two identities, so one of these names no agent: it would give one
+   * agent's links to another that sent its launch ID.
+   */
+  private val sharedLaunches: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    (agents.asSequence().map { it.launchId to it.identity } + activity.asSequence().map { it.launchId to it.identity })
+      .distinct()
+      .groupingBy { (launchId) -> launchId }
+      .eachCount()
+      .filterValues { it > 1 }
+      .keys
+  }
+
+  /**
    * Each connected agent by both the IDs a link can name it by: its launch ID, and its agent ID, which the proxy makes,
-   * so one agent's launch ID, which the agent chooses, can't take a link from another. A launch ID names the newest of
-   * its agent's connections, while an earlier one is still closing, and only one a URL can hold as it is ([LAUNCH_ID])
-   * does, and not the one every agent has until it registers. Worked out once per snapshot, at the first read.
+   * so one agent's launch ID can't take a link from another's agent ID, nor from another identity's launch ID
+   * ([sharedLaunches]). A launch ID names the newest of its agent's connections, while an earlier one is still closing,
+   * and only one a URL can hold as it is ([LAUNCH_ID]) does, and not the one every agent has until it registers. Worked
+   * out once per snapshot, at the first read.
    */
   private val agentsByLink: Map<String, AgentView> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     val byLaunch =
       agents
-        .filter { it.launchId != UNASSIGNED && LAUNCH_ID.matches(it.launchId) }
+        .filter { it.launchId != UNASSIGNED && LAUNCH_ID.matches(it.launchId) && it.launchId !in sharedLaunches }
         .groupingBy { it.launchId }
         .reduce { _, newest, next -> if (next.connectedFor < newest.connectedFor) next else newest }
     byLaunch + agents.associateBy { it.agentId }
@@ -310,7 +325,7 @@ internal data class ProxySnapshot(
       } +
         paths.asSequence().flatMap { it.history }.map { Sighting(it.agentId, it.agentName, it.at) }
     sightings
-      .filter { it.id !in connected && it.id.isNotEmpty() && it.agentName.isNotEmpty() }
+      .filter { it.id !in connected && it.id !in sharedLaunches && it.id.isNotEmpty() && it.agentName.isNotEmpty() }
       .groupingBy { it.id }
       // The newest, and of those at one time, the first.
       .reduce { _, newest, next -> if (next.at > newest.at) next else newest }
