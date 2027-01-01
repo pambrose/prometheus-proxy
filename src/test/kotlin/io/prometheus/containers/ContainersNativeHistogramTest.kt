@@ -6,7 +6,6 @@ import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
-import io.ktor.http.encodeURLParameter
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.containers.support.ContainerTestSupport.LEGACY_AGENT_IMAGE
@@ -15,9 +14,8 @@ import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabl
 import io.prometheus.containers.support.ContainerTestSupport.httpClient
 import io.prometheus.containers.support.ContainerTestSupport.prometheusContainer
 import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
-import io.prometheus.containers.support.baseUrl
-import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.promQuery
 import io.prometheus.containers.support.startOrTearDown
 import io.prometheus.containers.support.stopQuietly
 import org.testcontainers.containers.GenericContainer
@@ -111,11 +109,7 @@ class ContainersNativeHistogramTest : StringSpec() {
   private suspend fun HttpClient.hasSeries(
     prometheus: GenericContainer<*>,
     query: String,
-  ): Boolean {
-    val body = bodyOf(prometheus.baseUrl(PROMETHEUS_PORT) + "/api/v1/query?query=" + query.encodeURLParameter())
-    check(""""status":"success"""" in body) { "Query $query failed: $body" }
-    return """"result":[]""" !in body
-  }
+  ): Boolean = """"result":[]""" !in promQuery(prometheus, query)
 
   companion object {
     private const val HISTOGRAM = "prometheus_http_request_duration_seconds"

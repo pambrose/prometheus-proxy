@@ -158,9 +158,7 @@ class TlsMaterialTest : StringSpec() {
       val file = createTempFile("unreadable", ".pem").toFile()
       try {
         file.writeText(read(CA_CERT))
-        file.setReadable(false, false)
-        // Root reads any file, so the case can't arise for it.
-        if (!file.canRead()) {
+        file.withoutAccess {
           val e =
             shouldThrow<IllegalArgumentException> {
               TlsSource("trustCertCollection", file.path, "").withStream { it.read() }
@@ -169,7 +167,6 @@ class TlsMaterialTest : StringSpec() {
           e.cause.shouldBeInstanceOf<FileNotFoundException>()
         }
       } finally {
-        file.setReadable(true, false)
         file.delete()
       }
     }
@@ -642,9 +639,7 @@ class TlsMaterialTest : StringSpec() {
       val file = createTempFile("unreadable", ".pem").toFile()
       try {
         file.writeText(read(CA_CERT))
-        file.setReadable(false, false)
-        // Root reads any file, so the case can't arise for it.
-        if (!file.canRead()) {
+        file.withoutAccess {
           val config =
             ConfigFactory.parseString(
               """
@@ -659,7 +654,6 @@ class TlsMaterialTest : StringSpec() {
           e.cause.shouldBeInstanceOf<IllegalArgumentException>()
         }
       } finally {
-        file.setReadable(true, false)
         file.delete()
       }
     }

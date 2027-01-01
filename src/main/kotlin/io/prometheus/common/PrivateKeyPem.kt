@@ -102,8 +102,7 @@ internal class PrivateKeyPem(
     // kind, and whatever kind its END line names. Finding another one would judge a pair by a key that isn't used.
     private val FIRST_KEY =
       Regex(
-        """-BEGIN\s+([^-\r\n]*?PRIVATE\s+KEY)[^-\r\n]*-+\s+""" +
-          """[^\w+/=]*([\w+/=][\w+/=\r\n]*).*?-END\s[^-\r\n]*PRIVATE\s+KEY[^-\r\n]*-""",
+        """-BEGIN\s+([^-\r\n]*?PRIVATE\s+KEY)[^-\r\n]*-+\s+""" + pemContent("""PRIVATE\s+KEY"""),
         RegexOption.DOT_MATCHES_ALL,
       )
 

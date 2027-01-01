@@ -427,7 +427,7 @@ class AgentGrpcServiceTest : StringSpec() {
       withSystemProperty(GRPC_PF_USE_HAPPY_EYEBALLS, "true", OverrideMode.SetOrOverride) {
         rawServer(respond = {}) { hungPort ->
           val proxy = InProcessProxy("agent-two-addresses-${System.nanoTime()}")
-          val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+          val server = proxy.overNetty()
           try {
             withService("two-homed:$PROXY_AGENT_PORT", inProcessServerName = "") { service ->
               service.dialsEachOf(hungPort, server.port)
@@ -524,7 +524,7 @@ class AgentGrpcServiceTest : StringSpec() {
     // The third now makes another.
     "a proxy that's back after its host took a connection and said nothing should be dialed again" {
       val proxy = InProcessProxy("agent-recovered-${System.nanoTime()}")
-      val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+      val server = proxy.overNetty()
       val connections = AtomicInteger()
       try {
         rawServer(respond = { if (connections.incrementAndGet() > 1) it.relayTo(server.port) }) { port ->
@@ -611,7 +611,7 @@ class AgentGrpcServiceTest : StringSpec() {
     // starting over on each would have begin at the first, never getting to the proxy.
     "an attempt should go on from the address the last one got to" {
       val proxy = InProcessProxy("agent-fourth-address-${System.nanoTime()}")
-      val server = server(port = 0, bindAddress = LOOPBACK_HOST) { addService(proxy) }.start()
+      val server = proxy.overNetty()
       try {
         withSilentPort { first ->
           withSilentPort { second ->

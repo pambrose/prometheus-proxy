@@ -10,6 +10,7 @@ import io.ktor.server.plugins.calllogging.CallLogging
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
+import io.prometheus.common.sendGet
 import java.net.Socket
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -667,7 +668,7 @@ class ProxyHttpConfigTest : StringSpec() {
             captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) {
               withContext(Dispatchers.IO) {
                 Socket(LOOPBACK_HOST, port).use { socket ->
-                  socket.getOutputStream().write("GET /gone HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
+                  socket.sendGet("/gone")
                   running.await()
                 }
               }
@@ -717,11 +718,7 @@ class ProxyHttpConfigTest : StringSpec() {
     withContext(Dispatchers.IO) {
       Socket(LOOPBACK_HOST, port).use { socket ->
         socket.soTimeout = 5_000
-        val request = "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        socket.getOutputStream().apply {
-          write(request.toByteArray(Charsets.ISO_8859_1))
-          flush()
-        }
+        socket.sendGet(target, "Connection: close\r\n")
         socket.getInputStream().bufferedReader(Charsets.ISO_8859_1).readLine().orEmpty()
       }
     }

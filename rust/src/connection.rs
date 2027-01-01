@@ -619,11 +619,12 @@ async fn connect(agent: &Agent, proxy: usize, untried: &Untried, redials: Arc<Re
 }
 
 /// `io` with TLS over it, if the proxy is reached with `tls`.
-async fn secured(io: TokioIo<Box<dyn Io>>, tls: Option<tls::Client>) -> Result<TokioIo<Box<dyn Io>>, BoxError> {
-    match tls {
-        Some(tls) => Ok(TokioIo::new(tls.connect(io.into_inner()).await?)),
-        None => Ok(io),
-    }
+async fn secured(io: Box<dyn Io>, tls: Option<tls::Client>) -> Result<TokioIo<Box<dyn Io>>, BoxError> {
+    let io = match tls {
+        Some(tls) => tls.connect(io).await?,
+        None => io,
+    };
+    Ok(TokioIo::new(io))
 }
 
 /// Why the agent can't take `id` as its ID, which goes in the agent's log, and in every message.

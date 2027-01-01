@@ -17,6 +17,9 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.BaseOptions.Companion.resolveBoolean
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -467,9 +470,7 @@ class BaseOptionsTest : StringSpec() {
         val made = File(directory, "made.conf").apply { mkdir() }
         reasonFor(made) shouldBe "$made (Is a directory)"
         reasonFor(File(directory, "gone.conf")) shouldBe "$directory/gone.conf (No such file or directory)"
-        closed.setReadable(false, false)
-        // Root reads any file, so the case can't arise for it.
-        if (!closed.canRead()) {
+        closed.withoutAccess {
           reasonFor(closed) shouldBe "$closed (Permission denied)"
           reasonFor(requiring) shouldBe "$closed (Permission denied)"
         }
@@ -500,15 +501,14 @@ class BaseOptionsTest : StringSpec() {
 
         val runs =
           [
-            runCliMain("io.prometheus.Proxy", "--config", "proxy.conf", directory = directory),
-            runCliMain("io.prometheus.Proxy", "--config", "proxy", directory = directory),
-            runCliMain(
-              "io.prometheus.Proxy",
-              directory = directory,
-              environment = mapOf("PROXY_CONFIG" to "proxy.conf"),
-            ),
-            runCliMain("io.prometheus.Agent", "--config", "agent.conf", directory = directory),
-          ]
+            { runCliMain("io.prometheus.Proxy", "--config", "proxy.conf", directory = directory) },
+            { runCliMain("io.prometheus.Proxy", "--config", "proxy", directory = directory) },
+            {
+              val environment = mapOf("PROXY_CONFIG" to "proxy.conf")
+              runCliMain("io.prometheus.Proxy", directory = directory, environment = environment)
+            },
+            { runCliMain("io.prometheus.Agent", "--config", "agent.conf", directory = directory) },
+          ].map { run -> async(Dispatchers.IO) { run() } }.awaitAll()
 
         assertSoftly {
           runs.forEach { result ->

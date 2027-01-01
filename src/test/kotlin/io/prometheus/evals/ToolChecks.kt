@@ -98,13 +98,17 @@ private const val CONTAINER_REFERENCE = $$"$$$CONTAINER_VARIABLE"
 private const val OUTPUT_LINES = 30
 
 // The versions etc/llm-evals/pom.xml takes from the catalog, read as etc/consumer-check/check.sh does.
-fun catalogVersions(repoRoot: File): Map<String, String> {
+fun catalogVersions(repoRoot: File): Map<String, String> =
+  CATALOG_VERSIONS.associateWith { catalogVersion(it, repoRoot) }
+
+// The version the catalog of the checkout at [repoRoot] gives [name]
+fun catalogVersion(
+  name: String,
+  repoRoot: File = File("."),
+): String {
   val catalog = File(repoRoot, "gradle/libs.versions.toml")
-  val text = catalog.readText()
-  return CATALOG_VERSIONS.associateWith { name ->
-    Regex("^${Regex.escape(name)} = \"(.*)\"", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)
-      ?: error("No $name version in $catalog")
-  }
+  return Regex("^${Regex.escape(name)} = \"(.*)\"", RegexOption.MULTILINE).find(catalog.readText())?.groupValues?.get(1)
+    ?: error("No $name version in $catalog")
 }
 
 // Copies the *.kt and *.java files under [files]/src/main into [into], keeping their paths below src/main, and returns

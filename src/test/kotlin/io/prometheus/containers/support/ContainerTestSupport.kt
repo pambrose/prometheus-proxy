@@ -10,6 +10,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.encodeURLParameter
 import io.prometheus.common.TestPorts.NGINX_PORT
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
@@ -235,16 +236,7 @@ object ContainerTestSupport {
       withNetwork(network)
       withNetworkAliases(alias)
       withEnv("AGENT_CONFIG", "/config/agent.conf")
-      // A runtime-generated config (configText) is injected directly; otherwise mount the classpath resource.
-      // The trailing Unit keeps the SELF-returning builder call out of value position (avoids a Nothing cast).
-      @Suppress("UNUSED_EXPRESSION")
-      if (configText != null) {
-        withCopyToContainer(transferable(configText), "/config/agent.conf")
-        Unit
-      } else {
-        withClasspathResourceMapping(configResource, "/config/agent.conf", BindMode.READ_ONLY)
-        Unit
-      }
+      withConfig(configText, configResource, "/config/agent.conf")
       classpathFiles.forEach { (resource, dest) -> withClasspathResourceMapping(resource, dest, BindMode.READ_ONLY) }
       hostFiles.forEach { (hostPath, dest) -> withCopyFileToContainer(MountableFile.forHostPath(hostPath), dest) }
       env.forEach { (key, value) -> withEnv(key, value) }
@@ -262,19 +254,23 @@ object ContainerTestSupport {
     GenericContainer<Nothing>(PROMETHEUS_IMAGE).apply {
       withNetwork(network)
       withNetworkAliases(PROMETHEUS_ALIAS)
-      // The trailing Unit keeps the SELF-returning builder call out of value position (avoids a Nothing cast).
-      @Suppress("UNUSED_EXPRESSION")
-      if (ymlText != null) {
-        withCopyToContainer(transferable(ymlText), PROMETHEUS_YML)
-        Unit
-      } else {
-        withClasspathResourceMapping(ymlResource, PROMETHEUS_YML, BindMode.READ_ONLY)
-        Unit
-      }
+      withConfig(ymlText, ymlResource, PROMETHEUS_YML)
       withExposedPorts(PROMETHEUS_PORT)
       withLogConsumer(logConsumer("prometheus"))
       waitingFor(Wait.forHttp("/-/ready").forPort(PROMETHEUS_PORT))
     }
+
+  // Has the container find at [dest] the config [text], one a spec makes, or with none, the classpath's [resource].
+  private fun GenericContainer<*>.withConfig(
+    text: String?,
+    resource: String,
+    dest: String,
+  ) {
+    if (text != null)
+      withCopyToContainer(transferable(text), dest)
+    else
+      withClasspathResourceMapping(resource, dest, BindMode.READ_ONLY)
+  }
 
   /** A Ktor client that returns non-2xx responses instead of throwing (so 404/503 can be asserted). */
   fun httpClient(): HttpClient = HttpClient(CIO) { expectSuccess = false }
@@ -313,6 +309,16 @@ suspend fun HttpClient.statusOf(url: String): Int = get(url).status.value
 
 /** Response body text for a GET against [url]. */
 suspend fun HttpClient.bodyOf(url: String): String = get(url).bodyAsText()
+
+/** What [prometheus] answers the PromQL [query], as JSON, once it has succeeded. */
+suspend fun HttpClient.promQuery(
+  prometheus: GenericContainer<*>,
+  query: String,
+): String {
+  val body = bodyOf(prometheus.baseUrl(PROMETHEUS_PORT) + "/api/v1/query?query=" + query.encodeURLParameter())
+  check(""""status":"success"""" in body) { "Query $query failed: $body" }
+  return body
+}
 
 /** The proxy's scrape of `/test_metrics`, the path `containers/agent.conf` registers. */
 suspend fun HttpClient.scrape(proxy: GenericContainer<*>): String =
