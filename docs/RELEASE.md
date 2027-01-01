@@ -23,7 +23,8 @@ Steps 1-3 are edits to merge to `develop`. After that, publish the Go and Rust a
 - every file step 2 lists mentions the version, and none still has the previous release's version where step 2
   bumps it (an image tag, the Maven coordinate or `<version>`, the Spring Boot demo's `<prometheus-proxy.version>`, a
   chart's `version` or `appVersion`, a `git clone`'s `--branch`, the backticked examples, the tag in a
-  `raw.githubusercontent.com` link, or a GitHub release's page or download link, as the Quick Start's JAR tab has);
+  `raw.githubusercontent.com` link, a GitHub release's page or download link, as the Quick Start's JAR tab has, or the
+  line that opens the README's New Features section, `Version … adds:`);
 - every demo's `NEEDS_RELEASE_AFTER` is below the version, so `make up` from the release's tag pulls the release's
   images instead of building the proxy and agent from source (step 2);
 - `make go-release` has published the Go agent, which the docs have users add: `origin` has the newest `go/v<version>`
@@ -36,19 +37,32 @@ Steps 1-3 are edits to merge to `develop`. After that, publish the Go and Rust a
 - the GPG setup and Maven Central credentials `publish-maven-central` needs are in place (step 6), Docker is
   running, and elan is installed, for the Lean proofs `make all-tests` checks.
 
-It then runs `make advisories`, which fails if a security advisory covers a library the release ships, `make all-tests`
-(every test, Lincheck, the container suite, `make tla-checks-full`, the full TLA+
-checks, whose slower reconnect config CI runs only when `specs/tla/` changes, and `make lean-checks`, the Lean proofs,
-which CI doesn't run) and `make distro`, asks whether to go on, asks for the release key's passphrase (step 6),
-publishes to Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as
-the version and pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs and their
-signed checksums (`make github-release`, step 7), fast-forwards `master` to the release with `make release-promote`, and
-deploys the docs site from it with `make gh-docs`. The tag and the GitHub release come first because the site's
-`git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
-the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
-still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
-`release-check` refuses a version that is already published. `develop` needs no change meanwhile: the demos build the
-proxy and agent from the checkout until the release's images are on Docker Hub (step 2).
+It then runs `make advisories`, which fails if a security advisory covers a library the release ships, though it only
+lists one of low or medium severity that has no fixed version, `make all-tests` (every test, Lincheck, the container
+suite, `make tla-checks-full`, the full TLA+ checks, whose slower reconnect config CI runs only when `specs/tla/`
+changes, and `make lean-checks`, the Lean proofs, which CI doesn't run) and `make distro`, names the commit and asks
+whether to go on, asks for the release key's passphrase (step 6), publishes to Maven Central and Docker Hub, checks the
+published images with `make docker-verify`, tags the commit as the version and pushes the tag with `make release-tag`,
+creates the GitHub release on the tag with the JARs and their signed checksums (`make github-release`, step 7),
+fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with `make
+gh-docs`. The tag and the GitHub release come first because the site's `git clone --branch` commands check out the tag,
+and its Quick Start downloads the release's JARs. It ends by printing the Homebrew step (step 9) and the evals (step
+10), which stay manual. Run `make release-check` on its own to see what's still missing. If a release stops after
+publishing somewhere, finish it with the remaining targets, since `release-check` refuses a version that is already
+published. `develop` needs no change meanwhile: the demos build the proxy and agent from the checkout until the
+release's images are on Docker Hub (step 2).
+
+Leave the checkout as it is until the release is done, since everything it publishes has to be the commit that CI and
+the tests checked. `make release-check` keeps the commit it passed in the checkout's git directory, and each target that
+publishes from the checkout (`make publish-maven-central`, `make docker-push`, `make release-tag`, and
+`make github-release`) fails on any other commit, and on a working tree with changes. They look only as they start, so
+one that's running doesn't notice a change made while gpg asks for the passphrase or an image builds; the next one does.
+So finish a release that stopped from the same commit:
+
+- If `develop` has moved on, check the commit out, with the `git switch --detach <commit>` that the failure gives, run
+  the remaining targets, then go back with `git switch develop`.
+- In another clone, or another worktree, check the commit out and add `RELEASE_COMMIT=<commit>` to each command.
+  `make release` names the commit when it asks whether to go on.
 
 Merging doesn't deploy the site; only a release does. The docs workflow (`.github/workflows/docs.yml`) builds the
 site and the KDocs on every push to `develop` or `master`, as a check `make release-check` requires, but deploys only
@@ -179,7 +193,8 @@ merged to `master`, `make gh-docs` deploys it.
      replace them with `make github-release-notes > notes.md` and `gh release edit <version> --notes-file notes.md`.
    - **Assets**: `build/libs/prometheus-agent.jar`, `build/libs/prometheus-proxy.jar`, and
      `build/libs/prometheus-proxy-<version>-sources.jar`, which `make distro` builds, and `IMAGE_DIGESTS`,
-     `SHA256SUMS`, and its signature, `SHA256SUMS.asc`, which `make release-sums` writes beside them.
+     `SHA256SUMS`, and its signature, `SHA256SUMS.asc`, which `make release-sums` writes beside them, once it has built
+     the JARs again if another commit's are there.
      `IMAGE_DIGESTS` names each image by its digest, so it needs the images on Docker Hub (step 8), and `SHA256SUMS`
      gives the SHA-256 of the JARs and `IMAGE_DIGESTS`; the security guide's Verifying a Release section shows how to
      check them.

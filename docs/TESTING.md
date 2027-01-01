@@ -85,9 +85,12 @@ outside those needs it added there; `ReleaseCheckTest` fails on a file `make rel
 Every `Test` task, the subprojects' too, runs without the variables an agent or a proxy reads: those of `EnvVars`, the
 ones `fromEnvironment()` reads (`EnvironmentSetting`), and `HTTPS_PROXY` and `NO_PROXY` (`HttpProxyVariable`). The
 options read `EnvVars` ahead of a config, so one set by a developer's shell or `.env` failed the specs that check what a
-config gives. The build takes the names from the enums' sources and removes them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest`
-checks it removed them all. Any other variable a `.env` sets still reaches the tests, and the `JavaExec` tasks get every
-one. A test that needs one of these variables gives the options a lookup, or runs a JVM of its own.
+config gives. They run without the variables the `Makefile` sets with `?=` too, and without make's `MAKEFLAGS`: make
+passes a variable given on its command line on to all it runs, in both, so `make release RELEASE_BRANCH=master` failed
+the specs that run `make` themselves. The build takes the names from the enums' sources and the `Makefile`, and removes
+them as each task starts (`configureTestEnvironment` in `build.gradle.kts`); `EnvVarsTest` checks it removed them all.
+Any other variable a `.env` sets still reaches the tests, and the `JavaExec` tasks get every one. A test that needs one
+of these variables gives the options a lookup, or runs a JVM of its own.
 
 ### Make Targets
 
@@ -1758,7 +1761,8 @@ Three support helpers also live here (not test classes themselves):
   reporter they need exists
 - **EnvVarsTest** — Every variable, by name; each typed `getEnv`, read through a lookup, giving the default for an unset
   variable, a set one's value read as the default's type, and refusing, naming the variable, a value its type can't
-  read; every variable, and `EnvironmentSetting`'s, left out of the specs' environment by the build; the strict number
+  read; every variable, `EnvironmentSetting`'s, `HttpProxyVariable`'s, and those the `Makefile` sets with `?=`, left out
+  of the specs' environment by the build; the strict number
   and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the
   config's value stays, and keeps every other variable's empty or blank value, and a port variable that holds a
   Kubernetes Service's address as unset too, with a line in the log that names it, where any other value that isn't a
@@ -2221,8 +2225,8 @@ These support helpers also live here (not test classes themselves):
   passed for, a checkout that isn't `origin`'s `develop` as it is, or a version `origin` has on another commit; and a
   run the module proxy failed can be finished. `make release-tag`, which tags as it does, never moves a tag.
   `_check-go-agent`, which `make release-check` runs, passes only once `origin` has a tag of the agent's in HEAD's
-  history, the newest by number, and fails when what a program gets of the module, not its tests, examples, or README,
-  has changed since
+  history, the newest by number, and fails when what a program gets of the module, not its tests, the files they read,
+  its examples, or its README, has changed since
 - **HelmChartsTest** — the Helm charts' defaults, which `make helm-lint` renders but doesn't judge: each chart gives a
   384 MiB heap, the proxy's 30,000 paths' worth, and its container at least 300 MiB more; the Scaling & Sizing page and
   each chart's README give the memory and JVM options the charts set; and every link the charts make to the docs site
@@ -2288,8 +2292,8 @@ These support helpers also live here (not test classes themselves):
   too
 - **ReleaseCheckTest** — the parts of `make release-check` that read the checkout, run as `make` runs them:
   `_check-version-files`, given the version as the previous one, names every line of the files step 2 of
-  `docs/RELEASE.md` bumps that gives the version (the Quick Start's JAR links among them), but the README's New
-  Features summary, and passes the tree as it is; `_check-changelogs` passes only on
+  `docs/RELEASE.md` bumps that gives the version (the Quick Start's JAR links among them, and the line that opens the
+  README's New Features section), and passes the tree as it is; `_check-changelogs` passes only on
   the day both changelogs date a release, and names the date a changelog gives; and `_check-demos-pull-release`
   refuses a release at or below a demo's `NEEDS_RELEASE_AFTER`, or a demo whose value it can't read (in a temporary
   copy of the demos). `make github-release-notes` gives a release's `RELEASE_NOTES.md` section with each paragraph and
@@ -2304,6 +2308,12 @@ These support helpers also live here (not test classes themselves):
   the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the GitHub release
   `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`, and checks a published one's signature. Every file these
   checks read is an input of `unitTest` (`checkedFiles()` in `build.gradle.kts`), so an edit to one reruns them
+- **ReleaseCommitTest** — `make release-check`, run in a clone of a repository made for it, with stand-ins on the `PATH`
+  for what it asks and what a release publishes with, and the targets that publish from the checkout, the question
+  `make release` asks before them included: they publish the commit `release-check` passed, the GitHub release's JARs
+  built from it again, and nothing when another commit is checked out, even one from while `release-check` ran, or from
+  while the target before it ran in the same make, when a file is edited or added, or when no commit passed there; and
+  they go on once the commit is back, or in another clone given it as `RELEASE_COMMIT`
 - **RustAgentDocsTest** — the Rust agent's docs against its code (`rust/`): each Rust block of the README, the release
   notes, and `llms.txt` is a section of `rust/examples/docs` or a block of the crate's README, all of which
   `make rust-check` compiles; the crates the docs have a user add are at the versions its `Cargo.toml` gives, and the Rust
@@ -2361,7 +2371,8 @@ Four support helpers also live here (not test classes themselves):
   `GoAgentDocsTest` and `RustAgentDocsTest` check of both alike: the language version, the variables, and the log lines
 - **MakeRecipes** — a `Makefile` target's recipe, for `CiHygieneTest` and `ReleaseCheckTest`
 - **ReleaseCheckout** — a clone of a repository made for the test, with the `Makefile`, a stub `gh` that gives CI's jobs,
-  and the stubs a spec adds, and an agent's release run in it, or refused, for `GoReleaseTest` and `RustReleaseTest`
+  and the stubs a spec adds, and an agent's release run in it, or refused, for `GoReleaseTest` and `RustReleaseTest`,
+  and for `ReleaseCommitTest`, which runs the proxy's targets
 - **WebsitePages** — the docs site's pages, the plugin's skill files, `llms.txt`, and the Using a Coding Agent page's
   block for an app's `AGENTS.md` with their fenced code blocks removed, and the inline code in them, for
   `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; the skill's files, for `AgentSkillTest` and

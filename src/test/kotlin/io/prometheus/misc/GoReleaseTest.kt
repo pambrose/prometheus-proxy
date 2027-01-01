@@ -129,6 +129,7 @@ class GoReleaseTest : StringSpec() {
           "go/README.md",
           "go/go.sum",
           "go/agent/agent_test.go",
+          "go/agent/testdata/no_proxy.txt",
           "go/examples/orders/main.go",
           "go/internal/conformance/main.go",
           "go/internal/loadfarm/testdata/body.txt",
@@ -167,17 +168,17 @@ class GoReleaseTest : StringSpec() {
 
     "release-tag should tag HEAD and push the tag, again when it's there, but never move one" {
       withCheckout { checkout ->
+        val released = checkout.head()
         repeat(2) {
-          checkout.make("release-tag", "VERSION=1.2.3").apply {
+          checkout.make("release-tag", "VERSION=1.2.3", "RELEASE_COMMIT=$released").apply {
             withClue(errors) { exitCode shouldBe 0 }
             output shouldContain "as 1.2.3 and pushed the tag"
           }
         }
-        val released = checkout.head()
         checkout.published("1.2.3") shouldBe released
 
         checkout.commit("Since the release")
-        checkout.make("release-tag", "VERSION=1.2.3").apply {
+        checkout.make("release-tag", "VERSION=1.2.3", "RELEASE_COMMIT=${checkout.head()}").apply {
           exitCode.shouldNotBeZero()
           errors shouldContain "tag 1.2.3 points at another commit"
         }

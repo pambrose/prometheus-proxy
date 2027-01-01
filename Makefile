@@ -12,7 +12,8 @@
         coverage-open coverage-packages coverage-clean reports site-version gh-docs \
         gh-status tsconfig distro docker-push docker-verify homebrew-formulae release release-check _confirm-release \
         go-release go-release-check _confirm-go-release rust-release rust-release-check _confirm-rust-release \
-        _check-agent-release _fetch-agent-tags _check-release-checkout _check-release-tag _check-ci-jobs \
+        _check-agent-release _fetch-agent-tags _check-release-checkout _check-release-commit _check-release-tag \
+        _check-ci-jobs \
         _check-rust-crate _check-go-agent \
         _tag-head \
         release-tag tree depends lint detekt detekt-baseline \
@@ -161,9 +162,10 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 GO_DIR := go
 # The module go-release publishes
 GO_MODULE := github.com/pambrose/prometheus-proxy/go
-# What of the module a program with the agent in it gets, as git's pathspecs: all but its tests, the programs that test
-# it, the examples, which are a module of their own, and the files Go doesn't build a dependency from
-GO_AGENT_FILES := $(GO_DIR) ':(exclude,glob)$(GO_DIR)/**/*_test.go' ':!$(GO_DIR)/internal/conformance' \
+# What of the module a program with the agent in it gets, as git's pathspecs: all but its tests and their testdata, the
+# programs that test it, the examples, which are a module of their own, and the files Go doesn't build a dependency from
+GO_AGENT_FILES := $(GO_DIR) ':(exclude,glob)$(GO_DIR)/**/*_test.go' \
+	':(exclude,glob)$(GO_DIR)/**/testdata/**' ':!$(GO_DIR)/internal/conformance' \
 	':!$(GO_DIR)/internal/loadfarm' ':!$(GO_DIR)/examples' ':!$(GO_DIR)/internal/pb/generate.sh' \
 	':!$(GO_DIR)/README.md' ':!$(GO_DIR)/go.sum'
 RUST_DIR := rust
@@ -628,8 +630,8 @@ zizmor:  ## Audit the GitHub Actions workflows and dependabot.yml with zizmor (n
 
 # The libraries the agent, the proxy, the Spring Boot starter, and the Ktor plugin ship, against GitHub's advisory
 # database and the security advisories each library's own project has published, which the database, and so Dependabot,
-# can lack. It fails when one applies. The com.pambrose.advisories Gradle plugin does the work, through gh, which has to
-# be logged in (or GH_TOKEN set).
+# can lack. It fails when one applies, but for one of low or medium severity with no fixed version, which it only lists.
+# The com.pambrose.advisories Gradle plugin does the work, through gh, which has to be logged in (or GH_TOKEN set).
 advisories:  ## Check the shipped libraries against their projects' security advisories
 	./gradlew advisories
 
@@ -966,11 +968,13 @@ docker-scan: docker-build  ## Build the proxy and agent images locally, then lis
 # on Docker Desktop, whose default bridge has an MTU of 65535, large uploads from a container on the bridge failed in
 # tests where the same uploads from the host network passed. An existing buildx builder is used as it is, so
 # `docker buildx rm buildx` has the next push create it this way.
-docker-push: _require-version jars  ## Build and push multi-arch agent/proxy images
+docker-push: _require-version  ## Build and push multi-arch agent/proxy images
+	@$(MAKE) --no-print-directory _check-release-commit
 	@case "$(VERSION)" in \
 		*SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 			echo "Refusing to push pre-release version $(VERSION) as :latest" >&2; exit 1;; \
 	esac
+	@$(MAKE) --no-print-directory jars
 	# prepare multiarch
 	docker buildx use buildx 2>/dev/null || docker buildx create --use --name=buildx --driver-opt network=host
 	docker buildx build --platform $(PLATFORMS) $(IMAGE_LABELS) $(IMAGE_ATTESTATIONS) -f ./etc/docker/proxy.Dockerfile --push -t $(IMAGE_PREFIX)-proxy:latest -t $(IMAGE_PREFIX)-proxy:$(VERSION) .
@@ -1031,6 +1035,9 @@ docker-verify: _require-version  ## Check both published VERSION images carry ev
 # workflow a lone third-party check can be the whole list: each RELEASE_REQUIRED_JOBS job must also have run for HEAD
 # and passed. And every demo's NEEDS_RELEASE_AFTER must be below VERSION (_check-demos-pull-release). Docker and elan
 # are checked here, before the tests, since all-tests needs both and would otherwise fail only after its longest runs.
+# Once every check has passed, it writes the commit to RELEASE_COMMIT_FILE, for _check-release-commit: HEAD as it was
+# when the recipe began, since make expands a recipe whole before it runs any of it, so a commit checked out meanwhile
+# isn't taken for the one checked.
 release-check: _require-version _check-gpg-env _check-maven-central-env _check-demos-pull-release  ## Fail unless this checkout is fit to publish VERSION
 	@case "$(VERSION)" in *SNAPSHOT*|*-rc*|*-beta*|*-alpha*) \
 		echo "ERROR: $(VERSION) is a pre-release; make release publishes final versions" >&2; exit 1;; esac
@@ -1061,7 +1068,38 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 		! docker buildx imagetools inspect $(IMAGE_PREFIX)-$$c:$(VERSION) >/dev/null 2>&1 \
 			|| { echo "ERROR: $(IMAGE_PREFIX)-$$c:$(VERSION) is already published; bump the version" >&2; exit 1; }; \
 	done
-	@echo "Ready to release $(VERSION) from $$(git rev-parse --short HEAD)"
+	@echo '$(shell git rev-parse HEAD)' > "$(RELEASE_COMMIT_FILE)"
+	@echo "Ready to release $(VERSION) from $$(git rev-parse --short "$$(cat "$(RELEASE_COMMIT_FILE)")")"
+
+# The commit release-check last passed in this checkout, which it keeps in git's directory: a worktree has its own. Give
+# RELEASE_COMMIT on make's command line to finish a release from another clone, whose release-check would refuse a
+# version that's partly published.
+RELEASE_COMMIT_FILE = $$(git rev-parse --git-path release-commit)
+RELEASE_COMMIT ?= $(shell cat "$(RELEASE_COMMIT_FILE)" 2>/dev/null)
+
+# Fails unless HEAD is RELEASE_COMMIT, with nothing changed. Every target that publishes from the checkout runs it,
+# since a branch can be switched, or a file edited, after release-check: while the tests run, or before a release that
+# stopped is finished. Each runs it as its recipe's first line, never as a prerequisite, which make runs once for all
+# the targets it's given, so those after the first wouldn't look again. It looks only as a target starts: what changes
+# after that, while gpg asks for the passphrase or an image builds, stops the next target, not that one. release-promote
+# and gh-docs don't need it: they go by the tag and by master.
+_check-release-commit:
+	@head=$$(git rev-parse HEAD) && changes=$$(git status --porcelain) || exit 1; \
+	commit='$(RELEASE_COMMIT)'; \
+	[ -n "$$commit" ] || { printf '%s\n' \
+		"ERROR: make release-check hasn't passed in this checkout, so nothing can be published from it." \
+		"Start with make release, which runs it. To finish a release that another clone began, check out its commit," \
+		"and add RELEASE_COMMIT=<commit> to this command." >&2; exit 1; }; \
+	case "$$head" in "$$commit"*) ;; *) printf '%s\n' \
+		"ERROR: make release-check passed $$commit, but $$head is checked out." \
+		"If nothing of that release is published yet, start again with make release, which checks what's checked out." \
+		"If some of it is, finish it from the commit that passed:" \
+		"git switch --detach $$commit, then this target and those after it." >&2; exit 1;; \
+	esac; \
+	[ -z "$$changes" ] || { printf '%s\n' \
+		"ERROR: the working tree isn't clean, as it was when make release-check passed $$commit:" "$$changes" \
+		"Undo the changes, or move them out of the checkout. Then, if nothing of the release is published yet, start" \
+		"again with make release, and if some of it is, go on with this target and those after it." >&2; exit 1; }
 
 # Fails unless the checkout is a clean RELEASE_BRANCH that is what origin has.
 _check-release-checkout:
@@ -1141,7 +1179,9 @@ _check-ci-jobs:
 ask_to_continue = @printf 'Continue? [y/N] ' && read ans && [ "$$ans" = "y" ] || { echo "Nothing published."; exit 1; }
 
 _confirm-release:
-	@echo "About to publish $(VERSION). A Maven Central release can't be removed."
+	@$(MAKE) --no-print-directory _check-release-commit
+	@echo "About to publish $(VERSION) from commit $$(git rev-parse HEAD)."
+	@echo "A Maven Central release can't be removed."
 	@label="  Maven Central:"; for a in $(MAVEN_ARTIFACTS); do \
 		printf '%-16s com.pambrose:%s:%s\n' "$$label" "$$a" "$(VERSION)"; label=""; \
 	done
@@ -1160,7 +1200,7 @@ _confirm-release:
 # are dropped, since the summary names make gh-status. The Homebrew tap (step 9) and the skill's evals (step 10), the
 # steps left, are printed as the next steps, with the GitHub release's link: its notes are RELEASE_NOTES.md's section,
 # merged before the release, so there's nothing to proofread. After a partial release, finish with the remaining
-# targets: release-check refuses a version already published.
+# targets, from the same commit: release-check refuses a version already published, and the targets any other commit.
 release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, and GitHub (asks first), deploy the docs
 	$(MAKE) release-check
 	$(MAKE) advisories
@@ -1201,8 +1241,11 @@ RELEASE_SUMS_SIGNATURE := $(RELEASE_SUMS).asc
 GITHUB_RELEASE_NOTES := build/github-release-notes.md
 
 # Writes IMAGE_DIGESTS for the images docker-push published, and SHA256SUMS for it and the JARs, and signs it.
-# github-release runs it, after docker-verify, so the digests are the images' that release checked.
+# github-release runs it, after docker-verify, so the digests are the images' that release checked. It builds the JARs
+# again first, which does nothing when they're this commit's, since a release finished later can find another's there.
 release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for VERSION's JARs and images (github-release runs it)
+	@$(MAKE) --no-print-directory _check-release-commit
+	$(GRADLE) :agentJar :proxyJar :sourcesJar
 	@for f in $(GITHUB_RELEASE_ASSETS); do \
 		[ -f "$$f" ] || { echo "ERROR: $$f is missing; make distro builds it" >&2; exit 1; }; \
 	done
@@ -1305,6 +1348,7 @@ github-release-notes: _require-version  ## Print the notes github-release gives 
 # `git clone --branch VERSION` commands need the tag. A tag already on HEAD, from a release that stopped partway, is
 # pushed again; one on another commit fails, as release-check does.
 release-tag: _require-version  ## Tag HEAD as VERSION and push the tag (make release runs it before deploying the docs)
+	@$(MAKE) --no-print-directory _check-release-commit
 	@$(MAKE) --no-print-directory _tag-head TAG='$(VERSION)'
 
 # Tags HEAD as TAG, unless it has the tag already, and pushes the tag.
@@ -1460,6 +1504,7 @@ publish-snapshot: _require-version _check-gpg-env _check-maven-central-env  ## P
 	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon -PoverrideVersion=$(SNAPSHOT_VERSION) publishToMavenCentral
 
 publish-maven-central: _require-version _check-gpg-env _check-maven-central-env  ## Publish a release artifact to Maven Central
+	@$(MAKE) --no-print-directory _check-release-commit
 	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon publishAndReleaseToMavenCentral
 
 # Gradle's documented upgrade procedure: the first run rewrites gradle-wrapper.properties using the *old* wrapper jar;
@@ -1547,10 +1592,10 @@ _check-changelogs: _require-version
 # the Spring Boot demo's <prometheus-proxy.version>, a chart's version or appVersion, the plugin manifest's "version",
 # a git clone's --branch, the
 # backticked examples in docker.md, docs/RELEASE.md, and the skill, the evals' judges' "such as `4.8.0`" and "at version
-# 4.8.0", the tag in a raw.githubusercontent.com link, or a
-# GitHub release's page or download link, as the Quick Start's JAR tab has. Historical mentions, such as "Version 4.3.0
-# (released ...)", don't match. PREVIOUS_RELEASE is the release section below VERSION's in CHANGELOG.md unless it's
-# given; given as VERSION, it lists every line of these files this catches (ReleaseCheckTest).
+# 4.8.0", the tag in a raw.githubusercontent.com link, a GitHub release's page or download link, as the Quick Start's
+# JAR tab has, or the line that opens the README's New Features section, "Version 4.8.0 adds:". Historical mentions,
+# such as "Version 4.3.0 (released ...)", don't match. PREVIOUS_RELEASE is the release section below VERSION's in
+# CHANGELOG.md unless it's given; given as VERSION, it lists every line of these files this catches (ReleaseCheckTest).
 _check-version-files: _require-version
 	@missing=$$(for f in $(RELEASE_VERSION_FILES); do grep -qF '$(VERSION)' "$$f" || echo "  $$f"; done); \
 	[ -z "$$missing" ] || { printf 'ERROR: not bumped to $(VERSION) (step 2 of docs/RELEASE.md):\n%s\n' "$$missing" >&2; exit 1; }
@@ -1558,7 +1603,7 @@ _check-version-files: _require-version
 	[ -n "$$prev" ] || prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
 	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
 	p=$$(printf '%s' "$$prev" | sed 's/\./\\./g'); \
-	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|\"version\": \"$$p\"|e\.g\., \`$$p\`|such as \`$$p\`|at version \`?$$p([^0-9.]|\$$)|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)" \
+	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|\"version\": \"$$p\"|e\.g\., \`$$p\`|such as \`$$p\`|at version \`?$$p([^0-9.]|\$$)|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)|^Version $$p adds:" \
 		$(RELEASE_VERSION_FILES) | sed 's/^/  /'); \
 	[ -z "$$stale" ] || { printf 'ERROR: still at the previous version, %s (step 2 of docs/RELEASE.md):\n%s\n' "$$prev" "$$stale" >&2; exit 1; }
 

@@ -2,7 +2,8 @@ name: Advisories
 
 # Checks the libraries the last release ships against GitHub's advisory database and the security advisories in each
 # library's own repository, which the database, and so Dependabot, can lack. It fails when one applies, so an advisory
-# published since the release shows up here rather than at the next one. A schedule runs on the default branch, master,
+# published since the release shows up here rather than at the next one. But one of low or medium severity with no fixed
+# version is only listed in the log, so a run that passed can have one. A schedule runs on the default branch, master,
 # which holds the last release. No pull request runs it: a new advisory would fail them all. `make advisories` runs the
 # same check locally. No untrusted event payloads are referenced.
 on:
