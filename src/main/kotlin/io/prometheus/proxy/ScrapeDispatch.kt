@@ -500,7 +500,8 @@ internal object ScrapeDispatch {
     } catch (e: ScrapeBodies.RefusedException) {
       ProxyFailure.RESULT_BYTES_LIMIT.let { failed(it.statusCode, it.label, "The result isn't kept: ${e.message}") }
     } catch (e: IOException) {
-      failed(HttpStatusCode.BadGateway, INVALID_GZIP_LABEL, e.message ?: "Invalid gzipped content")
+      val reason = "The agent's gzipped result can't be unzipped: ${e.message}"
+      failed(HttpStatusCode.BadGateway, INVALID_GZIP_LABEL, reason)
     }
   }
 

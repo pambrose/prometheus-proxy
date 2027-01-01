@@ -1,6 +1,7 @@
 package io.prometheus.common
 
 import io.prometheus.common.Utils.BYTES_PER_MIB
+import io.prometheus.common.Utils.REDACTED
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import java.io.ByteArrayInputStream
@@ -211,7 +212,6 @@ internal class ConfigUrlHandler(
     private val REDIRECTS = 300..399
     private const val IDLE_SECS = 5L
     private const val SCHEME_END = "://"
-    private const val MASK = "***"
     private const val UNREADABLE_AUTHORITY = "its host or port can't be read"
 
     /**
@@ -240,17 +240,9 @@ internal class ConfigUrlHandler(
     private fun masked(
       text: String,
       configName: String,
-    ): String = maskedPart(configName)?.let { text.replace("$SCHEME_END$it@", "$SCHEME_END$MASK@") } ?: text
-
-    // What shownUrl masks of [configName], from after its first "://" to its last '@', or null for a URL with no '@'
-    // after its "://"
-    private fun maskedPart(configName: String): String? {
-      val start = configName.indexOf(SCHEME_END)
-      val end = configName.lastIndexOf('@')
-      return if (start >= 0 && end >= start + SCHEME_END.length)
-        configName.substring(start + SCHEME_END.length, end)
-      else
-        null
+    ): String {
+      val part = UrlLogin.widest(configName)?.let(configName::substring) ?: return text
+      return text.replace("$SCHEME_END$part@", "$SCHEME_END$REDACTED@")
     }
 
     /**
@@ -276,7 +268,7 @@ internal class ConfigUrlHandler(
 
     // How to write a password the URL class can't read, for a URL with user info
     private fun encodingHint(configName: String): String =
-      if (maskedPart(configName) == null)
+      if (UrlLogin.widest(configName) == null)
         ""
       else
         "; a /, ?, or # in its user name or password is written %2F, %3F, or %23"

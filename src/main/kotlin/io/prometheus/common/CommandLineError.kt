@@ -2,6 +2,7 @@ package io.prometheus.common
 
 import com.beust.jcommander.JCommander
 import com.beust.jcommander.ParameterException
+import io.prometheus.common.Utils.REDACTED
 
 /**
  * Says what's wrong with a command line, from the message of the parser, JCommander, which quotes the argument it
@@ -38,10 +39,15 @@ internal class CommandLineError(
   // [argument] stands where an option should
   private fun stray(argument: String): String {
     val place = placeOf(argument)
-    return if (OPTION.matches(argument) && !place.isAfterSecret)
-      "Unknown option: ${named(argument)}${hint(argument)}"
-    else
-      place.notShown()
+    if (place.isAfterSecret || !OPTION.matches(argument)) return place.notShown()
+    val shown = named(argument)
+    val hint =
+      when {
+        shown.startsWith(D) -> ". $D_FORM, and in a file given with @, a space after -D"
+        shown != argument || shown.endsWith('=') -> ". $TWO_ARGUMENTS"
+        else -> ""
+      }
+    return "Unknown option: $shown$hint"
   }
 
   // The options file [name], given as @name, can't be read, as [message] says
@@ -101,28 +107,17 @@ internal class CommandLineError(
     val (name, rest) = OPTION.matchEntire(argument)?.destructured ?: return argument
     val secret = options.keys.firstOrNull { isSecret(it) && name.startsWith(it, ignoreCase = true) }
     return when {
-      secret != null && name.trimEnd('=').length > secret.length -> name.take(secret.length) + MASK
-      name.startsWith(D) && !SETTING.matches(name.drop(D.length)) -> D + MASK
+      secret != null && name.trimEnd('=').length > secret.length -> name.take(secret.length) + REDACTED
+      name.startsWith(D) && !SETTING.matches(name.drop(D.length)) -> D + REDACTED
       else -> name + masked(rest)
-    }
-  }
-
-  // What to do about [argument], an option the program doesn't have
-  private fun hint(argument: String): String {
-    val shown = named(argument)
-    return when {
-      shown.startsWith(D) -> ". $D_FORM, and in a file given with @, a space after -D"
-      shown != argument || shown.endsWith('=') -> ". $TWO_ARGUMENTS"
-      else -> ""
     }
   }
 
   private fun isSecret(option: String) = SECRET.containsMatchIn(option)
 
-  private fun masked(text: String): String = if (text.isEmpty()) "" else MASK
+  private fun masked(text: String): String = if (text.isEmpty()) "" else REDACTED
 
   companion object {
-    private const val MASK = "***"
     private const val D = "-D"
     private const val D_FORM = "-D takes key=value"
     private const val TWO_ARGUMENTS = "An option and its value are two arguments, with no equals sign between them"

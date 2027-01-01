@@ -400,6 +400,9 @@ All notable changes to this project are documented in this file.
   the body can be up to `agent.http.maxContentLengthMBytes`, past which the scrape fails with a 413. A body in an
   encoding the agent can't undo fails with a 503, and the agent's log names the encoding. Plain text that a target only
   marks with an encoding is served as before
+- The proxy reads an agent's gzipped result to its end, and fails the scrape with a 502 when any part of it is damaged.
+  It took damage after a whole gzip member for the result's end, and served only what came before. No agent of this
+  project sends such a result
 - The proxy answers a `HEAD` of a path that has an agent with a 405 and `Allow: GET`, and scrapes nothing for it, where
   it said that the path wasn't there. A `HEAD` of any other path is still a 404, now without the text after its headers,
   which HTTP doesn't allow. The service discovery path's 405 names `GET` too

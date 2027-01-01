@@ -18,7 +18,6 @@ import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.http.ContentType
@@ -734,7 +733,7 @@ class ScrapeDispatchTest : StringSpec() {
 
       response.statusCode shouldBe HttpStatusCode.BadGateway
       response.updateMsg shouldBe "invalid_gzip"
-      response.failureReason.shouldNotBeEmpty()
+      response.failureReason shouldBe "The agent's gzipped result can't be unzipped: it's damaged"
     }
 
     "submitScrapeRequest should return PayloadTooLarge for zip bombs" {

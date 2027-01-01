@@ -16,11 +16,10 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.spyk
 import io.mockk.verify
+import com.pambrose.common.util.zip
 import io.prometheus.common.captureLogs
 import kotlinx.coroutines.CancellationException
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.util.zip.GZIPOutputStream
 
 class MetricFilterTest : StringSpec() {
   private fun filter(
@@ -40,18 +39,18 @@ class MetricFilterTest : StringSpec() {
       reasons shouldBe ["a scrape's content type, text/html, was not text"]
     }
 
-    // The warning and the activity feed hear of each reason once; agent_filter_fail_open_total counts every scrape.
-    "every scrape the filter lets through unfiltered should be reported with why" {
+    // The warning and the activity feed hear of it once; agent_filter_fail_open_total counts every scrape.
+    "every scrape the filter lets through unfiltered should be reported" {
       val filter = filter(deny = ["noise"])
-      val reasons = mutableListOf<FailOpenReason>()
+      var failedOpen = 0
 
       repeat(2) {
-        filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") { reasons += it }
+        filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") { failedOpen++ }
       }
-      filter.filterBytes(NOT_UTF8, "text/plain") { reasons += it }
-      filter.filterBytes("up 1\n".encodeToByteArray(), "text/plain") { reasons += it }
+      filter.filterBytes(NOT_UTF8, "text/plain") { failedOpen++ }
+      filter.filterBytes("up 1\n".encodeToByteArray(), "text/plain") { failedOpen++ }
 
-      reasons shouldBe [FailOpenReason.NON_TEXT, FailOpenReason.NON_TEXT]
+      failedOpen shouldBe 2
     }
 
     // The proxy reads a body it's sent as UTF-8, with U+FFFD in place of what isn't, and that's what Prometheus gets,
@@ -95,9 +94,7 @@ class MetricFilterTest : StringSpec() {
     // An allow list would drop every line of one, and leave the path up with no metrics and no word of why. Text can
     // hold any other byte, so nothing else is refused.
     "a gzipped body that came as text should be refused, which Prometheus can't read either" {
-      val gzipped =
-        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("kept 1\n".encodeToByteArray()) } }
-          .toByteArray()
+      val gzipped = "kept 1\n".zip()
 
       for (filter in [filter(allow = ["kept"]), filter(deny = ["secret"])]) {
         shouldThrow<IOException> { filter.filterBytes(gzipped, "text/plain") }.message shouldBe

@@ -1,11 +1,11 @@
 package io.prometheus.proxy
 
-import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.ScrapeResponse
+import io.prometheus.grpc.copy
 
 /**
  * Cuts the strings of a scrape result an agent sends, whole or as a chunked transfer's header, to
@@ -18,8 +18,6 @@ import io.prometheus.grpc.ScrapeResponse
  * as its path registers: the agent masked them too, but an older one leaves some logins as they are.
  */
 internal object ResultFields {
-  private val logger = logger {}
-
   /**
    * The most characters the proxy keeps of each string in a scrape result. A fixed bound, not
    * `proxy.internal.maxTargetUrlLength`: it caps what a transfer holds while it lasts, so a limit an operator can turn
@@ -27,54 +25,31 @@ internal object ResultFields {
    */
   const val MAX_RESULT_FIELD_LENGTH = 4096
 
-  // A result's strings, whether it's sent whole or its header leads its chunks
-  private data class Strings(
-    val agentId: String,
-    val url: String,
-    val failureReason: String,
-    val contentType: String,
-  ) {
-    // These as the proxy keeps them: masked first, since a cut can leave the start of a login without the "@" that
-    // tells it is one.
-    fun bounded() =
-      Strings(
-        agentId = cut(agentId),
-        url = cut(sanitizeUrl(url)),
-        failureReason = cut(sanitizeUrlsInText(failureReason)),
-        contentType = cut(contentType),
-      )
-  }
+  // Masked first, since a cut can leave the start of a login without the "@" that tells it is one
+  private fun boundedUrl(url: String) = cut(sanitizeUrl(url))
+
+  private fun boundedReason(reason: String) = cut(sanitizeUrlsInText(reason))
 
   /** [response] with each of its strings but its body bounded: cut, and the logins in it masked. */
-  fun boundedResponse(response: ScrapeResponse): ScrapeResponse {
-    val sent = with(response) { Strings(agentId, url, failureReason, contentType) }
-    val kept = sent.bounded()
-    if (kept == sent) return response
-    logger.debug { "Cut or masked the strings of the scrape result for scrapeId: ${response.scrapeId}" }
-    return response.toBuilder()
-      .setAgentId(kept.agentId)
-      .setUrl(kept.url)
-      .setFailureReason(kept.failureReason)
-      .setContentType(kept.contentType)
-      .build()
-  }
+  fun boundedResponse(response: ScrapeResponse): ScrapeResponse =
+    response.copy {
+      agentId = cut(agentId)
+      url = boundedUrl(url)
+      failureReason = boundedReason(failureReason)
+      contentType = cut(contentType)
+    }
 
   /** [response] with each string in its header bounded, as [boundedResponse] bounds a result's. */
-  fun boundedHeader(response: ChunkedScrapeResponse): ChunkedScrapeResponse {
-    val header = response.header
-    val sent = with(header) { Strings(headerAgentId, headerUrl, headerFailureReason, headerContentType) }
-    val kept = sent.bounded()
-    if (kept == sent) return response
-    logger.debug { "Cut or masked the strings of the chunked header for scrapeId: ${header.headerScrapeId}" }
-    return response.toBuilder()
-      .setHeader(
-        header.toBuilder()
-          .setHeaderAgentId(kept.agentId)
-          .setHeaderUrl(kept.url)
-          .setHeaderFailureReason(kept.failureReason)
-          .setHeaderContentType(kept.contentType),
-      ).build()
-  }
+  fun boundedHeader(response: ChunkedScrapeResponse): ChunkedScrapeResponse =
+    response.copy {
+      header =
+        header.copy {
+          headerAgentId = cut(headerAgentId)
+          headerUrl = boundedUrl(headerUrl)
+          headerFailureReason = boundedReason(headerFailureReason)
+          headerContentType = cut(headerContentType)
+        }
+    }
 
   private fun cut(value: String) = truncate(value, MAX_RESULT_FIELD_LENGTH)
 }

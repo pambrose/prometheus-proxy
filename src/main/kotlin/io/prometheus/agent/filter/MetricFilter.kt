@@ -1,11 +1,11 @@
 package io.prometheus.agent.filter
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
-import io.prometheus.agent.GzipMembers
+import io.prometheus.agent.TargetEncoding
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Exposition
+import io.prometheus.common.GzipMembers
 import java.io.IOException
-import java.nio.charset.CharacterCodingException
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.plusAssign
@@ -20,12 +20,6 @@ internal data class FilterResult(
   val text: String,
   val linesDropped: Int,
 )
-
-/** Why a filter let a scrape through unfiltered; its metricLabel is agent_filter_fail_open_total's `reason`. */
-internal enum class FailOpenReason {
-  /** The scrape's content type was neither text nor protobuf. */
-  NON_TEXT,
-}
 
 /**
  * Outcome of filtering one scraped payload's raw bytes.
@@ -117,19 +111,19 @@ internal class MetricFilter private constructor(
    * either, and let through, protobuf would carry the denied families out.
    *
    * What it drops is added to [linesDropped], for a text body, and [bytesSaved]; [previewBytes] filters alike and
-   * leaves no trace. [onFailOpen] is told why each fail-open happened, every time, for agent_filter_fail_open_total;
-   * its warning is logged only the first. [ensureActive], called at each line or protobuf family, throws to stop the
+   * leaves no trace. [onFailOpen] is called at each fail-open, for agent_filter_fail_open_total, and the warning is
+   * logged only at the first. [ensureActive], called at each line or protobuf family, throws to stop the
    * filter: the scrape's, so its timeout can.
    */
   fun filterBytes(
     bytes: ByteArray,
     contentType: String,
     ensureActive: () -> Unit = {},
-    onFailOpen: (FailOpenReason) -> Unit = {},
+    onFailOpen: () -> Unit = {},
   ): FilterOutcome? =
-    outcome(bytes, contentType, ensureActive) { reason ->
-      onFailOpen(reason)
-      noteFailOpen(reason, contentType)
+    outcome(bytes, contentType, ensureActive) {
+      onFailOpen()
+      noteFailOpen(contentType)
     }?.also {
       droppedLines += (it.linesDropped ?: 0).toLong()
       savedBytes += it.bytesSaved.toLong()
@@ -150,35 +144,28 @@ internal class MetricFilter private constructor(
     ensureActive: () -> Unit = {},
   ): FilterOutcome? = outcome(bytes, contentType, ensureActive) {}
 
-  // Logs why a scrape of Prometheus's went through unfiltered, and tells the activity feed, the first time for each
-  // [reason]. A dashboard's preview latched it too, so it showed the filter failed open for good, and kept the first
-  // scrape of Prometheus's that did from logging it (November 26 #18).
-  private fun noteFailOpen(
-    reason: FailOpenReason,
-    contentType: String,
-  ) {
-    when (reason) {
-      FailOpenReason.NON_TEXT -> {
-        if (contentTypeWarned.compareAndSet(expectedValue = false, newValue = true)) {
-          // The target's, so cut and escaped, as a value from outside the agent is logged (November 26 #42)
-          val shown = shownValue(contentType, SHOWN_CONTENT_TYPE_CHARS)
-          logger.warn { "Skipping metric filter for /$path: content type \"$shown\" is not text" }
-          onFailedOpen("a scrape's content type, $contentType, was not text")
-        }
-      }
+  // Logs why a scrape of Prometheus's went through unfiltered, and tells the activity feed, the first time. A
+  // dashboard's preview latched it too, so it showed the filter failed open for good, and kept the first scrape of
+  // Prometheus's that did from logging it (November 26 #18).
+  private fun noteFailOpen(contentType: String) {
+    if (contentTypeWarned.compareAndSet(expectedValue = false, newValue = true)) {
+      // The target's, so cut and escaped, as a value from outside the agent is logged (November 26 #42)
+      val shown = shownValue(contentType, SHOWN_CONTENT_TYPE_CHARS)
+      logger.warn { "Skipping metric filter for /$path: content type \"$shown\" is not text" }
+      onFailedOpen("a scrape's content type, $contentType, was not text")
     }
   }
 
-  // [bytes] filtered, or null when [failsOpen] is told why they're left untouched.
+  // [bytes] filtered, or null, with [failsOpen] called, when they're left untouched.
   private fun outcome(
     bytes: ByteArray,
     contentType: String,
     ensureActive: () -> Unit,
-    failsOpen: (FailOpenReason) -> Unit,
+    failsOpen: () -> Unit,
   ): FilterOutcome? =
     when {
       !isFilterableContentType(contentType) -> {
-        failsOpen(FailOpenReason.NON_TEXT)
+        failsOpen()
         null
       }
 
@@ -196,23 +183,19 @@ internal class MetricFilter private constructor(
     ensureActive: () -> Unit,
   ): FilterOutcome {
     // A body that isn't valid UTF-8, such as one in Latin-1, is read with U+FFFD in place of each malformed part, as
-    // the proxy reads what it's sent, and so as Prometheus gets it: the path's rules hold for it too. Decoded strictly
-    // first, to tell the two apart.
-    val strict =
-      try {
-        bytes.decodeToString(throwOnInvalidSequence = true)
-      } catch (expected: CharacterCodingException) {
-        null
-      }
+    // the proxy reads what it's sent, and so as Prometheus gets it: the path's rules hold for it too. Without one in
+    // the text, which a target can send as well, the body was valid, so few are decoded again to tell the two apart.
+    val text = bytes.decodeToString()
+    val wasUtf8 = MALFORMED !in text || TargetEncoding.isUtf8(bytes)
 
     // A gzipped file that a target serves as text, with no Content-Encoding. Prometheus can't read it, but an allow
     // list would drop all of it, and leave a path that's up with no metrics.
-    if (strict == null && GzipMembers.isGzipped(bytes))
+    if (!wasUtf8 && GzipMembers.isGzipped(bytes))
       throw IOException(
         "the path's metric filter can't read the target's body: it's gzipped, which its headers don't say",
       )
 
-    val result = filterText(strict ?: bytes.decodeToString(), ensureActive)
+    val result = filterText(text, ensureActive)
     val filtered = result.text.encodeToByteArray()
     // filterText only removes whole lines, and text that came from valid UTF-8 encodes to the bytes it came from, so
     // that body never grows. One that isn't can, as U+FFFD takes 3 bytes, often in place of 1: it has saved nothing
@@ -222,7 +205,7 @@ internal class MetricFilter private constructor(
       text = result.text,
       linesDropped = result.linesDropped,
       bytesSaved = (bytes.size - filtered.size).coerceAtLeast(0),
-      wasUtf8 = strict != null,
+      wasUtf8 = wasUtf8,
     )
   }
 
@@ -454,6 +437,12 @@ internal class MetricFilter private constructor(
   companion object {
     /** The longest metric name the filter's regexes are matched against; a longer one is dropped. */
     internal const val MAX_MATCHED_NAME_LENGTH = 1024
+
+    /** agent_filter_fail_open_total's only reason: a scrape's content type was neither text nor protobuf. */
+    internal const val NON_TEXT = "non_text"
+
+    // What a malformed part of a body is decoded to
+    private const val MALFORMED = '\uFFFD'
 
     /**
      * Compiles [allow] and [deny] into a filter, or returns `null` when both are empty so that

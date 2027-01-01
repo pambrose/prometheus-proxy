@@ -1,7 +1,8 @@
 package io.prometheus.agent.discovery
 
-import io.prometheus.common.summary
-import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.UrlLogin
+import io.prometheus.common.Utils.REDACTED
+import io.prometheus.common.shownSummary
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.runCatchingNonFatal
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
@@ -193,7 +194,7 @@ internal class PathDiscoveryService(
     if (isRepeat) {
       logger.debug {
         "Path discovery reconcile failed again; keeping the paths last read: " +
-          e.summary { shownMessage(withoutLogins(it)) }
+          e.shownSummary(::withoutLogins)
       }
     } else {
       logger.warn(ShownThrowable.of(e, ::withoutLogins)) {
@@ -253,7 +254,6 @@ internal class PathDiscoveryService(
     private val POLL_SLICE = 500.milliseconds
     private val READ_LIMIT = 10.seconds
     private val MAX_READ_LIMIT = 1.minutes
-    private const val SCHEME_END = "://"
 
     // [text], a failure's message, with the login of any URL in it masked, all from the first "://" to the last '@': it
     // can quote the file where its parse stopped. shownMessage alone ends a URL in text at a space, and its login at a
@@ -261,9 +261,7 @@ internal class PathDiscoveryService(
     // writes JSON, is read as a slash.
     private fun withoutLogins(text: String): String {
       val unescaped = text.replace("\\/", "/")
-      val start = unescaped.indexOf(SCHEME_END)
-      val end = unescaped.lastIndexOf('@')
-      return if (start in 0..<end) unescaped.replaceRange(start + SCHEME_END.length, end, "***") else unescaped
+      return UrlLogin.widest(unescaped)?.let { unescaped.replaceRange(it, REDACTED) } ?: unescaped
     }
   }
 }

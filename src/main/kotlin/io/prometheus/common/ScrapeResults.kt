@@ -126,7 +126,7 @@ internal class ScrapeResults(
       // CIO couldn't parse, so the logs carry only the exception type and its message as shownMessage shows it,
       // redacted, cut, and escaped (December 4 audit, #14). The throwable itself is never logged: a rendered stack
       // trace would print the raw message.
-      val detail = "[${e.summary { shownMessage(redact(it)) }}]"
+      val detail = "[${e.shownSummary(redact)}]"
       // The target's URL, a discovered path's as its discovery file's writer wrote it, is escaped and cut too, so a
       // line break in it can't forge a line on each failed scrape (December 16 #28).
       val target = shownMessage(url)

@@ -8,7 +8,6 @@ import com.google.protobuf.WireFormat
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -252,10 +251,10 @@ class ProtobufFilterTest : StringSpec() {
     contentType: String,
   ) {
     val filter = filter(deny = ["denied"])
-    val failedOpen = mutableListOf<FailOpenReason>()
-    val failure = shouldThrow<IOException> { filter.filterBytes(body, contentType) { failedOpen += it } }
+    var failedOpen = 0
+    val failure = shouldThrow<IOException> { filter.filterBytes(body, contentType) { failedOpen++ } }
     failure.message shouldContain "metric filter can't read"
-    failedOpen.shouldBeEmpty()
+    failedOpen shouldBe 0
     filter.failedOpen.shouldBeNull()
     filter.bytesSaved shouldBe 0L
   }

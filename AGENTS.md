@@ -702,10 +702,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
 - **Encoded targets**: the agent asks a target for no `Content-Encoding`, but one can gzip unasked, so
   `AgentHttpService.decoded` undoes it (`TargetEncoding`) before the filter and the sizes see the body, which
   `maxContentLengthMBytes` holds unzipped too. Never go by the header alone: plain text marked with an encoding by
-  mistake, often its charset, is served as it is, so look at the bytes. `GzipMembers` unzips a
-  gzipped one, not `GZIPInputStream`, which takes a member with a damaged header for the body's end, and so would serve
-  only a part of the metrics, and which recurses at each empty member. The Go agent fails a handler's encoded answer
-  (`answerWriter.isEncoded`), by the same look.
+  mistake, often its charset, is served as it is, so look at the bytes. `GzipMembers` unzips a gzipped one, as it does
+  an agent's result on the proxy (`ProxyUtils.unzip`), not `GZIPInputStream`, which takes a member with a damaged header
+  for the body's end, and so would serve only a part of the metrics, and which recurses at each empty member. The Go
+  agent fails a handler's encoded answer (`answerWriter.isEncoded`), by the same look.
 - **HEAD of a path**: the proxy answers a 405 with `Allow: GET` for a path an agent serves, and for the service
   discovery path, else a 404, with no body and no scrape (`ProxyHttpRoutes`). Don't install Ktor's `AutoHeadResponse`
   there, which would scrape the target for each one.
