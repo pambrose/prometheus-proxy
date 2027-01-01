@@ -46,6 +46,7 @@ in the Paths or Agents view. It leaves out an agent refused for its `transportFi
 | Connection `failing`, with each endpoint's last error | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy), or [TLS Handshake Failures](#tls-handshake-failures) |
 | A path `refused` or `retrying`, with the proxy's reason | [Registration Is Rejected](#registration-is-rejected) |
 | A path `retrying`, taken over by another agent | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
+| `No paths configured or discovered` | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
 
 ## First Steps
 
@@ -167,6 +168,37 @@ can't use, such as one with a passphrase ([Private Keys](security/tls.md#private
     path, a path of more than one segment, the agent's proxy endpoint, the screens, and a TLS file the proxy or agent
     can't read, which ended in a stack trace before. Through 4.11.0, a proxy started with a private key that isn't its
     certificate's, and then failed every agent's TLS handshake.
+
+## The Proxy or Agent Ends with Status 3 { #out-of-memory }
+
+Its heap ran out, and its log's last line says so:
+
+``` { .text .pp-output title="The proxy's or the agent's log" }
+Terminating due to java.lang.OutOfMemoryError: Java heap space
+```
+
+A proxy or an agent whose heap has run out can go on running without serving anything. So the Docker images, the Helm
+charts, the Homebrew formulas, and the docs' [systemd unit](production.md#running-as-a-service) run the JVM with
+`-XX:+ExitOnOutOfMemoryError`, which ends it at once. A restart policy then starts it again. When it's the proxy, every
+agent connects again once it's back.
+
+If it happens again:
+
+- **Give it more heap.** [Heap](scaling.md#heap) says how much a proxy needs. An agent needs room for each answer it
+  reads, of up to `agent.http.maxContentLengthMBytes`, times the scrapes it runs at once,
+  `agent.http.maxConcurrentClients`.
+- **Lower a limit you raised**, those two on the agent, or the proxy's `proxy.internal.maxUnzippedContentSizeMBytes` and
+  `proxy.internal.maxInFlightResultMBytes`.
+- **Check who can reach the proxy's scrape port and the dashboards**, as the
+  [Security Model](security/index.md#security-model) says.
+
+A container that ends with status 137, `OOMKilled` in Kubernetes, went past its memory limit instead: see
+[Heap](scaling.md#heap).
+
+??? note "Through 4.11.0"
+
+    The process could go on running, often without serving anything, or end with status 0, which a restart policy of
+    `on-failure` takes for a clean stop.
 
 ## Agent Can't Connect to the Proxy
 
@@ -412,8 +444,39 @@ side of the same conflict, so its log shows whether it is still retrying.
 
 ### An Agent Is Connected but Serves No Paths
 
-Another agent registered the same paths without consolidated mode and took them over: the later registration
-serves a path, and the agent it displaced stays connected without it. The proxy logs it at INFO:
+The agent has nothing to serve, it has no paths from its discovery file yet, or another agent took its paths over. The
+logs say which.
+
+**An agent with nothing to serve** logs a WARN as it starts:
+
+``` { .text .pp-output title="The agent's log" }
+The agent has nothing to serve: it has no path, no in-process source, and no discovery. If its config file lists paths, check that they're under pathConfigs, inside agent { }
+```
+
+A config file's settings have to be inside `agent { }`. The agent takes anything outside it, or under a mistyped name
+such as `agents { }`, for a value the config defines for its substitutions, so it doesn't warn about that setting. Move
+the settings inside. An [embedded agent](embedded-agent.md#configuring-in-code) whose code adds no path and no source
+logs the same line.
+
+??? note "Through 4.11.0"
+
+    The agent logged only that it had connected.
+
+**An agent whose paths come from a [discovery file](configuration/agent.md#dynamic-target-discovery)** serves none of
+them until it has read the file. When it can't, or the file has no `paths` key, as an empty one doesn't, it logs a WARN
+with the reason below it:
+
+``` { .text .pp-output title="The agent's log" }
+Path discovery reconcile failed; keeping the paths last read
+java.io.IOException: /etc/prometheus-proxy/targets.conf has no paths key: it's still being written, or the key is mistyped. For no paths, write paths = []
+```
+
+Its [dashboard](agent-dashboard.md) shows the failed read too. The agent reads the file again every
+`agent.discovery.reconcileIntervalSecs`, 30 seconds unless you set it, so mend the file, and its paths follow.
+
+**An agent whose paths were taken over** lost them to another agent, which registered the same paths without
+consolidated mode: the later registration serves a path, and the agent it displaced stays connected without it. The
+proxy logs it at INFO:
 
 ``` { .text .pp-output title="The proxy's log" }
 agentId 3446402293664822 keeps its connection without paths after agentId 3446402293664823, of another launch, took over /orders_metrics; ...

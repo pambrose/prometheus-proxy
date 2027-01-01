@@ -60,6 +60,10 @@ your app's agent connects to, and the standalone agents beside it, see
   name alone, as `include file("other.conf")`. Settings in an included file that never applied now do, and an error in
   the file fails the start: look for `include` in such a config or file before you upgrade. An included file that's
   skipped, as one that can't be read, is now logged.
+- With `agent.discovery`, a [discovery file](configuration/agent.md#dynamic-target-discovery) with no `paths` key, such
+  as an empty one or one of comments alone, no longer removes the discovered paths: the agent keeps them and logs a
+  warning. If a script empties the file to remove every path, or leaves the key out when it has none, have it write
+  `paths = []` instead, which still removes them.
 - `agent.proxy.httpProxy` names an HTTP proxy for the agent alone, with a login in its URL if it takes one
   ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)). A Spring Boot app whose
   Actuator endpoints show values has to mask that login itself

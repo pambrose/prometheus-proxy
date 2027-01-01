@@ -229,9 +229,16 @@ internal class AgentPathManager(
   // by the proxy and awaiting retryRejectedStaticPaths -- so a discovered entry never takes over a configured one.
   private val configuredStaticPaths: Map<String, PathConfig> = pathConfigs.associateBy { it.path.removePrefix("/") }
 
-  // A cap at or below a loop's interval turns that loop's backoff off (see RetryPacing.backsOff).
-  // Nothing else would show it, so say so once, at startup. Only pathConfigs entries go through the static loop.
+  // What nothing else would show, said once, at startup. An agent that will never serve a path connects all the same:
+  // its settings may be outside agent { }, where SettingsSchema warns of none, since a config may define values there
+  // for its substitutions. And a cap at or below a loop's interval turns that loop's backoff off (see
+  // RetryPacing.backsOff). Only pathConfigs entries go through the static loop.
   init {
+    if (pathConfigs.isEmpty() && !agentConfigVals.discovery.enabled)
+      logger.warn {
+        "The agent has nothing to serve: it has no path, no in-process source, and no discovery. If its config file " +
+          "lists paths, check that they're under pathConfigs, inside agent { }"
+      }
     if (pathConfigs.isNotEmpty() && !staticPacing.backsOff)
       logger.info { "Retry backoff is off for static paths: rejectedPathRetryMaxSecs <= rejectedPathRetrySecs" }
     if (agentConfigVals.discovery.enabled && !discoveredPacing.backsOff)

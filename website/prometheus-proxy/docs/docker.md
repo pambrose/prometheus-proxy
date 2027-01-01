@@ -43,7 +43,8 @@ the proxy needs `METRICS_ENABLED`:
 The examples above run in the foreground: the container stays attached to your terminal and logs there
 until you stop it with Ctrl+C, and `--rm` then removes it. To keep a container running in the background,
 start it with `--detach` and give it a `--name` to manage it by. `--restart unless-stopped` also starts it
-again if it exits or Docker restarts, until you stop it. Docker doesn't allow `--rm` with `--restart`, so
+again if it exits or Docker restarts, until you stop it. Without it, a container that ends stays stopped, as
+when its [heap runs out](troubleshooting.md#out-of-memory). Docker doesn't allow `--rm` with `--restart`, so
 leave `--rm` out. These run on the network from [Basic Usage](#basic-usage):
 
 ```bash

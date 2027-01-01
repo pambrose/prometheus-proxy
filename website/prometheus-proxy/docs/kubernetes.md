@@ -275,9 +275,9 @@ agent {
 Discovery **polls** the file rather than using inotify precisely because of how Kubernetes delivers
 `ConfigMap` updates (atomic symlink swaps that file watchers often miss). Note that a kubelet can
 take up to a minute to propagate a `ConfigMap` change to the mounted volume — that delay is
-Kubernetes's, and comes on top of the reconcile interval. A malformed or half-propagated file is
+Kubernetes's, and comes on top of the reconcile interval. A file that's malformed, or has no `paths` key, is
 skipped, keeping the last-known-good target set, so a bad edit never tears down working targets, even when the
-agent reconnects to the proxy while the file is still bad.
+agent reconnects to the proxy while the file is still bad. To remove every target, write `paths = []`.
 Keep discovery targets in a **separate** `ConfigMap` from the agent's main config: whatever
 automation writes the target list then can't touch ports, TLS, or the proxy address.
 

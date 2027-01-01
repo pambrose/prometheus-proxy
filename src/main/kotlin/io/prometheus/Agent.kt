@@ -1038,8 +1038,9 @@ class Agent(
      *
      * Equivalent to calling [startSyncAgent] with `exitOnMissingConfig = true`, meaning the process
      * terminates with a non-zero exit code if no config file or URL is provided via `--config`/`-c` or
-     * the `AGENT_CONFIG` environment variable. `prometheus-agent.jar` starts here, through a launcher that
-     * first turns off kotlin-logging's startup message.
+     * the `AGENT_CONFIG` environment variable. `prometheus-agent.jar` starts an agent as this does, through a
+     * launcher that also ends the process with status 1 if the agent fails while it runs. This returns once the
+     * agent runs, and leaves what follows its failure to the caller.
      *
      * @param args Raw command-line arguments forwarded to [AgentOptions] for parsing.
      */
@@ -1074,13 +1075,23 @@ class Agent(
       args: Array<String>,
       exitOnMissingConfig: Boolean,
     ) {
+      startStandalone(args, exitOnMissingConfig) {}
+    }
+
+    // What startSyncAgent does, with [beforeStart] run on the agent once it's built: AgentLauncher has the agent end
+    // the process if it fails (exitOnFailure), which one an app started mustn't.
+    internal fun startStandalone(
+      args: Array<String>,
+      exitOnMissingConfig: Boolean,
+      beforeStart: Agent.() -> Unit,
+    ) {
       // Check for version and usage flags and exit before the banner is logged
       AgentOptions(args, exitOnMissingConfig, parseOnly = true)
       logger.apply {
         info { getBanner("banners/agent.txt", this) }
         info { getVersionDesc() }
       }
-      newAgent(exitOnMissingConfig) { AgentOptions(args, exitOnMissingConfig) }.startSync()
+      newAgent(exitOnMissingConfig) { AgentOptions(args, exitOnMissingConfig) }.apply(beforeStart).startSync()
     }
 
     // Builds the Agent an entry point starts. A setting its options or the Agent itself rejects -- a wrong type, a

@@ -154,17 +154,32 @@ config holding ports, TLS, and the proxy address. The file gives its writer noth
 fails the read, and a `${...}` substitution resolves only against the file's own values, never an environment
 variable, so the file can't pull in the agent's config or its token.
 
+Have a script write another file beside this one and then rename it, so the agent never reads a file that's only
+partly written:
+
+```bash
+list-targets > /etc/prometheus-proxy/targets.conf.new &&  # Your script
+  mv /etc/prometheus-proxy/targets.conf.new /etc/prometheus-proxy/targets.conf
+```
+
+In a container, mount the file's directory for that, since a mount of the file alone keeps the one it had. To remove
+every discovered path, write `paths = []`: an empty file counts as a failed read, and removes none. Write a `"` in a
+URL's password as `\"`: left as it is, it ends the URL early, so the file can't be parsed, and the agent's warning can
+quote a part of the password.
+
 A fully annotated version of this file ships as
 [`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf),
 shown whole on the [Example Configs](../examples.md) page. Its comments cover which fields are required and which have
-defaults, the single-segment `path` rule, HOCON substitutions, and how an empty file differs from a deleted one.
+defaults, the single-segment `path` rule, HOCON substitutions, and how `paths = []` differs from an empty file.
 
 | Situation                                        | Behavior                                                                                                                                                                                                                                                                                                  |
 |:-------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Path in both `pathConfigs` and the file          | Static wins; the discovered entry is skipped (logged)                                                                                                                                                                                                                                                     |
 | File missing / unreadable / malformed            | Keeps the last-known-good set (a read failure drops nothing), and registers it again after a reconnect                                                                                                                                                                                                    |
 | An `include`, or an environment `${VAR}`         | Fails the read, as a malformed file does, naming the include's kind but never what it names                                                                                                                                                                                                               |
-| Valid but empty file                             | Removes all discovered paths                                                                                                                                                                                                                                                                              |
+| No `paths` key, as in an empty file              | Fails the read, as a malformed file does, so a file that's being written, or whose key is mistyped, drops nothing                                                                                                                                                                                         |
+| `paths = []`                                     | Removes all discovered paths                                                                                                                                                                                                                                                                              |
+| A read that takes over 10 seconds                | Counts as a failed read, without keeping the agent from reconnecting or stopping, as when a network mount doesn't answer. Its paths are used once it ends, and the next read gets twice the time it took, up to a minute                                                                                  |
 | Entry with a blank `path` (or just `/`) or `url` | Skipped when the file is read, reported once until the set of skipped entries changes; the file's other entries still apply                                                                                                                                                                               |
 | Entry whose `path` has more than one segment     | Skipped the same way, whether `app/metrics` or `//app_metrics`, whose first segment is empty                                                                                                                                                                                                              |
 | Seeing what discovery did                        | The agent's `/debug` page lists the discovered paths it registered and the entries it skipped                                                                                                                                                                                                             |

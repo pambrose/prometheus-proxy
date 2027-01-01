@@ -30,6 +30,7 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.prometheus.Agent
 import io.prometheus.agent.discovery.DiscoveredPath
+import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.testConfigVals
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
@@ -39,6 +40,7 @@ import io.prometheus.grpc.RegisterPathResponse
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.unregisterPathResponse
+import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.captureLogs
 import io.prometheus.common.levelsOf
 import io.prometheus.common.deadlineExceeded
@@ -1884,6 +1886,48 @@ class AgentPathManagerTest : StringSpec() {
     "the default retry cap should not log that a backoff is off" {
       val (agent, _) = agentWithStaticPaths("metrics1", agentHocon = "discovery.enabled = true")
       backoffOffLogs(agent).shouldBeEmpty()
+    }
+
+    // What an AgentPathManager for an agent with [options] warns of.
+    fun startupWarnings(options: AgentOptions): List<String> {
+      val agent = mockk<Agent>(relaxed = true)
+      every { agent.options } returns options
+      every { agent.configVals } returns options.configVals
+      return captureLogs<AgentPathManager> { AgentPathManager(agent) }
+        .filter { it.level == Level.WARN }
+        .map { it.formattedMessage }
+    }
+
+    // Such an agent connects, and its log said only that, while every path answered 404
+    "an agent with nothing to serve should say so, and where to look" {
+      val target = """{ name = app, path = app_metrics, url = "http://localhost:$PROXY_HTTP_PORT/metrics" }"""
+      val withNothing =
+        mapOf(
+          "settings outside agent" to agentOptionsFromConfig("pathConfigs = [$target]"),
+          "a mistyped agent" to agentOptionsFromConfig("agents { pathConfigs = [$target] }"),
+          "no paths" to agentOptionsFromConfig("agent { pathConfigs = [] }"),
+          "embedded, with no path" to embeddedAgent { proxy("localhost") }.agentOptions(),
+        )
+      withNothing.forEach { (case, options) ->
+        withClue(case) {
+          startupWarnings(options).single().also {
+            it shouldContain "The agent has nothing to serve"
+            it shouldContain "under pathConfigs, inside agent { }"
+          }
+        }
+      }
+    }
+
+    "an agent with anything to serve, now or once discovery finds it, should warn of nothing" {
+      val withSomething =
+        mapOf(
+          "a path" to embeddedAgent { proxy("localhost").path("app", "http://localhost/metrics") }.agentOptions(),
+          "a source" to embeddedAgent { proxy("localhost").source("app", PrometheusRegistry()) }.agentOptions(),
+          "its metrics" to agentOptionsFromConfig("agent.metrics.proxyPath = agent_metrics"),
+          "discovery, with no file yet" to
+            agentOptionsFromConfig("""agent.discovery { enabled = true, file.path = "/nonexistent/targets.conf" }"""),
+        )
+      withSomething.forEach { (case, options) -> withClue(case) { startupWarnings(options).shouldBeEmpty() } }
     }
 
     // The wait belongs in the log: an operator reading a repeated rejection needs to know it is still coming back.

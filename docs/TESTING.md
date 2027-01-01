@@ -348,8 +348,8 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   by a MockK constructor mock, throws at once, then stops without connecting as soon as its startup ends; and an
   embedded agent's service thread a daemon, which can't keep its host's JVM up, even in a start that never ends, and a
   directly started agent's not
-- **AgentLauncherTest** — the agent JAR's `Main-Class`, run up to `Agent.main` (a MockK object mock): it turns on
-  gRPC's Happy Eyeballs, and leaves it as the user has set it
+- **AgentLauncherTest** — the agent JAR's `Main-Class`, run up to `Agent.startStandalone` (a MockK object mock): it
+  turns on gRPC's Happy Eyeballs, and leaves it as the user has set it
 - **AgentGrpcServiceTest** — gRPC service: scrape request/response streaming, heartbeats, registration, error handling;
   the proxy endpoint each spec gives (one table); the channel's keepalive settings applied to its builder (the block
   `GrpcDsl.channel` is given, caught with a MockK object mock), and none left at -1; the agent's token sent to an
@@ -459,8 +459,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   discarded, other kinds reaching it meanwhile, and a hold left open released by the next; and a burst's window
   measured on the monotonic clock (`TestTimeSource`), whichever way the wall clock the lines' times read is set
 - **ShownFailureTest** — a failure as the agent's dashboard shows it: an exception as its class and the first line of
-  its message with text, cut at 200 characters and marked `...`, redacted and escaped, and one with no message, or
-  only blank lines, as its class alone; and a reason in the proxy's words kept to the longer limit, every line escaped
+  its message with text, cut at 200 characters and marked `...`, redacted and escaped, its whole message put through the
+  redaction it's given first, and one with no message, or only blank lines, as its class alone; and a reason in the
+  proxy's words kept to the longer limit, every line escaped
 - **AgentStoppingTest** — `isStopping` and `cutShort`, which every site handling a call's failure asks whether the agent
   itself failed it: a stopping agent's failure logged once at DEBUG with the caller's logger, as what became of the call,
   on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller, logged nowhere; and
@@ -526,7 +527,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but not a
   refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric name
   rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry gave
-  its path; and the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line
+  its path; the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line; and the
+  warning of an agent with nothing to serve, its settings outside `agent { }` or its embedding app's code adding none,
+  which one with a path, a source, its metrics' path, or discovery doesn't get
 - **PathNoticeGateTest** — a proxy's notice about a path applied at once, but for a path being registered, whose latest
   waits until that's over, even when it throws, and holds up no other path's; which path is being registered, and one
   that is never registered twice at once
@@ -732,8 +735,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   start and the start's monotonic mark, read from one connection; every configured path pending, sorted, with its URL's
   credentials and query redacted, its name and labels; a path's filter with its rules and nothing dropped; the settings
   it's given, and only whether a token is set; no discovery while it is off; with the dashboard on, each path's recorded
-  scrapes, newest first, its strip's runs, and the history's size; and with it off, no history, and Scrape now as its
-  setting says
+  scrapes, newest first, its strip's runs, and the history's size; with it off, no history, and Scrape now as its
+  setting says; and no part of a target's password, whatever ends its URL early, anywhere in what the agent sends the
+  proxy, or logs, of a discovery file that doesn't parse
 - **AgentDashboardServiceTest** (`dashboard/`) — the agent dashboard's site as the push loop reads it, from an agent
   built but never started: a write to the activity feed one of its changes, which wake the loop, and the feed's count
   at the start not one; and a page's views compared without their message count (`unstamped`), a change of layout,
@@ -779,20 +783,24 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   agent doesn't know refused without a fetch, shown escaped; a registration's URL beating the config's, and a discovered
   entry's URL serving a path neither holds (a MockK agent); a path at most once a cooldown; at most a few at once; and a
   path served in-process read through its source
-- **FileDiscoverySourceTest** (`discovery/`) — Discovery-file parsing: HOCON and JSON, empty or absent `paths`,
-  rejection of missing files, malformed files and incomplete entries, and HOCON substitution resolution against the
-  file's own values, never an environment variable; every kind of `include` failing the read without naming its target;
-  and the entries a read skips told to the activity feed once per change
+- **FileDiscoverySourceTest** (`discovery/`) — Discovery-file parsing: HOCON and JSON, an empty or null `paths`,
+  rejection of missing files, malformed files, files with no `paths` key, files nested too deeply for the parser or the
+  resolver, and incomplete entries, and HOCON substitution resolution against the file's own values, never an
+  environment variable; every kind of `include` failing the read without naming its target; and the entries a read skips
+  told to the activity feed once per change
 - **PathDiscoveryServiceTest** (`discovery/`) — A failed read reconciles the last good read, so a reconnect registers
   its paths again, and reconciles nothing before the first; a successful read, including an empty one, reconciles the
   desired set; a repeating failure logs one WARN, compared by gRPC status code, or by class and message without one, so
-  timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a read's
-  failure told to the activity feed when it is new or changes, not while it repeats, and the read that works after it
-  once, the next connection's first included; the skipped entries as `/debug` lists them, escaped, with why they were
-  skipped; every reconcile reported for the agent's metrics by whether it succeeded; an ordinary exception from the
-  reconcile failing only its tick, which is warned about and kept, and the next tick's reconcile going ahead; a JVM
-  `Error` from the read or the reconcile propagated, not logged as a failed tick; and the debug page's skipped entries,
-  each path and url escaped on its entry's one line, the url redacted
+  timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news, and reads
+  that each outlast their limit and then fail log one for each of the two; a read's failure told to the activity feed
+  when it is new or changes, not while it repeats, and the read that works after it once, the next connection's first
+  included; the skipped entries as `/debug` lists them, escaped, with why they were skipped; every reconcile reported
+  for the agent's metrics by whether it succeeded; an ordinary exception from the reconcile failing only its tick, which
+  is warned about and kept, and the next tick's reconcile going ahead; a JVM `Error` from the read or the reconcile
+  propagated, not logged as a failed tick, that of a read which outlasted its limit or its connection too; a read that
+  never returns holding up neither the connection's end nor the next one's paths, with no other started beside it; one
+  that outlasts its limit used as soon as it ends, and the next given longer; one that ends between two connections read
+  again; and the debug page's skipped entries, each path and url escaped on its entry's one line, the url redacted
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
   families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved; a
   counter matched by either of its names, with and without `_total`, in the text format and in OpenMetrics, HELP line
@@ -1800,6 +1808,10 @@ Three support helpers also live here (not test classes themselves):
   config's value stays, and keeps every other variable's empty or blank value, and a port variable that holds a
   Kubernetes Service's address as unset too, with a line in the log that names it, where any other value that isn't a
   number is refused
+- **ExitOnFailureTest** — the exit status the fat JARs' launchers give a service that fails while it runs
+  (`exitOnFailure`): 1, once the listeners added before have logged why, and none for a failed start, a failed stop, or
+  a clean one; and the launchers themselves, each in a JVM of its own, ending with 1 on a `StackOverflowError` (a MockK
+  constructor mock) and 143 on SIGTERM, while an app that calls `Agent.main` or `Proxy.main` goes on after one
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `isProtobufContentType` takes the Prometheus protobuf type alone, as loosely; `firstNonBlank` finds a
@@ -1889,13 +1901,13 @@ Three support helpers also live here (not test classes themselves):
   `frame-ancestors` added to it, or none; and no dashboard source or script using an htmx feature that needs eval
   (`hx-on`, a `js:` or `javascript:` value, or a trigger's filter), which the policy would refuse
 - **ShownThrowableTest** — a throwable as a log shows it (`ShownThrowable.of`): one whose messages need nothing done
-  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its URL's
-  credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries no
-  control character from a message; `logStreamFailure` showing a status's description and an exception's message
-  escaped, in its line and its stack trace; `shownRootCause` naming a chain's last cause as shown, its message put
-  through the redaction it's given first, stopping on a chain that loops; it and `shownSummary` naming a throwable with
-  no message, or a blank one, by its class alone; and `summary` joining the class and message with its separator, the
-  message shown as it's told
+  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, put
+  through the redaction it's given first, its URL's credentials redacted, and its control characters escaped, keeping
+  each stack, so a logged stack trace carries no control character from a message; `logStreamFailure` showing a
+  status's description and an exception's message escaped, in its line and its stack trace; `shownRootCause` naming a
+  chain's last cause as shown, its message put through the redaction it's given first, stopping on a chain that loops;
+  it and `shownSummary` naming a throwable with no message, or a blank one, by its class alone; and `summary` joining
+  the class and message with its separator, the message shown as it's told
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
@@ -2264,6 +2276,9 @@ These support helpers also live here (not test classes themselves):
   `_check-go-agent`, which `make release-check` runs, passes only once `origin` has a tag of the agent's in HEAD's
   history, the newest by number, and fails when what a program gets of the module, not its tests, the files they read,
   its examples, or its README, has changed since
+- **HeapExhaustionFlagTest** — each command that runs the proxy or the agent as a service, the images' entry points,
+  the Homebrew formulas' scripts, and the production page's systemd unit, has the JVM flag that ends it once its heap
+  runs out
 - **HelmChartsTest** — the Helm charts' defaults, which `make helm-lint` renders but doesn't judge: each chart gives a
   384 MiB heap, the proxy's 30,000 paths' worth, and its container at least 300 MiB more; the Scaling & Sizing page and
   each chart's README give the memory and JVM options the charts set; and every link the charts make to the docs site

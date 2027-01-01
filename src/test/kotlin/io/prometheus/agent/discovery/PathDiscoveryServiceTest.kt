@@ -5,8 +5,10 @@ package io.prometheus.agent.discovery
 import io.prometheus.agent.AgentActivityLog
 import io.prometheus.agent.AgentActivityKind
 import ch.qos.logback.classic.Level
+import com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly
 import io.grpc.Status
 import io.grpc.StatusException
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
@@ -18,6 +20,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -25,13 +28,22 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.prometheus.agent.AgentPathManager
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class PathDiscoveryServiceTest : StringSpec() {
@@ -382,6 +394,182 @@ class PathDiscoveryServiceTest : StringSpec() {
       warnings shouldHaveSize 2
     }
 
+    // As from a network mount whose server is away. The loop called the source itself, so the connection's end, which
+    // waits for the loop, waited for the read: the agent neither connected again nor stopped.
+    "a read that never returns should hold up neither the connection's end nor the next one's paths" {
+      val source = HangingSource([APP])
+      val pathManager = mockk<AgentPathManager>(relaxed = true)
+      val reconciled = CopyOnWriteArrayList<List<DiscoveredPath>>()
+      coEvery { pathManager.reconcileDiscoveredPaths(any()) } answers { reconciled += firstArg<List<DiscoveredPath>>() }
+      val outcomes = Channel<Boolean>(Channel.UNLIMITED)
+      val service =
+        PathDiscoveryService(pathManager, source, 1, readLimit = 100.milliseconds) { outcomes.trySend(it) }
+      val loops = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      try {
+        withTimeout(WAIT) {
+          val connection = loops.launch { service.run { true } }
+          while (!outcomes.receive()) {
+            // A read that was slow to start
+          }
+          source.hang()
+          val before = source.reads.load()
+          eventually(WAIT) { source.reads.load() shouldBeGreaterThan before }
+          while (outcomes.receive()) {
+            // A read that ended before the source hung
+          }
+          // Kept just after the outcome is told
+          eventually(WAIT) {
+            service.reconcileFailure.shouldNotBeNull().message shouldContain "hasn't returned"
+          }
+          connection.cancelAndJoin()
+
+          val reads = source.reads.load()
+          reconciled.clear()
+          while (outcomes.tryReceive().isSuccess) {
+            // What the first connection still told
+          }
+          val next = loops.launch { service.run { true } }
+          repeat(2) { outcomes.receive() shouldBe false }
+          next.cancelAndJoin()
+          // The last good paths, registered again, and no other read started beside the one that hangs
+          reconciled.distinct() shouldBe [[APP]]
+          source.reads.load() shouldBe reads
+        }
+      } finally {
+        source.release()
+        loops.cancel()
+      }
+    }
+
+    // A mount can be so slow that every read outlasts the limit. Its paths are still registered once a read ends, not
+    // an interval later, or never.
+    "a read that outlasts its limit should be used as soon as it ends" {
+      val source = HangingSource([APP]).apply { hang() }
+      val pathManager = mockk<AgentPathManager>(relaxed = true)
+      val outcomes = Channel<Boolean>(Channel.UNLIMITED)
+      // A 60s interval, so a read used only by the next tick would come too late
+      val service =
+        PathDiscoveryService(pathManager, source, 60, readLimit = 100.milliseconds) { outcomes.trySend(it) }
+
+      val job = launch(Dispatchers.Default) { service.run { true } }
+      try {
+        withTimeout(WAIT) {
+          outcomes.receive() shouldBe false
+          service.discoveredEntries.shouldBeEmpty()
+          source.release()
+          outcomes.receive() shouldBe true
+        }
+        service.discoveredEntries shouldBe [APP]
+        service.reconcileFailure.shouldBeNull()
+      } finally {
+        source.release()
+        job.cancelAndJoin()
+      }
+    }
+
+    // Each read of a mount that slow would otherwise be a WARN, a failure on the dashboard, and then a recovery.
+    "a read should get twice as long as the last one took, so a mount that's always slow fails only its first" {
+      val took = ArrayDeque([1.seconds, 300.milliseconds])
+      val outcomes = mutableListOf<Boolean>()
+      val source = PathDiscoverySource { [APP].also { Thread.sleep(took.removeFirst().inWholeMilliseconds) } }
+      val service =
+        PathDiscoveryService(mockk(relaxed = true), source, 1, readLimit = 100.milliseconds) { outcomes += it }
+
+      service.reconcileOnce()
+      eventually(WAIT) { service.hasUnusedRead shouldBe true }
+      repeat(2) { service.reconcileOnce() }
+
+      outcomes shouldBe [false, true, true]
+    }
+
+    // As from a network mount that gives up on its server only after longer than the longest limit. Each read then has
+    // two failures, in turn, each different from the one before it.
+    "reads that outlast their limit and then fail should be warned about once for each, until the failure changes" {
+      val log = AgentActivityLog(capacity = 20)
+      val source = HangingSource([APP])
+      val service =
+        PathDiscoveryService(mockk(relaxed = true), source, 1, log, readLimit = 50.milliseconds)
+
+      val events =
+        captureLogs<PathDiscoveryService>(Level.DEBUG) {
+          for (failure in ["timed out", "timed out", "timed out", "stale file handle"]) {
+            source.hang()
+            service.reconcileOnce()
+            source.release(IOException(failure))
+            eventually(WAIT) { service.hasUnusedRead shouldBe true }
+            service.reconcileOnce()
+          }
+        }.filter { "reconcile failed" in it.formattedMessage }
+
+      events.chunked(2) { (overdue, ended) -> overdue.level to ended.level } shouldBe
+        [
+          Level.WARN to Level.WARN,
+          Level.DEBUG to Level.DEBUG,
+          Level.DEBUG to Level.DEBUG,
+          Level.DEBUG to Level.WARN,
+        ]
+      log.snapshot().entries.map { it.detail.substringAfter(": ").substringBefore(",") } shouldBe
+        ["stale file handle", "timed out", "A read of the discovery file hasn't returned"]
+    }
+
+    // A connection can end during a read, and the next begin long after it. Its list would stay registered for an
+    // interval, with targets that have gone and without those that came.
+    "a read that ended while the agent was disconnected should be read again by the next connection" {
+      val source = HangingSource([APP]).apply { hang() }
+      val pathManager = mockk<AgentPathManager>(relaxed = true)
+      val reconciled = CompletableDeferred<List<DiscoveredPath>>()
+      coEvery { pathManager.reconcileDiscoveredPaths(any()) } answers { reconciled.complete(firstArg()) }
+      val service = PathDiscoveryService(pathManager, source, 60)
+
+      val loops = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      try {
+        withTimeout(WAIT) {
+          val connection = loops.launch { service.run { true } }
+          eventually(WAIT) { source.reads.load() shouldBe 1 }
+          connection.cancelAndJoin()
+          source.release()
+          eventually(WAIT) { service.hasUnusedRead shouldBe true }
+          source.paths = []
+          val _ = loops.launch { service.run { true } }
+          reconciled.await().shouldBeEmpty()
+        }
+      } finally {
+        source.release()
+        loops.cancel()
+      }
+    }
+
+    // The read has a thread of its own, where an Error would otherwise be lost: during a connection, and between two.
+    "a JVM Error in a read that outlasted its limit, or its connection, should still propagate" {
+      for (isConnected in [true, false]) {
+        withClue("connected: $isConnected") {
+          val source = HangingSource([]).apply { hang() }
+          val failed = CompletableDeferred<Unit>()
+          val service =
+            PathDiscoveryService(mockk(relaxed = true), source, 60, readLimit = 100.milliseconds) {
+              failed.complete(Unit)
+            }
+          val loops = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+          try {
+            withTimeout(WAIT) {
+              val connection = loops.async { service.run { true } }
+              failed.await()
+              if (!isConnected)
+                connection.cancelAndJoin()
+              source.release(OutOfMemoryError("test"))
+              if (!isConnected)
+                eventually(WAIT) { service.hasUnusedRead shouldBe true }
+              val loop = if (isConnected) connection else loops.async { service.run { true } }
+              shouldThrow<OutOfMemoryError> { loop.await() }
+            }
+          } finally {
+            source.release()
+            loops.cancel()
+          }
+        }
+      }
+    }
+
     // A failed read skips only its own tick: the loop must still reconcile on the next one.
     "run should keep reconciling on later ticks after a read fails" {
       val desired = [DiscoveredPath("a", "a_metrics", "http://a/m", "{}")]
@@ -404,6 +592,44 @@ class PathDiscoveryServiceTest : StringSpec() {
       }
       reads.load() shouldBeGreaterThanOrEqual 2
     }
+  }
+
+  companion object {
+    // Generous, for a slow machine: nothing waits it out but a spec that fails.
+    private val WAIT = 20.seconds
+    private val APP = DiscoveredPath("app", "app_metrics", "http://app/metrics", "{}")
+  }
+}
+
+// A source that lists [paths], whose reads, counted in [reads], block while it hangs, whatever interrupts them.
+private class HangingSource(
+  @Volatile var paths: List<DiscoveredPath>,
+) : PathDiscoverySource {
+  val reads = AtomicInt(0)
+
+  @Volatile
+  private var latch = CountDownLatch(0)
+
+  @Volatile
+  private var failure: Throwable? = null
+
+  fun hang() {
+    latch = CountDownLatch(1)
+  }
+
+  // Has the reads return, or throw [failure]
+  fun release(failure: Throwable? = null) {
+    this.failure = failure
+    latch.countDown()
+  }
+
+  override fun read(): List<DiscoveredPath> {
+    // Counted first, so a read counted after hang() hangs. What it lists is settled before it blocks.
+    val _ = reads.incrementAndFetch()
+    val listed = paths
+    awaitUninterruptibly(latch)
+    failure?.let { throw it }
+    return listed
   }
 }
 

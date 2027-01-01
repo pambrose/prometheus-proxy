@@ -13,8 +13,10 @@ ports to firewall, how it runs on an HA pair, and what it costs the proxy.
 ## Before You Share It { #before-you-share-it }
 
 - **A login.** Set `proxy.dashboard.password`, from the environment as `DASHBOARD_PASSWORD` or from a Secret, and the
-  dashboard asks for a login before it shows anything ([Login](web-dashboard.md#login)). A login stops anyone who
-  reaches the port; the settings below stop only a browser.
+  dashboard asks for a login before it shows anything ([Login](web-dashboard.md#login)). A login keeps anyone who
+  reaches the port from reading it, where the settings below stop only a browser, but doesn't keep them from using up
+  the proxy's memory, which a private address or a reverse proxy does
+  ([Security Model](security/index.md#security-model)).
 - **A private address.** Keep the dashboard's port, 8094, on an internal network, or bind it to a private address with
   `proxy.dashboard.host`: `127.0.0.1` keeps it on the proxy host ([Ports](#why-it-is-on-its-own-port)).
 - **TLS in front of it.** The dashboard has no TLS, so put a reverse proxy that terminates TLS in front of

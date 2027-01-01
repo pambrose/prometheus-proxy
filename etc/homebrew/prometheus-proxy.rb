@@ -21,13 +21,15 @@ class PrometheusProxy < Formula
   def install
     libexec.install "prometheus-proxy.jar"
 
-    # The JVM flag is the one etc/docker/proxy.Dockerfile passes: sun.misc.Unsafe for netty, which on JDK 24 and later
-    # goes without it otherwise. The jar's manifest gives it native access, without JDK 25's startup warning. Older
-    # JDKs reject --sun-misc-unsafe-memory-access, so the script always uses openjdk@25 rather than honoring a
-    # JAVA_HOME set for other work.
+    # The JVM flags are ones etc/docker/proxy.Dockerfile passes, which says why. -XX:+ExitOnOutOfMemoryError ends the
+    # proxy once its heap runs out, for `brew services` to start it again. --sun-misc-unsafe-memory-access gives netty
+    # sun.misc.Unsafe, which on JDK 24 and later it goes without otherwise. The jar's manifest gives it native access,
+    # without JDK 25's startup warning. Older JDKs reject --sun-misc-unsafe-memory-access, so the script always uses
+    # openjdk@25 rather than honoring a JAVA_HOME set for other work.
     (bin/"prometheus-proxy").write <<~SHELL
       #!/bin/bash
       exec "#{Language::Java.java_home("25")}/bin/java" \\
+        -XX:+ExitOnOutOfMemoryError \\
         --sun-misc-unsafe-memory-access=allow \\
         -jar "#{libexec}/prometheus-proxy.jar" "$@"
     SHELL

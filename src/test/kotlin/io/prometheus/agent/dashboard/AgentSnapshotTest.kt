@@ -2,19 +2,26 @@
 
 package io.prometheus.agent.dashboard
 
+import ch.qos.logback.classic.Level
 import com.pambrose.common.util.runCatchingCancellable
+import com.typesafe.config.ConfigException
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
+import io.prometheus.agent.AgentActivityKind
 import io.prometheus.agent.AgentConnectionContext
 import io.prometheus.agent.AgentGrpcService
 import io.prometheus.agent.AgentPathManager
@@ -23,7 +30,11 @@ import io.prometheus.agent.AgentPathManager.RegistrationFailure
 import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
+import io.prometheus.agent.discovery.FileDiscoverySource
+import io.prometheus.agent.discovery.PathDiscoveryService
+import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.agentOptionsFromConfig
+import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import kotlin.io.path.createTempFile
 import kotlin.time.Duration.Companion.minutes
@@ -244,6 +255,24 @@ class AgentSnapshotTest : StringSpec() {
       AgentSnapshot.collect(agent("")).discovery.shouldBeNull()
     }
 
+    // A parse error quotes the part of the file it stopped at, which can be a target's URL. Every field of what the
+    // agent sends the proxy is looked at, not just those a page shows: the activity feed's group is on none. The log,
+    // which the same failure goes to, is looked at too.
+    "a discovery file whose parse error quotes a target's URL should give no part of its password away" {
+      for (join in PASSWORD_JOINS) {
+        val url = "http://scraper:$PASSWORD_START$join$PASSWORD_END@db:9187/metrics"
+        val brokenFiles =
+          mapOf(
+            "no colon" to """{"paths": [{"path": "db_metrics", "url" "$url"}]}""",
+            "a URL for a key" to """{"paths": [{"$url" "db_metrics"}]}""",
+            "slashes escaped" to """{"paths": [{"${url.replace("://", """:\/\/""")}" "db_metrics"}]}""",
+          )
+        for ((case, content) in brokenFiles) {
+          withClue("'$join' in the password, $case") { readBrokenFile(content) }
+        }
+      }
+    }
+
     // Before its first read, discovery has its file and interval, and nothing read, failed, skipped, or in conflict.
     "with discovery on, the snapshot should carry its file and interval, before anything is read" {
       val file = createTempFile("discovery", ".conf").toFile().apply { writeText("paths = []") }
@@ -268,5 +297,41 @@ class AgentSnapshotTest : StringSpec() {
         file.delete()
       }
     }
+  }
+
+  // Has an agent read [content] as its discovery file, which has to fail with an error that quotes the URL, and checks
+  // that neither what it sends the proxy nor what it logs holds a part of the password.
+  private suspend fun readBrokenFile(content: String) {
+    val file = createTempFile("discovery", ".json").toFile().apply { writeText(content) }
+    try {
+      // The parser has to quote the URL, or what follows shows nothing
+      shouldThrow<ConfigException> { FileDiscoverySource(file.path).read() }.message shouldContain PASSWORD_END
+
+      val agent = agent("""agent.discovery { enabled = true, file.path = "${file.absolutePath}" }""")
+      val service = agent.pathDiscoveryService.shouldNotBeNull()
+      // The second failure, a repeat, is logged at DEBUG
+      val events = captureLogs<PathDiscoveryService>(Level.DEBUG) { repeat(2) { service.reconcileOnce() } }
+      val snapshot = AgentSnapshot.collect(agent)
+      snapshot.activity.single().kind shouldBe AgentActivityKind.DISCOVERY_FAILED
+
+      val sent = RelayDiffer(agentId = "1").full(snapshot).map { it.toByteString().toStringUtf8() }
+      val logged = events.map { "${it.formattedMessage} ${it.throwableProxy?.message}" }
+      logged shouldHaveSize 2
+      (sent + logged).forEach { text ->
+        text shouldNotContain PASSWORD_START
+        text shouldNotContain PASSWORD_END
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  companion object {
+    private const val PASSWORD_START = "correct"
+    private const val PASSWORD_END = "horse"
+
+    // What stands between the password's two parts: nothing, then what ends a URL in text, or its login, early. A space
+    // and an escaped quote or backslash are in passwords that work.
+    private val PASSWORD_JOINS = ["", " ", """\"""", """\\""", "/", "?", "#", "@", "://"]
   }
 }

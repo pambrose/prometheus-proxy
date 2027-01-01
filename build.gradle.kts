@@ -1293,8 +1293,8 @@ fun Project.configureCoverage() {
               // Kover counts each as a class: a one-line error-handler lambda at 0% would fail the floor while its
               // enclosing class is fully tested. Their lines still count toward the total floors above.
               "*$*$*",
-              // JVM entry points (main, startSyncAgent) start a whole process and block, so tests use the embedded
-              // entry point instead. The fat JARs' launchers only run in the forked JVMs of BaseOptionsTest.
+              // JVM entry points (main, startSyncAgent) start a whole process, so tests use the embedded entry point
+              // instead. The fat JARs' launchers only run in the forked JVMs of BaseOptionsTest and ExitOnFailureTest.
               $$"$$basePackage.Proxy$Companion",
               $$"$$basePackage.Agent$Companion",
               "$basePackage.agent.AgentLauncher",

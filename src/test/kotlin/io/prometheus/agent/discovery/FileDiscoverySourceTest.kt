@@ -7,6 +7,7 @@ import io.prometheus.agent.AgentActivityKind
 import ch.qos.logback.classic.Level
 import com.typesafe.config.ConfigException
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -15,6 +16,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.captureLogs
 import java.io.File
+import java.io.IOException
 
 class FileDiscoverySourceTest : StringSpec() {
   private fun writeTemp(content: String): String {
@@ -76,12 +78,47 @@ class FileDiscoverySourceTest : StringSpec() {
       result[0].path shouldBe "a_metrics"
     }
 
+    // A null list is what Go's encoding/json writes for an empty slice that was never filled.
     "a valid-but-empty paths list returns an empty list" {
-      FileDiscoverySource(writeTemp("paths = []")).read().shouldBeEmpty()
+      for (content in ["paths = []", """{"paths": []}""", """{"paths": null}"""]) {
+        withClue(content) { FileDiscoverySource(writeTemp(content)).read().shouldBeEmpty() }
+      }
     }
 
-    "a file with no paths key returns an empty list" {
-      FileDiscoverySource(writeTemp("{}")).read().shouldBeEmpty()
+    // Taken for a file that lists no paths, each of these had the agent drop every one it had discovered.
+    "a file with no paths key, as one being written again or with the key mistyped, should fail the read" {
+      val contents =
+        mapOf(
+          "emptied" to "",
+          "a blank line" to "\n",
+          "comments alone" to "// The targets go here\n",
+          "an empty object" to "{}",
+          "cut off before the list" to "host = app.internal\n",
+          "a mistyped key" to """path = [ { path = "a_metrics", url = "http://a/m" } ]""",
+        )
+      contents.forEach { (case, content) ->
+        withClue(case) {
+          shouldThrow<IOException> { FileDiscoverySource(writeTemp(content)).read() }
+            .message shouldContain "has no paths key"
+        }
+      }
+    }
+
+    // The parser and the resolver recurse, and the StackOverflowError stopped the agent, as an Error does. Deep enough
+    // for any thread's stack.
+    "a file nested too deeply for the parser or the resolver should fail the read" {
+      val contents =
+        mapOf(
+          "lists" to "paths = ${"[".repeat(DEPTH)}${"]".repeat(DEPTH)}",
+          "objects" to "a = ${"{ a = ".repeat(DEPTH)}1${" }".repeat(DEPTH)}\npaths = []",
+          "substitutions" to (1..DEPTH).joinToString("\n") { $$"a$$it = ${a$${it + 1}}" } + "\na${DEPTH + 1} = 1",
+        )
+      contents.forEach { (case, content) ->
+        withClue(case) {
+          shouldThrow<IOException> { FileDiscoverySource(writeTemp(content)).read() }
+            .message shouldContain "is nested too deeply"
+        }
+      }
     }
 
     "a missing file throws (not treated as empty)" {
@@ -279,5 +316,9 @@ class FileDiscoverySourceTest : StringSpec() {
       shouldThrow<ConfigException.UnresolvedSubstitution> { FileDiscoverySource(required).read() }
       FileDiscoverySource(optional).read().single().url shouldBe "http://a:9090/metrics"
     }
+  }
+
+  companion object {
+    private const val DEPTH = 100_000
   }
 }

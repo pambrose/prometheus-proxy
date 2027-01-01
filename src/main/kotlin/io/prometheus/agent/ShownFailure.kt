@@ -27,9 +27,13 @@ internal data class ShownFailure(
      * [e], as its class and the first line of its message with text, redacted, escaped, and cut at
      * [SHOWN_EXCEPTION_CHARS], failing now; its class alone when no line has text. A message can run on for pages:
      * nginx answering a gRPC stream with a 504 gives a status whose description carries its whole HTML error page.
+     * The message goes through [redact] first, whole, for a secret [shownMessage] can't find.
      */
-    fun of(e: Throwable): ShownFailure {
-      val shown = listOfNotNull(e.simpleClassName, e.message?.let(::firstLine)).joinToString(": ")
+    fun of(
+      e: Throwable,
+      redact: (String) -> String = { it },
+    ): ShownFailure {
+      val shown = listOfNotNull(e.simpleClassName, e.message?.let { firstLine(redact(it)) }).joinToString(": ")
       return ShownFailure(shownMessage(shown, SHOWN_EXCEPTION_CHARS), Clock.System.now())
     }
 

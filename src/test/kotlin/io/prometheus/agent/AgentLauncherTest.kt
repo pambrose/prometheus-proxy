@@ -15,8 +15,9 @@ import io.mockk.mockkStatic
 import io.prometheus.Agent
 import io.prometheus.common.routeJulToSlf4j
 
-// The standalone agent's Main-Class, run here up to Agent.main, which would run an agent until the JVM exits. What it
-// does before a class is loaded, only a JVM of its own shows (BaseOptionsTest).
+// The standalone agent's Main-Class, run here up to Agent.startStandalone, which would run an agent until the JVM
+// exits. What it does before a class is loaded, or once its agent fails, only a JVM of its own shows (BaseOptionsTest,
+// ExitOnFailureTest).
 class AgentLauncherTest : StringSpec() {
   init {
     "the standalone agent should have gRPC try a name's next address while one is slow" {
@@ -39,7 +40,8 @@ class AgentLauncherTest : StringSpec() {
     mockkStatic(::routeJulToSlf4j) {
       mockkObject(Agent.Companion) {
         every { routeJulToSlf4j() } returns Unit
-        every { Agent.main(any()) } answers { isOn = PickFirstLoadBalancerProvider.isEnabledHappyEyeballs() }
+        every { Agent.startStandalone(any(), any(), any()) } answers
+          { isOn = PickFirstLoadBalancerProvider.isEnabledHappyEyeballs() }
         main(emptyArray())
       }
     }

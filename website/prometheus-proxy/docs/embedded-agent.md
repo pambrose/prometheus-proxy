@@ -567,6 +567,10 @@ When you call `startAsyncAgent()`:
 
 Your application code runs normally while the agent handles metrics scraping in the background.
 
+If the app's heap runs out, the agent can stop for good while the app goes on. The Docker images run the standalone
+agent with `-XX:+ExitOnOutOfMemoryError`, which ends the process for its supervisor to start again. An embedded agent
+leaves that flag to its app.
+
 ??? info "The agent's metrics in your application's registry"
 
     With its metrics on, on their port (`agentMetrics(port)`, `agent.metrics.enabled`) or at a proxy path

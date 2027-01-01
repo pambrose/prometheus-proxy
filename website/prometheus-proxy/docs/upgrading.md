@@ -135,6 +135,16 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       the file stops the proxy or agent from starting. Before you upgrade, look for `include` in each config and file
       named either way, and read what it names. Giving 4.11.0 the same names as `./proxy.conf` and
       `include file("./other.conf")` shows what will change.
+    - End once their heap runs out, with status 3, in the Docker images, the Helm charts, and the Homebrew formulas.
+      4.11.0 might go on, though often without serving anything. A container or service with no restart policy now stays
+      stopped, so set one before you upgrade: `--restart unless-stopped` in Docker, or `restart: unless-stopped` in
+      Compose. Kubernetes and `brew services` start it again by themselves. In a systemd unit, add
+      `-XX:+ExitOnOutOfMemoryError` before `-jar`, as [Running as a Service](production.md#running-as-a-service) does,
+      and run `sudo systemctl daemon-reload` before you restart the service. When it's the proxy that ends, every agent
+      connects again once it's back. If that happens more than once, see
+      [The Proxy or Agent Ends with Status 3](troubleshooting.md#out-of-memory).
+    - End with status 1, not 0, when a fatal error stops them while they run, so a restart policy of `on-failure` starts
+      them again.
     - Log each included file they skip: at WARN one they can't read, and at INFO one that isn't there. For a file that
       has to be read, write [`include required("other.conf")`](configuration/index.md#hocon-basics).
 
@@ -170,6 +180,11 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     - Ask an HTTPS target at an IPv4 address for its certificate by that address, where they gave its reverse DNS name.
       A target that picks its certificate by the name it's asked for, and refuses the address, needs its host name in
       the path's `url`.
+    - Keep their discovered paths when the [discovery file](configuration/agent.md#dynamic-target-discovery) has no
+      `paths` key, as an empty file or one of comments alone doesn't, and log a warning, where 4.11.0 removed them all.
+      If a script empties the file to remove every path, or leaves the key out when it has none, have it write
+      `paths = []` instead, which still removes them. Do so too for a file that starts empty, or the agent's discovery
+      shows as failed until it's filled.
 
     As it starts, an agent logs the HTTP proxy it uses, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or
     `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the

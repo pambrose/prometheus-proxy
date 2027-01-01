@@ -1,5 +1,6 @@
 package io.prometheus.agent.discovery
 
+import com.typesafe.config.Config
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigIncludeContext
@@ -12,6 +13,7 @@ import com.typesafe.config.ConfigParseOptions
 import com.typesafe.config.ConfigResolveOptions
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import java.io.File
+import java.io.IOException
 import java.net.URL
 import io.prometheus.agent.AgentActivityKind
 import io.prometheus.agent.AgentActivityLog
@@ -22,8 +24,8 @@ import io.prometheus.agent.AgentActivityLog
  * The file holds a `paths` list of `{ name, path, url, labels }` objects; `path` and `url` are
  * required, `name` defaults to `path`, and `labels` defaults to `"{}"`. A missing, unreadable, or
  * malformed file **throws** ([setAllowMissing(false)][ConfigParseOptions.setAllowMissing] makes an
- * absent file an error, not an empty config); a valid file with no `paths` entries returns an empty
- * list.
+ * absent file an error, not an empty config), and so does one with no `paths` key, which its writer
+ * may have emptied to write it again; `paths = []` returns an empty list.
  *
  * An entry whose `path` or `url` is blank parses but could never register, so it is dropped here and
  * the rest of the file is still read. Dropping it is reported when the set of dropped entries changes,
@@ -31,7 +33,8 @@ import io.prometheus.agent.AgentActivityLog
  *
  * The file's writer needs only to write it, so it gets nothing more of the agent: an `include` of any kind fails the
  * read ([RefusingIncluder]), and a substitution resolves only against the file's own values, never an environment
- * variable, so the file can't pull in the agent's config or its token, nor have the agent fetch a URL as it reads.
+ * variable, so the file can't pull in the agent's config or its token, nor have the agent fetch a URL as it reads. Nor
+ * can it stop the agent by nesting its values deeper than the parser has stack for: that fails the read too.
  *
  * @param filePath path to the discovery file (from `agent.discovery.file.path`)
  */
@@ -42,9 +45,9 @@ internal class FileDiscoverySource(
 ) : PathDiscoverySource,
   SkippedEntryReporter {
   // What the last read dropped, so the same bad file is reported once -- as AgentPathManager does for the paths a
-  // proxy rejects -- and so the agent's debug page and dashboard can show them. Written only by the discovery
-  // coroutine, which polls this source one read at a time. Volatile, since the debug page and the dashboard read it
-  // from other threads.
+  // proxy rejects -- and so the agent's debug page and dashboard can show them. Written only by a read, and
+  // PathDiscoveryService runs one at a time. Volatile, since each may be on another thread, and the debug page and the
+  // dashboard read it from others.
   @Volatile
   private var reportedUnusable: Set<DiscoveredPath> = []
 
@@ -55,13 +58,15 @@ internal class FileDiscoverySource(
   }
 
   override fun read(): List<DiscoveredPath> {
-    // setAllowMissing(false): a missing file throws instead of yielding an empty config, so it is
-    // never mistaken for a valid-but-empty file (which would tear down every discovered path).
-    // resolve(): parseFile() leaves substitutions unevaluated, so ${...} would throw NotResolved on
-    // the first getString() below. A no-op for files that use no substitutions. noSystem() resolves them against the
-    // file alone: with the environment, ${AGENT_TOKEN} in a url's path sent the token to the writer's host.
-    val config = ConfigFactory.parseFile(File(filePath), PARSE_OPTIONS).resolve(ConfigResolveOptions.noSystem())
-    val elements = if (config.hasPath(PATHS_KEY)) config.getConfigList(PATHS_KEY) else emptyList()
+    val config = parse()
+    // A job that redirects into the file empties it before it has anything to write, so a file with no paths key taken
+    // for one that lists none had a read in between remove every discovered path, as a mistyped key did. A null list is
+    // one that lists none, as Go's encoding/json writes an empty slice that was never filled.
+    if (!config.hasPathOrNull(PATHS_KEY))
+      throw IOException(
+        "$filePath has no paths key: it's still being written, or the key is mistyped. For no paths, write paths = []",
+      )
+    val elements = if (config.getIsNull(PATHS_KEY)) [] else config.getConfigList(PATHS_KEY)
     val entries =
       elements.map { element ->
         val path = element.getString("path") // required; a missing field throws (malformed)
@@ -76,6 +81,20 @@ internal class FileDiscoverySource(
     reportUnusable(unusable)
     return usable
   }
+
+  // setAllowMissing(false): a missing file throws instead of yielding an empty config.
+  // resolve(): parseFile() leaves substitutions unevaluated, so ${...} would throw NotResolved on
+  // read()'s first getString(). A no-op for files that use no substitutions. noSystem() resolves them against the
+  // file alone: with the environment, ${AGENT_TOKEN} in a url's path sent the token to the writer's host.
+  // Both recurse into nested values, and a StackOverflowError, as any Error, stops the agent, so a file nested some
+  // thousands deep did. It says nothing of the agent here, only of this file, so it fails the read as a malformed file
+  // does. Caught around these two calls alone: any other Error still stops the agent.
+  private fun parse(): Config =
+    try {
+      ConfigFactory.parseFile(File(filePath), PARSE_OPTIONS).resolve(ConfigResolveOptions.noSystem())
+    } catch (_: StackOverflowError) {
+      throw IOException("$filePath is nested too deeply")
+    }
 
   // Reports what this read dropped, but only when that set changes, since the file is re-read every reconcile.
   private fun reportUnusable(unusable: List<DiscoveredPath>) {

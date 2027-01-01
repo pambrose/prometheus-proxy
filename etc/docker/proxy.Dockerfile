@@ -52,4 +52,7 @@ CMD []
 # library load without JDK 25's startup warning, with no flag here.
 # --sun-misc-unsafe-memory-access=allow lets netty use sun.misc.Unsafe for its buffers, which on JDK 24
 # and later it otherwise goes without (drop the flag once netty stops using Unsafe).
-ENTRYPOINT ["java", "-server", "-XX:MaxGCPauseMillis=100", "-XX:+UseStringDeduplication", "--sun-misc-unsafe-memory-access=allow", "-jar", "/app/prometheus-proxy.jar"]
+# -XX:+ExitOnOutOfMemoryError ends the process with status 3 once its heap runs out, for a restart policy to start it
+# again. A proxy that runs on without the threads the error ended can stay up with a port closed for good, while /ping
+# still answers. The flag is here, not in JAVA_TOOL_OPTIONS, which the chart sets and users replace.
+ENTRYPOINT ["java", "-server", "-XX:MaxGCPauseMillis=100", "-XX:+UseStringDeduplication", "-XX:+ExitOnOutOfMemoryError", "--sun-misc-unsafe-memory-access=allow", "-jar", "/app/prometheus-proxy.jar"]
