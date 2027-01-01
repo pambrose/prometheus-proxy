@@ -2623,7 +2623,8 @@ class ProxyPathManagerTest : StringSpec() {
 
       val line = messages.single { it.startsWith("agentId ${oldAgent.agentId} ") }
       line shouldContain "agentId ${newAgent.agentId}"
-      line shouldContain "consolidated"
+      // With consolidated mode alone, Prometheus drops the second agent's series as duplicates of the first's.
+      line shouldContain "set agent.consolidated = true on each, and give each one's series a label"
       messages.filter { it.startsWith("Removing orphaned") }.shouldBeEmpty()
       messages.filter { "OLD-NAME" in it || "NEW-NAME" in it }.shouldBeEmpty()
     }

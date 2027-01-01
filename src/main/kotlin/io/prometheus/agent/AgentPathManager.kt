@@ -505,7 +505,8 @@ internal class AgentPathManager(
     val shown = shownValue(holder)
     logger.warn {
       "Proxy gave path /$path to $shown, an agent of another launch; taking it back once no agent serves it. " +
-        "To serve the path from both agents, set agent.consolidated = true on each"
+        "To serve the path from both agents, set agent.consolidated = true on each, and give each one's series a " +
+        "label that tells them apart"
     }
     agent.activityLog?.record(AgentActivityKind.PATH_TAKEN_OVER, path, "By $holder", holder)
     agent.metrics { pathTakeoverCount.labelValues(agent.launchId).inc() }

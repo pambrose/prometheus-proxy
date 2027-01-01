@@ -152,11 +152,17 @@ The [Ktor Demo](ktor-demo.md)'s coffee shop is built the same way.
   `--max-instances=1` on Cloud Run, `--max-replicas 1` on Container Apps), or make the agents
   [consolidated](advanced.md#consolidated-mode) and give the app's metrics
   [a label for each instance](#a-label-for-each-instance): the proxy merges the instances' answers into one scrape, and
-  without the label it would repeat each series once per instance.
+  without the label it would repeat each series once per instance. Or
+  [give each instance a separate path](embedded-agent.md#an-app-with-several-replicas).
 - **Deploys hand the path over by themselves.** While the old and new revisions overlap, the new revision's agent takes
   the path over, and the old one stops with its app. If the new one goes away first, as when a deploy fails, the old
   one's agent takes the path back. Give the app's metrics [a label for each instance](#a-label-for-each-instance) before
   you count on that: without one, Prometheus then counts events twice.
+- **The new revision's agent doesn't wait for the app to be ready.** It takes the path as soon as it connects. Until the
+  platform sends the new revision requests, the old one still serves them all, and Prometheus no longer scrapes it. So
+  start the agent once the app is ready for traffic. When the two are seconds apart, little is missed. When a new
+  revision never becomes ready, the old one goes unscraped until you fix the deploy or roll it back, with `up` at 1. To
+  scrape both throughout, give each instance a separate path, or make the agents consolidated, as above.
 
 ### A Label for Each Instance
 

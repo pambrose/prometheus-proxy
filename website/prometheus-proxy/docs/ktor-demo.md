@@ -163,7 +163,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 1. [An app with the agent embedded, and no port open for Prometheus](#the-app-and-its-agent) | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
 | 2. [Relayed and direct agent dashboards, served from inside the app](#the-agents-own-dashboard) | The agent's dashboard, served from inside the app, relayed through the proxy and direct on a separate port, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
 | 3. [The coffee shop's metrics in Grafana, and an alert](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no separate tooling, and the app's own metrics drive alerts through the proxy |
-| 4. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
+| 4. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | A deploy needs no change to Prometheus, and a failed one gives the path back |
 | 5. [The agent's admin endpoints, for debugging it](#debugging-the-agent) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
 | 6. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
 | 7. [The secrets come from the environment](#secrets-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
@@ -274,7 +274,8 @@ same.
 registers the same paths with the same token, and the proxy gives each one to the newer registration and tells 1.0's
 agent, which logs a warning that the command prints. While 1.0 runs, its agent's dashboard shows the paths as
 `retrying`, taken over by `coffee-shop-1.1`, and Prometheus scrapes 1.1 through 1.1's agent. Each version's customers
-order from inside its app, so the graphs go on without a gap.
+order from inside its app, so the graphs go on without a gap. In your own app, requests the old version still serves go
+unscraped until the new one [gets them](cloud-platforms.md#what-the-app-platform-must-give-it).
 
 From there, `./demo.sh finish-deploy` stops 1.0, as the end of the deploy, and the status page, at the same address,
 reads Version 1.1: the coffee shop's load balancer sends requests to 1.0 while it runs, and to 1.1 once it has

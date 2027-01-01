@@ -214,8 +214,10 @@ its admin and metrics ports, so no restart policy ever fired. See
   scraping a separate instance of the service: the proxy merges their answers into each scrape of the
   path, and keeps serving it, with the remaining agents' series, while one is down or its target hangs.
   Agents that scrape the same endpoint send every series once per agent, which Prometheus rejects as
-  duplicates, logging an error on every scrape. A **rolling upgrade** needs no consolidated mode: an
-  agent redeployed with the same identity takes its paths over when it registers.
+  duplicates, logging an error on every scrape. A **rolling upgrade** of a standalone agent needs no
+  consolidated mode: an agent redeployed with the same identity takes its paths over when it registers.
+  An app that carries its agent, embedded or as a sidecar, can hand its path to the new version
+  [before that version is ready](cloud-platforms.md#what-the-app-platform-must-give-it).
 
 - For **health probes**, point Kubernetes liveness probes at `/ping`, and readiness probes at `/ping`
   on the proxy and `/healthcheck` on the agent. The proxy's `/healthcheck` measures load, so alert on it
@@ -247,6 +249,8 @@ scrape_configs:
         replacement: proxied-metrics
 ```
 
+Give each path a separate job, so the alert below can tell them apart.
+
 Both proxies are scraped every interval. The one with the agent connected returns the metrics; the other returns
 `404` and shows as `up=0`, so an alert on each target's `up == 0` fires for the standby all the time. Alert on the job
 instead, which fires only when neither proxy serves the path: `max by (job) (up{job="proxied-metrics"}) == 0`.
@@ -261,6 +265,22 @@ An app that carries its agent, embedded or as a sidecar, needs
 until their connection to it ends, so once the primary is back, a new version's agent connects to the primary while the
 old version's is still on the standby. Both proxies then serve the path, and without that label Prometheus mixes the
 two versions' counters in one series.
+
+#### With the Prometheus Operator
+
+Don't scrape a pair's paths with each release's `ServiceMonitor` (the proxy chart's `serviceMonitor.paths`). The
+Operator names a job after each proxy's Service, so an app's series change their `job`, `pod`, and `instance` at each
+failover, and the alert above never fires. Give each path a `ScrapeConfig` instead, which makes the job above, here for
+two releases of the proxy chart, `proxy-a` and `proxy-b`:
+
+```yaml
+--8<-- "KubernetesExamples.txt:ha-scrapeconfig"
+```
+
+- Without `jobName`, the job is named `scrapeConfig/monitoring/my-app`. Give each path's a different one.
+- The `release` label must match your Prometheus's `scrapeConfigSelector`, as a `ServiceMonitor`'s matches its
+  `serviceMonitorSelector`.
+- The chart's `ServiceMonitor` still suits the proxies' own metrics (`serviceMonitor.enabled`, with no `paths`).
 
 ## Sizing & Tuning
 

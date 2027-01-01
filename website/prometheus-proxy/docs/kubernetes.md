@@ -94,6 +94,10 @@ config: |
 The `url` names the app's Service, which is right for an app with one pod. For one with more, see
 [Scraping an App with Several Pods](#scraping-an-app-with-several-pods).
 
+With several target clusters, give each cluster's agent separate paths, such as `east_my_app_metrics` and
+`west_my_app_metrics`. Installed from one values file, they'd share a path, and only the last agent to register it
+would be scraped: Prometheus would see that cluster's app alone, with `up` at 1.
+
 The charts set up what the manifests below do by hand: the admin-endpoint probes, resource requests, a non-root pod with
 a read-only root filesystem and no ServiceAccount token (`automountServiceAccountToken`), and optionally a
 ServiceMonitor (`serviceMonitor.enabled`), an agent token from a Secret (`agentToken.existingSecret`), TLS
@@ -247,8 +251,16 @@ data:
 
 Each `url` here has to reach [one instance](#scraping-an-app-with-several-pods) too.
 
-Mount it into the agent pod (e.g. at `/etc/prometheus-proxy/targets.conf`) and enable discovery in
-the agent's main config:
+Mount it into the agent pod as a directory, beside the main config:
+
+```yaml
+--8<-- "KubernetesExamples.txt:agent-targets-mount"
+```
+
+Kubernetes never updates a `subPath` mount in a running pod. That suits the main config, which the agent reads only
+once, but a target list mounted that way stays as it was when the pod started, and nothing is logged.
+
+Then enable discovery in the agent's main config:
 
 ```hocon
 agent {
@@ -303,6 +315,16 @@ Alternatively, run the agent as a sidecar next to a single application pod and s
 
 With the sidecar pattern the agent's `url` should point at `http://localhost:9100/metrics`
 rather than a Service DNS name.
+
+`enableServiceLinks: false` applies to the app's container too, so Kubernetes no longer gives it variables for other
+Services, such as `REDIS_SERVICE_HOST`. If your app reads one, leave the line out. The agent then ignores a Service's
+address in its port variables, and logs that it did; 4.11.0 and earlier refuse to start on one.
+
+In a rolling update, the new pod's agent takes the path as soon as it connects, even before the pod is ready or its app
+answers. From then on, Prometheus scrapes only the new pod. If the app's container has a readiness probe, the old pod
+serves every request until the new one passes it, and goes unscraped meanwhile. If the new one never passes, that lasts
+until you fix it or roll it back. To keep both pods scraped, give each one's agent a separate path, or run consolidated
+agents, as for [an app with several pods](#scraping-an-app-with-several-pods).
 
 !!! tip "Native sidecar containers"
 
@@ -371,6 +393,14 @@ values (`tls.secretName` and the file names in it) set this up from such a `Secr
 [TLS Setup](security/tls.md) for the full configuration, including mutual authentication. The
 [Kubernetes Demo](kubernetes-demo.md#mutual-tls-refuses-an-agent-without-a-certificate) runs both charts with mutual
 TLS, from Secrets it makes with `openssl`, and shows the proxy refusing an agent without a client certificate.
+
+The proxy and the agent read their certificates only at startup, so restart each one after its `Secret` changes, as
+when cert-manager renews a certificate ([Renewing a Certificate](security/tls.md#renewing-a-certificate)):
+
+```bash
+kubectl rollout restart deploy/prometheus-proxy --namespace monitoring
+kubectl rollout restart deploy/prometheus-agent --namespace default
+```
 
 ## Health Probes & Resources
 

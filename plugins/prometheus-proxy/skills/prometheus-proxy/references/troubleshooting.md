@@ -43,7 +43,7 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   covers the path. Add one, or rename the path.
 - **A path served by another agent:** without consolidated mode, the later agent to register a path takes it over, and
   the first waits to take it back. Give each agent paths of its own, or set `agent.consolidated = true` on every agent
-  of the path.
+  of the path and give each one's series a label that tells them apart, or Prometheus drops the others' as duplicates.
 
 ## An Embedded Agent Stays Off or Fails
 

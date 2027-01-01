@@ -66,7 +66,9 @@ With that, the app gets:
   [Metrics Served In-Process](embedded-agent.md#metrics-served-in-process) describes. Micrometer's
   `PrometheusMeterRegistry` gives its registry as `prometheusRegistry`; an app on the Prometheus Java client gives its
   own, such as `PrometheusRegistry.defaultRegistry`. A registry needs a path, which has no default, since two apps given
-  the same one would take the path from each other.
+  the same one would take the path from each other. So would an app's replicas: with more than one, give each a separate
+  path, or make their agents consolidated ([An App with Several
+  Replicas](embedded-agent.md#an-app-with-several-replicas)).
 - **An app that runs without an agent that can't start.** Without a proxy, as on a developer's machine or in
   `testApplication`, the agent logs a line and stays off. The proxy can come from the file, the install block, or the
   agent's `PROXY_HOSTNAME`. A setting the agent rejects, such as an unreadable certificate, is logged, and the agent

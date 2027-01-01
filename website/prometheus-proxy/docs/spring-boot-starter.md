@@ -102,6 +102,11 @@ With that, the app gets:
   proxy, set `required: true`. To be told why, have a customizer add an `onFailure` handler
   ([below](#customizing-in-code)).
 
+The app's replicas all get that one path, and only the last one to register it is scraped. For an app with more than
+one, give each a separate path, such as `path: roastery_${HOSTNAME}_metrics` where the platform sets `HOSTNAME`, or set
+`consolidated: true` and give the metrics a label for each replica. See
+[An App with Several Replicas](embedded-agent.md#an-app-with-several-replicas).
+
 Each property can also come straight from the environment, by Spring Boot's rules: `PROMETHEUSPROXY_AGENT_PROXY` sets
 `prometheus-proxy.agent.proxy`.
 

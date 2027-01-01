@@ -63,7 +63,8 @@ agentToken:
   key: token
 
 # TLS for the connection to the proxy, from an existing Secret mounted at /app/certs. caFile verifies the proxy's
-# certificate; certFile and keyFile, which go together, add a client certificate, for mutual TLS.
+# certificate; certFile and keyFile, which go together, add a client certificate, for mutual TLS. Without secretName,
+# the agent connects without TLS, so the chart doesn't render with a client certificate and no secretName.
 tls:
   secretName: ""
   caFile: ca.pem

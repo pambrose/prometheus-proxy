@@ -616,7 +616,8 @@ helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs
 	}; \
 	refuses prometheus-proxy tls.secretName tls.caFile=ca.pem && \
 	refuses prometheus-agent tls.keyFile proxy.hostname=proxy:50051,tls.secretName=certs,tls.certFile=cert.pem && \
-	refuses prometheus-agent tls.certFile proxy.hostname=proxy:50051,tls.secretName=certs,tls.keyFile=key.pem
+	refuses prometheus-agent tls.certFile proxy.hostname=proxy:50051,tls.secretName=certs,tls.keyFile=key.pem && \
+	refuses prometheus-agent tls.secretName proxy.hostname=proxy:50051,tls.certFile=cert.pem,tls.keyFile=key.pem
 
 # The online audits (known-vulnerable and impostor actions) need a GitHub token: GH_TOKEN, else gh's login, else they're
 # skipped. The token is passed to the container by name, so it never appears on the command line; an empty GH_TOKEN

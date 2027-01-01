@@ -249,6 +249,22 @@ interrupt, keeps its thread, and the source isn't called again until every such 
 it throws, an `Error` included, fails only its scrape; only a `VirtualMachineError`, such as `OutOfMemoryError`, isn't
 kept to it. `MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.
 
+### An App with Several Replicas
+
+The last agent to register a path [takes it over](glossary.md#takeover), so of several replicas that share a path, only
+one is scraped. Prometheus sees that one alone, with `up` at 1, and nothing shows when another dies. Do one of these:
+
+- **Give each replica a separate path,** such as one with its host's name in it, and have Prometheus find the paths
+  through the proxy's [service discovery](service-discovery.md), as with the
+  [Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens. Take the name from something the platform sets differently in each
+  replica, as Docker and Kubernetes set `HOSTNAME`, and check that it's set: if it isn't, the replicas share a path
+  again, with no error. A [pair of proxies](production.md#scraping-an-ha-pair) can't use service discovery, so with one,
+  make the agents consolidated instead.
+- **Make the agents [consolidated](advanced.md#consolidated-mode),** with `consolidated = true` in every replica, and
+  give the app's metrics [a label for each instance](cloud-platforms.md#a-label-for-each-instance). The proxy joins the
+  replicas' answers into one scrape, and without that label Prometheus keeps one replica's series and drops the others
+  as duplicates.
+
 ### Scraping the App's Endpoint { #scraping-the-apps-own-endpoint }
 
 An app whose metrics the agent can't read in-process can have it scrape the app's `/metrics` over HTTP instead, as a
@@ -484,7 +500,8 @@ them.
 Where one setting is given more than one way, the first of these that gives it wins:
 
 1. **The agent's environment variable,** such as `AGENT_TOKEN`, read as the agent starts. An empty one wins too, but
-   for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as unset.
+   for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as unset, as it does a port variable
+   that Kubernetes [set to a Service's address](cli-reference.md).
 2. **`setting(key, value)`,** and the starter's and the plugin's `settings.<key>`, which call it.
 3. **A builder method,** its last call; the starter's customizers and the plugin's install block run after the
    properties or the file, so their calls replace what those set.

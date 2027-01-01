@@ -111,7 +111,8 @@ java -jar prometheus-agent.jar \
 - **Its own metrics** through the proxy, with no port: `agent.metrics.proxyPath` (`--metrics_proxy_path`).
 - **Targets that change at runtime:** `agent.discovery` watches a file of paths, with no restart.
 - **Metric filtering:** a path's `agent.filters` drop whole metric families at the agent, before they cross the network.
-- **Several agents on one path,** for redundancy: `agent.consolidated = true` on each.
+- **Several agents on one path,** for redundancy: `agent.consolidated = true` on each, each scraping a separate
+  instance whose series carry a label that tells it apart.
 
 ## Kubernetes
 

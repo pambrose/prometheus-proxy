@@ -174,8 +174,11 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     - Add a `metrics_path` label to each path in the proxy chart's `serviceMonitor.paths`, so its series, `up` included,
       start again. Change a query, rule, or alert that a new label breaks, such as a join that matches on every label.
       Don't trust the old series of a metric that two of the paths have, since Prometheus had stored them as one.
-    - Don't render with `tls.caFile` but no `tls.secretName` for the proxy, or with only one of `tls.certFile` and
-      `tls.keyFile` for an agent. `helm upgrade` stops with a message that names the missing value, and changes nothing.
+    - Don't render with `tls.caFile` but no `tls.secretName` for the proxy, or, for an agent, with only one of
+      `tls.certFile` and `tls.keyFile`, or with both but no `tls.secretName`. `helm upgrade` stops with a message that
+      names the missing value, and changes nothing. Set that value before you upgrade, or clear the others. If it's
+      `tls.secretName`, clear the others to go on as now: that proxy or agent has been running without TLS. Setting
+      `tls.secretName` turns TLS on for that side alone, and agents can't connect until the other side has TLS too.
     - Put back the `discovery.targets` in the values, as every upgrade does, over an edit of the ConfigMap the agent
       chart makes, and nothing says so. Only Helm 4, and only for a release that Helm 4 installed too, fails on the edit
       instead. If you edited it, copy its list into the values before you upgrade; if Helm 4 still fails, add

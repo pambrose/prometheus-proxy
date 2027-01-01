@@ -679,8 +679,8 @@ main() {
       "from each other every few seconds."
     point "The proxy told agent-east. Its relayed dashboard lists its six paths as retrying, each taken over by" \
       "agent-east-copy, and its Activity view has the takeover, at ${SCREENS_URL}#agent-east"
-    point "The proxy's log line, printed below, names both agents by agentId and gives the fix: set" \
-      "agent.consolidated = true on each, if both should serve the paths."
+    point "The proxy's log line, printed below, names both agents by agentId and gives the fix, if both should serve" \
+      "the paths: set agent.consolidated = true on each, and give each one's series a label that tells them apart."
     point "The copy's relayed dashboard lists the six paths, each with a green light, since the proxy accepted" \
       "every one, at ${SCREENS_URL}#agent-east-copy"
     follow_up "To undo it, run" "$0 duplicate-agent-stop"

@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import ch.qos.logback.classic.Level
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
@@ -195,6 +196,54 @@ class EnvVarsTest : StringSpec() {
       }
     }
 
+    // Kubernetes sets <SERVICE>_PORT to the address of each Service of a pod's namespace, so one named metrics gave
+    // every pod METRICS_PORT=tcp://10.96.31.119:80, and the proxy and the agent refused to start on it, metrics on or
+    // not.
+    "a port variable should ignore a Service's address, and say why in the log" {
+      PORTS.forEach { (variable, service) ->
+        withClue(variable) {
+          SERVICE_ADDRESSES.forEach { address ->
+            var port = 0
+            val logs =
+              captureLogs<EnvVars> { port = variable.getEnv(PROXY_HTTP_PORT, mapOf(variable.name to address)::get) }
+
+            port shouldBe PROXY_HTTP_PORT
+            logs.map { it.level } shouldBe [Level.INFO]
+            logs.single().formattedMessage.also { line ->
+              line shouldContain "Ignoring ${variable.name}=$address"
+              line shouldContain "a Service named $service,"
+              line shouldContain "enableServiceLinks: false"
+            }
+          }
+        }
+      }
+    }
+
+    // No port is written that way, so ignoring one can't hide a setting, as ignoring any other value could
+    "a port variable should still refuse any other value that isn't a number" {
+      PORTS.keys.forEach { variable ->
+        ["http://10.96.31.119:80", "10.96.31.119:80", "tcp", "TCP://10.96.31.119:80", "", " "].forEach { value ->
+          withClue("$variable='$value'") {
+            shouldThrow<IllegalArgumentException> {
+              variable.getEnv(PROXY_HTTP_PORT, mapOf(variable.name to value)::get)
+            }.message shouldContain "${variable.name} has invalid integer value: '$value'"
+          }
+        }
+      }
+    }
+
+    // No Service sets one of these, as none ends in _PORT, so such a value was given on purpose
+    "every other variable should keep a Service's address as its value" {
+      val others = EnvVars.entries - PORTS.keys
+
+      others.filter { it.name.endsWith("_PORT") }.shouldBeEmpty()
+      assertSoftly {
+        others.forEach { variable ->
+          SERVICE_ADDRESSES.forEach { variable.valueIn(mapOf(variable.name to it)::get) shouldBe it }
+        }
+      }
+    }
+
     // ==================== parseIntStrict validation ====================
     // The parser getEnv(Int) reads with, at its boundaries and on each value it refuses.
 
@@ -313,5 +362,17 @@ class EnvVarsTest : StringSpec() {
   companion object {
     // The variables that read a blank value as unset
     private val UNSET_WHEN_BLANK: Set<EnvVars> = [EnvVars.PROXY_HOSTNAME, EnvVars.DASHBOARD_USERNAME]
+
+    // The port variables, each with the name of the Service whose address Kubernetes puts in it
+    private val PORTS: Map<EnvVars, String> =
+      mapOf(
+        EnvVars.PROXY_PORT to "proxy",
+        EnvVars.AGENT_PORT to "agent",
+        EnvVars.DASHBOARD_PORT to "dashboard",
+        EnvVars.METRICS_PORT to "metrics",
+        EnvVars.ADMIN_PORT to "admin",
+      )
+    private val SERVICE_ADDRESSES: List<String> =
+      ["tcp://10.96.31.119:80", "udp://10.96.31.119:53", "sctp://10.96.31.119:9999", "tcp://[fd00:10:96::1f]:80"]
   }
 }

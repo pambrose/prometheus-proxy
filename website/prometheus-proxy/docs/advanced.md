@@ -214,7 +214,10 @@ Use cases:
 - **Several instances behind one path** — each agent scrapes a separate instance of a service, whose
   series carry a label that tells the instances apart, and Prometheus scrapes them as one target
 - **Redundancy** — the path keeps answering, with the remaining agents' series, while one agent is down
-- **Rolling upgrades** — new agent registers before old one deregisters
+- **Rolling upgrades** — while the old and new versions of an app that carries its agent overlap, both are
+  scraped. Without consolidated mode, only the new one is,
+  [even before it's ready](cloud-platforms.md#what-the-app-platform-must-give-it). Here too, the series need a
+  label that tells the instances apart
 
 A consolidated path's agents are asked for text, so Prometheus gets classic histograms from it, not
 [native ones](configuration/agent.md#native-histograms).

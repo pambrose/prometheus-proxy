@@ -2636,7 +2636,10 @@ class AgentPathManagerTest : StringSpec() {
           manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
         }
 
-      warnings.single().formattedMessage shouldContain "agent-east-copy"
+      val warning = warnings.single().formattedMessage
+      warning shouldContain "agent-east-copy"
+      // With consolidated mode alone, Prometheus drops the second agent's series as duplicates of the first's.
+      warning shouldContain "set agent.consolidated = true on each, and give each one's series a label"
       val takeovers = log.snapshot().entries.filter { it.kind == AgentActivityKind.PATH_TAKEN_OVER }
       takeovers.single().detail shouldContain "agent-east-copy"
     }
