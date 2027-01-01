@@ -19,6 +19,7 @@ import io.grpc.stub.StreamObserver
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -59,6 +60,9 @@ class ScrapeTracingTest : StringSpec() {
     [fetch, forward, scrape].forEach(Span::finish)
     return [scrape, forward, fetch]
   }
+
+  // Whether a new scrape's trace is kept; its span is dropped, never reported.
+  private fun ScrapeTracing.keepsTrace(): Boolean = newTrace(SCRAPE_SPAN).apply(Span::abandon).isNoop.not()
 
   // A gRPC call to [method], as the sampler sees it.
   private fun call(method: String) =
@@ -151,11 +155,26 @@ class ScrapeTracingTest : StringSpec() {
       scrapeTracing(0.0).use { tracing -> tracing.joined(emptyMap(), FETCH_SPAN).isNoop shouldBe true }
     }
 
-    // The counting sampler keeps exactly its share of each hundred decisions, whatever the trace IDs.
+    // Each trace is decided at random, so the share is a range, six standard deviations or more each way, but for 0 and
+    // 1. A rate that isn't a whole percent is kept as it is: Brave's counting sampler cut 0.015 to 1%.
     "a sample rate should keep that share of scrapes" {
-      scrapeTracing(0.25).use { tracing ->
-        val kept = (1..100).map { tracing.newTrace(SCRAPE_SPAN).also(Span::finish) }.count { !it.isNoop }
-        kept shouldBe 25
+      [0.0 to 0..0, 0.015 to 1_250..1_750, 0.25 to 24_000..26_000, 1.0 to 100_000..100_000].forEach { (rate, share) ->
+        scrapeTracing(rate).use { tracing ->
+          withClue("rate $rate") { (1..100_000).count { tracing.keepsTrace() } shouldBeInRange share }
+        }
+      }
+    }
+
+    // Prometheus scrapes its targets in the same order each interval. Brave's counting sampler went through the same
+    // hundred answers again and again, so with 10 paths each got the same 10 of them: at 0.1, some were never traced.
+    "paths scraped in the same order each time should each be traced at the sample rate" {
+      scrapeTracing(0.1).use { tracing ->
+        val traced = IntArray(10)
+        repeat(1_000) { traced.indices.forEach { path -> if (tracing.keepsTrace()) traced[path] += 1 } }
+
+        withClue("traced of 1,000 scrapes of each path: ${traced.toList()}") {
+          traced.forEach { it shouldBeInRange 40..180 }
+        }
       }
     }
 

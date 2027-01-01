@@ -432,24 +432,25 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   text or protobuf, unzipped before the filter and the sizes see it, refused past `maxContentLengthMBytes` unzipped, a
   plain one marked with an encoding served as it is, and one the agent can't undo failing the scrape with its encoding
   named; error cases, an exception with no message named by its class alone, with debug on or off, and a failed scrape of
-  a URL whose login isn't percent-encoded showing none of it, whatever Ktor made of it, and saying to encode it; a path
-  it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted only in
-  `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
-  scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
-  served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1 with
-  no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting all
-  as when a trust store vouches for its CA, and for its chain by default; a URL's user name alone sent with an empty
-  password, and no login for an empty one; a scrape counted and recorded once, however many addresses of its target's
-  name it tried; and a body a target cut short, shorter than
+  a URL whose login isn't percent-encoded showing none of it, whatever Ktor made of it, and saying to encode it; no
+  login of a target's URL, or of one it redirects to, in Ktor's log lines at TRACE, or in the request line an HTTP proxy
+  of the JVM's gets, which has the login as a header; a path it doesn't serve logged cut and escaped; a scrape the
+  proxy's dashboard asked for is counted only in `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has
+  its results marked, while the same scrape from Prometheus is counted and timed; a path asked for with leading slashes,
+  as a proxy older than #416 asks, served and filtered as its key is, with its filter's series under the key; the CIO
+  client's requests: in HTTP/1.1 with no upgrade, and to an HTTPS target whose certificate names another host refused
+  for its host name, when trusting all as when a trust store vouches for its CA, and for its chain by default; a URL's
+  user name alone sent with an empty password, and no login for an empty one; a scrape counted and recorded once,
+  however many addresses of its target's name it tried; and a body a target cut short, shorter than
   its Content-Length or a chunked body with no last chunk, from a raw socket, failing the scrape, never counted as a
   success; a target's non-2xx answer, a 413 included, counted as `unsuccessful`, with its code as the reason; retries
   run and cut short at the scrape timeout, and made after a connection dropped before its answer; a redirect followed
   only to its own scheme, host, and port, never another host or scheme on its port, and a same-origin loop five hops
-  at most; a URL's percent-encoded credentials sent decoded as Basic auth; a path it doesn't serve warned about once a
-  minute for each path, and logged at DEBUG in between; a traced fetch's size, gzip, and chunk tags, and no span for a
-  scrape the proxy's dashboard asked for; and a scrape that fails, times out, or is refused for its size giving back
-  its cached client, which `close()` then closes. Each test's services close after it (`opened`), and an unreachable
-  target is `AGENT_HTTP_REFUSED_PORT`
+  at most; a URL's credentials sent as Basic auth, percent-encoded ones decoded and others as they are; a path it
+  doesn't serve warned about once a minute for each path, and logged at DEBUG in between; a traced fetch's size, gzip,
+  and chunk tags, and no span for a scrape the proxy's dashboard asked for; and a scrape that fails, times out, or is
+  refused for its size giving back its cached client, which `close()` then closes. Each test's services close after it
+  (`opened`), and an unreachable target is `AGENT_HTTP_REFUSED_PORT`
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -566,10 +567,11 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a
   trust collection, and only without it the cleartext token warning, and one that names each endpoint given with
   `https://`, from the config or `--proxy`; the deprecated client timeouts still read, any value, with a warning only
-  when the command line, a `-D` property, or the config file sets one; a token's line break at its end dropped, one
-  of line breaks alone sending none, and one a gRPC header can't carry refused by its setting, without the token; and a
-  proxy's address refused with more than a host and a port, its login left out of the endpoints and the log, and its
-  name, or the one that overrides it, warned of with TLS when no certificate can be checked for it
+  when the command line, a `-D` property, or the config file sets one; a token's line break at its end dropped, one of
+  line breaks alone sending none, and one a gRPC header can't carry refused by its setting, without the token; an empty
+  Zipkin service name refused while tracing is on, and taken while it's off, as a blank one is either way; and a proxy's
+  address refused with more than a host and a port, its login left out of the endpoints and the log, and its name, or
+  the one that overrides it, warned of with TLS when no certificate can be checked for it
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
@@ -674,23 +676,25 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   reads it back, a property set to `null` takes its setting out, and nothing set gives the defaults; `scrapeSelf` and
   `path` percent-encode a username and password into the URL so a password with any character decodes back intact, an
   empty pair means none, and `path` refuses credentials for a URL that has its own, as the agent's parser reads it;
-  labels become JSON; `setting()` takes precedence over a method; `toString()` shows what `setting()` sets but not the
-  token, a password, a PEM, a key, or the login in a URL or in a proxy's address, whatever their keys' case, as Spring
-  Boot lowercases a key from an environment variable, or hyphens, and still shows a setting that holds no secret; and a
-  blank path, `/` alone, an out-of-range port, a blank URL, or a URL with no scheme throws `ConfigLoadException`;
-  `source()` adds an in-process path, with or without labels, that reaches the agent's options but not the config tree,
-  shows in `toString()` as `in-process`, and fails `start()` when another path or the proxy's rules forbid its path,
-  with a message that names it as `source()`'s, not a `pathConfigs` entry; `source()` with a `PrometheusRegistry` serves
-  it through `MetricsSource.of`, with or without labels; `fromEnvironment()` sets the proxy, the token, and the
-  certificate from the `PROMETHEUS_` variables, read through a lookup a spec gives, trimmed, the authority
-  `prometheus-proxy` without `PROMETHEUS_PROXY_AUTHORITY`, a blank or unset variable leaving its setting alone, and a
-  builder method called after it taking precedence, and without a lookup reads the process's environment, which a JVM of
-  its own, given all four variables, shows; and `agentMetricsAt()` gives an agent built from it, never started, an
-  in-process path served by the agent's own metrics source, named as `agent.metrics.proxyPath`'s in a startup message,
-  and its metrics collected with their port off; it sets `agent.metrics.proxyPath` and its labels, so it shows in
-  `toString()` and `toConfig()`, an agent started from that tree serves it, and it moves when called again; an agent
-  started embedded with it registers none of the JVM metric groups in the default registry, even with their
-  `agent.metrics` settings on, where one built from the same settings directly does
+  labels become JSON; `setting()` takes precedence over a method, and takes an empty string as an empty list where the
+  schema has a list, at the top or in a list's entry, and as it is elsewhere; `toString()` shows what `setting()` sets
+  but not the token, a password, a PEM, or the login in a URL or in a proxy's address, whatever their keys' case, as
+  Spring Boot lowercases a key from an environment variable, or hyphens, and shows the value of a key that isn't a
+  setting only as set or not, and a setting that holds no secret however it's given; and a blank path, `/` alone, an
+  out-of-range port, a blank URL, or a URL with no scheme throws `ConfigLoadException`; `source()` adds an in-process
+  path, with or without labels, that reaches the agent's options but not the config tree, shows in `toString()` as
+  `in-process`, and fails `start()` when another path or the proxy's rules forbid its path, with a message that names it
+  as `source()`'s, not a `pathConfigs` entry; `source()` with a `PrometheusRegistry` serves it through
+  `MetricsSource.of`, with or without labels; `fromEnvironment()` sets the proxy, the token, and the certificate from
+  the `PROMETHEUS_` variables, read through a lookup a spec gives, trimmed, the authority `prometheus-proxy` without
+  `PROMETHEUS_PROXY_AUTHORITY`, a blank or unset variable leaving its setting alone, and a builder method called after
+  it taking precedence, and without a lookup reads the process's environment, which a JVM of its own, given all four
+  variables, shows; and `agentMetricsAt()` gives an agent built from it, never started, an in-process path served by the
+  agent's own metrics source, named as `agent.metrics.proxyPath`'s in a startup message, and its metrics collected with
+  their port off; it sets `agent.metrics.proxyPath` and its labels, so it shows in `toString()` and `toConfig()`, an
+  agent started from that tree serves it, and it moves when called again; an agent started embedded with it registers
+  none of the JVM metric groups in the default registry, even with their `agent.metrics` settings on, where one built
+  from the same settings directly does
 - **MetricsSourceTest** — a path served by a `MetricsSource`: a registry's read in protobuf when the proxy can carry it,
   without the families the path's filter drops, and in text otherwise; none of those families given in any format,
   however the scrape's `Accept` header asks for names to be escaped, and a filtered path's source asked for them only as
@@ -979,18 +983,18 @@ Five support helpers also live here (not test classes themselves):
   and closing a connection idle past `idleTimeoutSecs`
 - **ProxyHttpConfigTest** — HTTP server config: Ktor compression, status pages, CORS; the call log installed only with
   `requestLoggingEnabled` on, outside test mode, and logging a scrape and another request at DEBUG as `getFormattedLog`
-  formats them; a `Date` header and no `Server` or `X-Engine` on every response, a 404 and a 500 included; the status
-  line given as the body of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own
-  keeping it, but no body for a `HEAD`'s; a call cancelled by a client disconnect, or a write to one that has gone, is
-  logged at DEBUG, while an unexpected exception still logs at WARN; a client that hangs up mid-call on a real server
-  leaves one DEBUG line and none of Ktor's, with the call log on or off, what the route throws as it does is logged, a
-  JVM Error at ERROR, and a call cancelled while its client waits gets a 500; a compressed write to a client that has
-  gone is logged at DEBUG, and one its response's own failure ended at WARN; the call log and the disconnect's line show
-  the request's method and path escaped, a long path cut, the disconnect's line naming an exception with no message by
-  its class alone, and the call log names the client by its address, escaped, never looking its host name up; a request
-  Ktor can't read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an
-  uncaught exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a
-  MockK call)
+  formats them, to a logger the proxy's log level sets; a `Date` header and no `Server` or `X-Engine` on every response,
+  a 404 and a 500 included; the status line given as the body of a 404 without one, an unknown route's or an empty one,
+  and a 404 with a body of its own keeping it, but no body for a `HEAD`'s; a call cancelled by a client disconnect, or a
+  write to one that has gone, is logged at DEBUG, while an unexpected exception still logs at WARN; a client that hangs
+  up mid-call on a real server leaves one DEBUG line and none of Ktor's, with the call log on or off, what the route
+  throws as it does is logged, a JVM Error at ERROR, and a call cancelled while its client waits gets a 500; a
+  compressed write to a client that has gone is logged at DEBUG, and one its response's own failure ended at WARN; the
+  call log and the disconnect's line show the request's method and path escaped, a long path cut, the disconnect's line
+  naming an exception with no message by its class alone, and the call log names the client by its address, escaped,
+  never looking its host name up; a request Ktor can't read, a malformed percent-escape sent on a raw socket, gets a 400
+  logged only at DEBUG and escaped, an uncaught exception a 500 whose logged message is escaped, and a JVM Error is
+  rethrown, neither logged nor answered (a MockK call)
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression, and the service
   discovery route on and off, serving each path's target and labels as `application/json` at an `sdPath` given with its
   leading slash or without; the scrape port's `nosniff` and sandbox headers; `recordScrapeOutcome`'s `/debug` line,
@@ -1177,9 +1181,9 @@ Five support helpers also live here (not test classes themselves):
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
   service discovery is on, and one of several segments accepted; a `sdTargetPrefix` naming a host with an underscore
   starting service discovery; the path budgets 0 by default and a negative one refused; and `freedPathNoticeDelaySecs`
-  30 by default, 0 accepted, and a negative one refused; and a shared token's line break at its end dropped, while one
-  of line breaks alone, or one a gRPC header can't carry, fails startup by its setting's name. The dashboard's options
-  are ProxyDashboardOptionsTest's
+  30 by default, 0 accepted, and a negative one refused; a shared token's line break at its end dropped, while one of
+  line breaks alone, or one a gRPC header can't carry, fails startup by its setting's name; and an empty Zipkin service
+  name refused while tracing is on, and taken while it's off. The dashboard's options are ProxyDashboardOptionsTest's
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
@@ -1219,6 +1223,12 @@ Five support helpers also live here (not test classes themselves):
   other agent's name; another identity reading, answering, and changing nothing; an agent served with an ID of its own
   once the last has left or been evicted, or at its next try when that comes just as it registers; and one that
   registers again getting every scrape request and path notice since on its newer streams, its older ones ended
+- **UnreadableMessagesTest** — a message gRPC can't read (`UnreadableMessages`), over Netty, sent to every method on the
+  agent port, reflection's included, with the transport filter on and off: its call refused with `INTERNAL`, nothing
+  logged by gRPC's executor, no sign of the agent's activity, and the agent's own calls going on; a compressed one that
+  can't be decompressed refused the same way; and one past the port's limit ending its call alone, a request stream on
+  the same connection staying open. With the interceptor alone (a MockK call), a call ended once, its handler told and
+  its later close dropped, and the WARN once a minute for each host and identity
 - **TlsHandshakesTest** — the agent port's TLS handshake watch (`TlsHandshakes`), over the negotiator gRPC's Netty
   server runs, its records shuttled between a server and a client `EmbeddedChannel`: a failure's reason from its cause
   chain; a plaintext client counted as `not_tls` and logged at WARN with its address and no bytes of what it sent; a
@@ -1950,7 +1960,8 @@ Three support helpers also live here (not test classes themselves):
   logs a failure's message escaped and cut
 - **ScrapeTracingTest** — a scrape's spans, the proxy's scrape and forward spans and the agent's fetch span, form one
   trace, the fetch joining it through the context the proxy sends; at a sample rate of 0 none is kept, the agent's
-  included; a context that carries no trace begins one at the agent's rate; a rate keeps exactly its share; a heartbeat
+  included; a context that carries no trace begins one at the agent's rate; a rate keeps its share, one that isn't a
+  whole percent included, and of each of several paths scraped in the same order each time; a heartbeat
   is never sampled and every other gRPC call is at the rate; a call served, over an in-process server, is sampled at the
   serving side's rate whatever its metadata's trace says (sampled, not sampled, or debug, a heartbeat included), and
   still joins the caller's trace; an extracted trace loses its decision and keeps its IDs and extra fields; a span's
@@ -2048,7 +2059,7 @@ Three support helpers also live here (not test classes themselves):
 - **UrlLoginTest** — how a login in a URL is masked before the URL is shown (`UrlLogin`), through `sanitizeUrl` and
   `sanitizeUrlsInText`: one with an unencoded slash, question mark, hash, or backslash in it, in a URL with no scheme or
   colon, or any number of slashes, and in a URL another holds; a URL's host shown with an `@` after it; a long word read
-  in linear time; and why a fetch failed without the login, or replaced where the client couldn't read one
+  in linear time; and why a fetch failed, kept where the client read the whole login, and replaced where it couldn't
   (`withoutLogin`)
 - **UtilsTest** — Utility functions: parseHostPort, parseEndpointList, sanitizeUrl, appendQueryParams, toJsonElement,
   setLogLevel, each name setting its own level, in any case, exceptionDetails, which names an exception with no message
@@ -2202,7 +2213,7 @@ These support helpers also live here (not test classes themselves):
   string literal, which HOCON ignores just the same, but the one `SettingsSchemaTest` passes on purpose; a key built at
   run time isn't seen. So does every key an `EmbeddedAgentConfig.setting()` call spells out, which the builder doesn't
   check, in the tests, the main sources, both subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`,
-  `llms.txt`, and the plugin's skill, but for the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose and the
+  `llms.txt`, and the plugin's skill, but for the misspelled keys `EmbeddedAgentConfigTest` gives on purpose and the
   unknown one `SettingsSchemaTest` does; and every setting in a fenced HOCON block of those docs, with the snippet-file
   sections the docs site includes in it, checked as a proxy or agent config, a discovery targets file, or a lone entry
   of any list of objects the schema declares, found in it, such as an `agent.filters` or `proxy.dashboard.screens`
@@ -2388,8 +2399,10 @@ These support helpers also live here (not test classes themselves):
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
   from inside a JAR, and `logback/docker-logback.xml`, loaded from disk, configure without a WARN status, so neither
   makes logback print its status list at every start, and give the JDK's HTTP client logger a level of its own, INFO,
-  so a root at DEBUG doesn't log a config URL's `Authorization` header; and every `io.prometheus` logger in both
-  follows the level `--log_level` sets, at DEBUG and at OFF, none keeping a level of its own
+  so a root at DEBUG doesn't log a config URL's `Authorization` header; both keep gRPC's warning for each message too
+  large out of the log, and, with the Ktor and plain Kotlin demos' configs, its warning at each failed lookup of a name,
+  which they do in java.util.logging too; and every `io.prometheus` logger in both follows the level `--log_level`
+  sets, at DEBUG and at OFF, none keeping a level of its own
 - **LogoTest** — the website's header (`zensical.toml`'s `logo`), the README's title, and the dashboards' login pages
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline
@@ -3282,23 +3295,24 @@ support file that isn't named in this document.
 - **PrometheusProxyAgentAutoConfigurationTest** — the auto-configuration, through `ApplicationContextRunner`: the agent
   stays off without a proxy, starts and stops with the context with one, the agent itself stopped through its handle, in
   the last phase, and isn't made with `enabled=false`; each property becomes its `EmbeddedAgentConfig` setting,
-  `metrics-proxy-path` and its labels included, with the secrets out of `toString`, a `settings` key's written with
-  hyphens included, and a target URL's user info and query values, and a login in the proxy's address, masked in the
-  properties' own, as the agent masks them, and labels without a path are warned of; the default name (the app's, with
-  its build's version) and path (`<app>_metrics`, the name's characters a path can't hold made `_`, so an app named with
-  a space starts its agent, or `application_metrics`); a `paths` entry without a URL failing the settings; the registry
-  served, or not with `source=none` or no `PrometheusRegistry` bean; `settings` keys keeping their case from a
-  properties file, and losing it from an environment variable; customizers running after the properties in their order,
-  a builder method of one replacing a property but not a `settings` entry, which only its `setting()` replaces; a
-  customizer's proxy, or a `settings` key's, starting the agent with no `proxy` property, a required one too; `start()`
-  on a running agent keeping it; the started line naming no proxy, which a customizer can change; `required` failing the
-  app without a proxy, on a bad setting, on a setting only the agent rejects as it starts (a certificate it can't read),
-  which only `start()` reaches, or on a customizer's failure, a checked exception included, and the app running without
-  the agent otherwise, whatever stopped it: a setting the builder or the agent rejects, a certificate it can't read, a
-  `settings` key its config can't hold, or a customizer that throws; and the `prometheusAgent` health indicator, from
-  its own auto-configuration: UNKNOWN while off or connecting, or, with `proxy` `stopped` and a failed agent's failure
-  class, once the agent has stopped for good; turned off by `management.health.prometheusagent.enabled`; absent for an
-  app with two agents of its own; and absent without spring-boot-health, which the app then starts without.
+  `metrics-proxy-path` and its labels included, with the secrets out of `toString`, one under a `settings` key written
+  with hyphens or misspelled included, a YAML file's empty list in `settings` an empty list, and a target URL's user
+  info and query values, and a login in the proxy's address, masked in the properties' own, as the agent masks them, and
+  labels without a path are warned of; the default name (the app's, with its build's version) and path (`<app>_metrics`,
+  the name's characters a path can't hold made `_`, so an app named with a space starts its agent, or
+  `application_metrics`); a `paths` entry without a URL failing the settings; the registry served, or not with
+  `source=none` or no `PrometheusRegistry` bean; `settings` keys keeping their case from a properties file, and losing
+  it from an environment variable; customizers running after the properties in their order, a builder method of one
+  replacing a property but not a `settings` entry, which only its `setting()` replaces; a customizer's proxy, or a
+  `settings` key's, starting the agent with no `proxy` property, a required one too; `start()` on a running agent
+  keeping it; the started line naming no proxy, which a customizer can change; `required` failing the app without a
+  proxy, on a bad setting, on a setting only the agent rejects as it starts (a certificate it can't read), which only
+  `start()` reaches, or on a customizer's failure, a checked exception included, and the app running without the agent
+  otherwise, whatever stopped it: a setting the builder or the agent rejects, a certificate it can't read, a `settings`
+  key its config can't hold, or a customizer that throws; and the `prometheusAgent` health indicator, from its own
+  auto-configuration: UNKNOWN while off or connecting, or, with `proxy` `stopped` and a failed agent's failure class,
+  once the agent has stopped for good; turned off by `management.health.prometheusagent.enabled`; absent for an app with
+  two agents of its own; and absent without spring-boot-health, which the app then starts without.
 - **PrometheusProxyAgentIntegrationTest** — a `@SpringBootTest` app with Actuator and no web server, its agent pointed
   at a proxy in the same JVM, on fixed ports that the root project's `TestPorts` lists (`STARTER_PROXY_*`): the proxy
   serves the app's Micrometer meter and Spring Boot's JVM metrics at
@@ -3352,8 +3366,9 @@ in this document.
   of once, with the nearest name it reads (`stop-timout`, `paths[0].urll`), the same key in the section a misspelled one
   is near (`lables.team`), or none, and none for a section of every name it reads, in HOCON, YAML, or text; and every
   name the plugin's sources read (`string("proxy")`, `target.string("url")`, …, found by `sourceReads()` in
-  **TestSupport.kt**) one `FileSettings` lists, so a new setting isn't warned of as unknown; and a secret under a
-  `settings` key written with hyphens masked as the settings are shown.
+  **TestSupport.kt**) one `FileSettings` lists, so a new setting isn't warned of as unknown; a secret under a
+  `settings` key written with hyphens, or misspelled, masked as the settings are shown; and an empty `settings` value an
+  empty list where the agent takes a list.
 - **PrometheusProxyAgentPluginTest** — the plugin in a `testApplication`, with a real agent pointed at a port nothing
   listens on (`closedPort()`, in **TestSupport.kt**): started by the file's proxy or the install block's, and stopped
   with the app; off when the file disables it; off on a setting it rejects, which fails the app's start when required;

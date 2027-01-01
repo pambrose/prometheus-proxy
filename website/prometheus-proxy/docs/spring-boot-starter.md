@@ -195,7 +195,12 @@ Each is under `prometheus-proxy.agent`, and an IDE completes and describes them 
 
 Spell a `settings` key as the agent does, `settings.proxy.httpProxy`, not `settings.proxy.http-proxy`: another spelling
 has no effect, and the agent's warning names the nearest setting. A key keeps its case only in a properties or YAML
-file: Spring Boot lowercases one read from an environment variable, which then names no setting.
+file: Spring Boot lowercases one read from an environment variable, which then names no setting. The starter logs the
+settings as it starts the agent, with each secret, and the value of any key the agent doesn't know, only as set or not.
+
+An empty list, `[]` in YAML, or an empty value is an empty list for a setting that takes one, so a
+[metric filter](configuration/agent.md#metric-filtering) that only denies can write `metricNameAllow: []` under
+`settings.filters`. An empty `metricNameAllow` allows every metric. Through 4.11.0, either kept the agent off.
 
 A proxy with agent screens on shows the agent's relayed dashboard on its screens page, whether or not `dashboard.port`
 turns its direct dashboard on. The proxy reaches it through the agent's connection, and shows it to everyone who can

@@ -49,11 +49,15 @@ import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.summary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.io.IOException
 
 internal object ProxyHttpConfig {
   private val logger = logger {}
+
+  // The logger of the scrape port's request lines, which the Production page names
+  internal const val REQUEST_LOGGER = "io.prometheus.proxy.RequestLog"
 
   fun Application.configureKtorServer(
     proxy: Proxy,
@@ -170,7 +174,9 @@ internal object ProxyHttpConfig {
   fun CallLoggingConfig.configureCallLogging() {
     // Log per-request call lines at DEBUG, not INFO. A proxy fronting many targets is scraped every
     // few seconds per path, so INFO here produces a continuous stream that buries real WARN/ERROR
-    // events at the default INFO root level. Operators can opt back in by lowering the root level.
+    // events at the default INFO level. proxy.logLevel, which sets the io.prometheus loggers, shows
+    // them at debug or trace, so they don't go to Ktor's logger, the default, which it doesn't set.
+    logger = LoggerFactory.getLogger(REQUEST_LOGGER)
     level = Level.DEBUG
     filter { call -> call.request.path().startsWith("/") }
     format { call -> getFormattedLog(call) }

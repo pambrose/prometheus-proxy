@@ -19,7 +19,18 @@
     <logger name="io.grpc.internal" level="WARN"/>
     <logger name="io.ktor.server.engine" level="WARN"/>
     <logger name="org.eclipse.jetty.server" level="WARN"/>
-    <logger name="ktor.application" level="WARN"/>
+
+    <!--
+      While the proxy's name doesn't resolve, gRPC logs a warning, with a stack trace, at each try. The agent says why
+      it can't connect, once and then every 10 minutes.
+      -->
+    <logger name="io.grpc.internal.ManagedChannelImpl" level="ERROR"/>
+
+    <!--
+      gRPC's only line here is a warning, with a stack trace, for each message it can't take, such as one too large for
+      the agent port. The client is told why its call failed.
+      -->
+    <logger name="io.grpc.netty.NettyServerStream" level="ERROR"/>
 
     <!--
       The JDK's HTTP client logs each request's headers at FINE, the Authorization header that carries a config URL's

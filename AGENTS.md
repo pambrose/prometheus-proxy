@@ -484,7 +484,7 @@ When promoting a type from `internal` to `public`, also add a cross-reference to
 Defined in `src/main/proto/proxy_service.proto` — read it for the current RPC set. Note the defaults that
 aren't in the proto: a scrape result is sent in chunks once its gzipped size reaches `chunkContentSizeKbs` (32 KB), the heartbeat fires every 5s during inactivity (three that fail in a row end the connection, but one that fails while a result's messages still go out doesn't count, in all three agents), and each stream sends a keepalive after `proxy.internal.streamKeepAliveSecs` (30s) of quiet, so a reverse proxy's idle timeout doesn't close it; the proxy tells the agent the interval for its response streams at registration (`RegisterAgentResponse.stream_keepalive_millis`). On `readRequestsFromProxy` and the two response streams, a side sends keepalives only once the other said at registration that it takes them (the agent's `stream_keepalives`, a nonzero interval from the proxy), since one predating them would take a keepalive for a scrape request or a result. `readPathNoticesFromProxy` sends its keepalive, a `PathNotice` with no path, to every reader, ungated, since every agent that reads that stream ignores one (`AgentPathManager.notePathNotice`). An agent given an interval ends its connection once a stream it reads has been quiet a minute longer than that, so open any new stream the proxy sends on as the others are: with `AgentGrpcService.streamFromProxy`, the Go agent's `read`, or the Rust agent's `messages_of`, which say why. Every wait that ends in a keepalive goes through `receiveCatchingWithin` (`common/Channels.kt`), a `select` with `onTimeout`, never a receive inside `withTimeoutOrNull`, which can take a channel's element as it times out and lose it.
 
-The proxy takes messages of at most 4 MiB (`GrpcConstants.MAX_INBOUND_MESSAGE_BYTES`, which the agent's chunks fit), and, with the transport filter on, where a connection is one agent, at most 64 open calls and 200 stream resets in 30 seconds per connection (`ProxyGrpcService.applyConnectionLimits`); with it off, a reverse proxy may carry many agents on a connection, so those two stay gRPC's. gRPC parses a message before its handler sees it, so the dashboard update stream's marshaller (`RelayUpdateLimit`) refuses one past `RelayCodec.MAX_MESSAGE_BYTES` unparsed, as a mark the stream refuses rather than a throw, which gRPC would log at SEVERE; and `RelayStreams.writeUpdates` refuses a stream the proxy granted no relay before collecting it, so no update is parsed.
+The proxy takes messages of at most 4 MiB (`GrpcConstants.MAX_INBOUND_MESSAGE_BYTES`, which the agent's chunks fit), and, with the transport filter on, where a connection is one agent, at most 64 open calls and 200 stream resets in 30 seconds per connection (`ProxyGrpcService.applyConnectionLimits`); with it off, a reverse proxy may carry many agents on a connection, so those two stay gRPC's. gRPC parses a message before its handler sees it, so the dashboard update stream's marshaller (`RelayUpdateLimit`) refuses one past `RelayCodec.MAX_MESSAGE_BYTES` unparsed, as a mark the stream refuses rather than a throw, which gRPC would log at SEVERE; and `RelayStreams.writeUpdates` refuses a stream the proxy granted no relay before collecting it, so no update is parsed. For the same reason, every service on the agent port is added through `UnreadableMessages.marked`, which gives a message gRPC can't read as a mark, and its server-wide interceptor ends the call with gRPC's status and one throttled WARN; so add a new service through it too. The handler never sees such a message, since any message in its place, even an empty one, would count as the agent's activity or as a binding mismatch. The interceptor also drops a handler's `close` of a call that gRPC has already ended, which gRPC would take for an error of the connection.
 
 The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `writeDashboardUpdatesToProxy`, which an agent opens only when the registration grants the relay (`dashboard_relay`, set by the agent when it shows on the proxy and echoed by a proxy with agent screens on, so both ways). Their keepalives are ungated, since both streams came in one release and no reader predates them. Every `DashboardUpdate`, keepalives too, carries `agent_id`, since without the transport filter the proxy takes the stream's agent from its first message, the agent's opening keepalive, and refuses a stream whose first message names none. A relay failure never ends the agent's connection: the agent logs it and opens the streams again, and the proxy's registry shows the launch connected with its relay down.
 
@@ -512,7 +512,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   leaving has cancelled, and Ktor logs the cancellation at ERROR in its place. So `ProxyHttpConfig` puts one interceptor
   around every plugin, `endCallsOfGoneClients`, which ends such a call quietly, and one inside StatusPages,
   `logFailuresOfGoneClients`, which logs what the route threw. Keep them first and last, and never quiet
-  `io.ktor.server.Application`, where real failures are logged.
+  `io.ktor.server.Application`, where real failures are logged. The request lines go to
+  `io.prometheus.proxy.RequestLog`, not there, since the log level sets only the `io.prometheus` loggers.
 - **Embedded agent**: Agents can run inside other JVM apps via `startAsyncAgent()`. One started that way
   (`Agent.startEmbedded`, which `EmbeddedAgentConfig` uses too) sets `isEmbedded`, so it registers no JVM shutdown
   hook (common-utils' `registersShutDownHook`): its host stops it after the work that needs it, where the hook stopped
@@ -714,7 +715,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   with an `RpcRuleSampler` that never samples `sendHeartBeat` or `readPathNoticesFromProxy`, and samples each call it
   serves itself: its gRPC propagation (`ServerSampledPropagation`) drops the sampling decision a call's metadata
   carries and keeps its trace IDs, since Brave's server handler otherwise keeps a caller's `sampled` or debug flag,
-  which let any caller have the proxy trace every call. It traces each scrape: the proxy's `scrape` span
+  which let any caller have the proxy trace every call. Each decision is a random draw, never one of Brave's samplers,
+  for the reasons its comment gives. It traces each scrape: the proxy's `scrape` span
   (`ProxyHttpRoutes`) and a `forward` span per agent (`ScrapeDispatch`), whose context rides `ScrapeRequest`'s
   `trace_context` to the agent's `fetch` span (`AgentHttpService`). Each span's lifecycle goes through
   `ScrapeTracing.traced`, which tags how its block ended and finishes it. Pass spans explicitly, never put them in
@@ -881,12 +883,18 @@ first quotes the URL whole and the second what it took for a port, part of the p
 cause (`shownRootCause`), since Typesafe wraps all but a 404 as "Cannot load config from URL", so the timeout has no
 cause. Both shipped Logback configs keep `sun.net.www.protocol.http.HttpURLConnection` at INFO (`LogbackConfigTest`): at
 FINE it logs each request's headers, the `Authorization` header among them, which `LevelChangePropagator` and the
-launchers' bridge pass on with the root at DEBUG.
+launchers' bridge pass on with the root at DEBUG. They also keep two of gRPC's loggers at ERROR, whose WARNs come with a
+stack trace each time and with no throttle: `io.grpc.internal.ManagedChannelImpl`, at each try while a name doesn't
+resolve, and `io.grpc.netty.NettyServerStream`, for each message too large. An app that embeds the agent sets the first
+itself, as the demos do, and needs the `LevelChangePropagator` for it, since gRPC logs that through java.util.logging,
+which only the launchers and Spring Boot bridge to Logback.
 
 A target's URL is shown through `Utils.sanitizeUrl`, which masks the login `UrlLogin.find` finds, unencoded characters
-and all, and never a host: a login that could be one is shown, as the docs say. Ktor's messages quote a URL it can't
-read as it's written, or just the part of the login it took for a host, so a failed fetch's goes out through
-`UrlLogin.withoutLogin`, given the target's URL, on its way to the log and the proxy.
+and all, and never a host: a login that could be one is shown, as the docs say. Ktor gets a target's URL, and one a
+redirect names, without the login (`AgentHttpService.dropLogin`), since it quotes the URL in its exceptions and TRACE
+lines, and sends an HTTP proxy the whole of it; the login goes as a header, from the client's `ClientKey`. Its messages
+still quote a URL it can't read as it's written, or just the part of the login it took for a host, so a failed fetch's
+goes out through `UrlLogin.withoutLogin`, given the target's URL, on its way to the log and the proxy.
 
 A config's includes are read by `LoggingIncluder`, given to every parse of a file or URL, which has Typesafe read each
 and logs a plain one it leaves out, at WARN when it's there but can't be read and at INFO when it isn't there; Typesafe
@@ -904,7 +912,9 @@ The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`mak
 the process's own section (`agent` or `proxy`) the schema doesn't declare, naming the nearest setting; a key the schema
 declares with another shape is left to `ConfigVals`, which rejects it. `ConfigFileKeysTest` checks the repository's
 configs and docs with the same comparison. The Ktor plugin warns the same way about a key of its
-`prometheus-proxy.agent` section it doesn't read (`FileSettings.unknownKeys`).
+`prometheus-proxy.agent` section it doesn't read (`FileSettings.unknownKeys`). `EmbeddedAgentConfig` reads the schema
+too: `toString()` shows the value of a key it doesn't declare only as set or not, and an empty string for a setting it
+declares as a list is an empty list (`withEmptyLists`), which is what Spring Boot makes of a YAML file's `[]`.
 
 JCommander's messages quote the argument they stop at, a token among them, so a failure to parse goes out only as
 `CommandLineError` words it, with no exception beside it. Don't have the options take `--option=value` with

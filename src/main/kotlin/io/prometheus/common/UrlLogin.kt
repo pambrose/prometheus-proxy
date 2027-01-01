@@ -1,7 +1,6 @@
 package io.prometheus.common
 
 import io.ktor.http.Url
-import io.prometheus.common.Utils.REDACTED
 
 /**
  * Finds the login a URL about to be shown begins with, for [Utils.sanitizeUrl] to mask, with or without a scheme, and
@@ -13,7 +12,7 @@ import io.prometheus.common.Utils.REDACTED
  * `http://user:80/ss@host` or `http://to/ken@host`, the URL reads as one with an `@` in its path, and has no login.
  */
 internal object UrlLogin {
-  /** What a failed fetch says when the client read no login in a URL that has one, or couldn't read the URL. */
+  /** What a failed fetch says when the client didn't read all of the login in its URL, or couldn't read the URL. */
   const val UNREADABLE =
     "The target's URL can't be read as it's written. It has to start with http:// or https://, with the user name " +
       "and password in it percent-encoded"
@@ -69,26 +68,21 @@ internal object UrlLogin {
   }
 
   /**
-   * [message], why a fetch of [url] failed, without the login in [url], which the client's messages quote, whole or a
-   * part of it. Where the client reads no login, or can't read the URL, any part of the login can be anywhere in the
-   * message, as the host it looked for, say, so [UNREADABLE] is given instead.
+   * [message], why a fetch of [url] failed, without the login in [url]. A login the client read isn't in its messages,
+   * as it's given the URL without one. Where it read only part of the login, or none, or couldn't read the URL, any of
+   * the rest can be anywhere in the message, as the host it looked for, say, so [UNREADABLE] is given instead.
    */
   fun withoutLogin(
     message: String,
     url: String,
   ): String {
-    if (find(url) == null) return message
-    val login = runCatchingNonFatal { clientLogin(Url(url)) }.getOrNull()
-    // Masked here, since a space in it, which the client writes as it is, ends a URL in text before its "@"
-    return if (login == null) UNREADABLE else message.replace("$login@", "$REDACTED@")
+    val login = find(url)?.let(url::substring) ?: return message
+    return if (login.none { it in AUTHORITY_END } && readsLogin(url)) message else UNREADABLE
   }
 
-  // The login the client sends [url]'s target, as it writes it in the URL, or null for none. Throws for one it can't
-  // decode, as it does for the request.
-  private fun clientLogin(url: Url): String? {
-    val isGiven = url.user != null || url.password != null
-    return if (isGiven) listOfNotNull(url.encodedUser, url.encodedPassword).joinToString(":") else null
-  }
+  // Whether the client reads a login in [url]; it can't where it's unable to read the URL, or to decode the login
+  private fun readsLogin(url: String): Boolean =
+    runCatchingNonFatal { Url(url).run { user != null || password != null } }.getOrDefault(false)
 
   /** Whether the "@" at [at] stands in the value of a parameter of [url]'s query, which its first "?" begins. */
   fun isInQueryValue(

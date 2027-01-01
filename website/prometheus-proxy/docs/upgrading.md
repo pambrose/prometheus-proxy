@@ -156,6 +156,8 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       is fine. They drop a line break at the token's end, as one read from a file has, so the token works, but only once
       both sides are upgraded: until then, take it out of the token. If a JVM agent has run with such a token, make a
       new one when you upgrade.
+    - Refuse to start with an empty `internal.zipkin.serviceName` while [tracing](advanced.md#zipkin-tracing) is on.
+      4.11.0 started, but no agent could connect to such a proxy, and such an agent never connected.
 
     The proxy:
 
@@ -163,6 +165,14 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       handshake.
     - Refuses to start with a token, `proxy.agentToken` or an identity's, that holds nothing but line breaks, and with
       two tokens that differ only in the line break at the end.
+    - Logs a line for each request to its scrape port with `--log_level debug` or `trace`, as `requestLoggingEnabled`
+      says, where 4.11.0 left them out. To go without them, set `proxy.http.requestLoggingEnabled = false`. In a Logback
+      config that showed them by setting `io.ktor.server.Application` to DEBUG, name `io.prometheus.proxy.RequestLog`
+      instead.
+
+    In a copy of `logback/docker-logback.xml`, add its two new loggers, `io.grpc.internal.ManagedChannelImpl` and
+    `io.grpc.netty.NettyServerStream`, both at ERROR, which leave out two of gRPC's warnings that repeat
+    ([Logging](production.md#logging)).
 
     The agents:
 
@@ -203,6 +213,9 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       If a script empties the file to remove every path, or leaves the key out when it has none, have it write
       `paths = []` instead, which still removes them. Do so too for a file that starts empty, or the agent's discovery
       shows as failed until it's filled.
+    - Scrape through the JVM's HTTP proxy, `-Dhttp.proxyHost` or `-Dhttps.proxyHost`, a target that 4.11.0 scraped
+      directly: one whose URL has a login with a space, a tab or another control character, a backtick, or one of
+      `"<>[]^{|}` that isn't percent-encoded. To keep such a target direct, add its host to `-Dhttp.nonProxyHosts`.
 
     As it starts, an agent logs the HTTP proxy it uses, as `httpProxy: squid.corp.example:3128 (HTTPS_PROXY)`, or
     `(none)`. [Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy) describes the

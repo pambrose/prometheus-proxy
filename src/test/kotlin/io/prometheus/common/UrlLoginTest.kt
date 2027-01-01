@@ -120,19 +120,23 @@ class UrlLoginTest : StringSpec() {
       measureTime { sanitizeUrlsInText(long) shouldBe long } shouldBeLessThan 5.seconds
     }
 
-    "withoutLogin should take the login out of why a fetch of a URL failed" {
-      fun failure(url: String) = withoutLogin("Connect timeout has expired [url=$url]", url)
-
-      failure("http://ops:Sek ret2@host/m") shouldBe "Connect timeout has expired [url=http://***@host/m]"
-      failure("http://ops:Sek%20ret2@host/m") shouldBe "Connect timeout has expired [url=http://***@host/m]"
-      // Ktor reads the host here as "ss", which find can't tell from one either
-      failure("http://ops:p@ss/word@host/m") shouldBe "Connect timeout has expired [url=http://***@ss/word@host/m]"
-      ["http://host/a@b", "http://@host/m", "http://ops:80/ret2@host/m"].forEach {
-        failure(it) shouldBe "Connect timeout has expired [url=$it]"
-      }
+    // The client is given the URL without a login it reads, so its message has none of one
+    "withoutLogin should keep the message where the client read the login, or the URL has none" {
+      [
+        "http://ops:Sek ret2@host/m",
+        "http://ops:Sek%20ret2@host/m",
+        "http://ops@host/m",
+        "//ops:Sek@host/m",
+        // Ktor reads the host here as "ss", which find can't tell from one either
+        "http://ops:p@ss/word@host/m",
+        "http://host/a@b",
+        "http://@host/m",
+        "http://ops:80/ret2@host/m",
+      ].forEach { withClue(it) { withoutLogin("Connection refused", it) shouldBe "Connection refused" } }
     }
 
-    "withoutLogin should replace the message where the client read no login, or couldn't read it" {
+    "withoutLogin should replace the message where the client didn't read all of the login, or couldn't read it" {
+      withoutLogin("s$: nodename nor servname provided", "http://ops:p@s$/word@host/m") shouldBe UNREADABLE
       withoutLogin("ops: nodename nor servname provided", "//ops:Sek/ret2@host/m") shouldBe UNREADABLE
       withoutLogin("Wrong HEX escape: %xy, in Sek%xy, at 3", "http://ops:Sek%xy@host/m") shouldBe UNREADABLE
       withoutLogin("Connection refused", "http//ops:Sek@host/m") shouldBe UNREADABLE

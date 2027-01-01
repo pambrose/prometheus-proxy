@@ -46,6 +46,7 @@ import io.prometheus.common.isUrlHost
 import io.prometheus.common.parseEndpoint
 import io.prometheus.common.requirePositive
 import io.prometheus.common.requireSampleRate
+import io.prometheus.common.requireServiceName
 import kotlin.time.Duration.Companion.seconds
 
 // The primary constructor is internal so parseOnly and suppliedConfig stay out of the public API, and the public
@@ -704,6 +705,7 @@ class AgentOptions internal constructor(
     // a cancellation check and pins an IO thread for the connection's lifetime.
     logger.requirePositive("agent.internal.heartbeatCheckPauseMillis", internal.heartbeatCheckPauseMillis)
     logger.requireSampleRate("agent.internal.zipkin.sampleRate", internal.zipkin.sampleRate)
+    requireServiceName("agent.internal.zipkin.serviceName", internal.zipkin.serviceName, internal.zipkin.enabled)
 
     val inactivityVal = internal.heartbeatMaxInactivitySecs
     logger.info { "agent.internal.heartbeatMaxInactivitySecs: $inactivityVal" }

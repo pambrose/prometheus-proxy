@@ -507,6 +507,8 @@ internal class AgentHttpService(
     span: Span?,
   ): HttpRequestBuilder.() -> Unit =
     {
+      url.dropLogin()
+
       val limit = scrapeTimeout(request)
       logger.debug { "Setting scrape timeout = $limit" }
       timeout { requestTimeoutMillis = limit.inWholeMilliseconds }
@@ -845,9 +847,22 @@ internal class AgentHttpService(
       }
       // WithExecutionContext: HttpTimeout arms its request timeout on the original request's execution context, and
       // closing the client cancels through it; a plain takeFrom gave each hop a fresh one that neither reached.
-      call = execute(HttpRequestBuilder().takeFromWithExecutionContext(request).apply { url.takeFrom(to) })
+      val next =
+        HttpRequestBuilder().takeFromWithExecutionContext(request).apply {
+          url.takeFrom(to)
+          url.dropLogin()
+        }
+      call = execute(next)
     }
     return call
+  }
+
+  // A request's URL goes without a login, its target's or one a redirect names, since Ktor quotes the URL in its
+  // exceptions and, at TRACE, its log lines, and sends an HTTP proxy the whole of it. The client has the target's login
+  // in its key, and sends it as a header (newHttpClient).
+  private fun URLBuilder.dropLogin() {
+    user = null
+    password = null
   }
 
   private fun Url.hasSameOrigin(other: Url) =
@@ -868,8 +883,8 @@ internal class AgentHttpService(
     private val FETCH_TRACE_SPAN = AttributeKey<Span>("FetchTraceSpan")
 
     // The failure reason is sent to the proxy -- which writes it to its activity log -- even with debug off,
-    // and HTTP client exception messages embed the request URL, credentials included. [redact] masks first what only a
-    // caller that knows the URL can find, as errorCode's does.
+    // and HTTP client exception messages embed the request URL, the tokens in its query included. [redact] masks first
+    // what only a caller that knows the target's URL can find, as errorCode's does.
     internal fun scrapeFailureReason(
       e: Throwable,
       debugEnabled: Boolean,

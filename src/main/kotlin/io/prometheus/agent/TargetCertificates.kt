@@ -58,7 +58,8 @@ internal data class CertificateName(
     }
 
     // Whether the HTTP client may reach [url] through an HTTP proxy, as the JVM's settings, such as -Dhttps.proxyHost,
-    // or the app's ProxySelector say. The client asks with the same URI. When the selector can't say, it may.
+    // or the app's ProxySelector say. The client asks with the same URI, less its login. When the selector can't say,
+    // it may.
     private fun mayUseHttpProxy(url: Url): Boolean =
       runCatching { ProxySelector.getDefault().select(url.toURI()).any { it.type() != Proxy.Type.DIRECT } }
         .getOrDefault(true)

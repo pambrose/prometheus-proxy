@@ -16,6 +16,7 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.health.contributor.Status;
@@ -37,7 +39,9 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.ByteArrayResource;
 
 // Each test asserts inside the context runner's lambda, the Spring Boot idiom, where PMD's rule doesn't look
 @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
@@ -200,19 +204,21 @@ class PrometheusProxyAgentAutoConfigurationTest {
   }
 
   // The starter logs these settings as it starts the agent. Spring Boot's own names have hyphens, where the settings'
-  // have none, so a settings key may have one by mistake
+  // have none, so a settings key may have one by mistake, or be misspelled
   @Test
-  void theSettingsShownLeaveOutASecretUnderASettingsKeyWithHyphens() {
+  void theSettingsShownLeaveOutASecretUnderASettingsKeyWithHyphensOrOneThatIsntASetting() {
     runner
         .withPropertyValues(
             "prometheus-proxy.agent.proxy=proxy.example.com",
+            "prometheus-proxy.agent.settings.agentTokn=s3cret",
             "prometheus-proxy.agent.settings.agent-token=s3cret",
             "prometheus-proxy.agent.settings.client-key=s3cret",
             "prometheus-proxy.agent.settings.proxy.http-proxy=http://user:s3cret@127.0.0.1:9",
             "prometheus-proxy.agent.settings.scrapeTimeoutSecs=5")
         .run(context -> assertThat(config(context))
             .contains(
-                "agent-token=(set)", "client-key=(set)", "http-proxy=***@127.0.0.1:9", "scrapeTimeoutSecs=5")
+                "agentTokn=(set)", "agent-token=(set)", "client-key=(set)", "http-proxy=***@127.0.0.1:9",
+                "scrapeTimeoutSecs=5")
             .doesNotContain("s3cret"));
   }
 
@@ -311,6 +317,39 @@ class PrometheusProxyAgentAutoConfigurationTest {
             "prometheus-proxy.agent.settings.scrapeTimeoutSecs=7",
             "prometheus-proxy.agent.settings.http.clientTimeoutSecs=11")
         .run(context -> assertThat(config(context)).contains("scrapeTimeoutSecs=7", "http={clientTimeoutSecs=11}"));
+  }
+
+  // Spring Boot reads an empty YAML list as an empty string, which the agent took for no list, so it stayed off. A
+  // filter that only denies has to write its metricNameAllow as one, as the Agent Configuration page says
+  @Test
+  void anEmptyYamlListInTheSettingsIsAnEmptyList() throws IOException {
+    String yaml =
+        """
+        prometheus-proxy.agent:
+          proxy: localhost:%d
+          settings:
+            dashboard:
+              allowedHosts: []
+            filters:
+              - path: orders_metrics
+                metricNameAllow: []
+                metricNameDeny: ['go_.*']
+                allowedQueryParams: []
+        """.formatted(freePort());
+    PropertySource<?> settings =
+        new YamlPropertySourceLoader()
+            .load("settings", new ByteArrayResource(yaml.getBytes(StandardCharsets.UTF_8)))
+            .get(0);
+    runner
+        .withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(settings))
+        .run(context -> {
+          assertThat(config(context))
+              .contains(
+                  "dashboard={allowedHosts=[]}",
+                  "filters={0={allowedQueryParams=[], metricNameAllow=[], metricNameDeny={0=go_.*}, "
+                      + "path=orders_metrics}}");
+          assertThat(context.getBean(PrometheusProxyAgent.class).isRunning()).isTrue();
+        });
   }
 
   @Test

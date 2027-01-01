@@ -42,7 +42,7 @@ Configure the HTTP service that Prometheus scrapes:
 | [`proxy.http.port`](../cli-reference.md#proxy.http.port)<br>`--port, -p`<br>`PROXY_PORT` | 8080      | The port Prometheus scrapes                           |
 | `proxy.http.host`                                                                        | "0.0.0.0" | The address the scrape port listens on                |
 | `proxy.http.idleTimeoutSecs`                                                             | 45        | Seconds an idle connection from Prometheus stays open |
-| `proxy.http.requestLoggingEnabled`                                                       | true      | Log each request the scrape port answers              |
+| `proxy.http.requestLoggingEnabled`                                                       | true      | Log each request the scrape port answers, at DEBUG    |
 
 `proxy.http.idleTimeoutSecs` is how long the proxy keeps an idle connection from Prometheus open. `-1` gives the
 default, 45 seconds. `0` doesn't turn the timeout off: it, and any other negative value, fails the proxy's startup,

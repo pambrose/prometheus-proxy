@@ -108,6 +108,10 @@ internal class ProxyGrpcService(
   private fun ServerBuilder<*>.configure(options: ProxyOptions) {
     val proxyService = ProxyServiceImpl(proxy)
 
+    // Added before the authentication, since gRPC runs the last one added first. It covers every service too, each of
+    // which has to be added as marked() gives it.
+    intercept(UnreadableMessages())
+
     // Agent authentication covers every service on the agent port, reflection included, so a service registered
     // here later cannot be left open. gRPC runs server-wide interceptors before per-service ones, so an
     // unrecognized token is rejected (call.close) before any other interceptor or handler runs.
@@ -128,7 +132,8 @@ internal class ProxyGrpcService(
           add(DeferredServerInterceptor { checkNotNull(proxy.tracing).grpcTracing.newServerInterceptor() })
       }
 
-    addService(ServerInterceptors.intercept(RelayUpdateLimit.limited(proxyService.bindService()), interceptors))
+    val service = UnreadableMessages.marked(RelayUpdateLimit.limited(proxyService.bindService()))
+    addService(ServerInterceptors.intercept(service, interceptors))
 
     if (!options.transportFilterDisabled)
       addTransportFilter(ProxyServerTransportFilter(proxy))
@@ -136,7 +141,7 @@ internal class ProxyGrpcService(
     // Reflection lists and describes every service on the agent port, so it is off by default (security doc
     // remediation item 3); when enabled, the server-wide agent authentication above covers it.
     if (!options.reflectionDisabled)
-      addService(ProtoReflectionServiceV1.newInstance())
+      addService(UnreadableMessages.marked(ProtoReflectionServiceV1.newInstance().bindService()))
 
     applyConnectionLimits(options.transportFilterDisabled)
     applyConnectionOptions(options)

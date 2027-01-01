@@ -1,6 +1,9 @@
 package io.prometheus.agent
 
 import com.typesafe.config.Config
+import com.typesafe.config.ConfigList
+import com.typesafe.config.ConfigObject
+import com.typesafe.config.ConfigValue
 import com.typesafe.config.ConfigValueFactory
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.Url
@@ -11,6 +14,7 @@ import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.BaseOptions.Companion.HTTP_PREFIX
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars
+import io.prometheus.common.SettingsSchema
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.shownEndpoints
@@ -188,8 +192,9 @@ class EmbeddedAgentConfig private constructor(
 
   /**
    * The settings, [setting][Builder.setting]'s included, with the token, a password, and each PEM shown only as set or
-   * not, and the credentials in a path's or the HTTP proxy's URL masked, so an app can log it. A path served in-process
-   * shows as such, and the [stopTimeout] when one is set.
+   * not, and the credentials in a path's or the HTTP proxy's URL, or in a proxy's address, masked, so an app can log
+   * it. The value of a key the agent doesn't know, such as a misspelled one, shows only as set or not too, since it may
+   * be a secret. A path served in-process shows as such, and the [stopTimeout] when one is set.
    */
   override fun toString(): String {
     val shownSources =
@@ -198,7 +203,8 @@ class EmbeddedAgentConfig private constructor(
       else
         sources.joinToString(prefix = ", sources={", postfix = "}") { "${it.path}=${it.url}" }
     val shownStopTimeout = stopTimeout?.let { ", stopTimeout=$it" }.orEmpty()
-    return "EmbeddedAgentConfig(${shown(config.getObject("agent").unwrapped())}$shownSources$shownStopTimeout)"
+    val shownSettings = shown(config.getObject("agent").unwrapped(), SettingsSchema.schema["agent"])
+    return "EmbeddedAgentConfig($shownSettings$shownSources$shownStopTimeout)"
   }
 
   /**
@@ -591,7 +597,9 @@ class EmbeddedAgentConfig private constructor(
      * Sets any other agent setting by its key, relative to `agent`, such as `scrapeTimeoutSecs` or
      * `http.maxContentLengthMBytes` (see the agent's configuration reference). It takes precedence over a builder
      * method that sets the same key. A key the agent doesn't know has no effect, and the agent warns about it only as
-     * it starts, naming the nearest setting: prefer a builder method where there is one.
+     * it starts, naming the nearest setting: prefer a builder method where there is one. An empty string for a setting
+     * that takes a list, such as `filters.0.metricNameAllow`, is an empty list, since that's what Spring Boot makes of
+     * a YAML file's `[]`.
      */
     fun setting(
       key: String,
@@ -628,7 +636,7 @@ class EmbeddedAgentConfig private constructor(
           tree.withValue("agent.$key", ConfigValueFactory.fromAnyRef(value))
         }
       return EmbeddedAgentConfig(
-        config = config,
+        config = SettingsSchema.withEmptyLists(config),
         sources = sources.toList(),
         // Less the values a setting() shadows, whatever its order, as it comes last in the tree: the agent never reads
         // them, so they aren't checked as it starts (November 26 review, #23)
@@ -723,64 +731,67 @@ class EmbeddedAgentConfig private constructor(
       }
     }
 
-    // A setting as toString shows it: a secret or a PEM only as set or not, and a URL with its credentials masked,
-    // under any key, as an HTTP proxy's may be under https-proxy, which isn't a setting. Only a path's labels, text for
-    // people, are shown as they are. A key is matched in any case, as Spring Boot lowercases one read from an
-    // environment variable, and with or without hyphens and underscores, as agent-token still holds the token.
+    // The settings as toString shows them, [schema] being what the settings schema declares for [value], the value of
+    // [key], or null where it declares nothing.
     private fun shown(
       value: Any?,
+      schema: ConfigValue?,
       key: String = "",
-    ): String {
-      val name = key.lowercase().filterNot { it == '-' || it == '_' }
-      val secret = "token" in name || "password" in name || name.endsWith("pem") || name.endsWith("key")
-      return when {
-        value is Map<*, *> -> {
+    ): String =
+      when (value) {
+        is Map<*, *> -> {
           value.entries
-            .sortedBy { it.key.toString() }
-            .joinToString(prefix = "{", postfix = "}") { (k, v) -> "$k=${shown(v, keyOf(k.toString(), key))}" }
+            .map { (k, v) -> k.toString() to v }
+            .sortedBy { (k, _) -> k }
+            .joinToString(prefix = "{", postfix = "}") { (k, v) ->
+              // A number is an entry of a list, as Spring Boot gives one, so it's shown as the list's are
+              "$k=${shown(v, SettingsSchema.declared(schema, k), if (schema is ConfigList) key else k)}"
+            }
         }
 
-        // Together, since a comma in a login splits a proxy's address
-        value is List<*> && name == "endpoints" -> {
-          shownEndpoints(value.map { it.toString() }).joinToString(prefix = "[", postfix = "]")
+        is List<*> -> {
+          shownEntries(value, schema as? ConfigList, key).joinToString(prefix = "[", postfix = "]")
         }
 
-        value is List<*> -> {
-          value.joinToString(prefix = "[", postfix = "]") { shown(it, key) }
-        }
-
-        secret -> {
-          if (value.toString().isBlank()) "(none)" else "(set)"
-        }
-
-        name.endsWith("labels") -> {
-          value.toString()
+        // No setting has this key, as when one is misspelled, or a section has it, so what it holds may be a secret
+        else if (schema == null || schema is ConfigObject) -> {
+          setOrNot(value)
         }
 
         else -> {
-          shownText(value.toString(), name)
+          shownSetting(value.toString(), SettingsSchema.simplified(key))
         }
       }
-    }
 
-    // The value of a setting that's no secret, which can be a URL or a proxy's address, with a login in it masked.
-    private fun shownText(
+    // The [entries] of [key]'s value, a list, as toString shows them. A proxy's addresses are shown together, since a
+    // comma in a login splits one.
+    private fun shownEntries(
+      entries: List<*>,
+      schema: ConfigList?,
+      key: String,
+    ): List<String> =
+      if (schema != null && SettingsSchema.simplified(key) == "endpoints" && entries.all { it is String })
+        shownEndpoints(entries.map { it.toString() })
+      else
+        entries.map { shown(it, schema?.firstOrNull(), key) }
+
+    // The [value] of the setting [name], simplified, as toString shows it: a secret or a PEM only as set or not, and a
+    // URL, or a proxy's address, with its credentials masked, whatever setting was given one. Only a path's labels,
+    // text for people, are shown as they are.
+    private fun shownSetting(
       value: String,
       name: String,
     ): String =
       when {
+        "token" in name || "password" in name || name.endsWith("pem") -> setOrNot(value)
+        name.endsWith("labels") -> value
         name.endsWith("proxy") -> HttpConnectProxy.shownUrl(value)
         name == "endpoints" || name == "hostname" -> shownEndpoints(value)
         name.endsWith("url") || URL.matches(value) -> sanitizeUrl(value)
         else -> sanitizeUrlsInText(value)
       }
 
-    // The key that says how to show the entry [key] of [parent]'s map: the parent's for a number, which is an entry of
-    // a list, as Spring Boot gives one and Typesafe Config reads it.
-    private fun keyOf(
-      key: String,
-      parent: String,
-    ): String = if (key.all(Char::isDigit)) parent else key
+    private fun setOrNot(value: Any?): String = if (value?.toString().isNullOrBlank()) "(none)" else "(set)"
   }
 }
 

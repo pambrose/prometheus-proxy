@@ -37,6 +37,7 @@ private fun EmbeddedAgentConfig.rendered() = toConfig().root().render(ConfigRend
 // The typed builder for an embedded agent's in-memory config, and its Kotlin DSL: each method's setting reaches the
 // agent's options as a config file's would, credentials are percent-encoded into a path's URL so they survive any
 // character, and the built settings print without their secrets.
+@Suppress("LargeClass")
 class EmbeddedAgentConfigTest : StringSpec() {
   // The options an agent started from the config would resolve.
   private fun EmbeddedAgentConfig.options() = AgentOptions(toConfig())
@@ -458,21 +459,59 @@ class EmbeddedAgentConfigTest : StringSpec() {
       [TOKEN, PEM, PASSWORD].forEach { shown shouldNotContain it }
     }
 
-    // Under a key like a setting's, or another tool's, or where a setting takes a host and was given a URL
-    "toString masks the login in a URL whatever its key" {
+    // Under a setting's own key, however it's spelled, and where a setting takes a host and was given a URL
+    "toString masks the login in a URL whatever setting it's given to" {
       val url = "http://user:$PASSWORD@127.0.0.1:9"
       val shown =
         embeddedAgent {
-          ["https-proxy", "HTTPS_PROXY", "http.proxy", "proxy.httpProxyUrl", "target-url", "app.endpoint"]
-            .forEach { setting(it, url) }
+          setting("proxy.httpProxy", url)
+          setting("proxy.HTTP-PROXY", url)
+          setting("proxy.hostname", url)
           setting("proxy.endpoints", [url])
+          setting("dashboard.allowedOrigins.0", url)
+          setting("pathConfigs", [mapOf("path" to "app", "url" to url)])
         }.toString()
 
-      ["https-proxy", "HTTPS_PROXY", "proxy"].forEach { shown shouldContain "$it=***@127.0.0.1:9" }
-      ["httpProxyUrl=", "target-url=", "endpoint=", "endpoints=["].forEach {
-        shown shouldContain "${it}http://***@127.0.0.1:9"
-      }
+      [
+        "httpProxy=***", "HTTP-PROXY=***", "hostname=http://***", "endpoints=[http://***", "0=http://***",
+        "url=http://***",
+      ].forEach { shown shouldContain "$it@127.0.0.1:9" }
       shown shouldNotContain PASSWORD
+    }
+
+    // What a misspelled key holds may be a secret its right spelling would have hidden, so no rule on the key's name is
+    // enough. The key is shown, for the one who misspelled it.
+    "toString shows what a key that isn't a setting holds only as set or not" {
+      val secrets =
+        mapOf(
+          "agentTokn" to TOKEN,
+          "tls.privateKeyPerm" to PEM,
+          "dashbord.password" to PASSWORD,
+          "https-proxy" to "http://user:$PASSWORD@127.0.0.1:9",
+          "credentials" to [TOKEN, PASSWORD],
+          "login" to mapOf("user" to TOKEN, "pass" to mapOf("first" to PASSWORD)),
+          // A section given as a value, and a setting given as a section
+          "http" to PASSWORD,
+          "proxy.hostname.pass" to PASSWORD,
+          // In a path's entry and a filter's, given as a list and by number, and under a list's key that's no index
+          "pathConfigs" to [mapOf("path" to "app", "passwd" to PASSWORD)],
+          "filters.0.passwd" to PASSWORD,
+          "filters.first.path" to PASSWORD,
+        )
+      val shown = embeddedAgent { secrets.forEach { (key, value) -> setting(key, value) } }.toString()
+
+      [
+        "agentTokn=(set)", "privateKeyPerm=(set)", "dashbord={password=(set)}", "https-proxy=(set)",
+        "credentials=[(set), (set)]", "login={pass={first=(set)}, user=(set)}", "http=(set)", "hostname={pass=(set)}",
+        "pathConfigs=[{passwd=(set), path=app}]", "filters={0={passwd=(set)}, first={path=(set)}}",
+      ].forEach { shown shouldContain it }
+      [TOKEN, PEM, PASSWORD].forEach { shown shouldNotContain it }
+    }
+
+    // As an environment variable that's set but empty gives one
+    "toString shows a blank value of a key that isn't a setting as not set" {
+      embeddedAgent { ["agentTokn", "login.user"].forEach { setting(it, " ") } }.toString() shouldBe
+        "EmbeddedAgentConfig({agentTokn=(none), login={user=(none)}})"
     }
 
     "toString shows a setting that isn't a secret" {
@@ -493,6 +532,76 @@ class EmbeddedAgentConfigTest : StringSpec() {
         "trustStorePath=/etc/trust.jks", "username=ops", "showOnProxy=false", "endpoints=[proxy.example.com:50051]",
         """proxyPathLabels={"runbook":"https://wiki.example.com/?page=7"}""",
       ].forEach { shown shouldContain it }
+    }
+
+    // A section as a map, a list's entries as maps or by number, as Spring Boot gives a YAML list's, and a key in
+    // another case or with hyphens
+    "toString shows a setting however it's given" {
+      val filter = mapOf("path" to "app", "metricNameAllow" to ["app_.*"], "metricNameDeny" to emptyList<String>())
+      val shown =
+        embeddedAgent {
+          setting("http", mapOf("maxConcurrentClients" to 4, "clientCache" to mapOf("maxSize" to 9)))
+          setting("pathConfigs", [mapOf("name" to "App", "path" to "app", "url" to "http://app/m", "labels" to "{}")])
+          setting("filters", [filter])
+          setting("proxy.endpoints.0", "proxy.example.com")
+          setting("scrape-timeout-secs", 7)
+          setting("DASHBOARD.show_on_proxy", false)
+        }.toString()
+
+      shown shouldBe
+        "EmbeddedAgentConfig({DASHBOARD={show_on_proxy=false}, " +
+        "filters=[{metricNameAllow=[app_.*], metricNameDeny=[], path=app}], " +
+        "http={clientCache={maxSize=9}, maxConcurrentClients=4}, " +
+        "pathConfigs=[{labels={}, name=App, path=app, url=http://app/m}], " +
+        "proxy={endpoints={0=proxy.example.com}}, scrape-timeout-secs=7})"
+    }
+
+    // Spring Boot reads a YAML file's [] as an empty string, and gives a list's entries by number, so a filter that
+    // only denies, which has to write metricNameAllow: [], kept the starter's agent off
+    "setting reads an empty string as an empty list where a setting takes a list" {
+      val numbered =
+        embeddedAgent {
+          ["proxy.endpoints", "dashboard.allowedOrigins", "dashboard.allowedHosts", "dashboard.trustedProxies"]
+            .forEach { setting(it, "") }
+          setting("filters.0.path", "app")
+          setting("filters.0.metricNameAllow", "")
+          setting("filters.0.metricNameDeny.0", "go_.*")
+          setting("filters.0.allowedQueryParams", "")
+        }
+      numbered.options().configVals.agent.run {
+        [proxy.endpoints, dashboard.allowedOrigins, dashboard.allowedHosts, dashboard.trustedProxies]
+          .forEach { it shouldBe emptyList() }
+        filters.single().run {
+          [metricNameAllow, metricNameDeny, allowedQueryParams] shouldBe [[], ["go_.*"], []]
+        }
+      }
+
+      // The list itself, and an entry given as a map
+      embeddedAgent { ["filters", "pathConfigs"].forEach { setting(it, "") } }.options().configVals.agent.run {
+        filters shouldBe emptyList()
+        pathConfigs shouldBe emptyList()
+      }
+      val entry = mapOf("path" to "app", "metricNameAllow" to "", "metricNameDeny" to "")
+      for (given in [mapOf("filters" to [entry]), mapOf("filters.0" to entry)]) {
+        embeddedAgent { given.forEach { (key, value) -> setting(key, value) } }.options().configVals.agent.filters
+          .single().run { [metricNameAllow, metricNameDeny, allowedQueryParams] shouldBe [[], [], null] }
+      }
+    }
+
+    // Only an empty string, and only for a list: a setting that takes text keeps one, and the agent still refuses a
+    // string that isn't empty, blank or not, where it wants a list, and an empty one where it wants a number
+    "setting leaves every other string as it is" {
+      embeddedAgent { ["name", "dashboard.path"].forEach { setting(it, "") } }.options().configVals.agent.run {
+        name shouldBe ""
+        dashboard.path shouldBe ""
+      }
+      embeddedAgent { setting("dashboard.allowedHosts", [""]) }.toConfig()
+        .getStringList("agent.dashboard.allowedHosts") shouldBe [""]
+      val refused = ["filters" to " ", "proxy.endpoints" to "proxy:50051", "scrapeTimeoutSecs" to "", "http" to ""]
+      for ((key, value) in refused) {
+        val reason = startFailure(embeddedAgent { setting(key, value) })
+        reason shouldContain "${key.substringAfterLast('.')} has type STRING"
+      }
     }
 
     "fromEnvironment sets the proxy, the token, and the certificate from the PROMETHEUS_ variables" {
