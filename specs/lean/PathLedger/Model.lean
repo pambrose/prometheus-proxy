@@ -511,8 +511,8 @@ private fun recordRegistration(
   // The agentId, not the context, whose name and host name the agent reports: this is logged for every path. A path
   // the agent already serves is logged at DEBUG, since an agent can register it again and again.
   if (!isTestMode) {
-    val added = { "Added path /$path for agentId ${agentContext.agentId}" }
-    if (alreadyServes) logger.debug(added) else logger.info(added)
+    val added = "Added path /$path for agentId ${agentContext.agentId}"
+    if (alreadyServes) logger.debug { added } else registrationWarnings.pathChanged(agentContext.agentId, path, added)
   }
   // Inside synchronized(pathMap) on purpose: tryEmit never suspends or blocks, so publishing here
   // cannot stall a registration, and the event is emitted only once the map actually reflects it.
@@ -561,7 +561,7 @@ fun removePath(
   // agent has since dropped. The log says which; the agent is told only that it doesn't serve the path, the same
   // answer whether or not another agent does, so an identity can't learn the paths others serve, or the agents
   // serving them, by unregistering paths it never registered (December 4 audit, #30).
-  failure?.let { msg -> logger.info { msg } }
+  failure?.let { msg -> registrationWarnings.refusedUnregister(agentId, msg) }
   return unregisterPathResponse {
     valid = failure == null
     if (failure != null) reason = "Unable to remove path /$shown - agentId $agentId doesn't serve it"
@@ -630,7 +630,7 @@ private fun dropAgentFromPath(
     // The path's last registration is gone, so its per-path metric series go with it.
     proxy.metrics { removePathSeries(path) }
     if (!isTestMode)
-      logger.info { "Removed path /$path for agentId $agentId" }
+      registrationWarnings.pathChanged(agentId, path, "Removed path /$path for agentId $agentId")
   } else {
     // The departing agent's target goes with it, and the path shows the target of whichever agent is now first.
     pathMap.store(
@@ -638,7 +638,7 @@ private fun dropAgentFromPath(
       agentInfo.copy(agentContexts = remaining, agentTargets = agentInfo.agentTargets - agentId).showingFirstAgent(),
     )
     if (!isTestMode)
-      logger.info { "Removed agentId $agentId from consolidated path /$path" }
+      registrationWarnings.pathChanged(agentId, path, "Removed agentId $agentId from consolidated path /$path")
   }
   // A consolidated path surviving the loss of one agent is still a topology change: without the event the dashboard
   // would never be woken for it.

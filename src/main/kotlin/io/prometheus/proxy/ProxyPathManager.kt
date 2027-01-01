@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Proxy
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.Messages.BLANK_PATH_MSG
+import io.prometheus.common.AgentValues.escaped
 import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.AgentValues.truncate
@@ -103,11 +104,12 @@ internal class ProxyPathManager(
 
     // The data-class form without agentTargets or waiting, and with sdLabels only when it isn't labels. /debug prints
     // every entry inside the pathMap lock, and every agent's target, each up to maxTargetUrlLength, would multiply what
-    // it prints; the first agent's is targetUrl already.
+    // it prints; the first agent's is targetUrl already. What the agent reported is escaped, as AgentContext's fields
+    // are, so each entry stays on one line, and whole, since it was cut as the path registered.
     override fun toString() =
-      "AgentContextInfo(isConsolidated=$isConsolidated, labels=$labels, agentContexts=$agentContexts, " +
-        "targetUrl=$targetUrl, pathSource=$pathSource, identityName=$identityName" +
-        (if (sdLabels == labels) ")" else ", sdLabels=$sdLabels)")
+      "AgentContextInfo(isConsolidated=$isConsolidated, labels=${escaped("$labels")}, agentContexts=$agentContexts, " +
+        "targetUrl=${escaped(targetUrl)}, pathSource=${escaped(pathSource)}, identityName=$identityName" +
+        (if (sdLabels == labels) ")" else ", sdLabels=${escaped("$sdLabels")})")
 
     // This entry with targetUrl and pathSource taken from its first agent. Unchanged when that agent's target isn't
     // known, as for an entry built without agentTargets.
@@ -168,7 +170,8 @@ internal class ProxyPathManager(
   // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
   private val budget = PathBudget(pathBytes, pathCounts, freedPaths, proxy.pathHistory?.historySize ?: 0)
 
-  // What a registration won't serve as sent, warned of once a minute for the agent and path.
+  // What a registration won't serve as sent, warned of once a minute for the agent and path, with the paths added and
+  // removed, and the unregistrations refused.
   private val registrationWarnings = RegistrationWarnings(proxy, logger)
 
   init {
@@ -837,8 +840,8 @@ internal class ProxyPathManager(
     // The agentId, not the context, whose name and host name the agent reports: this is logged for every path. A path
     // the agent already serves is logged at DEBUG, since an agent can register it again and again.
     if (!isTestMode) {
-      val added = { "Added path /$path for agentId ${agentContext.agentId}" }
-      if (alreadyServes) logger.debug(added) else logger.info(added)
+      val added = "Added path /$path for agentId ${agentContext.agentId}"
+      if (alreadyServes) logger.debug { added } else registrationWarnings.pathChanged(agentContext.agentId, path, added)
     }
     // Inside synchronized(pathMap) on purpose: tryEmit never suspends or blocks, so publishing here
     // cannot stall a registration, and the event is emitted only once the map actually reflects it.
@@ -885,7 +888,7 @@ internal class ProxyPathManager(
     // agent has since dropped. The log says which; the agent is told only that it doesn't serve the path, the same
     // answer whether or not another agent does, so an identity can't learn the paths others serve, or the agents
     // serving them, by unregistering paths it never registered (December 4 audit, #30).
-    failure?.let { msg -> logger.info { msg } }
+    failure?.let { msg -> registrationWarnings.refusedUnregister(agentId, msg) }
     return unregisterPathResponse {
       valid = failure == null
       if (failure != null) reason = "Unable to remove path /$shown - agentId $agentId doesn't serve it"
@@ -948,7 +951,7 @@ internal class ProxyPathManager(
       // The path's last registration is gone, so its per-path metric series go with it.
       proxy.metrics { removePathSeries(path) }
       if (!isTestMode)
-        logger.info { "Removed path /$path for agentId $agentId" }
+        registrationWarnings.pathChanged(agentId, path, "Removed path /$path for agentId $agentId")
     } else {
       // The departing agent's target goes with it, and the path shows the target of whichever agent is now first.
       pathMap.store(
@@ -956,7 +959,7 @@ internal class ProxyPathManager(
         agentInfo.copy(agentContexts = remaining, agentTargets = agentInfo.agentTargets - agentId).showingFirstAgent(),
       )
       if (!isTestMode)
-        logger.info { "Removed agentId $agentId from consolidated path /$path" }
+        registrationWarnings.pathChanged(agentId, path, "Removed agentId $agentId from consolidated path /$path")
     }
     // A consolidated path surviving the loss of one agent is still a topology change: without the event the dashboard
     // would never be woken for it.

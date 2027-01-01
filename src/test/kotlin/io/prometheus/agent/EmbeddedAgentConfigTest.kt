@@ -423,6 +423,65 @@ class EmbeddedAgentConfigTest : StringSpec() {
       [TOKEN, PEM, PASSWORD].forEach { shown shouldNotContain it }
     }
 
+    // As an app writes its own properties: such a key isn't a setting, but what it holds is the secret all the same.
+    // The starter and the Ktor plugin log these settings as they start the agent.
+    "toString leaves out a secret whose key has hyphens or underscores, or is only like a setting's" {
+      val shown =
+        embeddedAgent {
+          setting("agent-token", TOKEN)
+          setting("agent_token", TOKEN)
+          setting("token", TOKEN)
+          setting("proxy.http-proxy", "http://user:$PASSWORD@127.0.0.1:9")
+          setting("proxy.http_proxy", "http://user:$PASSWORD@127.0.0.1:9")
+          setting("tls.private-key-pem", PEM)
+          setting("tls.private-key", PEM)
+          setting("http.trust-store-password", PASSWORD)
+        }.toString()
+
+      ["agent-token", "agent_token", "token", "private-key-pem", "private-key", "trust-store-password"].forEach {
+        shown shouldContain "$it=(set)"
+      }
+      ["http-proxy", "http_proxy"].forEach { shown shouldContain "$it=***@127.0.0.1:9" }
+      [TOKEN, PEM, PASSWORD].forEach { shown shouldNotContain it }
+    }
+
+    // Under a key like a setting's, or another tool's, or where a setting takes a host and was given a URL
+    "toString masks the login in a URL whatever its key" {
+      val url = "http://user:$PASSWORD@127.0.0.1:9"
+      val shown =
+        embeddedAgent {
+          ["https-proxy", "HTTPS_PROXY", "http.proxy", "proxy.httpProxyUrl", "target-url", "app.endpoint"]
+            .forEach { setting(it, url) }
+          setting("proxy.endpoints", [url])
+        }.toString()
+
+      ["https-proxy", "HTTPS_PROXY", "proxy"].forEach { shown shouldContain "$it=***@127.0.0.1:9" }
+      ["httpProxyUrl=", "target-url=", "endpoint=", "endpoints=["].forEach {
+        shown shouldContain "${it}http://***@127.0.0.1:9"
+      }
+      shown shouldNotContain PASSWORD
+    }
+
+    "toString shows a setting that isn't a secret" {
+      val shown =
+        embeddedAgent {
+          scrapeSelf("app_metrics", 8080)
+          setting("scrapeTimeoutSecs", 7)
+          setting("tls.privateKeyFilePath", "/etc/agent.key")
+          setting("http.trustStorePath", "/etc/trust.jks")
+          setting("dashboard.username", "ops")
+          setting("dashboard.showOnProxy", false)
+          setting("proxy.endpoints", ["proxy.example.com:50051"])
+          setting("metrics.proxyPathLabels", """{"runbook":"https://wiki.example.com/?page=7"}""")
+        }.toString()
+
+      [
+        "url=http://127.0.0.1:8080/metrics", "scrapeTimeoutSecs=7", "privateKeyFilePath=/etc/agent.key",
+        "trustStorePath=/etc/trust.jks", "username=ops", "showOnProxy=false", "endpoints=[proxy.example.com:50051]",
+        """proxyPathLabels={"runbook":"https://wiki.example.com/?page=7"}""",
+      ].forEach { shown shouldContain it }
+    }
+
     "fromEnvironment sets the proxy, the token, and the certificate from the PROMETHEUS_ variables" {
       val env =
         mapOf(

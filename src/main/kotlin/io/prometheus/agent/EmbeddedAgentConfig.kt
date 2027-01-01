@@ -354,10 +354,11 @@ class EmbeddedAgentConfig private constructor(
      * settings, these included, but for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as
      * unset.
      *
-     * A value the agent refuses as it starts, an endpoint it can't parse or a certificate it can't read, fails
-     * [start][EmbeddedAgentConfig.start] with a [ConfigLoadException] that names the variable as well as the setting,
-     * such as `PROMETHEUS_PROXY_CERT, read by fromEnvironment() for agent.tls.trustCertCollectionPem: …`. An endpoint
-     * it can't parse is quoted in the message, but never a certificate.
+     * A value the agent refuses as it starts, an endpoint it can't parse, a token with a character a gRPC header can't
+     * carry, or a certificate it can't read, fails [start][EmbeddedAgentConfig.start] with a [ConfigLoadException] that
+     * names the variable as well as the setting, such as
+     * `PROMETHEUS_PROXY_CERT, read by fromEnvironment() for agent.tls.trustCertCollectionPem: …`. An endpoint it can't
+     * parse is quoted in the message, but never a token or a certificate.
      */
     fun fromEnvironment(): Builder = fromEnvironment(System::getenv)
 
@@ -667,6 +668,9 @@ class EmbeddedAgentConfig private constructor(
     // Where a config names the proxy, as builder methods and setting() put it.
     private val PROXY_KEYS = ["agent.proxy.endpoints", "agent.proxy.hostname"]
 
+    // A setting's value that's a URL as a whole: one in text ends at a space, which may be in its password.
+    private val URL = Regex("""(?s)\s*[A-Za-z][A-Za-z0-9+.-]*://.*""")
+
     // How many causes failureReason reads, which also ends a cycle.
     private const val MAX_CAUSES = 8
 
@@ -718,16 +722,16 @@ class EmbeddedAgentConfig private constructor(
       }
     }
 
-    // A setting as toString shows it: a secret or a PEM only as set or not, and a URL with its credentials masked. A
-    // key is matched in any case, as Spring Boot lowercases one read from an environment variable.
+    // A setting as toString shows it: a secret or a PEM only as set or not, and a URL with its credentials masked,
+    // under any key, as an HTTP proxy's may be under https-proxy, which isn't a setting. Only a path's labels, text for
+    // people, are shown as they are. A key is matched in any case, as Spring Boot lowercases one read from an
+    // environment variable, and with or without hyphens and underscores, as agent-token still holds the token.
     private fun shown(
       value: Any?,
       key: String = "",
     ): String {
-      val secret =
-        key.equals("agentToken", ignoreCase = true) ||
-          key.endsWith("Pem", ignoreCase = true) ||
-          key.contains("password", ignoreCase = true)
+      val name = key.lowercase().filterNot { it == '-' || it == '_' }
+      val secret = "token" in name || "password" in name || name.endsWith("pem") || name.endsWith("key")
       return when {
         value is Map<*, *> -> {
           value.entries
@@ -743,16 +747,20 @@ class EmbeddedAgentConfig private constructor(
           if (value.toString().isBlank()) "(none)" else "(set)"
         }
 
-        key == "url" -> {
-          sanitizeUrl(value.toString())
+        name.endsWith("labels") -> {
+          value.toString()
         }
 
-        key.equals("httpProxy", ignoreCase = true) -> {
+        name.endsWith("proxy") -> {
           HttpConnectProxy.shownUrl(value.toString())
         }
 
+        name.endsWith("url") || URL.matches(value.toString()) -> {
+          sanitizeUrl(value.toString())
+        }
+
         else -> {
-          value.toString()
+          sanitizeUrlsInText(value.toString())
         }
       }
     }

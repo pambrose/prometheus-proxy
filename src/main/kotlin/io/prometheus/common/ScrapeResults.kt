@@ -115,16 +115,18 @@ internal class ScrapeResults(
       )
 
     // The status of a scrape of [url], the target as the agent shows it, that failed with [e]. The log names the
-    // target, not how it was fetched: a path an embedded host serves shows as in-process, with no request made.
+    // target, not how it was fetched: a path an embedded host serves shows as in-process, with no request made. Its
+    // message is put through [redact] first, for what shownMessage can't find, as shownRootCause's is.
     fun errorCode(
       e: Throwable,
       url: String,
+      redact: (String) -> String = { it },
     ): Int {
       // Exception messages embed the request URL, credentials included, and text the target sent, such as a header
-      // CIO couldn't parse, so the logs carry only the exception type and its message as shownSummary shows them,
+      // CIO couldn't parse, so the logs carry only the exception type and its message as shownMessage shows it,
       // redacted, cut, and escaped (December 4 audit, #14). The throwable itself is never logged: a rendered stack
       // trace would print the raw message.
-      val detail = "[${e.shownSummary}]"
+      val detail = "[${e.summary { shownMessage(redact(it)) }}]"
       // The target's URL, a discovered path's as its discovery file's writer wrote it, is escaped and cut too, so a
       // line break in it can't forge a line on each failed scrape (December 16 #28).
       val target = shownMessage(url)

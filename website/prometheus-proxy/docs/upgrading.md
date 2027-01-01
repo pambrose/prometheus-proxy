@@ -147,11 +147,18 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
       them again.
     - Log each included file they skip: at WARN one they can't read, and at INFO one that isn't there. For a file that
       has to be read, write [`include required("other.conf")`](configuration/index.md#hocon-basics).
+    - Refuse to start with an [agent token](security/index.md#what-a-token-can-hold) that has a character a gRPC header
+      can't carry, such as a tab, an accented letter, or a line break in the middle. Printable ASCII, spaces included,
+      is fine. They drop a line break at the token's end, as one read from a file has, so the token works, but only once
+      both sides are upgraded: until then, take it out of the token. If a JVM agent has run with such a token, make a
+      new one when you upgrade.
 
     The proxy:
 
     - Refuses to start with a private key that isn't its certificate's. 4.11.0 started, and failed every agent's TLS
       handshake.
+    - Refuses to start with a token, `proxy.agentToken` or an identity's, that holds nothing but line breaks, and with
+      two tokens that differ only in the line break at the end.
 
     The agents:
 

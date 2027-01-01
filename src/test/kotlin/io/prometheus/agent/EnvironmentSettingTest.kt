@@ -8,6 +8,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockkObject
@@ -48,6 +49,17 @@ class EnvironmentSettingTest : StringSpec() {
 
       refused.message shouldBe
         "$CERT_REFUSED: trustCertCollectionPem is neither PEM text nor the base64 of PEM text"
+      messages(refused).filter { SECRET in it }.shouldBeEmpty()
+    }
+
+    "a token no gRPC header can carry names PROMETHEUS_AGENT_TOKEN and the setting, never the value" {
+      val env = mapOf("PROMETHEUS_PROXY" to "proxy:50051", "PROMETHEUS_AGENT_TOKEN" to "tok\t$SECRET")
+
+      val refused = embeddedAgent { fromEnvironment(env::get) }.refused()
+
+      refused.message shouldStartWith
+        "Invalid configuration: PROMETHEUS_AGENT_TOKEN, read by fromEnvironment() for agent.agentToken: agentToken " +
+        "has a character a gRPC header can't carry"
       messages(refused).filter { SECRET in it }.shouldBeEmpty()
     }
 

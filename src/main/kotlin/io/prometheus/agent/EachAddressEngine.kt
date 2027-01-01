@@ -13,7 +13,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.hostWithPort
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.InternalAPI
-import io.prometheus.common.shownSummary
+import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.UrlLogin.withoutLogin
+import io.prometheus.common.summary
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.net.ConnectException
@@ -83,7 +85,9 @@ internal class EachAddressEngine private constructor(
         startAt.remove(target, address)
         if (!e.isFailedConnect())
           throw e
-        logger.debug { "No connection to $target at $address: ${e.shownSummary}" }
+        logger.debug {
+          "No connection to $target at $address: ${e.summary { shownMessage(withoutLogin(it, "${data.url}")) }}"
+        }
         failures += e
       }
     }

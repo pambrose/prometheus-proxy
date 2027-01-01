@@ -83,8 +83,10 @@ The agent gRPC port is unauthenticated by default. Set a
 [pre-shared token](../security/index.md#agent-authentication-pre-shared-token) so the proxy rejects
 agents that do not present a matching value (`UNAUTHENTICATED`). `--agent_token` overrides `AGENT_TOKEN`, which
 overrides `proxy.agentToken`. Empty, the default, turns the check off unless `proxy.auth` (below) is set, and the proxy
-then logs a startup warning unless `proxy.auth` or mutual TLS is configured. The proxy's own log lines never show the
-token, but gRPC's do at DEBUG ([Logging](../production.md#logging)).
+then logs a startup warning unless `proxy.auth` or mutual TLS is configured. A line break at its end, as a token read
+from a file has, is dropped; a token of nothing else, or with a character a gRPC header can't carry, fails startup
+([What a Token Can Hold](../security/index.md#what-a-token-can-hold)). The proxy's own log lines never show the token,
+but gRPC's do at DEBUG ([Logging](../production.md#logging)).
 
 ```hocon
 proxy {
@@ -114,9 +116,9 @@ proxy {
 
 Because `auth` is a list of objects, it can only be set in a config file: it has no command-line option or
 environment variable, and the `-D` override can't express a list. Identity names must be unique, and tokens non-empty
-and unique, the legacy `proxy.agentToken` included. The name `legacy-agent-token` is reserved for the legacy `proxy.agentToken`,
-which the logs name that way and the dashboard shows as *shared token*, so the proxy refuses to start with an
-entry of that name, whether or not `proxy.agentToken` is set.
+and unique, the legacy `proxy.agentToken` included, without the line break at the end of one. The name
+`legacy-agent-token` is reserved for the legacy `proxy.agentToken`, which the logs name that way and the dashboard shows
+as *shared token*, so the proxy refuses to start with an entry of that name, whether or not `proxy.agentToken` is set.
 
 ## Prometheus Service Discovery { #service-discovery }
 

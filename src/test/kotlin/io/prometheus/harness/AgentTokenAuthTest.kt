@@ -18,7 +18,7 @@ import io.prometheus.proxy.ProxyOptions
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-// Pre-shared agent-token authentication (security doc item #1). Both cases use the Netty transport
+// Pre-shared agent-token authentication (security doc item #1). Every case uses the Netty transport
 // (empty serverName) so the token metadata header actually crosses the wire and is validated by the
 // proxy's AgentAuthServerInterceptor (the legacy shared token is honored as an allow-all identity).
 // A regression that stopped enforcing the token — a security boundary — would let the wrong-token
@@ -32,6 +32,18 @@ class AgentTokenAuthTest : StringSpec() {
         stopAfter(startTokenProxy(HTTP_PORT_OK, AGENT_PORT_OK, token = TOKEN))
         val agent = startAgent(AGENT_PORT_OK, token = TOKEN).also(stopAfter)
         // Matching token => connectAgent passes the interceptor and the agent registers.
+        agent.awaitInitialConnection(10.seconds).shouldBeTrue()
+      }
+    }
+
+    // As each side reads one from a file: a header can't carry a line break, so with either side's kept, the agent
+    // never connected.
+    "tokens that end in different line breaks match" {
+      PrometheusRegistry.defaultRegistry.clear()
+
+      withServices { stopAfter ->
+        stopAfter(startTokenProxy(HTTP_PORT_LINE_BREAK, AGENT_PORT_LINE_BREAK, token = "$TOKEN\n"))
+        val agent = startAgent(AGENT_PORT_LINE_BREAK, token = "$TOKEN\r\n").also(stopAfter)
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
       }
     }
@@ -98,5 +110,7 @@ class AgentTokenAuthTest : StringSpec() {
     private const val AGENT_PORT_OK = TestPorts.TOKEN_AUTH_AGENT_PORT_OK
     private const val HTTP_PORT_BAD = TestPorts.TOKEN_AUTH_HTTP_PORT_BAD
     private const val AGENT_PORT_BAD = TestPorts.TOKEN_AUTH_AGENT_PORT_BAD
+    private const val HTTP_PORT_LINE_BREAK = TestPorts.TOKEN_AUTH_HTTP_PORT_LINE_BREAK
+    private const val AGENT_PORT_LINE_BREAK = TestPorts.TOKEN_AUTH_AGENT_PORT_LINE_BREAK
   }
 }

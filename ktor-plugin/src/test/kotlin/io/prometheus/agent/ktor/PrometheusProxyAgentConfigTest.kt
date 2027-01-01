@@ -143,6 +143,28 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       config.builder().build().toConfig() shouldBe expectedTree(timeout = "5", clientTimeout = "10")
     }
 
+    // The plugin logs these settings as it starts the agent. Its names have hyphens, where the settings' have none, so
+    // a settings key may have one by mistake
+    "the settings shown should leave out a secret under a settings key with hyphens" {
+      val section =
+        """
+        settings {
+          agent-token = s3cret
+          client-key = s3cret
+          proxy.http-proxy = "http://user:s3cret@127.0.0.1:9"
+          scrapeTimeoutSecs = 5
+        }
+        """.trimIndent()
+
+      val shown = PrometheusProxyAgentConfig(hocon(section)).builder().build().toString()
+
+      shown shouldContain "agent-token=(set)"
+      shown shouldContain "client-key=(set)"
+      shown shouldContain "http-proxy=***@127.0.0.1:9"
+      shown shouldContain "scrapeTimeoutSecs=5"
+      shown shouldNotContain "s3cret"
+    }
+
     "a YAML value from an environment variable that isn't set counts as unset" {
       PrometheusProxyAgentConfig(yaml("unset-proxy.yaml")).builder().proxy.shouldBeNull()
     }

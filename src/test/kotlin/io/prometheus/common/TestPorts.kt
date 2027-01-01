@@ -104,6 +104,8 @@ object TestPorts {
   const val TOKEN_AUTH_AGENT_PORT_OK = 9520
   const val TOKEN_AUTH_HTTP_PORT_BAD = 9514
   const val TOKEN_AUTH_AGENT_PORT_BAD = 9521
+  const val TOKEN_AUTH_HTTP_PORT_LINE_BREAK = 9529
+  const val TOKEN_AUTH_AGENT_PORT_LINE_BREAK = 9559
 
   // AgentPathAuthTest
   const val PATH_AUTH_HTTP_PORT = 9515

@@ -87,6 +87,19 @@ java -jar prometheus-agent.jar --config myconfig.conf --agent_token "$AGENT_TOKE
     two can be combined. For production, prefer mutual TLS, restrict the agent port to trusted
     networks, or do both.
 
+### What a Token Can Hold
+
+A token goes in a gRPC header, so it can hold printable ASCII: the letters a to z, digits, punctuation, and spaces. The
+proxy and the agent refuse to start with a token that has any other character, such as a tab or an accented letter, and
+name the setting, not the token. They drop a line break at its end, as a token read from a file, or made with `echo`,
+has. Nothing is left of a token of line breaks alone: the proxy refuses to start with one, rather than ask agents for no
+token, and an agent sends none.
+
+Through 4.11.0, only an embedded agent's `fromEnvironment()` drops the line break, and an agent doesn't connect when
+either side's token still has it. Upgrade both, or take it out of the token. If a JVM agent has run with such a token,
+make a new one. The [Go](../go-agent.md) and [Rust](../rust-agent.md) agents drop it from `PROMETHEUS_AGENT_TOKEN`, and
+refuse a token set in code that has it.
+
 ## Per-Agent Identities and Path Authorization
 
 A single shared `agentToken` authenticates agents but cannot tell them apart: any agent holding the
@@ -294,8 +307,19 @@ To keep it to the people who may read every team's agents:
 A target URL can carry credentials, such as `http://user:pass@host/metrics?api_key=...`. The agent
 redacts the user info and query values everywhere a target URL is sent, logged, or displayed: in its
 logs, in what it sends the proxy, and so on the dashboard and `/debug` pages. It also redacts them
-inside HTTP client error messages, which embed the request URL. The proxy redacts target URLs from
-older agents as well. A config URL (`--config https://user:pass@host/agent.conf`) is redacted from the
+inside HTTP client error messages, which embed the request URL. The proxy redacts the target URLs that
+agents send it again, in a path, in a scrape's result, and in a relayed dashboard, since an older agent
+redacts fewer.
+
+Percent-encode a user name and password in a target URL: a `/` as `%2F`, a `?` as `%3F`, a `#` as `%23`, a `\` as `%5C`,
+an `@` as `%40`, a `:` in the user name as `%3A`, and a `%` as `%25`. Left as it is, a `/`, `?`, `#`, or `\` ends the
+host early, so the scrape fails, most often with `The target's URL can't be read as it's written`. The URL is then
+redacted up to its last `@`, but not where a host, with a port or without, could be what comes before that character:
+`http://ops:80/secret@host/metrics` is shown as it is, and `http://ops:p@ss/word@host/metrics` as
+`http://***@ss/word@host/metrics`. Upgrade the agents as well as the proxy, which can't find every such login in what an
+agent through 4.11.0 sends it. Once you've percent-encoded a password, change it too.
+
+A config URL (`--config https://user:pass@host/agent.conf`) is redacted from the
 error the agent or proxy reports when the config fails to load, and when it loads but holds a setting
 that is rejected, such as a value of the wrong type or an unresolved `${…}` substitution, whose message
 names the URL the value came from. That covers the error log, which is all a standalone agent or proxy

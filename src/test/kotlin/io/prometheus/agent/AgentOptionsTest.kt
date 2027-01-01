@@ -721,6 +721,24 @@ class AgentOptionsTest : StringSpec() {
       }
     }
 
+    "a token should lose the line breaks at its end, from the CLI or the config, and be none with nothing else" {
+      fun token(vararg args: String) = agentOptions(["--proxy", "host"] + args, exitOnMissingConfig = false).agentToken
+
+      token("--agent_token", "tok-3n7\n") shouldBe "tok-3n7"
+      token("-Dagent.agentToken=tok-3n7\r\n") shouldBe "tok-3n7"
+      token("--agent_token", "\n") shouldBe ""
+    }
+
+    "a token no gRPC header can carry should fail startup, named and not shown" {
+      val failure =
+        shouldThrow<ConfigLoadException> {
+          agentOptions(["--proxy", "host", "--agent_token", "tok\t3n7"], exitOnMissingConfig = false)
+        }
+      failure.message shouldContain
+        "agent.agentToken (--agent_token, AGENT_TOKEN) has a character a gRPC header can't carry"
+      generateSequence<Throwable>(failure) { it.cause }.forEach { it.toString() shouldNotContain "3n7" }
+    }
+
     "a token without TLS should log the cleartext warning, and with tls.enabled, not" {
       fun cleartextWarnings(config: String) =
         captureLogs<AgentOptions> { agentOptionsFromConfig(config) }

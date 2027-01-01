@@ -60,6 +60,9 @@ env:
 
 or put the whole config, under a `proxy.conf` key, in a Secret you name in `existingSecret`.
 
+A token's Secret can come from a file that ends in a newline, since the proxy and the agent drop the line break at a
+token's end. Through 4.11.0, neither does.
+
 See the [security guide](https://prometheus-proxy.com/security/).
 
 ## In a Service Mesh
@@ -135,9 +138,9 @@ helm upgrade prometheus-proxy ./charts/prometheus-proxy --namespace monitoring -
   --set dashboard.enabled=true --set dashboard.login.existingSecret=prometheus-proxy-dashboard
 ```
 
-Create the Secret with `--from-literal`, not from a file that ends in a newline: the proxy refuses a password with a
-control character in it. The dashboard serves plain HTTP, so the password is protected only by the port-forward's
-tunnel.
+Create this Secret with `--from-literal`, not from a file that ends in a newline: unlike a token's, a password's newline
+isn't dropped, and the proxy refuses a password with a control character in it. The dashboard serves plain HTTP, so the
+password is protected only by the port-forward's tunnel.
 
 To publish the dashboard through a Service or an Ingress of your own instead, set `dashboard.host` to `0.0.0.0`, and
 require a login. Any pod in the cluster can then open the dashboard at the pod's address, and the password crosses the

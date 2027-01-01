@@ -257,7 +257,7 @@ internal object RelayDecoder {
       families = proto.families,
       samples = proto.samples,
       hasEof = proto.hasEof,
-      failure = cut.text(proto.failure),
+      failure = cut.scrapeFailure(proto.failure),
       excerpt = excerpt,
       isWhole = proto.isWhole && excerpt.length == proto.excerpt.length,
       filteredBytes = if (proto.hasFilteredBytes()) proto.filteredBytes else null,
@@ -368,7 +368,7 @@ internal object RelayDecoder {
       filteredBytes = proto.filteredBytes,
       gzipped = proto.gzipped,
       chunked = proto.chunked,
-      failure = cut.text(proto.failure),
+      failure = cut.scrapeFailure(proto.failure),
       fromProxyDashboard = proto.fromProxyDashboard,
       at = cut.instant(proto.atMillis),
     )

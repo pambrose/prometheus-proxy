@@ -68,6 +68,11 @@ your app's agent connects to, and the standalone agents beside it, see
   ([Going Out through an HTTP Proxy](configuration/agent.md#going-out-through-an-http-proxy)). A Spring Boot app whose
   Actuator endpoints show values has to mask that login itself
   ([Secrets in Actuator's Endpoints](spring-boot-starter.md#secrets-in-actuators-endpoints)).
+- An agent token with a character a gRPC header can't carry, such as a tab, an accented letter, or a line break in the
+  middle, fails the start, naming the setting. A line break at the token's end is dropped, so a token read from a file
+  works, with a proxy from 4.11.0 or earlier too if the proxy's token has no line break. If the agent has run with such
+  a token, make a new one when you upgrade
+  ([What a Token Can Hold](security/index.md#what-a-token-can-hold)).
 - On Spring Boot 4.0.7 or earlier, set `netty.version` to `4.2.22.Final` before you upgrade, or move to 4.0.8 or later.
   Those releases set a Netty the agent can't run on. Through 4.11.0, the agent started and never connected. It now
   refuses to start, so an app that marks the agent required, or calls `start()`, no longer starts.

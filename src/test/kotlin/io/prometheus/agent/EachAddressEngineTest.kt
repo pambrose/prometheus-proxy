@@ -148,9 +148,9 @@ class EachAddressEngineTest : StringSpec() {
             // The addresses a scrape that ends with [status] found no connection at, in turn
             suspend fun failedConnects(status: HttpStatusCode) =
               captureLogs<EachAddressEngine>(Level.DEBUG) {
-                scrape("http://ops:s3cret@$NAME:$port/metrics").srStatusCode shouldBe status.value
+                scrape("http://ops:s3 cret@$NAME:$port/metrics").srStatusCode shouldBe status.value
               }.map { it.formattedMessage }
-                .onEach { it shouldNotContain "s3cret" }
+                .onEach { it shouldNotContain "cret" }
                 .map { it.substringAfter("$port at ").substringBefore(": ") }
 
             var status = HttpStatusCode.OK

@@ -81,6 +81,12 @@
   that embeds the agent isn't changed.
 - **The proxy refuses to start with a private key that isn't its certificate's.** Such a proxy started before, but no
   agent could connect to it. The log names both settings.
+- **Check your agent tokens for characters a gRPC header can't carry.** The proxy and the agent now refuse to start with
+  a token that has one, such as a tab, an accented letter, or a line break in the middle, and the log names the setting.
+  Printable ASCII, spaces included, is fine. A line break at the end is dropped, so a token read from a file works, but
+  only once both sides are upgraded: until then, take it out of the token. If a JVM agent has run with such a token,
+  make a new one when you upgrade. The proxy also refuses to start with a token, `proxy.agentToken` or an identity's,
+  that holds nothing but line breaks, and with two tokens that differ only in the line break at the end.
 - **An HTTPS target's certificate must name the host in the target's URL.** The agent now looks for it in the
   certificate's `subjectAltName`, as Prometheus does when it scrapes a target directly: a host name for a host name, and
   an IP address for an address. A target fails with a 503 if its certificate has only a common name, as `openssl` and
@@ -285,6 +291,15 @@
   servers and the Prometheus Python client's do when given `localhost`.
 - **A user name alone in a target's URL is sent.** With `http://token@host/metrics`, for a service whose token is the
   user name, the agent sent no login, and got a 401. It now sends the name with an empty password.
+- **An agent token can end in a line break.** A Secret or a file made with `echo` or an editor usually does, and the
+  agent couldn't connect with such a token. The proxy and the agent now drop the line break.
+- **Logins and tokens are masked in more places.** A login in a target's URL is masked with a `/`, `?`, `#`, or `\` in
+  it, and in a URL without a scheme, in what an older agent sends the proxy too. Percent-encode those characters all the
+  same: the scrape fails until you do, and a login that begins as a host does, as in `http://ops:80/…@host`, can't be
+  told from one and is shown. Once you've percent-encoded a password, change it too. The Spring Boot starter and the
+  Ktor plugin mask a secret under a `settings` key written with hyphens, such as `agent-token`, and a login in a URL
+  under any key. The error for an option given as `--option=value`, which the proxy and the agent don't take, names the
+  option alone.
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets

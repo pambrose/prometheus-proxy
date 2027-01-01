@@ -361,14 +361,15 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
   precedence whatever its order, as it does over any builder method, and the variable's value then isn't checked.
 - **Only `fromEnvironment()` reads these:** the agent doesn't, so an app that never calls it can use the names for
   anything.
-- **A value the agent refuses names its variable.** A `PROMETHEUS_PROXY` endpoint the agent can't parse, or a
-  `PROMETHEUS_PROXY_CERT` it can't read as a certificate, fails `start()`, or has `startIfConfigured()` log, with the
-  variable, the setting, and the agent's reason: `Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for
-  agent.proxy.endpoints: Invalid port in 'proxy:abc': 'abc' is not a valid integer`. An endpoint it can't parse is
-  quoted, as here, but never a certificate. The agent takes any token or authority as it starts: a token the proxy
-  refuses is logged once the agent connects
-  ([Troubleshooting](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token)), and a wrong authority fails
-  the TLS handshake.
+- **A value the agent refuses names its variable.** A `PROMETHEUS_PROXY` endpoint the agent can't parse, a
+  `PROMETHEUS_AGENT_TOKEN` with a character
+  [a gRPC header can't carry](security/index.md#what-a-token-can-hold), or a `PROMETHEUS_PROXY_CERT` it can't read as a
+  certificate, fails `start()`, or has `startIfConfigured()` log, with the variable, the setting, and the agent's
+  reason: `Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: Invalid port in
+  'proxy:abc': 'abc' is not a valid integer`. An endpoint it can't parse is quoted, as here, but never a token or a
+  certificate. The agent takes any other token, and any authority, as it starts: a token the proxy refuses is logged
+  once the agent connects ([Troubleshooting](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token)), and a
+  wrong authority fails the TLS handshake.
 
 ### Starting Where There's a Proxy
 

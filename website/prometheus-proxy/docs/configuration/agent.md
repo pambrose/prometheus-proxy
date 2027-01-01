@@ -74,6 +74,9 @@ Each path config entry has these fields:
 | `url`    | Yes      | Actual metrics endpoint the agent fetches from                |
 | `labels` | No       | JSON string of labels for service discovery (default: `"{}"`); keys starting with `__` are dropped |
 
+A `url` can hold a login, as `http://user:password@host/metrics`, each part
+[percent-encoded](../security/index.md#credentials-in-urls).
+
 ### Path Rules
 
 A path is one segment of plain characters:
@@ -350,7 +353,9 @@ over to a standby proxy when the primary stops, and again
 If the proxy requires a [pre-shared agent token](../security/index.md#agent-authentication-pre-shared-token), set the
 matching value on the agent. It is presented as a gRPC metadata header on every call, which the agent's own log lines
 never show, but gRPC's do at DEBUG ([Logging](../production.md#logging)). `--agent_token` overrides `AGENT_TOKEN`, which
-overrides `agent.agentToken`; empty, the default, sends no token.
+overrides `agent.agentToken`; empty, the default, sends no token. A line break at its end, as a token read from a file
+has, is dropped, and a character a gRPC header can't carry fails startup
+([What a Token Can Hold](../security/index.md#what-a-token-can-hold)).
 
 ```hocon
 agent {

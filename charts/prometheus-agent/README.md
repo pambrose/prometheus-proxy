@@ -106,9 +106,11 @@ helm upgrade prometheus-agent ./charts/prometheus-agent --namespace monitoring -
   --set dashboard.enabled=true --set dashboard.login.existingSecret=prometheus-agent-dashboard
 ```
 
-Create the Secret with `--from-literal`, not from a file that ends in a newline: the agent refuses a password with a
-control character in it. The dashboard serves plain HTTP, so the password is protected only by the port-forward's
-tunnel.
+Create this Secret with `--from-literal`, not from a file that ends in a newline: the agent refuses a password with a
+control character in it. The agent token's Secret (`agentToken.existingSecret`) can come from such a file, since the
+agent and the proxy drop the line break at a token's end. Through 4.11.0, neither does.
+
+The dashboard serves plain HTTP, so the password is protected only by the port-forward's tunnel.
 
 To publish the dashboard through a Service of your own instead, set `dashboard.host` to `0.0.0.0`, and require a
 login. Any pod in the cluster can then open the dashboard at the pod's address, and the password crosses the pod

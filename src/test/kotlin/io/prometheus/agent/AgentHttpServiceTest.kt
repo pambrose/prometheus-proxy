@@ -79,6 +79,7 @@ import io.prometheus.common.written
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
 import io.prometheus.common.Exposition
+import io.prometheus.common.UrlLogin
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.TAG_LINES_DROPPED
@@ -1019,6 +1020,52 @@ class AgentHttpServiceTest : StringSpec() {
         "Connect timeout has expired [url=http://***@host:9100/m?token=***]"
       AgentHttpService.scrapeFailureReason(e, debugEnabled = true) shouldBe
         "IllegalStateException - Connect timeout has expired [url=http://***@host:9100/m?token=***]"
+    }
+
+    // Ktor reads no login in most of these, or another than the one they have, and its messages quote the URL as it's
+    // written, the part it took for the host, or the part of the login it couldn't decode.
+    "a failed scrape should show no part of a login that should have been percent-encoded" {
+      val host = "$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/m"
+      val mockAgent = createMockAgentWithPaths()
+      val service = openService(mockAgent)
+      [
+        "//Zops:Zq/Zk@$host",
+        """\\Zops:Zq/Zk@$host""",
+        "http//Zops:Zq@$host",
+        "http://Zops:Zq Zk/Zj@$host",
+        "http://Zops:Zq\nZk/Zj@$host",
+        "http://Zops:Zq/Zk Zj@$host",
+        "http://Zops:Zq?Zk Zj@$host",
+        "http://Zops:Zq%xy@$host",
+        "http://Zops:Zq%Zk@$host",
+        "http://Zq$/Zk@$host",
+        "http://Zops:Zq Zk@$host",
+        "http://Zops:Z/q@$host?token=Zk",
+      ].forEach { target ->
+        withClue(target) {
+          mockAgent.pathManager.registerPath("metrics", target)
+          lateinit var results: ScrapeResults
+          val logged =
+            captureLogs<ScrapeResults> {
+              results = service.fetchScrapeUrl(redirectScrapeRequest().copy { debugEnabled = true })
+            }.single().formattedMessage
+
+          results.srStatusCode shouldBe 503
+          [logged, results.srUrl, results.srFailureReason].forEach { it shouldNotContain "Z" }
+          logged shouldContain host
+          results.srUrl shouldContain host
+        }
+      }
+    }
+
+    "a failed scrape of a URL that can't be read should say to percent-encode its login" {
+      val mockAgent = createMockAgentWithPaths()
+      mockAgent.pathManager.registerPath("metrics", "http://ops:Sek/ret2@host/m")
+
+      val results = openService(mockAgent).fetchScrapeUrl(redirectScrapeRequest())
+
+      results.srFailureReason shouldBe UrlLogin.UNREADABLE
+      results.srFailureReason shouldContain "percent-encoded"
     }
 
     // With debug on too: "IllegalStateException - null", as a string template shows a null, read as if a value were
