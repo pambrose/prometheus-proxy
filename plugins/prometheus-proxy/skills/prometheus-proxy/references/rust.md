@@ -18,6 +18,10 @@ tracing-subscriber = "0.3"
 
 - **Keep `prometheus-client` at that version** to serve its `Registry`: another version's isn't the type the crate takes.
   Leave out the crate and the feature for another metrics library.
+- **In a program on ring,** as `kube`'s defaults are, add the agent with `default-features = false` and `"ring"` among
+  its features. Its TLS is rustls on aws-lc-rs, rustls's default. With both on, rustls panics where the program makes a
+  TLS configuration (`Could not automatically determine the process-level CryptoProvider`), unless the program has
+  chosen one with `CryptoProvider::install_default`.
 - **Keep a `tracing` subscriber,** without which the agent's log lines go nowhere.
 - **The agent needs Rust 1.88 or later.** The crate is 0.x, versioned apart from the proxy, and works with released
   proxies.
@@ -192,9 +196,10 @@ For a proxy whose certificate a public CA issued, call `.tls(Tls::new())`.
 
 ## Replicas
 
-The last agent to register a path takes it over. The one that had it waits, and takes it back once no agent serves it.
-So only one of several replicas is scraped at a path they share. Give each replica a path of its own, such as one with
-its host name in it, and have Prometheus find the paths with `http_sd_configs` from the proxy's service discovery
+The last agent of an identity to register a path takes it over. The one that had it waits, and takes it back once no
+agent serves it. An agent whose token is another identity's (`proxy.auth`) is refused the path while it's served. So
+only one of several replicas is scraped at a path they share. Give each replica a path of its own, such as one with its
+host name in it, and have Prometheus find the paths with `http_sd_configs` from the proxy's service discovery
 ([standalone.md](standalone.md) has both sides' settings). Or set `consolidated` in all of them, and give each one's
 series a label that tells them apart, since the proxy joins their answers into one scrape.
 
@@ -215,7 +220,7 @@ The program's log says `The agent is connected proxy="localhost:50051"`, then ho
 
 | The log line                                              | What to do                                                                                                                                                    |
 |:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `The agent isn't connected to its proxy, and tries again` | Read its `error`: `Connection refused` or a timeout is the address or a firewall, `Unauthenticated` the token, `invalid peer certificate` the certificate or the name it's checked for, and `connection error` most often a proxy that expects TLS |
+| `The agent isn't connected to its proxy, and tries again` | Read its `error`: `Connection refused` or a timeout is the address or a firewall, `no answer in` something that takes the connection and says nothing, such as a load balancer with no proxy behind it, `through the HTTP proxy` the one `HTTPS_PROXY` names, `Unauthenticated` the token, `invalid peer certificate` the certificate or the name it's checked for, and `connection error` most often a proxy that expects TLS |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself                                                                                  |
 | `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, and see [Replicas](#replicas) |
 | `A scrape failed`                                         | Its `status`, `reason`, and `cause` say what became of the closure                                                                                            |

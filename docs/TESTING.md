@@ -130,10 +130,10 @@ make go-check         # The Go agent (go/): gofmt, vet, its tests with the race 
 make go-demo-check    # The Go demo's truck (demos/go/app), against this checkout's agent: gofmt, vet, and its
                       #   tests with the race detector (CI's go job); needs Go
 make go-conformance   # AgentConformanceTest with the Go agent in place of the JVM's; needs Go
-make rust-check       # The Rust agent (rust/), with its prometheus-client feature and without: rustfmt, clippy, its
-                      #   tests and docs, the examples the docs show, its package, and that its protobuf messages
-                      #   are those of the proxy's proto, which `make rust-proto` regenerates; needs Rust, through
-                      #   rustup
+make rust-check       # The Rust agent (rust/), with its default features and with all: rustfmt, clippy (with its
+                      #   ring feature alone too), its tests and docs, the examples the docs show, its package, and
+                      #   that its protobuf messages are those of the proxy's proto, which `make rust-proto`
+                      #   regenerates; needs Rust, through rustup
 make rust-demo-check  # The Rust demo's vending machine (demos/rust/app), against this checkout's agent: rustfmt,
                       #   clippy, and its tests (CI's rust job); needs Rust
 make rust-conformance # AgentConformanceTest with the Rust agent in place of the JVM's; needs Rust
@@ -3314,12 +3314,13 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 
 ### Rust Agent Tests (`rust/`)
 
-`make rust-check` runs them, with the crate's `prometheus-client` feature and without, and CI's `rust` job runs it, then
-`make rust-demo-check`, the Rust demo's vending machine's tests (`demos/rust/app`), and `make rust-conformance`, at the
-oldest Rust the crate supports. They need no JVM, and are the Go agent's cases, but for those of what only one of the
-two has: `tests/proxy.rs` is a proxy that keeps what an agent sends it and fails as a test asks. The examples in the
-crate's documentation and its `README.md` are compiled, and those that can be are run. It builds the crate from its
-package too, as `cargo publish` does.
+`make rust-check` runs them, with the crate's default features, so on aws-lc-rs, and with all, `prometheus-client` and
+`ring` among them, which has the agent use ring. CI's `rust` job runs it, then `make rust-demo-check`, the Rust demo's
+vending machine's tests (`demos/rust/app`), and `make rust-conformance`, at the oldest Rust the crate supports. They
+need no JVM, and are the Go agent's cases, but for those of what only one of the two has: `tests/proxy.rs` is a proxy
+that keeps what an agent sends it and fails as a test asks. The examples in the crate's documentation and its
+`README.md` are compiled, and those that can be are run. It builds the crate from its package too, as `cargo publish`
+does.
 
 The connection's tests run the agent at its real timings, on tokio's paused clock, over an in-memory network, and assert
 the moment of each call. `tests/proxy.rs` says how, and how a test waits for a source's thread, which that clock knows
@@ -3327,25 +3328,30 @@ nothing of.
 
 - **tests/agent.rs** — `run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection, and what the agent does once one takes no more calls, whichever call finds out, as
-  behind an nginx that takes a few on each (`nginx`, in `tests/proxy.rs`), or is closed at once, or never answered; a
-  call that was refused unhandled, made again; a heartbeat that fails while results go out, which doesn't count; an
-  error tonic can't decode, or a gateway's page in place of an answer; failover, and the pause between attempts; a
-  prompt stop, whatever it's doing, and a source that hangs not keeping the program from ending; an agent ID it can't
-  take; and what's logged, and how often
+  behind an nginx that takes a few on each, and may refuse those that come before the agent has its settings (`nginx`,
+  in `tests/proxy.rs`), or is closed at once, or never answered; a call that was refused unhandled, made again; a
+  heartbeat that fails while results go out, which doesn't count; an error tonic can't decode, or a gateway's page in
+  place of an answer; failover, and the pause between attempts; a prompt stop, whatever it's doing, and a source that
+  hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
   from an agent that serves it, the notices that come before an answer, a proxy or a gateway with no notices, and the
   causes that are retried; and many paths asked for several at once, but not too many, and no longer once one fails as
   the agent connects
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
-- **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel; a
-  name's addresses, the HTTP proxy's too: which failures have an attempt go on to the next, which one it tells of, that a
-  proxy that is down doesn't count against the HTTP proxy, and that a later connection can be to any of them; and a
-  lookup that hangs not keeping the program from ending
+- **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel, and
+  that one that never answers is named; a name's addresses, the HTTP proxy's too: which failures have an attempt go on
+  to the next, which one it tells of, that they share the attempt's time, so several that never answer hold up the next
+  proxy no longer than one, with enough for each on a slow link, that a proxy that is down doesn't count against the
+  HTTP proxy, and that a later connection can be to any of them; and a lookup that hangs not keeping the program from
+  ending
 - **tests/tls.rs** — real handshakes, with the certificates in `testing/certs`: the name the proxy's certificate has to
   have, a client certificate, also with the rest from the environment, and that a CA given in code replaces the
   machine's, which one test checks in a process of its own, with `SSL_CERT_FILE` set; and a proxy's certificate that is
   itself the one to trust, as `openssl req -x509` makes it, whether its issuer, which the proxy also sends, has expired,
-  or the agent trusts a newer one by that name, with ones made as the test runs
+  or the agent trusts a newer one by that name, with ones made as the test runs; and a server that takes TLS but not
+  HTTP/2, such as a web server
+- **rust/tests/program.rs** — a program of its own, on rustls's defaults, that has the agent as a dependency: rustls
+  still makes it a TLS configuration, and its gRPC client can still bring TLS of its own
 - **tests/scrape.rs** — what a source is given, the time its scrape has left included, and how one that fails, panics,
   hangs, or gives too much fails only its scrape
 - **tests/result.rs** — which form a body is sent in, and the chunks' counts and checksums

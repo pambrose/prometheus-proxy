@@ -1,17 +1,24 @@
 //! The agent over TLS, by real handshakes with a proxy that has the repository's test certificates.
 
-use std::{env, process::Command};
+use std::{env, process::Command, sync::Arc};
 
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType, date_time_ymd,
 };
-use tonic::transport::{Certificate, Identity, ServerTlsConfig};
+use rustls::{
+    RootCertStore, ServerConfig,
+    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+    server::WebPkiClientVerifier,
+};
 
 use super::{
     Path, Tls,
     proxy::{FIRST, FakeProxy, Network, Running, serving_metrics, up},
 };
-use crate::Builder;
+use crate::{
+    Builder,
+    tls::{H2, provider},
+};
 
 /// A host the proxy's certificate names, and the CA that signed it.
 const NAMED: &str = "foo.test.google.fr:50051";
@@ -32,20 +39,31 @@ async fn connect(address: &str, tls: Tls, mutual: bool) -> (FakeProxy, Running) 
     connect_as(SERVER, serving_metrics().tls(tls), address, mutual).await
 }
 
-async fn connect_as(
-    (certificate, key): (&str, &str),
-    settings: Builder,
-    address: &str,
-    mutual: bool,
-) -> (FakeProxy, Running) {
-    let mut config = ServerTlsConfig::new().identity(Identity::from_pem(certificate, key));
-    if mutual {
-        config = config.client_ca_root(Certificate::from_pem(CA));
-    }
+async fn connect_as(certificate: (&str, &str), settings: Builder, address: &str, mutual: bool) -> (FakeProxy, Running) {
     let network = Network::new();
-    let proxy = FakeProxy::start_as(&network, address, |server| server.tls_config(config).unwrap());
+    let proxy = FakeProxy::start(&network, address).over_tls(address, server_tls(certificate, mutual));
     let agent = network.run(settings.proxy(address)).await;
     (proxy, agent)
+}
+
+/// TLS for a proxy that has this certificate and key, and asks for a client certificate if `mutual`.
+pub(super) fn server_tls((certificate, key): (&str, &str), mutual: bool) -> ServerConfig {
+    let certificates =
+        |pem: &str| CertificateDer::pem_slice_iter(pem.as_bytes()).map(Result::unwrap).collect::<Vec<_>>();
+    let builder =
+        ServerConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().expect("it has some");
+    let builder = if mutual {
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(certificates(CA));
+        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider()).build();
+        builder.with_client_cert_verifier(verifier.unwrap())
+    } else {
+        builder.with_no_client_auth()
+    };
+    let key = PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap();
+    let mut config = builder.with_single_cert(certificates(certificate), key).unwrap();
+    config.alpn_protocols.push(H2.to_vec());
+    config
 }
 
 fn trusting_ca() -> Tls {
@@ -54,18 +72,18 @@ fn trusting_ca() -> Tls {
 
 #[tokio::test(start_paused = true)]
 async fn the_proxys_certificate_has_to_name_its_host() {
-    for (address, tls, authority) in [
-        (NAMED, trusting_ca(), Some(NAMED)),
+    for (address, tls, origin) in [
+        (NAMED, trusting_ca(), Some("https://foo.test.google.fr:50051")),
         // A reverse proxy can choose by the name where a call goes
-        (FIRST, trusting_ca().server_name("foo.test.google.fr"), Some("foo.test.google.fr")),
-        ("192.168.1.3:50051", trusting_ca(), Some("192.168.1.3:50051")),
+        (FIRST, trusting_ca().server_name("foo.test.google.fr"), Some("https://foo.test.google.fr")),
+        ("192.168.1.3:50051", trusting_ca(), Some("https://192.168.1.3:50051")),
         (FIRST, trusting_ca(), None),
         (NAMED, trusting_ca().server_name("other.example.com"), None),
     ] {
         let (proxy, agent) = connect(address, tls, false).await;
-        assert_eq!(proxy.state().authority.as_deref(), authority, "{address}: {}", agent.log.text());
-        assert_eq!(agent.status.is_connected(), authority.is_some(), "{address}");
-        assert_eq!(agent.log.count("certificate not valid for name"), usize::from(authority.is_none()), "{address}");
+        assert_eq!(proxy.state().origin.as_deref(), origin, "{address}: {}", agent.log.text());
+        assert_eq!(agent.status.is_connected(), origin.is_some(), "{address}");
+        assert_eq!(agent.log.count("certificate not valid for name"), usize::from(origin.is_none()), "{address}");
     }
 }
 
@@ -75,6 +93,19 @@ async fn a_proxy_that_asks_for_a_certificate_gets_the_agents() {
     for (tls, is_connected) in [(with(CLIENT), true), (with(STRANGER), false), (trusting_ca(), false)] {
         let (_proxy, agent) = connect(NAMED, tls, true).await;
         assert_eq!(agent.status.is_connected(), is_connected, "{}", agent.log.text());
+    }
+}
+
+// Such as a web server. One that takes only HTTP/1.1 fails the handshake, and one may not say what it takes
+#[tokio::test(start_paused = true)]
+async fn a_server_that_does_not_take_http2_is_not_a_proxy() {
+    for (takes, said) in [(vec![b"http/1.1".to_vec()], "NoApplicationProtocol"), (vec![], "didn't agree on HTTP/2")] {
+        let mut tls = server_tls(SERVER, false);
+        tls.alpn_protocols = takes;
+        let network = Network::new();
+        let proxy = FakeProxy::start(&network, NAMED).over_tls(NAMED, tls);
+        let agent = network.run(serving_metrics().proxy(NAMED).tls(trusting_ca())).await;
+        assert_eq!((proxy.state().origin.as_deref(), agent.log.count(said)), (None, 1), "{}", agent.log.text());
     }
 }
 
@@ -211,7 +242,7 @@ async fn the_name_can_be_an_ipv6_address() {
     let (certificate, key) = self_signed(false, ipv6);
     let tls = Tls::new().ca_certificate(certificate.as_str()).server_name("fd00::1");
     let (proxy, _agent) = connect_as((&certificate, &key), serving_metrics().tls(tls), FIRST, false).await;
-    assert_eq!(proxy.state().authority.as_deref(), Some("[fd00::1]"));
+    assert_eq!(proxy.state().origin.as_deref(), Some("https://[fd00::1]"));
 }
 
 /// Set for a run of this program in which the machine trusts the test CA.

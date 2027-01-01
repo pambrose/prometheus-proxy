@@ -23,6 +23,7 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
     sync::{Notify, oneshot},
+    time::{Instant, timeout},
 };
 use tonic::transport::Uri;
 pub(crate) use tower::BoxError;
@@ -116,25 +117,56 @@ pub(crate) trait Dial: Send + Sync {
     fn dial(&self, to: &Address, untried: &Untried) -> Dialing;
 }
 
+/// The most an attempt may take to get the agent's ID from a proxy, which the addresses of its name share.
+pub(crate) const REACH_LIMIT: Duration = Duration::from_secs(30);
+/// The least an address has for each of its answers, however many the name has, and so the one thing that takes an
+/// attempt past [`REACH_LIMIT`]. Enough for a link whose round trips take a second.
+const MIN_SHARE: Duration = Duration::from_secs(5);
+/// The most the network's HTTP proxy may take to open a tunnel. Less than [`REACH_LIMIT`], whose end wouldn't name it.
+const TUNNEL_LIMIT: Duration = Duration::from_secs(25);
+
 /// The addresses of a name that an attempt has yet to connect to, once it has connected to one. TCP goes on by itself from
 /// an address it can't connect to, but one may take the connection and then be no proxy, as a load balancer with nothing
 /// behind it does, or have the wrong certificate.
-#[derive(Clone, Default)]
-pub(crate) struct Untried(Arc<Mutex<Option<Vec<SocketAddr>>>>);
+#[derive(Clone)]
+pub(crate) struct Untried {
+    addresses: Arc<Mutex<Option<Vec<SocketAddr>>>>,
+    /// When the attempt's time is up.
+    until: Instant,
+}
+
+impl Default for Untried {
+    /// Those of an attempt that starts now.
+    fn default() -> Self {
+        Self { addresses: Arc::default(), until: Instant::now() + REACH_LIMIT }
+    }
+}
 
 impl Untried {
     pub(crate) fn has_any(&self) -> bool {
         self.lock().as_ref().is_some_and(|addresses| !addresses.is_empty())
     }
 
-    fn take(&self) -> Option<Vec<SocketAddr>> {
+    /// How long the address connected to may take to answer: its share of the time left, the rest being the untried
+    /// ones'.
+    pub(crate) fn share(&self) -> Duration {
+        self.share_of(1 + self.lock().as_ref().map_or(0, Vec::len))
+    }
+
+    /// What each of this many addresses has of the time left, in whole seconds, since the agent logs it.
+    fn share_of(&self, addresses: usize) -> Duration {
+        let left = self.until.saturating_duration_since(Instant::now());
+        Duration::from_secs((left.as_secs_f64() / addresses as f64).round() as u64).max(MIN_SHARE)
+    }
+
+    pub(crate) fn take(&self) -> Option<Vec<SocketAddr>> {
         self.lock().take()
     }
 
     /// Keeps what's left of `addresses` once TCP has connected to `connected`. It tries IPv4 addresses and IPv6 ones side
     /// by side, so it has given up on those of that one's kind ahead of it. That one may not be there: 0.0.0.0 is connected
     /// to as 127.0.0.1.
-    fn keep_rest(&self, mut addresses: Vec<SocketAddr>, connected: IpAddr) {
+    pub(crate) fn keep_rest(&self, mut addresses: Vec<SocketAddr>, connected: IpAddr) {
         let mut is_ahead = true;
         addresses.retain(|address| {
             is_ahead &= address.ip() != connected;
@@ -144,7 +176,7 @@ impl Untried {
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Vec<SocketAddr>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.addresses.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -166,19 +198,19 @@ impl Redials {
     }
 }
 
-/// Makes a gRPC channel's connections. A channel dials again by itself, at its next call, once its connection drops or
-/// takes no more calls. A proxy, or nginx before it, can say it takes no more, with the open streams going on, when a
-/// connection is old.
+/// Makes a gRPC channel's connections, after the `first`, which is made. A channel dials again by itself, at its next
+/// call, once its connection drops or takes no more calls. A proxy, or nginx before it, can say it takes no more, with
+/// the open streams going on, when a connection is old.
 pub(crate) fn dialer(
     dial: Arc<dyn Dial>,
     to: Address,
-    untried: Untried,
+    first: Box<dyn Io>,
     redials: Arc<Redials>,
 ) -> impl Service<Uri, Response = TokioIo<Box<dyn Io>>, Error = BoxError, Future: Send> + Send {
-    let mut untried = Some(untried);
+    let mut first = Some(first);
     service_fn(move |_| {
-        let dialing = match untried.take() {
-            Some(untried) => Ok(dial.dial(&to, &untried)),
+        let dialing = match first.take() {
+            Some(first) => Ok(Box::pin(ready(Ok(first))) as Dialing),
             // The proxy has answered, so any of its addresses will do
             None if redials.are_allowed.load(SeqCst) => Ok(dial.dial(&to, &Untried::default())),
             None => {
@@ -260,7 +292,7 @@ impl Dial for Network {
         Box::pin(async move {
             let tcp = match http_proxy {
                 None => tcp.connect(&to, &untried).await?,
-                Some(http_proxy) => match tcp.tunnel(&http_proxy, &to, &untried).await {
+                Some(http_proxy) => match within(TUNNEL_LIMIT, tcp.tunnel(&http_proxy, &to, &untried)).await {
                     Ok(tcp) => tcp,
                     Err(cause) => return Err(ThroughHttpProxy { address: http_proxy.address, cause }.into()),
                 },
@@ -280,7 +312,9 @@ impl Tcp {
         let resolver = service_fn(move |_: Name| ready(Ok::<_, io::Error>(resolved.clone().into_iter())));
         let mut connector = HttpConnector::new_with_resolver(resolver);
         connector.set_nodelay(true);
-        connector.set_connect_timeout(Some(self.limit));
+        // Which it divides among them
+        let shares = untried.share_of(addresses.len()).saturating_mul(addresses.len() as u32);
+        connector.set_connect_timeout(Some(self.limit.min(shares)));
         let tcp = connector.call(to.uri("http")).await?.into_inner();
         untried.keep_rest(addresses, tcp.peer_addr()?.ip());
         Ok(tcp)
@@ -300,7 +334,7 @@ impl Tcp {
         let mut tcp = self.connect(&through.address, untried).await?;
         let login = through.login.as_ref().map(|login| format!("Proxy-Authorization: {login}\r\n")).unwrap_or_default();
         tcp.write_all(format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{login}\r\n").as_bytes()).await?;
-        let status = status_of_answer(&mut tcp).await?;
+        let status = within(untried.share(), status_of_answer(&mut tcp)).await?;
         if status.split(' ').nth(1).is_some_and(|code| code.starts_with('2')) {
             return Ok(tcp);
         }
@@ -308,6 +342,11 @@ impl Tcp {
         untried.take();
         Err(format!("it answered {status:?}").into())
     }
+}
+
+/// What `asked` gives, or that there was no answer by the `limit`, as text.
+async fn within<T>(limit: Duration, asked: impl Future<Output = Result<T, BoxError>>) -> Result<T, BoxError> {
+    timeout(limit, asked).await.unwrap_or_else(|_| Err(format!("no answer in {limit:?}").into()))
 }
 
 /// The first line of what an HTTP proxy answers, having read all of the answer, but nothing of what comes next.

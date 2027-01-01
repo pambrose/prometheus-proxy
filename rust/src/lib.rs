@@ -20,8 +20,16 @@
 //! With the `prometheus-client` feature, `Path::registry` serves a
 //! [`prometheus-client`](https://docs.rs/prometheus-client) registry, native histograms included.
 //!
+//! The agent's TLS is rustls, which it shares with the program. The `aws-lc-rs` feature, on by default, has it use
+//! rustls's default library for cryptography. In a program on ring, turn the default features off and `ring` on: with
+//! both on, rustls panics where the program makes a TLS configuration, unless the program has installed a default
+//! provider, which the agent then uses too.
+//!
 //! The agent needs a tokio runtime, with its I/O and time enabled. It logs through [`tracing`], so a program sees why an
 //! agent can't connect only if it has a subscriber.
+
+#[cfg(not(any(feature = "aws-lc-rs", feature = "ring")))]
+compile_error!("prometheus-proxy-agent needs its feature aws-lc-rs, which is on by default, or ring, for its TLS");
 
 mod agent;
 mod config;

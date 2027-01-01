@@ -7,7 +7,7 @@
 //! sources called waits with [`until`], during which no time passes.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     error, fmt,
     future::{pending, ready},
     io,
@@ -20,11 +20,12 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, copy_bidirectional, duplex, split},
     sync::{mpsc, oneshot, watch},
     task::{JoinHandle, yield_now},
     time::{Instant, sleep},
 };
+use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{
     Code, Request, Response, Status, Streaming, body::Body, codegen::http, service::Routes, transport::Server,
@@ -143,19 +144,35 @@ impl Dial for Network {
 
 /// Carries a connection as nginx does one that has a limit on its requests: as it takes the last of them, it tells the
 /// agent so, with a GOAWAY, and ignores any the agent has sent by the time it hears. Those it took go on.
-pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usize) -> io::Result<()> {
+///
+/// One that `reads_little` of a call ahead refuses each call that comes before the agent has acknowledged its settings.
+pub(super) async fn nginx(
+    agent: DuplexStream,
+    proxy: Box<dyn Io>,
+    requests: usize,
+    reads_little: bool,
+) -> io::Result<()> {
     let ((mut from_agent, to_agent), (mut from_proxy, mut to_proxy)) = (split(agent), split(proxy));
     // A frame at a time, as both directions write to it
     let to_agent = tokio::sync::Mutex::new(to_agent);
+    let settings_sent = tokio::sync::Notify::new();
     let from_agent = async {
         let mut preface = [0; 24];
         from_agent.read_exact(&mut preface).await?;
         to_proxy.write_all(&preface).await?;
-        let (mut taken, mut last) = (0, 0);
+        let (mut taken, mut last, mut acknowledged, mut refused) = (0, 0, false, HashSet::new());
         loop {
             let (kind, stream, frame) = read_frame(&mut from_agent).await?;
-            let is_new = kind == HEADERS && stream > last;
-            if is_new && taken < requests {
+            acknowledged |= kind == SETTINGS && frame[4] & 1 == 1;
+            let is_new = kind == HEADERS && stream > last && taken < requests;
+            if is_new && reads_little && !acknowledged {
+                // Which nginx doesn't count, and does once its settings are on their way
+                (last, _) = (stream, refused.insert(stream));
+                settings_sent.notified().await;
+                settings_sent.notify_one();
+                let [a, b, c, d] = stream.to_be_bytes();
+                to_agent.lock().await.write_all(&[0, 0, 4, 3, 0, a, b, c, d, 0, 0, 0, 7]).await?;
+            } else if is_new {
                 (taken, last) = (taken + 1, stream);
                 if taken == requests {
                     let [a, b, c, d] = stream.to_be_bytes();
@@ -163,15 +180,23 @@ pub(super) async fn nginx(agent: DuplexStream, proxy: Box<dyn Io>, requests: usi
                     to_agent.lock().await.write_all(&go_away).await?;
                 }
             }
-            if stream <= last {
+            if stream <= last && !refused.contains(&stream) {
                 to_proxy.write_all(&frame).await?;
             }
         }
     };
     let from_proxy = async {
         loop {
-            let (_, _, frame) = read_frame(&mut from_proxy).await?;
+            let (kind, _, mut frame) = read_frame(&mut from_proxy).await?;
+            if reads_little && kind == SETTINGS && frame[4] & 1 == 0 {
+                // Has the agent keep no table of headers, as the proxy never sees those of a call refused here
+                frame[2] += 6;
+                frame.extend([0, 1, 0, 0, 0, 0]);
+            }
             to_agent.lock().await.write_all(&frame).await?;
+            if kind == SETTINGS {
+                settings_sent.notify_one();
+            }
         }
     };
     tokio::select! {
@@ -188,6 +213,7 @@ pub(super) async fn read_to_call(from: &mut (impl AsyncRead + Unpin)) {
 
 /// The type of the HTTP/2 frame that begins a call.
 const HEADERS: u8 = 1;
+const SETTINGS: u8 = 4;
 
 /// The next HTTP/2 frame: its type, its stream, and all of it.
 async fn read_frame(from: &mut (impl AsyncRead + Unpin)) -> io::Result<(u8, u32, Vec<u8>)> {
@@ -318,8 +344,8 @@ pub(super) struct State {
     /// How a gateway before it answers a call, by the call's name, when it doesn't let the proxy
     pub(super) gateway: Gateway,
 
-    /// The host the last call asked for
-    pub(super) authority: Option<String>,
+    /// Where the last call was sent, as `https://host`
+    pub(super) origin: Option<String>,
     /// The calls it has got, by their names, with when, and the token each came with
     calls: Vec<(&'static str, Duration, Option<String>)>,
     pub(super) agents: Vec<RegisterAgentRequest>,
@@ -368,7 +394,7 @@ impl FakeProxy {
             stalled: false,
             no_notices: false,
             gateway: Box::new(|_| None),
-            authority: None,
+            origin: None,
             calls: Vec::new(),
             agents: Vec::new(),
             paths: Vec::new(),
@@ -387,10 +413,11 @@ impl FakeProxy {
         let gateway = layer_fn(move |proxy: Routes| {
             let before = before.clone();
             service_fn(move |request: http::Request<Body>| {
-                let call = request.uri().path().rsplit('/').next().unwrap_or_default();
+                let uri = request.uri();
+                let call = uri.path().rsplit('/').next().unwrap_or_default();
                 let answer = {
                     let mut state = before.state();
-                    state.authority = request.uri().authority().map(ToString::to_string);
+                    state.origin = Some(format!("{}://{}", uri.scheme().unwrap(), uri.authority().unwrap()));
                     (state.gateway)(call)
                 };
                 let mut proxy = proxy.clone();
@@ -405,6 +432,25 @@ impl FakeProxy {
         let server = change(Server::builder()).layer(gateway).add_service(ProxyServiceServer::new(proxy.clone()));
         tokio::spawn(server.serve_with_incoming(UnboundedReceiverStream::new(connections)));
         proxy
+    }
+
+    /// Has the proxy, which was started at `address`, take connections there over TLS alone.
+    pub(super) fn over_tls(self, address: &str, tls: ServerConfig) -> Self {
+        let tls = TlsAcceptor::from(Arc::new(tls));
+        let (listener, mut connections) = mpsc::unbounded_channel();
+        let server = self.0.network.0.listeners.lock().unwrap().insert(address.to_owned(), listener).unwrap();
+        tokio::spawn(async move {
+            while let Some(Ok(agent)) = connections.recv().await {
+                let (accepting, server) = (tls.accept(agent), server.clone());
+                tokio::spawn(async move {
+                    let mut agent = accepting.await?;
+                    let (mut ours, theirs) = duplex(64 * 1024);
+                    let _ = server.send(Ok(theirs));
+                    copy_bidirectional(&mut agent, &mut ours).await
+                });
+            }
+        });
+        self
     }
 
     pub(super) fn state(&self) -> MutexGuard<'_, State> {

@@ -12,6 +12,7 @@ use std::{
 
 use futures_util::{Stream, StreamExt, TryFutureExt, TryStreamExt, stream::FuturesUnordered};
 use http_body_util::BodyExt;
+use hyper_util::rt::TokioIo;
 use tokio::{
     sync::mpsc,
     time::{Instant, sleep_until, timeout},
@@ -23,7 +24,7 @@ use tonic::{
     codegen::http,
     metadata::{Ascii, MetadataValue},
     service::{Interceptor, interceptor::InterceptedService},
-    transport::{self, Channel},
+    transport::Channel,
 };
 use tower::{ServiceExt, util::MapResponse};
 use tracing::info;
@@ -32,22 +33,24 @@ use crate::{
     Agent,
     agent::Known,
     config::is_formatting,
-    dial::{Redials, TakesNoCalls, Untried, dialer},
+    dial::{BoxError, Io, REACH_LIMIT, Redials, TakesNoCalls, Untried, dialer},
     log::{causes_of, describe, last_cause, with_causes},
     paths::{Paths, Standing},
     pb::{
         AgentInfo, ChunkedScrapeResponse, HeartBeatRequest, RegisterAgentRequest, ScrapeRequest, ScrapeResponse,
         duration_of, proxy_service_client::ProxyServiceClient,
     },
+    tls,
 };
 
-/// The most connecting may take, and then each call to the proxy, but for the streams.
+/// The most each call to the proxy may take, but for the streams, once the agent has its ID.
 const DEADLINE: Duration = Duration::from_secs(30);
-/// The most the channel may take to make a connection. It makes some by itself, which no deadline of the agent's covers.
-/// More than [`DEADLINE`], so that what the agent logs of the others is that.
+/// The most the channel may take to make a connection. It makes some by itself, which no limit of the agent's covers.
+/// More than [`REACH_LIMIT`], so that what the agent logs of the others is that.
 const DIAL_LIMIT: Duration = Duration::from_secs(31);
-/// How many times a call that the proxy never had is made again.
-const MAX_RESENDS: u32 = 2;
+/// How many times a call that the proxy never had is made again. nginx can ignore one as it closes a connection, the
+/// channel can then drop it unsent, and nginx can refuse it on the next connection, but only once on each.
+const MAX_RESENDS: u32 = 3;
 /// How long the agent sends nothing before a heartbeat, and the most one may take. The JVM agent's default
 /// (docs/AGENT_PROTOCOL.md).
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
@@ -110,7 +113,7 @@ pub(crate) struct Ended {
 }
 
 pub(crate) enum Reason {
-    Connecting(transport::Error),
+    Connecting(BoxError),
     ClosedAtOnce,
     Unanswered(Duration),
     Failed(Status),
@@ -125,19 +128,20 @@ pub(crate) enum Reason {
 }
 
 impl Reason {
-    /// What tells one failure from another: of what the proxy says, only its code, since its words can differ each time.
+    /// What tells one failure from another: of what the proxy says, only its code, since its words can differ each time, as
+    /// can how long the agent waited for an answer.
     pub(crate) fn kind(&self) -> String {
         match self {
-            Self::Connecting(error) => last_cause(error),
+            Self::Connecting(error) => last_cause(&**error),
             Self::Failed(status) => {
                 let cause = error::Error::source(status).map(last_cause).unwrap_or_default();
                 format!("{:?} {cause}", status.code())
             }
             Self::HeartbeatsFailed(last) => last.kind(),
+            Self::Unanswered(_) => "unanswered".to_owned(),
             Self::AgentRefused(_) => "refused".to_owned(),
             Self::AgentUnknown(_) => "unknown".to_owned(),
             Self::ClosedAtOnce
-            | Self::Unanswered(_)
             | Self::StreamEnded
             | Self::BadId(_)
             | Self::WentQuiet(_)
@@ -192,7 +196,7 @@ fn was_refused(status: &Status) -> bool {
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Connecting(error) => f.write_str(&describe(error)),
+            Self::Connecting(error) => f.write_str(&describe(&**error)),
             Self::ClosedAtOnce => f.write_str("the connection was closed as soon as it was made"),
             Self::Unanswered(deadline) => write!(f, "no answer in {deadline:?}"),
             Self::Failed(status) => {
@@ -216,7 +220,15 @@ pub(crate) async fn answer_to<T>(
     step: &'static str,
     call: impl Future<Output = Result<Response<T>, Status>>,
 ) -> Result<Response<T>, Ended> {
-    within(DEADLINE, call, Reason::from).await.map_err(|reason| Ended { step, reason })
+    answer_within(DEADLINE, step, call).await
+}
+
+async fn answer_within<T>(
+    deadline: Duration,
+    step: &'static str,
+    call: impl Future<Output = Result<Response<T>, Status>>,
+) -> Result<Response<T>, Ended> {
+    within(deadline, call, Reason::from).await.map_err(|reason| Ended { step, reason })
 }
 
 /// What `asked` gives, or why it gives nothing: it `failed`, or there was no answer by the deadline.
@@ -314,11 +326,12 @@ impl<'a> Connection<'a> {
     }
 
     /// Connects to a proxy at the first of its name's addresses where something answers, as grpc-go and grpc-java do.
+    /// The addresses share the attempt's time, so several where nothing does hold up the next proxy no longer than one.
     async fn reach(agent: &'a Agent, proxy: usize, known: &mut Known) -> Result<Self, Ended> {
         let untried = Untried::default();
         let mut failed = None;
         loop {
-            let ended = match Self::reach_next(agent, proxy, known, untried.clone()).await {
+            let ended = match Self::reach_next(agent, proxy, known, &untried).await {
                 Err(ended) if ended.reason.is_silence() => ended,
                 answered => return answered,
             };
@@ -332,14 +345,14 @@ impl<'a> Connection<'a> {
     }
 
     /// Connects to a proxy at one of the addresses that are `untried`, and gets the agent's ID from it.
-    async fn reach_next(agent: &'a Agent, proxy: usize, known: &mut Known, untried: Untried) -> Result<Self, Ended> {
+    async fn reach_next(agent: &'a Agent, proxy: usize, known: &mut Known, untried: &Untried) -> Result<Self, Ended> {
         let redials = Arc::<Redials>::default();
         let client = connect(agent, proxy, untried, redials.clone()).await?;
         let last_sent = Mutex::new(Instant::now());
         let mut connection =
             Self { agent, proxy, client, redials, agent_id: String::new(), keepalive: None, last_sent };
         let is_filter_off = &mut known.filter_off[proxy];
-        connection.agent_id = connection.new_id(is_filter_off).await?;
+        connection.agent_id = connection.new_id(is_filter_off, untried).await?;
         // Its ID goes in each call, and otherwise belongs to the connection it came on
         if *is_filter_off {
             connection.redials.allow();
@@ -349,13 +362,13 @@ impl<'a> Connection<'a> {
 
     /// An ID for the agent, from the proxy. The call for it depends on whether the proxy's transport filter is on, and the
     /// proxy refuses the other, which is how the agent finds out.
-    async fn new_id(&self, is_filter_off: &mut bool) -> Result<String, Ended> {
-        let id = match self.ask_for_id(*is_filter_off).await {
+    async fn new_id(&self, is_filter_off: &mut bool, untried: &Untried) -> Result<String, Ended> {
+        let id = match self.ask_for_id(*is_filter_off, untried.share()).await {
             // The connection's first call
             Err(Ended { step, reason: Reason::TakesNoCalls }) => Err(Ended { step, reason: Reason::ClosedAtOnce }),
             Err(Ended { reason: Reason::Failed(status), .. }) if status.code() == Code::FailedPrecondition => {
                 *is_filter_off = !*is_filter_off;
-                self.ask_for_id(*is_filter_off).await
+                self.ask_for_id(*is_filter_off, untried.share()).await
             }
             answer => answer,
         }?;
@@ -365,15 +378,15 @@ impl<'a> Connection<'a> {
         }
     }
 
-    async fn ask_for_id(&self, is_filter_off: bool) -> Result<String, Ended> {
+    async fn ask_for_id(&self, is_filter_off: bool, limit: Duration) -> Result<String, Ended> {
         if is_filter_off {
             let ask =
                 |mut client: Client, ()| async move { client.connect_agent_with_transport_filter_disabled(()).await };
-            let answer = answer_to("connectAgentWithTransportFilterDisabled", self.call((), ask)).await?;
+            let answer = answer_within(limit, "connectAgentWithTransportFilterDisabled", self.call((), ask)).await?;
             return Ok(answer.into_inner().agent_id);
         }
         let call = self.call((), |mut client, ()| async move { client.connect_agent(()).await });
-        let answer = answer_to("connectAgent", call).await?;
+        let answer = answer_within(limit, "connectAgent", call).await?;
         let id = answer.metadata().get(ID_HEADER).and_then(|id| id.to_str().ok());
         Ok(id.unwrap_or_default().to_owned())
     }
@@ -590,15 +603,27 @@ impl<'a> Connection<'a> {
     }
 }
 
-async fn connect(agent: &Agent, proxy: usize, untried: Untried, redials: Arc<Redials>) -> Result<Client, Ended> {
+async fn connect(agent: &Agent, proxy: usize, untried: &Untried, redials: Arc<Redials>) -> Result<Client, Ended> {
+    let failed = |reason| Ended { step: "connecting", reason };
     let proxy = &agent.proxies[proxy];
-    let dialer = dialer(agent.dial.clone(), proxy.address.clone(), untried, redials);
+    let dialing = agent.dial.dial(&proxy.address, untried);
+    let first = within(REACH_LIMIT, dialing, Reason::Connecting).await.map_err(failed)?;
+    let tls = proxy.tls.clone();
+    let dialer = dialer(agent.dial.clone(), proxy.address.clone(), first, redials).and_then(|io| secured(io, tls));
     let endpoint = proxy.endpoint.clone().connect_timeout(DIAL_LIMIT);
-    let channel = within(DEADLINE, endpoint.connect_with_connector(dialer), Reason::Connecting)
-        .await
-        .map_err(|reason| Ended { step: "connecting", reason })?;
+    let connecting = endpoint.connect_with_connector(dialer);
+    let channel =
+        within(untried.share(), connecting, |error| Reason::Connecting(error.into())).await.map_err(failed)?;
     let channel = channel.map_response(readable as fn(Answer) -> Answer);
     Ok(ProxyServiceClient::with_interceptor(channel, WithToken(agent.settings.token.clone())))
+}
+
+/// `io` with TLS over it, if the proxy is reached with `tls`.
+async fn secured(io: TokioIo<Box<dyn Io>>, tls: Option<tls::Client>) -> Result<TokioIo<Box<dyn Io>>, BoxError> {
+    match tls {
+        Some(tls) => Ok(TokioIo::new(tls.connect(io.into_inner()).await?)),
+        None => Ok(io),
+    }
 }
 
 /// Why the agent can't take `id` as its ID, which goes in the agent's log, and in every message.

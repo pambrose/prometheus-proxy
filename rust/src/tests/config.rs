@@ -190,6 +190,8 @@ fn settings_from_the_environment() {
     // Text before the certificate, such as openssl pkcs12 writes, and a space a template left
     let (explained, spaced) = (format!("Bag Attributes\n    localKeyID: 01\n{CA}"), format!(" {CA}"));
     let encoded_spaced = BASE64_STANDARD.encode(&spaced);
+    // The quotes an env file had around it, which docker run --env-file keeps
+    let (quoted, quoted_line) = (format!("\"{encoded}\"\n"), format!(" '{one_line}'"));
     for (form, cert) in [
         ("PEM", CA),
         ("base64", &encoded),
@@ -198,6 +200,8 @@ fn settings_from_the_environment() {
         ("PEM after other text", &explained),
         ("PEM after a space", &spaced),
         ("base64 of PEM after a space", &encoded_spaced),
+        ("base64 in quotes", &quoted),
+        ("PEM on one line in quotes", &quoted_line),
     ] {
         let vars = [
             ("PROMETHEUS_PROXY", " one.example.com:50051, two.example.com ,"),

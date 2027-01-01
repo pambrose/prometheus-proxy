@@ -18,12 +18,7 @@ use tokio::{
     runtime,
     time::Instant,
 };
-use tonic::{
-    Code, Status,
-    codegen::http::HeaderMap,
-    metadata::MetadataMap,
-    transport::{Identity, ServerTlsConfig},
-};
+use tonic::{Code, Status, codegen::http::HeaderMap, metadata::MetadataMap};
 use tracing::Level;
 
 use super::{
@@ -34,7 +29,7 @@ use super::{
         elapse, nginx, one_proxy, page, reset, run_agent, run_dialing, secs, serving_metrics, until, up, with_paths,
     },
     result::{body_of, random_bytes, unzipped},
-    tls::{CA, SERVER},
+    tls::{CA, SERVER, server_tls},
 };
 use crate::{
     agent::Known,
@@ -460,19 +455,20 @@ async fn a_call_that_meets_the_end_of_its_connection_says_so() {
 async fn an_agent_connects_wherever_nginx_retires_its_connection() {
     // Its calls for its ID, two at first, to register itself and its path, and for its four streams; and, with more
     // paths, several calls at once, on one connection after another
-    for (requests, paths) in (2..=9).map(|requests| (requests, 1)).chain([(25, 100)]) {
+    let limits = (2..=9).map(|requests| (requests, 1, false)).chain((3..=9).map(|requests| (requests, 1, true)));
+    for (requests, paths, reads_little) in limits.chain([(25, 100, false), (25, 100, true)]) {
         let network = Network::new();
         let proxy = FakeProxy::start(&network, FIRST);
         proxy.state().filter_off = true;
         let dial = move |to: &Address| {
             let (dialing, (agents, nginxs)) = (network.dial(to, &Untried::default()), duplex(64 * 1024));
-            tokio::spawn(async move { nginx(nginxs, dialing.await.unwrap(), requests).await });
+            tokio::spawn(async move { nginx(nginxs, dialing.await.unwrap(), requests, reads_little).await });
             connected(agents)
         };
         let settings = with_paths(serving_metrics().proxy(FIRST), paths);
         let agent = run_agent(settings.build().unwrap().dialing(dial), Log::capture()).await;
         elapse(secs(60)).await;
-        assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "{requests}: {}", agent.log.text());
+        assert_eq!(proxy.times_of("registerAgent"), at(&[0]), "{requests} {reads_little}: {}", agent.log.text());
         assert_eq!(proxy.paths().len(), paths, "each path is asked for once, wherever the call goes");
         assert_eq!((proxy.times_of("sendHeartBeat").len(), agent.log.count("WARN")), (12, 0), "{requests}");
         for id in [1, 2] {
@@ -509,9 +505,8 @@ async fn an_agent_outlives_an_error_it_cannot_read() {
 #[tokio::test(start_paused = true)]
 async fn a_connection_that_nothing_answers_on_is_given_up() {
     let network = Network::new();
-    let tls = ServerTlsConfig::new().identity(Identity::from_pem(SERVER.0, SERVER.1));
-    let proxy =
-        FakeProxy::start_as(&network, FIRST, |server| server.max_connection_age(secs(20)).tls_config(tls).unwrap());
+    let proxy = FakeProxy::start_as(&network, FIRST, |server| server.max_connection_age(secs(20)));
+    let proxy = proxy.over_tls(FIRST, server_tls(SERVER, false));
     proxy.state().filter_off = true;
     let trusted = Tls::new().ca_certificate(CA).server_name("foo.test.google.fr");
     let (silent, dialed) = mpsc::channel();
@@ -560,6 +555,25 @@ async fn a_reason_that_is_never_the_same_does_not_flood_the_log() {
     assert_eq!(agent.log.count("WARN"), 5);
 }
 
+// The longer the connection takes to make, the less of the attempt's time is left for the first call
+#[tokio::test(start_paused = true)]
+async fn no_answer_is_the_same_failure_however_long_the_wait() {
+    let silent = Arc::new(Mutex::new(Vec::new()));
+    let dialed = silent.clone();
+    let agent = run_dialing(move |_| {
+        let (ours, theirs) = duplex(64 * 1024);
+        let mut dialed = dialed.lock().unwrap();
+        dialed.push(theirs);
+        let slowness = secs(5 * dialed.len() as u64);
+        Box::pin(tokio::time::sleep(slowness).then(|()| connected(ours)))
+    });
+    let agent = agent.await;
+    elapse(secs(60)).await;
+    assert_eq!(silent.lock().unwrap().len(), 3, "it has tried twice, and tries again");
+    let log = &agent.log;
+    assert_eq!((log.count("no answer in 25s"), log.count("WARN")), (1, 1), "{}", log.text());
+}
+
 // As a port forwarder with nothing behind it closes one
 #[tokio::test(start_paused = true)]
 async fn a_connection_closed_at_once_says_so() {
@@ -589,8 +603,8 @@ async fn a_call_refused_unhandled_is_made_again() {
 #[tokio::test(start_paused = true)]
 async fn a_call_is_made_again_only_if_it_was_refused_and_not_for_ever() {
     for (call, reason, times) in [
-        ("connectAgent", Reason::REFUSED_STREAM, 3),
-        ("registerAgent", Reason::REFUSED_STREAM, 3),
+        ("connectAgent", Reason::REFUSED_STREAM, 4),
+        ("registerAgent", Reason::REFUSED_STREAM, 4),
         // The proxy may have done something for it
         ("connectAgent", Reason::INTERNAL_ERROR, 1),
         ("registerAgent", Reason::CANCEL, 1),
@@ -638,7 +652,7 @@ async fn waiting_to_send() -> (Network, FakeProxy, Running) {
     until(|| Arc::strong_count(&source) == idle + 2).await;
     // Each thread has the source until its result is made
     until(|| Arc::strong_count(&source) == idle).await;
-    elapse(secs(20)).await;
+    elapse(secs(16)).await;
     // Results that weren't made in time would have failed by now
     assert!(proxy.state().responses.is_empty(), "nothing waits to be sent: {:?}", proxy.state().responses);
     (network, proxy, agent)
@@ -649,7 +663,7 @@ async fn a_send_that_waits_ends_with_its_stream() {
     let (_, proxy, agent) = waiting_to_send().await;
     proxy.end(CHUNKS, Err(unavailable()));
     elapse(Duration::ZERO).await;
-    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 20]));
+    assert_eq!(proxy.times_of("registerAgent"), at(&[0, 16]));
     assert!(agent.log.text().contains("going away"), "{}", agent.log.text());
 }
 
