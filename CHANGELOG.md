@@ -161,6 +161,8 @@ All notable changes to this project are documented in this file.
 - `make down` removes the volume its Prometheus kept its data in, for the Ktor, network, nginx, plain Kotlin, and Spring
   Boot demos, which left one behind each time. `docker volume prune` removes those of earlier runs, with every other
   project's unused unnamed volumes
+- The demos' `make` targets, and the repository's `make demos-up`, `demos-up-local`, and `demos-down`, work in a clone
+  whose path has a space, such as `My Projects`, where all but `make help` failed with `No such file or directory`
 - An agent whose connection reaches the proxy's `proxy.grpc.maxConnectionAgeSecs`, which is off by default, connects
   again without first sending its old agent ID on a new connection. The proxy refused that call and counted it in
   `proxy_binding_mismatches_total`, so the shipped `ProxyBindingMismatches` alert fired though nothing was wrong. The
@@ -379,6 +381,8 @@ All notable changes to this project are documented in this file.
   count the old version's total as new events
 - The Ktor demo's coffee shop puts its version on every metric, as a `version` label, so rolling a deploy back no longer
   makes its graphs of orders jump. Its series start again
+- The nginx demo says what agent-current gives as the reason it was cut off under the 20-second timeouts: usually
+  `RST_STREAM closed stream`, and now and then the 504 it was said always to be
 - The Kubernetes page says how to scrape an app with several pods, and the pages that point an agent at a Kubernetes
   Service say that a path's `url` has to reach one instance: a Service sends each scrape to any one of its pods, whose
   counters Prometheus then takes for one series

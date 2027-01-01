@@ -2160,6 +2160,10 @@ These support helpers also live here (not test classes themselves):
   its on-demand services; `pull_images` pulls only the images Docker lacks; `bring_up` notes the images and the Grafana
   a demo's start replaces before it runs, and ends the script when it fails; and `check_docker` gives `docker info`'s
   reason
+- **DemoMakefileTest** — in a clone whose path has a space, each demo's `make` runs the demo's scripts from the demo's
+  directory, whether it's run there, from the repository's root with `-C` or `-f`, or from elsewhere with `-C`, and the
+  root's `make demos-up` reaches every demo: the `Makefile`s run in a copy of the repository's layout, with stand-ins
+  for the scripts, by `make`, and by `gmake` too where there is one
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the

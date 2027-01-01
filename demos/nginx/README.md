@@ -195,7 +195,9 @@ seconds, under the 30 seconds after which the keepalives start.
 - Each agent reconnects once, now under the 20-second timeouts, and agent-current is cut off about every 20 seconds.
   Two of its streams go quiet for 20 seconds before their keepalives come, at 30: its stream for results in chunks,
   which nginx ends with 408, from `client_body_timeout`, and the proxy's stream of path notices to it, which nginx ends
-  with 504, from `grpc_read_timeout`. Its Activity view shows each disconnect, with the 504 as its reason:
+  with 504, from `grpc_read_timeout`. A disconnect's reason is that of whichever stream the agent sees end first:
+  usually `RST_STREAM closed stream`, which is how it sees the 408, and now and then `HTTP status code 504`. Its
+  Activity view shows each one:
   <http://localhost:8594/screens#agent-current/activity>
 
 ```bash

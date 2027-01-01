@@ -527,7 +527,9 @@ cmd_tour() {
       "Now under the 20-second timeouts, agent-current disconnects about every 20 seconds, and connects again at" \
       "once. Two of its streams go quiet for 20 seconds before their keepalives come, at 30: its stream for results" \
       "in chunks, which nginx ends with 408, from client_body_timeout, and the proxy's stream of path notices to" \
-      "it, which nginx ends with 504, from grpc_read_timeout. Each disconnect's reason is the 504."
+      "it, which nginx ends with 504, from grpc_read_timeout. A disconnect's reason is that of whichever stream the" \
+      "agent sees end first: usually 'RST_STREAM closed stream', which is how it sees the 408, and now and then" \
+      "'HTTP status code 504'."
     step "Recreate the proxy with a keepalive interval of 10 seconds, under nginx's 20." -- keepalive 10
     instruct "Watch agent-current's Activity view beside the proxy's for a minute." \
       "After its reconnect to the new proxy, agent-current stays connected: a keepalive every 10 seconds keeps each" \

@@ -9,8 +9,9 @@
 # below comes from this Makefile's own location, not the directory make runs in. GNU Make 3.81, macOS's make, runs it
 # too.
 
-# This directory. Taken before any include, while this file is the last in MAKEFILE_LIST.
-DEMO_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+# This directory. Taken before any include, while this file is the last in MAKEFILE_LIST. abspath comes last, since dir
+# takes a full path with a space in it for two paths.
+DEMO_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
 # demo.sh runs from this directory as ./demo.sh, so the commands it prints with $0 read `./demo.sh nginx-stock`, as
 # the README's do. The settings the scripts read, the NGINX_DEMO_*_PORT variables and bin/screenshots.sh's WAIT_SECS,
