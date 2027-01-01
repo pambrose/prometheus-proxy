@@ -226,8 +226,8 @@ class AgentOptions internal constructor(
 
   /**
    * **Insecure.** When `true`, the Agent's HTTP client trusts every certificate chain presented by HTTPS
-   * scrape targets, validating none, though it still checks that the certificate names the target's host. Intended
-   * only for self-signed internal endpoints during development; logs a warning at startup. Resolved from CLI →
+   * scrape targets, validating none, and takes a certificate that names no host. Intended only for self-signed
+   * internal endpoints during development; logs a warning at startup. Resolved from CLI →
    * [TRUST_ALL_X509_CERTIFICATES] env var → `agent.http.enableTrustAllX509Certificates` config.
    *
    * Scope is **process-global and all-or-nothing**: enabling it to reach one self-signed endpoint disables
@@ -235,7 +235,7 @@ class AgentOptions internal constructor(
    */
   @Parameter(
     names = ["--trust_all_x509"],
-    description = "Trust any certificate chain on https agent endpoints; the host name is still checked",
+    description = "Trust any certificate chain on https agent endpoints (development only)",
   )
   var trustAllX509Certificates = false
     private set

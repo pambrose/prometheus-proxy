@@ -1585,6 +1585,27 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // As curl sends it: a service may take a token as the user name
+    "fetchScrapeUrl should send a target URL's user name alone with an empty password, and no login for an empty one" {
+      val authorizationsSeen = mutableListOf<String?>()
+      val target: Routing.() -> Unit = {
+        get("/metrics") {
+          authorizationsSeen += call.request.headers[HttpHeaders.Authorization]
+          call.respondText("up 1\n")
+        }
+      }
+      serving(target) { port ->
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        ["token@", "token:@", "@", ""].forEach { login ->
+          mockAgent.pathManager.registerPath("metrics", "http://$login$LOOPBACK_HOST:$port/metrics")
+          service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srStatusCode shouldBe HttpStatusCode.OK.value
+        }
+      }
+      // Base64 of "token:"
+      authorizationsSeen shouldBe ["Basic dG9rZW46", "Basic dG9rZW46", null, null]
+    }
+
     // Prometheus's own Authorization header, forwarded by the proxy, is sent as it is. The URL's credentials are
     // sent up front only when there is no such header, so they still serve only as the answer to a 401.
     "fetchScrapeUrl should send a forwarded Authorization header instead of the URL's credentials" {
@@ -1641,6 +1662,25 @@ class AgentHttpServiceTest : StringSpec() {
       service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
 
       verify(exactly = 1) { mockAgent.updateScrapeCounter("failure") }
+    }
+
+    // The name's first address takes no connection, and its second does, or doesn't either
+    "fetchScrapeUrl should count and record a scrape once, however many addresses of the target's name it tried" {
+      serving({ get("/metrics") { call.respondText("up 1\n") } }) { port ->
+        val history = AgentScrapeHistory(historySize = 5, pathCount = { 2 })
+        val mockAgent = createMockAgentWithPaths(maxRetries = 1)
+        every { mockAgent.scrapeHistory } returns history
+        val service = AgentHttpService(mockAgent) { { ["::1", LOOPBACK_HOST] } }.also { openServices += it }
+        mockAgent.pathManager.registerPath("up", "http://target.example.test:$port/metrics")
+        mockAgent.pathManager.registerPath("down", "http://target.example.test:$AGENT_HTTP_REFUSED_PORT/metrics")
+
+        service.fetchScrapeUrl(scrapeRequest { path = "up" }).srValidResponse.shouldBeTrue()
+        service.fetchScrapeUrl(scrapeRequest { path = "down" }).srValidResponse.shouldBeFalse()
+
+        verify(exactly = 1) { mockAgent.updateScrapeCounter("success") }
+        verify(exactly = 1) { mockAgent.updateScrapeCounter("failure") }
+        history.snapshot().mapValues { (_, scrapes) -> scrapes.size } shouldBe mapOf("up" to 1, "down" to 1)
+      }
     }
 
     "fetchScrapeUrl should count a scrape that times out as timed_out" {

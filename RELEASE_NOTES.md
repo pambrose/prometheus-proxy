@@ -72,6 +72,44 @@
   the same names as `./proxy.conf` and `include file("./other.conf")`. Every other include is read as it was.
 - **The proxy refuses to start with a private key that isn't its certificate's.** Such a proxy started before, but no
   agent could connect to it. The log names both settings.
+- **An HTTPS target's certificate must name the host in the target's URL.** The agent now looks for it in the
+  certificate's `subjectAltName`, as Prometheus does when it scrapes a target directly: a host name for a host name, and
+  an IP address for an address. A target fails with a 503 if its certificate has only a common name, as `openssl` and
+  `keytool` make by default, or only names of the other kind. That includes one at an IP address whose certificate names
+  its host but not the address, even the host that reverse DNS gives for it. To see what a target's certificate names:
+
+  ```shell
+  openssl s_client -connect app.internal:8443 </dev/null 2>/dev/null |
+    openssl x509 -noout -text | grep -A 1 "Subject Alternative Name"
+  ```
+
+  If that prints nothing, and the target is up, its certificate names nothing that counts. If it names the target in
+  another way, put that name in the path's `url`. If not, give the target a certificate that does, before you upgrade
+  the agent. This makes one that signs itself, for a host name and for an address. Leave out the one the URL doesn't
+  use:
+
+  ```shell
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout app.key -out app.crt \
+    -subj "/CN=app.internal" -addext "subjectAltName=DNS:app.internal,IP:10.0.0.5"
+  ```
+
+  Or with `keytool`:
+
+  ```shell
+  keytool -genkeypair -alias app -keyalg RSA -validity 365 -dname "CN=app.internal" \
+    -ext "SAN=dns:app.internal,ip:10.0.0.5" -keystore app.p12 -storetype PKCS12 -storepass changeit
+  ```
+
+  An agent that has the old certificate in its trust store needs the new one there too, under another alias, and a
+  restart, before the target changes to it.
+  [What a Target's Certificate Must Name](https://prometheus-proxy.com/security/#what-a-targets-certificate-must-name)
+  has the command. Two cases differ:
+  - With `--trust_all_x509`, which is for development only, the agent still takes a certificate with only a common name
+    and, at a host name or an IPv4 address, one with only names of the other kind. At an IPv4 address, it now refuses
+    one that names only other addresses.
+  - At an IPv4 address, the agent now asks for the certificate by the address, where it gave its reverse DNS name. A
+    target that picks its certificate by the name it's asked for, and refuses the address, needs its host name in the
+    `url`.
 - **The agent's `Cannot connect to proxy` line ends differently.** It gives the cause, such as
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
@@ -209,6 +247,15 @@
   `BEGIN RSA PRIVATE KEY` or `BEGIN EC PRIVATE KEY`, which cert-manager writes by default, and now take it, as a file or
   as an environment variable. A key they still can't use, such as one with a passphrase, is named by its setting, with
   the reason.
+- **HTTPS targets work by IP address.** When a target's URL had an IP address, the agent asked reverse DNS for its name,
+  and refused a certificate that named the address and a host but not that name. Behind a DNS server that didn't answer,
+  each scrape took 10 seconds. An IPv4 address is now checked as it is, and one the agent dials gets no lookup. Use a
+  host name for a target at an IPv6 address, or behind the JVM's `-Dhttps.proxyHost`, which still gets one.
+- **The agent tries every address of a target's name.** It tried only the first, so every scrape failed for a target
+  whose first address was down, and for one at `http://localhost:8000` that listens on IPv6's `::1` alone, as Node's
+  servers and the Prometheus Python client's do when given `localhost`.
+- **A user name alone in a target's URL is sent.** With `http://token@host/metrics`, for a service whose token is the
+  user name, the agent sent no login, and got a 401. It now sends the name with an empty password.
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets

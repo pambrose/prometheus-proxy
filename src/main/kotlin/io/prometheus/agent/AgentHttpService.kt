@@ -20,7 +20,7 @@ import com.pambrose.common.util.zip
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.cio.JvmDnsResolver
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.Sender
@@ -71,6 +71,7 @@ import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.copy
 import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -111,11 +112,14 @@ import kotlin.time.TimeSource
  *
  * @param agent the parent [Agent] instance
  * @see AgentGrpcService
+ * @see EachAddressEngine
  * @see HttpClientCache
  * @see AgentPathManager
  */
 internal class AgentHttpService(
   val agent: Agent,
+  // Finds the addresses of a target's name, on a client's threads; injectable so a test can give a name any addresses.
+  private val lookup: (CoroutineDispatcher) -> suspend (String) -> List<String> = ::JvmDnsResolver,
 ) {
   internal val httpClientCache =
     agent.run {
@@ -480,7 +484,7 @@ internal class AgentHttpService(
     filter: MetricFilter? = null,
     span: Span? = null,
   ): ScrapeResults {
-    val clientKey = with(Url(url)) { ClientKey(user, password) }
+    val clientKey = ClientKey(Url(url))
     val entry = httpClientCache.getOrCreateClient(clientKey) { newHttpClient(clientKey) }
     try {
       // A streaming request, so the body is read only by buildScrapeResults, which stops at the size limit. A plain
@@ -503,6 +507,7 @@ internal class AgentHttpService(
       val limit = scrapeTimeout(request)
       logger.debug { "Setting scrape timeout = $limit" }
       timeout { requestTimeoutMillis = limit.inWholeMilliseconds }
+      attributes.put(EachAddressEngine.DEADLINE, TimeSource.Monotonic.markNow() + limit)
       // Exporters such as blackbox_exporter and snmp_exporter size their work by this header, as they do when
       // Prometheus scrapes them directly.
       header(SCRAPE_TIMEOUT_HEADER, limit.toHeaderSeconds())
@@ -718,7 +723,7 @@ internal class AgentHttpService(
   // an underscore, such as a Compose service's, which java.net.URI can't parse, so the agent stays on CIO until an
   // engine with both comes.
   private fun newHttpClient(clientKey: ClientKey): HttpClient =
-    HttpClient(CIO) {
+    HttpClient(EachAddressEngine) {
       expectSuccess = false
       // Redirects are followed by followSameOriginRedirects, installed below, rather than by Ktor.
       followRedirects = false
@@ -728,11 +733,23 @@ internal class AgentHttpService(
         // agents share with the app around them, more than 64 clients took turns with them, half a second at a time,
         // and their scrapes timed out. Each client has a view of its own: sharing one, they'd take turns again.
         // Ktor's socket reads and writes run on Dispatchers.IO whatever this is, but never block a thread there.
-        dispatcher = Dispatchers.IO.limitedParallelism(CLIENT_PARALLELISM)
+        val threads = Dispatchers.IO.limitedParallelism(CLIENT_PARALLELISM)
+        dispatcher = threads
         // Trust-all (insecure, all-or-nothing) takes precedence; otherwise a custom JKS/PKCS12 trust store (e.g. a
         // private CA); otherwise the JDK default trust store. Resolved once (see the httpsTrustManager field) rather
-        // than re-read from disk on every client (re)creation.
-        httpsTrustManager?.also { https { trustManager = it } }
+        // than re-read from disk on every client (re)creation. Any but trust-all checks what the certificate names too.
+        val name = clientKey.certificateName
+        https {
+          trustManager = httpsTrustManager as? TrustAllX509TrustManager ?: TargetTrustManager(httpsTrustManager, name)
+        }
+        // With a resolver, a target dialed at an IPv4 address needs no reverse DNS lookup, and its certificate is
+        // compared with the address. Behind an HTTP proxy of the JVM's, the address is looked up all the same, so the
+        // client is told what to compare. An IPv6 address gets neither, since its brackets would count as part of it
+        // there, and no certificate would name it.
+        if (name.kind != CertificateName.Kind.IPV6) {
+          https.serverName = name.host
+          dnsResolver = EachAddressEngine.resolver(lookup(threads))
+        }
       }
 
       // Each scrape sets its own timeout (prepareRequestHeaders). With the plugin installed, CIO ignores its engine's

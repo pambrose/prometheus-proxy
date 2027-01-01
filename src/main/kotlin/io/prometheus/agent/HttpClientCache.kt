@@ -3,6 +3,7 @@ package io.prometheus.agent
 import com.pambrose.common.util.runCatchingCancellable
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
+import io.ktor.http.Url
 import io.prometheus.common.shownSummary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -33,7 +34,7 @@ import kotlin.time.TimeSource
 import kotlin.time.TimeSource.Monotonic
 
 /**
- * LRU cache for Ktor [HttpClient] instances keyed by authentication credentials.
+ * LRU cache for Ktor [HttpClient] instances keyed by a target's login and by what its certificate has to name.
  *
  * Caches HTTP clients to avoid creating a new client per scrape request. Entries are
  * evicted when they exceed [maxAge], sit idle longer than [maxIdleTime], or when the
@@ -155,21 +156,31 @@ internal class HttpClientCache(
     override fun toString() = "Credentials(username=$username, password=***)"
   }
 
+  // An HTTPS target's client checks its certificate for [certificateName], so one made for one kind of host, or for one
+  // address, is never used for another. Targets over plain HTTP share the client of those with host names.
   data class ClientKey(
     val credentials: Credentials?,
+    val certificateName: CertificateName = CertificateName.HOST_NAME,
   ) {
-    // Convenience that enforces the both-or-neither auth gate in one place: credentials exist only
-    // when both username and password are present.
-    constructor(username: String?, password: String?) : this(
-      if (username != null && password != null) Credentials(username, password) else null,
+    // The login a URL gives, where a missing password is an empty one, as curl and browsers take it. An empty user name
+    // with no password, which a variable left unset makes of a login, is none.
+    constructor(
+      username: String?,
+      password: String?,
+      certificateName: CertificateName = CertificateName.HOST_NAME,
+    ) : this(
+      username?.takeIf { it.isNotEmpty() || password != null }?.let { Credentials(it, password.orEmpty()) },
+      certificateName,
     )
+
+    constructor(url: Url) : this(url.user, url.password, CertificateName.of(url))
 
     fun hasAuth() = credentials != null
 
     override fun toString() = maskedKey()
 
     // Mask credentials to avoid logging sensitive data
-    internal fun maskedKey() = if (hasAuth()) "***:***" else NO_AUTH
+    internal fun maskedKey() = (if (hasAuth()) "***:***" else NO_AUTH) + certificateSuffix()
 
     // Cache-map key derived from a salted HMAC of the credentials rather than the raw
     // "username:password". This keeps the plaintext password out of the long-lived map key (which
@@ -177,7 +188,10 @@ internal class HttpClientCache(
     // remains and is by design: this ClientKey instance and the built HttpClient still hold the raw
     // credentials in memory — basic-auth requires them to issue requests — so this only removes the
     // extra long-lived plaintext copy, not all of them.
-    internal fun cacheKey() = credentials?.let { credentialDigest("${it.username}:${it.password}") } ?: NO_AUTH
+    internal fun cacheKey() =
+      (credentials?.let { credentialDigest("${it.username}:${it.password}") } ?: NO_AUTH) + certificateSuffix()
+
+    private fun certificateSuffix() = if (certificateName == CertificateName.HOST_NAME) "" else " $certificateName"
 
     companion object {
       internal const val NO_AUTH = "__no_auth__"
@@ -282,8 +296,8 @@ internal class HttpClientCache(
     val lruKey = cache.keys.firstOrNull()
     if (lruKey != null) {
       // The cache key for authenticated clients is a salted digest (non-sensitive), but mask it
-      // anyway so eviction logs never expose a per-credential identifier; NO_AUTH is left as-is.
-      val logKey = if (lruKey == ClientKey.NO_AUTH) lruKey else "***:***"
+      // anyway so eviction logs never expose a per-credential identifier; a key with no login is left as-is.
+      val logKey = if (lruKey.startsWith(ClientKey.NO_AUTH)) lruKey else "***:***"
       logger.info { "Evicting LRU HTTP client for key: $logKey" }
       removeEntry(lruKey)
     }

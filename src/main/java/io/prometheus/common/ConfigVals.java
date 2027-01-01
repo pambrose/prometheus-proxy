@@ -316,7 +316,7 @@ public class ConfigVals {
       public final int clientTimeoutSecs;
         
       /**
-       * Enabling trusts any certificate chain on agent https endpoints; the host name is still checked
+       * Enabling trusts any certificate chain on agent https endpoints, even one whose certificate names no host; for development only
        */
       public final boolean enableTrustAllX509Certificates;
         

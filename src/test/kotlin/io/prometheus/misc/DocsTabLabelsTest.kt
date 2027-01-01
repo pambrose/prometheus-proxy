@@ -110,7 +110,7 @@ class DocsTabLabelsTest : StringSpec() {
     private val BUILD_TOOLS = ["Gradle (Kotlin DSL)", "Maven"]
     private val LANGUAGES = ["Kotlin", "Java"]
 
-    // A page's own sets: the component, the file, the form, or the Rust metrics library each tab shows.
+    // A page's own sets: the component, the file, the form, the Rust metrics library, or the tool each tab shows.
     private val PAGE_LABELS =
       [
         "Proxy",
@@ -124,6 +124,8 @@ class DocsTabLabelsTest : StringSpec() {
         "prometheus.yml",
         "prometheus crate",
         "metrics crate",
+        "openssl",
+        "keytool",
       ]
 
     private val LABELS = (SETTING_SOURCES + INSTALL_METHODS + BUILD_TOOLS + LANGUAGES + PAGE_LABELS).toSet()

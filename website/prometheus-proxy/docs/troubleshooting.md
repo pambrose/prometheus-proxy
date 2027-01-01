@@ -299,7 +299,8 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   unzipped bodies in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
   [Performance Tuning](advanced.md#performance-tuning) and [Internal Settings](configuration/proxy.md#internal-settings).
 - **Target unreachable** (`upstream_error`): the agent couldn't connect to the target, as when it is down or its name
-  doesn't resolve, and answered 503 itself. The agent counts these in
+  doesn't resolve, or refused its certificate, and answered 503 itself. The agent's log says why, and
+  [TLS Handshake Failures](#tls-handshake-failures) what to do about a certificate. The agent counts these in
   `agent_scrape_request_count_total{type="failure"}`, and a 503 the target answered with as `unsuccessful`.
 
 ### `502 Bad Gateway`
@@ -462,6 +463,11 @@ agent takes its path back the same way. It has no dashboard or metrics to show t
   `TLSV1_ALERT_INTERNAL_ERROR`. Later releases refuse to start, and name both settings.
 - For HTTPS **scrape targets** signed by a private CA, point the agent at
   `--https_truststore` rather than disabling validation with `--trust_all_x509`.
+- **The target's certificate must name the URL's host name, or address, in its subjectAltName**: the agent's log says
+  what the certificate names. Put one of those in the path's `url`, or give the target a certificate that names what's
+  there ([What a Target's Certificate Must Name](security/index.md#what-a-targets-certificate-must-name)).
+- **`Negotiation failed due to EOS`, for a scrape target**: most often, the target asks for a client certificate, and
+  the agent [has none to show](security/index.md#targets-that-ask-for-a-client-certificate).
 
 See [TLS Setup](security/tls.md) and the [example configs](examples.md).
 
