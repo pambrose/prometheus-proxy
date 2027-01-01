@@ -513,15 +513,19 @@ The proxy's dashboard shows a `taken over` row in its Activity view, naming the 
 tells the displaced agent, which logs a WARN naming the agent that took the path, and its
 [dashboard](agent-dashboard.md) shows the path `retrying`, taken over by that agent. It takes the path back once no
 agent serves it, within seconds, without reconnecting, and never while the other agent does, even after its
-connection drops and it reconnects. Its `agent_paths_waiting{reason="taken_over"}` gauge counts the paths it waits for,
-and `agent_path_takeovers_total` each takeover ([Agent Metrics](monitoring.md#agent-metrics)); Prometheus reads them
-through its metrics port, or a metrics path the other agent doesn't serve too.
+connection drops and it reconnects, or it comes back from another of its `agent.proxy.endpoints`. If the other agent's
+machine died, the proxy takes up to about a minute to notice
+([`proxy.internal.maxAgentInactivitySecs`](configuration/proxy.md#internal-settings)), and the path waits for that. The
+displaced agent's `agent_paths_waiting{reason="taken_over"}` gauge counts the paths it waits for, and
+`agent_path_takeovers_total` each takeover ([Agent Metrics](monitoring.md#agent-metrics)); Prometheus reads them through
+its metrics port, or a metrics path the other agent doesn't serve too.
 
 If the proxy refuses to give the path back for a cause that can't clear, such as an identity no longer allowed it, the
-agent stops waiting for it, and the dashboard shows it `refused`. An agent left with no static path served, none to
-retry, and no discovery then reconnects rather than stay connected to a proxy that serves none of its paths; as at any
-connect, a proxy that refuses every one of its static paths sends such an agent on to the next in
-`agent.proxy.endpoints`. With `agent.discovery.enabled`, the agent stays connected, to register its discovered paths.
+agent stops waiting for it, and the dashboard shows it `refused`. It asks again once it reconnects, still without taking
+the path from an agent that serves it. An agent left with no static path served, none to retry, and no discovery then
+reconnects rather than stay connected to a proxy that serves none of its paths; as at any connect, a proxy that refuses
+every one of its static paths sends such an agent on to the next in `agent.proxy.endpoints`. With
+`agent.discovery.enabled`, the agent stays connected, to register its discovered paths.
 
 If both agents should serve the paths, as an app's replicas should, set `agent.consolidated = true` on each
 (`Consolidated` in a Go agent, and `consolidated` in a Rust one), and give each one's series
@@ -538,6 +542,12 @@ agent takes its path back the same way. It has no dashboard or metrics to show t
     separate, needs only the proxy to be.) Otherwise the displaced agent shows the path as registered, and takes it back
     only when it reconnects. Through 4.4.2, the proxy disconnected the displaced agent instead, so the two took the
     paths from each other in turn, each reconnecting every few seconds.
+
+??? note "With an agent from 4.11.0 or earlier"
+
+    The displaced agent can take the path back while the other still serves it, in two cases: when it comes back from
+    another proxy, where the path was free, and when it reconnects after a proxy refused it the path for a cause that
+    can't clear. Stop the agent that shouldn't serve the path, or upgrade it.
 
 ## TLS Handshake Failures
 

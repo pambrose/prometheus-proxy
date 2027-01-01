@@ -42,9 +42,11 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   `.` or `..`, perhaps followed by `;` parameters. Use one segment, such as `my_app_metrics`.
 - **`Agent identity '…' denied registration of path /…`:** the agent's `proxy.auth` identity has no pattern that
   covers the path. Add one, or rename the path.
-- **A path served by another agent:** without consolidated mode, the later agent to register a path takes it over, and
-  the first waits to take it back. Give each agent paths of its own, or set `agent.consolidated = true` on every agent
-  of the path and give each one's series a label that tells them apart, or Prometheus drops the others' as duplicates.
+- **A path served by another agent:** without consolidated mode, the last agent of an identity to register a path takes
+  it over, and the one that had it waits to take it back. An agent whose token is another identity's (`proxy.auth`) is
+  refused the path while it's served. Give each agent paths of its own, or set `agent.consolidated = true` on every
+  agent of the path, all of one identity, and give each one's series a label that tells them apart, or Prometheus drops
+  the others' as duplicates.
 
 ## An Embedded Agent Stays Off or Fails
 

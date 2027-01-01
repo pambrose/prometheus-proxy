@@ -277,14 +277,27 @@ quiet for its timeout. So each side also sends keepalives: messages with only `k
 
 ### Path Takeovers
 
-Unless both agents are consolidated, a registration takes its path from the agent that serves it, which stays connected
-without the path. The proxy tells an agent that registered with `path_notices` on a stream of its own,
+A registration takes its path over from the agent that serves it only if both have the same identity and neither is
+consolidated. That agent stays connected without the path. An agent's identity comes from its token: with no tokens, or
+one they all share, every agent has the same. The proxy refuses a path that an agent of another identity serves as
+`HELD_BY_ANOTHER_IDENTITY`, and, when only one of the two agents is consolidated, as `CONSOLIDATION_MISMATCH`. Two
+consolidated agents of one identity share the path.
+
+The proxy tells an agent that registered with `path_notices` of a takeover on a stream of its own,
 `readPathNoticesFromProxy`. Each `PathNotice` names a path and who holds it now, in `held_by_agent_id` and
 `held_by_agent_name`, or nobody, once the path is free for the agent: no other serves it, or only one it can join.
 
 - **Register a path another agent took with `reclaim` set, until the proxy accepts it, reconnects included.** The proxy
   then gives it back only if no other agent serves it, and otherwise refuses it as `HELD_BY_ANOTHER_AGENT`. Without
   `reclaim`, the two agents would take it from each other for as long as both run.
+- **With several proxies, remember each one the path was lost at, and set `reclaim` at every proxy until each of those
+  has accepted it.** Another proxy can give the path back while the agent that took it still serves it at the first.
+  Tell the proxies apart by their entries in the agent's list. One remembered for too long does no harm, since a proxy
+  where the path is free accepts a reclaim at once.
+- **Count a path as lost at a proxy that refuses it as `HELD_BY_ANOTHER_AGENT`, whether or not a notice says so.** The
+  connection can end before the agent reads the notice, and a gateway may not pass it on.
+- **Don't forget that a path was lost when the proxy refuses it for a cause that can't clear.** The agent doesn't ask
+  again on that connection, and on the next it still sets `reclaim`.
 - **Reclaim it at once, and start the waits between retries over, whenever it may have come free: when a notice says
   nobody holds it, and after a reconnect.** The proxy says so only once, and only to a connection it knows is waiting,
   so if that reclaim fails, nothing brings the next one forward. The proxy keeps only the last notice of a path that the

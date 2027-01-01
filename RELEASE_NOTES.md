@@ -373,6 +373,13 @@
 - **A path another agent took over comes back sooner after a failed request.** An agent asks for such a path each time
   it reconnects, and as soon as the other agent leaves. If that request failed, it could wait up to 5 minutes to ask
   again, with no agent serving the path. It now asks again after 10 seconds.
+- **An agent that lost a path to a new version leaves it there after a failover.** When an app's new version had taken
+  its path from the old one, and only the old one's agent then moved to a second proxy and back, it took the path from
+  the new version, which still served it. Prometheus read the old version's metrics until that version stopped. The same
+  could happen once the old one's agent reconnected after a proxy had refused to give it the path back, as over a path
+  limit. It now waits until the other agent leaves. If that agent's machine died, the proxy takes up to about a minute
+  to notice (`proxy.internal.maxAgentInactivitySecs`), and the path waits for that. Only the agent that lost the path
+  needs the upgrade, if its proxies are 4.7.0 or later.
 - **The proxy tells an agent that a path is free whoever held it.** If an agent of another identity, or consolidated
   agents, had held the path, an agent waiting to take it back wasn't told, so the path could stay down for up to 5
   minutes. It's now told once the path has been free for 30 seconds, which leaves an agent that only restarts time to

@@ -179,23 +179,17 @@ impl fmt::Debug for Status {
 pub(crate) struct Known {
     /// Whether each proxy, by its index, said its transport filter is off.
     pub(crate) filter_off: Vec<bool>,
-    /// Who has each of the agent's paths, by their indexes.
-    pub(crate) losses: Vec<Loss>,
+    /// For each of the agent's paths, by its index, the proxies, by theirs, that gave it to another agent, or refused it to
+    /// this one and then said it's free, each until it gives this agent the path. With each is the agent that has the path
+    /// there, `""` for none, or one not known. While there are any, every proxy is asked for the path only if no other
+    /// agent serves it, since what one says of a path says nothing of another.
+    pub(crate) lost_at: Vec<HashMap<usize, String>>,
     pub(crate) warnings: Warnings,
-}
-
-/// Whether the proxy gave a path to another agent, or refused it to this one and then said it's free. It outlasts the
-/// connection, so the next one doesn't take the path from an agent that serves it.
-#[derive(Clone, Default)]
-pub(crate) struct Loss {
-    pub(crate) is_lost: bool,
-    /// The agent that has the path, `""` for none, or one not known.
-    pub(crate) holder: String,
 }
 
 impl Known {
     pub(crate) fn of(proxies: usize, paths: usize) -> Self {
-        Self { filter_off: vec![false; proxies], losses: vec![Loss::default(); paths], warnings: Warnings::default() }
+        Self { filter_off: vec![false; proxies], lost_at: vec![HashMap::new(); paths], warnings: Warnings::default() }
     }
 }
 

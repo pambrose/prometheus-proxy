@@ -411,6 +411,20 @@ class AgentConformanceTest : StringSpec() {
         }
       }
 
+    // What one proxy says of a path says nothing of another, where the agent that took it may still serve it
+    "a path another agent took should be left to that agent, though a second proxy gives it back meanwhile"
+      .config(enabled = !leavesOutNotices) {
+        takenAtTheFirstProxy { second -> awaiting { second.ownerOf(SHARED).shouldNotBeNull() } }
+      }
+
+    "a path another agent took should be left to that agent, though a second proxy refuses it for good meanwhile"
+      .config(enabled = !leavesOutNotices) {
+        // Too long for the second proxy, which takes the agent's other path
+        takenAtTheFirstProxy("-Dproxy.internal.maxPathLength=${SMALL.length}") { second ->
+          continually(1.seconds) { second.ownerOf(SHARED).shouldBeNull() }
+        }
+      }
+
     // The proxy tells an agent when a path it was refused comes free, though the agent never had it. An agent that pays
     // no attention asks again 10 seconds after the refusal, at the default timings.
     "a path the proxy refused an agent should be served as soon as the proxy says it's free"
@@ -608,6 +622,38 @@ class AgentConformanceTest : StringSpec() {
         }
       }
     }
+  }
+
+  // Has a newer agent take a path from an older one at the first proxy. While that proxy is down, the older goes to a
+  // second, started with [secondArgs], which the newer doesn't have, and [atSecond] waits for what the second makes of
+  // the path. The first comes back, with the newer agent, and the older returns last.
+  private suspend fun takenAtTheFirstProxy(
+    vararg secondArgs: String,
+    atSecond: suspend Case.(second: Proxy) -> Unit,
+  ) = conformance {
+    val first = proxy()
+    val second = proxy(*secondArgs, httpPort = BACKUP_HTTP_PORT, grpcPort = BACKUP_GRPC_PORT)
+    val bodies = SMALL_METRICS + (SHARED to "from_older 1\n")
+    agent(AgentSettings("$PROXY,$BACKUP_PROXY", name = "older", bodies = bodies))
+    scrapeEventually(SHARED) shouldBe "from_older 1\n"
+    val newer = agent(AgentSettings(PROXY, name = "newer", bodies = mapOf(SHARED to "from_newer 1\n")))
+    awaiting { scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n" }
+    // Long enough for the older agent to read that it lost the path
+    continually(1.seconds) { scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n" }
+
+    stopAll(first)
+    scrapeEventually(SMALL, httpPort = BACKUP_HTTP_PORT)
+    atSecond(second)
+    val firstAgain = proxy()
+    scrapeEventually(SHARED) shouldBe "from_newer 1\n"
+
+    second.removeAgentContext(second.ownerOf(SMALL).shouldNotBeNull(), RemovalReason.EVICTION)
+    // One of the two has the path now, and the other waits for it
+    awaiting { firstAgain.waitersOf(SHARED).single() } shouldBe "older"
+    scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n"
+
+    newer.stop()
+    eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "from_older 1\n" }
   }
 
   // How many times an agent took [path] from another while [block] ran, by the proxy's log: one can be over within

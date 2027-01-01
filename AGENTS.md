@@ -240,11 +240,13 @@ document lets an agent leave out. Its rules:
 - Its messages (`internal/pb/proxy_service.pb.go`) are generated from a copy of the proxy's proto that has a package,
   and `client.go` makes the calls by hand; `generate.sh` says why. A change to `proxy_service.proto` needs `make
   go-proto`, or `make go-check` fails.
-- A path another agent took stays lost (`servedPath.lost`), across reconnects too, until the proxy accepts the agent's
-  reclaim of it (`paths.go`), and is never registered without `reclaim` meanwhile, which would have two agents take it
-  from each other. Only another `Run` starts afresh, as another agent would. A path the proxy refused the agent counts
-  as lost too once the proxy says it's free, which a reclaim asks for as well. A notice that comes while a registration
-  is being answered wins over its answer, since the two come on different streams, and asking again for a path the agent
+- A path another agent took stays lost (`servedPath.lostAt`), across reconnects too, until each proxy it was lost at
+  has accepted the agent's reclaim of it (`paths.go`), and is never registered without `reclaim` meanwhile, at any
+  proxy, which would have two agents take it from each other: a second proxy can give it back while the agent that took
+  it still serves it at the first. Only another `Run` starts afresh, as another agent would. A path the proxy refused
+  the agent counts as lost too, at once if for `HELD_BY_ANOTHER_AGENT`, whose notice the agent may never read, and
+  otherwise once the proxy says it's free, which a reclaim asks for as well. A notice that comes while a registration is
+  being answered wins over its answer, since the two come on different streams, and asking again for a path the agent
   has does no harm.
 - Each attempt is a new gRPC channel, whose backoff would otherwise delay the next. The channel's interceptors add the
   token to each call (`dialOptions`); never put it in a context a handler gets, whose own gRPC calls would send it
@@ -619,11 +621,17 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   while the proxy answers a registration waits until the answer is recorded (`PathNoticeGate`, whose `holding` every
   registration goes through, its record included), as the two come on different streams. Never register a taken-over
   path without `reclaim`: that brings back two agents swapping the path every few seconds (`ProxyRegistry.tla`'s
-  `ReclaimNeverDisplaces` and `ReconnectReclaims`). A reclaim refused for a cause that can't clear drops the path, but
-  for `INVALID_AGENT` (`reclaimFailed`, which logs it at INFO, not as given up); a connection that leaves serving
-  nothing (`AgentPathManager.servesNothing`: no static path registered, taken over, or awaiting retry, and no discovery)
-  ends, from the reclaim task as from the static retry task, so the agent reconnects or fails over, and `registerPaths`
-  fails a connect it leaves so: with discovery on, a connection stays up though the proxy refused every static path.
+  `ReclaimNeverDisplaces` and `ReconnectReclaims`). `LostPaths` keeps which proxies a path was lost at, by their
+  endpoints, and who has it at each, since its entry in `paths` ends with a refusal for good and with any proxy's
+  acceptance: `doRegisterPath` asks every proxy for the path as a reclaim until each of those has accepted it, or the
+  path leaves the discovery file. Going by the entry alone had an agent take its path from the one still serving it,
+  back from a second proxy, or once reconnected after such a refusal. A refusal as `HELD_BY_ANOTHER_AGENT` is a loss at
+  that proxy too, since the agent may never read the notice, and an agent the proxy named before isn't a new takeover.
+  A reclaim refused for a cause that can't clear drops the path, but for `INVALID_AGENT` (`reclaimFailed`, which logs it
+  at INFO, not as given up); a connection that leaves serving nothing (`AgentPathManager.servesNothing`: no static path
+  registered, taken over, or awaiting retry, and no discovery) ends, from the reclaim task as from the static retry
+  task, so the agent reconnects or fails over, and `registerPaths` fails a connect it leaves so: with discovery on, a
+  connection stays up though the proxy refused every static path.
 - **Scraping a target**: the agent's HTTP client dials through `EachAddressEngine`, which goes on to the next address of
   a target's name only when one takes no connection: after that, the target may have the request. The addresses share
   the 5 seconds a name's only one has to connect, so that a target that's gone doesn't hold an agent that runs one

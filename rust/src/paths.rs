@@ -11,7 +11,7 @@ use tonic::Code;
 use tracing::{debug, info, warn};
 
 use crate::{
-    agent::{Known, Loss},
+    agent::Known,
     connection::{Connection, Ended, Reason, answer_to, next_of},
     log::{shown, warn_if},
     pb::{PathNotice, PathRejectionCause, RegisterPathRequest, RegisterPathResponse},
@@ -77,7 +77,7 @@ impl<'a> Paths<'a> {
     /// link, an agent with thousands would take minutes to ask for one after another. The first call to fail ends the
     /// rest.
     pub(crate) async fn register(connection: &Connection<'_>, known: &mut Known) -> Result<Vec<Standing>, Ended> {
-        let are_lost: Vec<_> = known.losses.iter().map(|loss| loss.is_lost).collect();
+        let are_lost: Vec<_> = known.lost_at.iter().map(|lost_at| !lost_at.is_empty()).collect();
         let mut standings: Vec<_> = are_lost.iter().map(|_| Standing::Refused).collect();
         let asked = are_lost
             .into_iter()
@@ -86,10 +86,11 @@ impl<'a> Paths<'a> {
         let mut answers = pin!(stream::iter(asked).buffer_unordered(MAX_ASKED_AT_ONCE));
         while let Some((index, answer)) = answers.try_next().await? {
             if answer.valid {
-                known.losses[index] = Loss::default();
+                known.lost_at[index].remove(&connection.proxy);
                 standings[index] = Standing::Served;
                 continue;
             }
+            note_if_held(connection, known, index, &answer);
             note_refusal(connection, known, &connection.agent.paths[index].name, &answer);
             if is_retryable(answer.rejection_cause) {
                 standings[index] = Standing::Waiting(Wait::default());
@@ -127,7 +128,7 @@ impl<'a> Paths<'a> {
             while asking.len() < MAX_ASKED_AT_ONCE
                 && let Some(index) = self.next_due()
             {
-                let is_lost = self.known.losses[index].is_lost;
+                let is_lost = !self.known.lost_at[index].is_empty();
                 asking.push(async move { (index, ask_for(connection, index, is_lost).await) });
             }
             tokio::select! {
@@ -195,7 +196,10 @@ impl<'a> Paths<'a> {
             }
             // An accepted one doesn't settle it when a notice came meanwhile: notices come on another stream, so this one
             // can be of a later takeover. Asking again tells.
-            Ok(answer) => (cause_name(answer.rejection_cause), answer.reason),
+            Ok(answer) => {
+                note_if_held(self.connection, self.known, index, &answer);
+                (cause_name(answer.rejection_cause), answer.reason)
+            }
         };
         let path = &self.connection.agent.paths[index].name;
         debug!(path, cause, error = ?shown(&error), "The agent still waits for a path");
@@ -209,7 +213,7 @@ impl<'a> Paths<'a> {
     /// Takes the proxy's word that a path the agent waited for is the agent's.
     fn accepted(&mut self, index: usize) {
         self.standings[index] = Standing::Served;
-        self.known.losses[index] = Loss::default();
+        self.known.lost_at[index].remove(&self.connection.proxy);
         let path = &self.connection.agent.paths[index].name;
         info!(path, "The proxy took a path the agent was waiting for");
     }
@@ -223,9 +227,9 @@ impl<'a> Paths<'a> {
     }
 
     /// Takes the proxy's word that another agent took a path from this one, or that none serves it any more. Either way the
-    /// path is lost, until the proxy takes the agent's reclaim of it: the proxy keeps only its last notice of a path, so the
-    /// second can come without the first. The second also comes for a path the proxy refused the agent, which may never
-    /// have had it. A reclaim does for that one too: it takes the path only if no other agent got it first.
+    /// path is lost here, until the proxy takes the agent's reclaim of it: the proxy keeps only its last notice of a path,
+    /// so the second can come without the first. The second also comes for a path the proxy refused the agent, which may
+    /// never have had it. A reclaim does for that one too: it takes the path only if no other agent got it first.
     fn take_notice(&mut self, notice: PathNotice) {
         // A keepalive has no path
         let Some(index) = self.connection.agent.paths.iter().position(|path| path.name == notice.path) else { return };
@@ -248,18 +252,26 @@ impl<'a> Paths<'a> {
 
     /// Notes that a path is lost to `holder`, or is lost and free if that's `""`.
     fn lose(&mut self, index: usize, holder: String) {
-        let agent = self.connection.agent;
+        let Connection { agent, proxy, .. } = self.connection;
         let path = &agent.paths[index].name;
-        let loss = Loss { is_lost: true, holder };
-        if loss.holder.is_empty() {
+        let lost_at = &mut self.known.lost_at[index];
+        if holder.is_empty() {
             info!(path, "No agent serves a path the agent was waiting for; asking for it");
-        } else if loss.holder != self.known.losses[index].holder {
+        } else if lost_at.get(proxy) != Some(&holder) {
             // The proxy says who has a path each time it refuses the agent's reclaim. Each takeover is news, not a failure
             // that repeats, so it's always a warning.
-            let (by, proxy) = (shown(&loss.holder), agent.status.proxy_endpoint());
+            let (by, proxy) = (shown(&holder), agent.status.proxy_endpoint());
             warn!(path, ?by, proxy, "Another agent took a path, which this one takes back once it's free");
         }
-        self.known.losses[index] = loss;
+        lost_at.insert(*proxy, holder);
+    }
+}
+
+/// Notes that a path is lost to another agent, if the proxy refused it for that: the notice that says who has it can come
+/// too late for this connection to read.
+fn note_if_held(connection: &Connection<'_>, known: &mut Known, index: usize, answer: &RegisterPathResponse) {
+    if answer.rejection_cause == i32::from(PathRejectionCause::HeldByAnotherAgent) {
+        known.lost_at[index].entry(connection.proxy).or_default();
     }
 }
 
@@ -279,8 +291,8 @@ fn any_left(standings: &[Standing]) -> Result<(), Ended> {
     Ok(())
 }
 
-/// Asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took is asked for
-/// only if no other agent serves it now, or the two would take it from each other.
+/// Asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took, here or at
+/// another proxy, is asked for only if no other agent serves it now, or the two would take it from each other.
 async fn ask_for(connection: &Connection<'_>, index: usize, is_lost: bool) -> Result<RegisterPathResponse, Ended> {
     let step = "registerPath";
     let path = &connection.agent.paths[index];

@@ -63,7 +63,7 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if answer.GetValid() {
-		path.lost, path.holder = false, ""
+		delete(path.lostAt, c.agent.ProxyEndpoint())
 		c.paths[path.name] = &registration{path: path}
 		return nil
 	}
@@ -77,11 +77,12 @@ func (c *connection) registerNewPath(ctx context.Context, path *servedPath) erro
 	return nil
 }
 
-// registerPath asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took
-// is asked for only if no other agent serves it now, or the two would take it from each other.
+// registerPath asks the proxy for a path, which it takes from an agent that serves it. But one that another agent took,
+// here or at another proxy, is asked for only if no other agent serves it now, or the two would take it from each
+// other.
 func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.RegisterPathResponse, error) {
 	c.mu.Lock()
-	lost := path.lost
+	lost := len(path.lostAt) > 0
 	c.mu.Unlock()
 	answer, err := c.client.RegisterPath(ctx, &pb.RegisterPathRequest{
 		AgentId:    c.agentID,
@@ -100,6 +101,14 @@ func (c *connection) registerPath(ctx context.Context, path *servedPath) (*pb.Re
 		return nil, errUnknownAgent(answer.GetReason())
 	}
 	c.noteSent()
+	if answer.GetRejectionCause() == pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT {
+		// The notice that says who has the path can come too late for this connection to read
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if _, noted := path.lostAt[c.agent.ProxyEndpoint()]; !noted {
+			path.lostAt[c.agent.ProxyEndpoint()] = ""
+		}
+	}
 	return answer, nil
 }
 
@@ -180,7 +189,8 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 	defer c.mu.Unlock()
 	switch {
 	case answer.GetValid() && !r.noticed:
-		r.path.lost, r.path.holder, r.free = false, "", nil
+		delete(r.path.lostAt, c.agent.ProxyEndpoint())
+		r.free = nil
 		c.agent.config.Logger.Info("The proxy took a path the agent was waiting for", "path", r.path.name)
 		return true
 	// Not settled. A failed call says nothing of the path, and if the connection is gone, its streams say so. Nor does an
@@ -191,8 +201,7 @@ func (c *connection) retry(ctx context.Context, r *registration) (settled bool) 
 			"path", r.path.name, "cause", cause.String(), "error", shown(fmt.Sprint(err)))
 		return false
 	default:
-		// If it was lost it still is, so the next connection only reclaims it: another agent may serve it by then. The JVM
-		// agent forgets that here.
+		// If it was lost it still is, so the next connection only reclaims it: another agent may serve it by then
 		delete(c.paths, r.path.name)
 		c.agent.warn(r.path.name, cause.String(), "The proxy refused a path, which isn't tried again on this connection",
 			"path", r.path.name, "cause", cause.String(), "reason", shown(answer.GetReason()))
@@ -218,9 +227,10 @@ func (c *connection) readPathNotices(ctx context.Context) error {
 }
 
 // notePathNotice takes the proxy's word that another agent took a path from this one, or that none serves it any more.
-// Either way the path is lost, until the proxy takes the agent's reclaim of it: the proxy keeps only its last notice of
-// a path, so the second can come without the first. The second also comes for a path the proxy refused the agent, which
-// may never have had it. A reclaim does for that one too: it takes the path only if no other agent got it first.
+// Either way the path is lost here, until the proxy takes the agent's reclaim of it: the proxy keeps only its last
+// notice of a path, so the second can come without the first. The second also comes for a path the proxy refused the
+// agent, which may never have had it. A reclaim does for that one too: it takes the path only if no other agent got it
+// first.
 func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -233,6 +243,7 @@ func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) 
 		r.free = make(chan struct{}, 1)
 		c.tasks.Go(func() { c.retryPath(ctx, r) })
 	}
+	proxy := c.agent.ProxyEndpoint()
 	holder := cmp.Or(notice.GetHeldByAgentName(), notice.GetHeldByAgentId())
 	if holder == "" {
 		c.agent.config.Logger.Info("No agent serves a path the agent was waiting for; asking for it", "path", r.path.name)
@@ -240,10 +251,10 @@ func (c *connection) notePathNotice(ctx context.Context, notice *pb.PathNotice) 
 		case r.free <- struct{}{}:
 		default:
 		}
-	} else if holder != r.path.holder { // The proxy says who has a path each time it refuses the agent's reclaim
+	} else if holder != r.path.lostAt[proxy] { // The proxy says who has a path each time it refuses the agent's reclaim
 		// Each takeover is news, not a failure that repeats, so it isn't Agent.warn's
 		c.agent.config.Logger.Warn("Another agent took a path, which this one takes back once it's free",
-			"path", r.path.name, "by", shown(holder), "proxy", c.agent.ProxyEndpoint())
+			"path", r.path.name, "by", shown(holder), "proxy", proxy)
 	}
-	r.path.lost, r.path.holder = true, holder
+	r.path.lostAt[proxy] = holder
 }

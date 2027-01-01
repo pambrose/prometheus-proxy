@@ -48,6 +48,16 @@ impl FakeProxy {
         self.notify(free());
     }
 
+    /// What an agent sees of a proxy that goes down, until [`welcome`](Self::welcome).
+    fn turn_away(&self) {
+        self.state().refusal = "going down".to_owned();
+        self.end(REQUESTS, Ok(()));
+    }
+
+    fn welcome(&self) {
+        self.state().refusal.clear();
+    }
+
     /// Checks when the agent registered a path as any is, taking it from an agent that serves it, and when it asked for
     /// one only if no other agent does.
     fn assert_registered(&self, taking: &[u64], reclaiming: &[u64]) {
@@ -137,6 +147,83 @@ async fn a_reconnect_does_not_take_a_path_back() {
     proxy.end(REQUESTS, Ok(()));
     elapse(Duration::ZERO).await;
     proxy.assert_registered(&[0, 10], &[5, 6]);
+}
+
+// What one proxy says of a path says nothing of another, where the agent that took it may still serve it
+#[tokio::test(start_paused = true)]
+async fn a_path_lost_at_one_proxy_is_not_taken_back_there_once_another_gives_it() {
+    // Why the other refuses it at first, and when it's asked for it
+    for (cause, reclaims) in
+        [(PathRejectionCause::RejectionCauseUnspecified, &[7][..]), (PathRejectionCause::PathFull, &[7, 17])]
+    {
+        let (network, proxy, settings) = one_proxy();
+        let next = FakeProxy::start(&network, SECOND);
+        next.answer_paths(cause);
+        let agent = network.run(settings.proxy(SECOND)).await;
+        elapse(secs(4)).await;
+        proxy.take_over("orders-2");
+        elapse(Duration::ZERO).await;
+        proxy.turn_away();
+        elapse(secs(3)).await;
+        next.accept_paths();
+        elapse(secs(11)).await;
+        next.assert_registered(&[], reclaims);
+        proxy.welcome();
+        next.end(REQUESTS, Ok(()));
+        elapse(Duration::ZERO).await;
+        proxy.assert_registered(&[0], &[18]);
+        agent.assert_connected_to(FIRST);
+    }
+}
+
+// The first giving the path back doesn't make it the agent's at the second
+#[tokio::test(start_paused = true)]
+async fn a_path_lost_at_two_proxies_is_reclaimed_until_each_gives_it() {
+    let (network, proxy, settings) = one_proxy();
+    let next = FakeProxy::start(&network, SECOND);
+    let _agent = network.run(settings.proxy(SECOND)).await;
+    elapse(secs(4)).await;
+    proxy.take_over("orders-2");
+    elapse(Duration::ZERO).await;
+    proxy.turn_away();
+    elapse(secs(3)).await;
+    next.take_over("orders-2");
+    elapse(Duration::ZERO).await;
+    proxy.accept_paths();
+    proxy.welcome();
+    next.end(REQUESTS, Ok(()));
+    elapse(secs(4)).await;
+    next.accept_paths();
+    proxy.turn_away();
+    elapse(secs(5)).await;
+    next.assert_registered(&[], &[7, 16]);
+
+    // It's the agent's again at both, so the next connection takes it as any path
+    proxy.welcome();
+    next.end(REQUESTS, Ok(()));
+    elapse(secs(3)).await;
+    proxy.assert_registered(&[0, 19], &[10]);
+}
+
+// A proxy refuses a reclaim so, as of a path lost at another proxy, and the connection can end before the agent reads the
+// notice of who has the path
+#[tokio::test(start_paused = true)]
+async fn a_path_refused_as_another_agents_is_lost() {
+    // Why the proxy refuses it at first, and when the agent registers it as any path, and reclaims it
+    for (cause, taking, reclaiming) in [
+        (PathRejectionCause::HeldByAnotherAgent, &[0][..], &[10, 15][..]),
+        (PathRejectionCause::PathFull, &[0, 10], &[15]),
+    ] {
+        let (network, proxy, settings) = one_proxy();
+        proxy.answer_paths(cause);
+        let _agent = network.run(settings).await;
+        elapse(secs(5)).await;
+        proxy.answer_paths(PathRejectionCause::HeldByAnotherAgent);
+        elapse(secs(10)).await;
+        proxy.end(REQUESTS, Ok(()));
+        elapse(Duration::ZERO).await;
+        proxy.assert_registered(taking, reclaiming);
+    }
 }
 
 // The proxy says only once that a path is free, so a call that fails then mustn't leave the path to a wait that has grown
