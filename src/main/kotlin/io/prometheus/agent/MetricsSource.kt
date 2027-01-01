@@ -35,8 +35,10 @@ fun interface MetricsSource {
    *   Prometheus Java client's `ExpositionFormats.findWriter`, must use a text writer when that writer's `isAvailable`
    *   is false, as protobuf's is in an app without the client's `prometheus-metrics-exposition-formats` module, or the
    *   scrape fails. [of] gives a source that does this by itself.
-   * @param names the metric families Prometheus asked for, with `name[]` parameters, as the Prometheus client libraries
-   *   read them; empty for all of them.
+   * @param names the names Prometheus asked for, with `name[]` parameters; empty for every metric. A name can be a
+   *   metric's or one of its series', such as `latency_seconds_count` for the histogram `latency_seconds`, so the
+   *   Prometheus Java client's own HTTP server, and a source [of] gives, take each metric whose name one of them starts
+   *   with.
    * @param out where the metrics go. The agent closes nothing: it reads what was written once [write] returns.
    * @return the content type of what was written, such as `text/plain; version=0.0.4; charset=utf-8`; empty for the
    *   Prometheus text format, as is `null`, which a source in Java may return.
@@ -60,7 +62,8 @@ fun interface MetricsSource {
      * Prometheus Java client's `PrometheusRegistry.defaultRegistry`, read for each scrape: written in the format the
      * scrape accepts, the Prometheus text format, OpenMetrics, or, for native histograms, protobuf, with its names
      * escaped as the scrape asks, as the client's own scrape handler writes them, and only the families it names, when
-     * it names any.
+     * it names any. As that handler does, it leaves out the metrics the client's `io.prometheus.exporter.filter`
+     * settings exclude.
      *
      * It leaves out the agent's own metrics, which an agent with its metrics on puts in the default registry: they're
      * served at the path [agentMetricsAt][EmbeddedAgentConfig.Builder.agentMetricsAt] gives them, or on the agent's

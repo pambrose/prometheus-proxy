@@ -4,7 +4,6 @@ package io.prometheus.agent
 
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.agent.filter.FailOpenReason
-import io.kotest.inspectors.forAll
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
@@ -89,6 +88,7 @@ import io.prometheus.common.collectingScrapeTracing
 import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
 import java.util.Base64
@@ -105,10 +105,13 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeout
+import java.util.zip.DeflaterOutputStream
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -369,6 +372,37 @@ class AgentHttpServiceTest : StringSpec() {
         service.close()
       }
     }
+
+  private fun ByteArray.gzipped(): ByteArray =
+    ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(this) } }.toByteArray()
+
+  private fun String.gzipped(): ByteArray = encodeToByteArray().gzipped()
+
+  // [mockAgent]'s scrape of a target that sends [body] with the Content-Encoding [encoding], if there is one
+  private suspend fun scrapeOfEncoded(
+    body: ByteArray,
+    encoding: String?,
+    mockAgent: Agent = createMockAgentWithPaths(),
+    contentType: ContentType = ContentType.Text.Plain,
+  ): ScrapeResults {
+    val target: Routing.() -> Unit = {
+      get("/metrics") {
+        encoding?.also { call.response.headers.append(HttpHeaders.ContentEncoding, it) }
+        call.respondBytes(body, contentType)
+      }
+    }
+    return serving(target) { port ->
+      mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+      openService(mockAgent).fetchScrapeUrl(
+        scrapeRequest {
+          agentId = "agent-1"
+          scrapeId = 73L
+          path = "metrics"
+          debugEnabled = true
+        },
+      )
+    }
+  }
 
   private val openMetrics = mutableListOf<AgentMetrics>()
 
@@ -2326,7 +2360,8 @@ class AgentHttpServiceTest : StringSpec() {
       logged.levelsOf("Invalid path in fetchScrapeUrl(): other") shouldBe [Level.WARN]
     }
 
-    // The filter logs only the first scrape it lets through unfiltered for each reason; every one is counted.
+    // The filter logs only the first scrape it lets through unfiltered for each reason; every one is counted. Text that
+    // isn't valid UTF-8 is none: it's filtered.
     "a scrape a path's filter lets through unfiltered should be counted by why" {
       val (mockAgent, metrics) =
         createMockAgentWithFilterAndMetrics("""{ path = "metrics", metricNameAllow = [], metricNameDeny = ["x"] }""")
@@ -2348,9 +2383,11 @@ class AgentHttpServiceTest : StringSpec() {
 
         repeat(2) { service.fetchScrapeUrl(scrapeRequest { path = "metrics" }) }
 
-        FailOpenReason.entries.forAll { reason ->
-          metrics.filterFailOpenCount.labelValues("test-launch-id", "metrics", reason.metricLabel).get() shouldBe 1.0
-        }
+        fun failedOpen(reason: String) =
+          metrics.filterFailOpenCount.labelValues("test-launch-id", "metrics", reason).get()
+
+        failedOpen(FailOpenReason.NON_TEXT.metricLabel) shouldBe 1.0
+        failedOpen("invalid_utf8") shouldBe 0.0
       } finally {
         server.stop(0, 0)
       }
@@ -3648,118 +3685,127 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
-    // ==================== Task 6: fail open on invalid UTF-8 on a filtered path ====================
-    // Lenient ByteArray.decodeToString() replaces a malformed byte with U+FFFD, which encodes back to
-    // 3 bytes -- corrupting the payload, and (if the expansion outgrows what filtering removed) driving
-    // contentBytes.size - bytes.size negative, which Counter.inc() rejects with
-    // IllegalArgumentException, turning the scrape into a 503. Both tests below build a body that is
-    // valid UTF-8 except for a single spliced-in 0xFF byte -- 0xFF is never a valid UTF-8 lead or
-    // continuation byte, so it is guaranteed malformed under strict decoding -- with a deny rule that
-    // matches nothing in the body, so under the pre-fix lenient decode, filterText would drop zero
-    // lines and the entire byte delta would come from the U+FFFD expansion alone.
+    // ==================== A body that isn't UTF-8 ====================
 
-    "invalid UTF-8 body on a filtered path passes through byte-identical instead of being corrupted" {
-      val (mockAgent, _) = createMockAgentWithFilterAndMetrics(
-        """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["nonexistent_metric_xyz"] }""",
-      )
+    // A filtered path's rules hold for a text body that isn't valid UTF-8, as one in Latin-1: the path stays up,
+    // without the denied families, and with U+FFFD in place of each byte that isn't, whether the result goes plain or
+    // gzipped.
+    "a filtered path's body that isn't UTF-8 should reach the proxy filtered, as the proxy decodes it" {
+      val body =
+        """
+          # TYPE kept gauge
+          kept{city="Zürich"} 1
+          # TYPE text_metric gauge
+          text_metric{city="Zürich"} 2
+
+        """.trimIndent().toByteArray(Charsets.ISO_8859_1)
+      val kept = "# TYPE kept gauge\nkept{city=\"Z\uFFFDrich\"} 1\n"
+      val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(DENY_TEXT_METRIC)
       val options = mockAgent.options
-      every { options.minGzipSizeBytes } returns 100
+      for (minGzipSize in [1_000_000, 0]) {
+        withClue("gzipped past $minGzipSize bytes") {
+          every { options.minGzipSizeBytes } returns minGzipSize
 
-      val validText =
-        "# TYPE some_metric counter\n" + (1..40).joinToString("") { "some_metric{i=\"$it\"} $it\n" }
-      val validBytes = validText.encodeToByteArray()
-      val splitAt = validBytes.size / 2
-      val rawBytes =
-        validBytes.copyOfRange(0, splitAt) +
-          byteArrayOf(0xFF.toByte()) +
-          validBytes.copyOfRange(splitAt, validBytes.size)
-      rawBytes.size shouldBeGreaterThan 100
+          val results = scrapeOfEncoded(body, encoding = null, mockAgent = mockAgent)
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            call.respondBytes(rawBytes, ContentType.Text.Plain)
-          }
+          results.srStatusCode shouldBe 200
+          results.srZipped shouldBe (minGzipSize == 0)
+          val text =
+            if (results.srZipped) gunzipToBytes(results.srContentAsZipped).decodeToString() else results.srContentAsText
+          text shouldBe kept
         }
       }
+      metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe 4.0
+      val saved = 2.0 * (body.size - kept.encodeToByteArray().size)
+      metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe saved
+    }
 
-      try {
-        val port = server.startAndAwaitReady()
-        val service = openService(mockAgent)
+    // U+FFFD takes 3 bytes, so a body of which the filter drops nothing comes out larger than it went in. Counted as
+    // bytes saved, the difference is below zero, which the counter refuses by throwing, and the scrape was a 503.
+    "a filtered path's body that isn't UTF-8 should be served though the filter drops none of it" {
+      val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(DENY_TEXT_METRIC)
 
-        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+      val results = scrapeOfEncoded("kept{city=\"Zürich\"} 1\n".toByteArray(Charsets.ISO_8859_1), null, mockAgent)
 
-        val request = scrapeRequest {
-          agentId = "agent-1"
-          scrapeId = 400L
-          path = "metrics"
-          accept = ""
-          debugEnabled = false
-          encodedQueryParams = ""
-          authHeader = ""
+      results.srStatusCode shouldBe 200
+      results.srContentAsText shouldBe "kept{city=\"Z\uFFFDrich\"} 1\n"
+      metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe 0.0
+    }
+
+    // ==================== A target's Content-Encoding ====================
+
+    // Prometheus unzips a target's gzipped answer, which some targets send though the agent asks for none. Sent on as
+    // it was, the body was bytes Prometheus can't read, a filter found no family to drop in it, and the sizes shown
+    // were the gzipped body's.
+    "a target's gzipped body should be unzipped before the path's filter and the sizes see it" {
+      val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(DENY_TEXT_METRIC)
+      val body = "kept 1\n# TYPE text_metric gauge\ntext_metric 2\n"
+
+      val results = scrapeOfEncoded(body.gzipped(), "gzip", mockAgent)
+
+      results.srStatusCode shouldBe 200
+      results.srContentAsText shouldBe "kept 1\n"
+      results.rawSize shouldBe body.length
+      results.filteredSize shouldBe "kept 1\n".length
+      metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe 2.0
+    }
+
+    "a gzipped protobuf body should reach the proxy as the target wrote it" {
+      val body = Random(1).nextBytes(500)
+
+      val results = scrapeOfEncoded(body.gzipped(), "gzip", contentType = protobufType)
+
+      results.srZipped.shouldBeTrue()
+      gunzipToBytes(results.srContentAsZipped) shouldBe body
+      results.rawSize shouldBe body.size
+    }
+
+    // A target can mark plain text with an encoding it doesn't have, its charset for one. Prometheus reads that, and so
+    // did the agent.
+    "a plain body marked with an encoding should be served as it is" {
+      for (encoding in ["gzip", "utf-8", "identity", "deflate", ""]) {
+        withClue(encoding) {
+          val results = scrapeOfEncoded("up{city=\"Zürich\"} 1\n".encodeToByteArray(), encoding)
+
+          results.srStatusCode shouldBe 200
+          results.srContentAsText shouldBe "up{city=\"Zürich\"} 1\n"
         }
-
-        val results = service.fetchScrapeUrl(request)
-
-        results.srStatusCode shouldBe 200
-        results.srValidResponse.shouldBeTrue()
-        results.srZipped.shouldBeTrue()
-        gunzipToBytes(results.srContentAsZipped) shouldBe rawBytes
-      } finally {
-        server.stop(0, 0)
       }
     }
 
-    "invalid UTF-8 body on a filtered path does not record filterLinesDropped or filterBytesSaved" {
-      val (mockAgent, metrics) = createMockAgentWithFilterAndMetrics(
-        """{ path = "metrics", metricNameAllow = [], metricNameDeny = ["nonexistent_metric_xyz"] }""",
-      )
-      val options = mockAgent.options
-      every { options.minGzipSizeBytes } returns 100
+    "a body in an encoding the agent can't undo, or gzipped and damaged, should fail the scrape and say so" {
+      val deflated =
+        ByteArrayOutputStream().also { out -> DeflaterOutputStream(out).use { it.write(CUT_BODY.encodeToByteArray()) } }
+      val damaged = CUT_BODY.gzipped().let { it.copyOf(it.size - 12) }
+      val cannotUndo = "The agent can't undo the Content-Encoding of the target's body: deflate"
+      val failures =
+        [
+          Triple(deflated.toByteArray(), "deflate", cannotUndo),
+          Triple(damaged, "gzip", "The target's gzipped body can't be unzipped"),
+        ]
+      for ((body, encoding, why) in failures) {
+        withClue(encoding) {
+          val results = scrapeOfEncoded(body, encoding)
 
-      val validText =
-        "# TYPE some_metric counter\n" + (1..40).joinToString("") { "some_metric{i=\"$it\"} $it\n" }
-      val validBytes = validText.encodeToByteArray()
-      val splitAt = validBytes.size / 2
-      val rawBytes =
-        validBytes.copyOfRange(0, splitAt) +
-          byteArrayOf(0xFF.toByte()) +
-          validBytes.copyOfRange(splitAt, validBytes.size)
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            call.respondBytes(rawBytes, ContentType.Text.Plain)
-          }
+          results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
+          results.srFailureReason shouldContain why
         }
       }
+    }
 
-      try {
-        val port = server.startAndAwaitReady()
-        val service = openService(mockAgent)
+    // The limit holds for the unzipped body too, which can be a thousand times the gzipped one's size.
+    "a gzipped body past maxContentLengthMBytes once unzipped should be refused as too large" {
+      val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 1)
+      val limit = 1024 * 1024
 
-        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+      val whole = scrapeOfEncoded(ByteArray(limit) { '\n'.code.toByte() }.gzipped(), "gzip", mockAgent)
+      whole.srStatusCode shouldBe 200
+      whole.rawSize shouldBe limit
 
-        val request = scrapeRequest {
-          agentId = "agent-1"
-          scrapeId = 401L
-          path = "metrics"
-          accept = ""
-          debugEnabled = false
-          encodedQueryParams = ""
-          authHeader = ""
-        }
-
-        val results = service.fetchScrapeUrl(request)
-
-        results.srStatusCode shouldBe 200
-        // The filter never ran (strict decode failed first), so nothing should be recorded --
-        // the label combination stays at its lazily-initialized zero rather than drifting.
-        metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe 0.0
-        metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe 0.0
-      } finally {
-        server.stop(0, 0)
-      }
+      val over = scrapeOfEncoded(ByteArray(limit + 1) { '\n'.code.toByte() }.gzipped(), "gzip", mockAgent)
+      over.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
+      over.srFailureReason shouldContain "Unzipped content size exceeds maximum allowed size"
+      over.srContentAsText shouldBe ""
     }
   }
 

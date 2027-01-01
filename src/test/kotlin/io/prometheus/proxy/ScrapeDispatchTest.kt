@@ -867,6 +867,10 @@ class ScrapeDispatchTest : StringSpec() {
           "text/plain; charset=\"utf-8\r\nX-Forged: 1\"" to "text/plain",
           "text/plain; version=0.0.4; version=1.0.0" to "text/plain; version=0.0.4",
           "TEXT/Plain; Version=0.0.4" to "text/plain; version=0.0.4",
+          // The proxy's answer is always in UTF-8, which the formats are whatever a target's server says
+          "text/plain; version=0.0.4; charset=ISO-8859-1" to "text/plain; version=0.0.4; charset=utf-8",
+          "application/openmetrics-text; Charset=us-ascii" to "application/openmetrics-text; charset=utf-8",
+          "text/plain; charset=no-such-charset" to "text/plain; charset=utf-8",
           "application/openmetrics-text; version=1.0.0; charset=utf-8; escaping=underscores; extra=1" to
             "application/openmetrics-text; version=1.0.0; charset=utf-8; escaping=underscores",
           // A value of MAX_PARAMETER_VALUE_LENGTH characters is kept, and one a character longer dropped.

@@ -425,7 +425,10 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   Java client's scrape handler, whatever its `debug` asks for; such a target sent only the query parameters its filter
   lets through, and one whose entry has only a list those it names, where an unfiltered path's gets them all;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
-  why; error cases, an exception with no message named by its class alone, with debug on or off, and a failed scrape of
+  why, and a filtered path's body that isn't UTF-8 sent filtered, as the proxy decodes it; a target's gzipped body, in
+  text or protobuf, unzipped before the filter and the sizes see it, refused past `maxContentLengthMBytes` unzipped, a
+  plain one marked with an encoding served as it is, and one the agent can't undo failing the scrape with its encoding
+  named; error cases, an exception with no message named by its class alone, with debug on or off, and a failed scrape of
   a URL whose login isn't percent-encoded showing none of it, whatever Ktor made of it, and saying to encode it; a path
   it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted only in
   `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
@@ -623,6 +626,12 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   name, from mock certificates; the message whole; a certificate the trust store refuses refused for that, and the JVM's
   trust store used when none is given; what each URL asks for, with an HTTP proxy in the JVM's settings or none; and a
   target at an IPv4 address scraped through such an HTTP proxy, its certificate refused unless it names the address
+- **TargetEncodingTest** — a target's `Content-Encoding` undone: every member of a gzipped body unzipped
+  (`GzipMembers`), whatever its content type and its header's fields, and 200,000 members that hold nothing read without
+  a call for each on the stack; a body that isn't encoded, whatever it's marked with, and protobuf marked with an
+  encoding other than gzip, back as it is; one in an encoding the agent can't undo, or with any of its gzip members
+  damaged or cut short, refused, the encoding named cut and escaped; and the unzipping stopped just past the limit, or
+  once the scrape is
 - **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials, whose string masks
   the password, and by what an HTTPS target's certificate has to name; a client evicted while in use left open until
   released, then closed
@@ -687,7 +696,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a gauge's, and a
   histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing once its metrics
   are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or not, with only its
-  own agent series
+  own agent series; and a registry's source serving the families the Prometheus client's scrape handler does, for each
+  of the app's `io.prometheus.exporter.filter` settings and each name a scrape can ask for, a series' name included,
+  with the settings read as the client reads them, which the agent's own source doesn't obey
 - **StartIfConfiguredTest** — `EmbeddedAgentConfig.startIfConfigured()`: off, with one INFO line, without a proxy; on
   with the builder's proxy, a `setting()` of the endpoints or the host name, or `PROXY_HOSTNAME`, and off with a blank
   one, the rule the public `namesProxy()` gives too; a start that fails, a checked exception included, returning null,
@@ -807,9 +818,11 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved; a
   counter matched by either of its names, with and without `_total`, in the text format and in OpenMetrics, HELP line
   first or TYPE line first, and an info metric by its `_info` name in both; a family's HELP line with no TYPE line
-  judged by its name; a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a
-  scrape through unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a
-  dashboard's preview that it lets through leaving no trace
+  judged by its name; a quoted name judged by its name, blanks before it in the braces or not; a body that isn't valid
+  UTF-8 filtered as the proxy decodes it, logged once, never told to the activity feed, and saving no bytes when it
+  grows; a gzipped body that came as text refused; and why a filter lets a scrape through unfiltered, told once, its
+  warning showing the target's content type cut and escaped, and a dashboard's preview that it lets through leaving no
+  trace
 - **ProtobufFilterTest** (`filter/`) — the same filter on protobuf: a registry of every kind of metric keeps the same
   families in protobuf as in the text format; a kept family's bytes are the target's, unknown fields included; a family
   with no type is a counter, and its fields come in any order; a name past the length limit dropped, and a family with
@@ -945,15 +958,16 @@ Five support helpers also live here (not test classes themselves):
   `requestLoggingEnabled` on, outside test mode, and logging a scrape and another request at DEBUG as `getFormattedLog`
   formats them; a `Date` header and no `Server` or `X-Engine` on every response, a 404 and a 500 included; the status
   line given as the body of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own
-  keeping it; a call cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an
-  unexpected exception still logs at WARN; a client that hangs up mid-call on a real server leaves one DEBUG line and
-  none of Ktor's, with the call log on or off, what the route throws as it does is logged, a JVM Error at ERROR, and a
-  call cancelled while its client waits gets a 500; a compressed write to a client that has gone is logged at DEBUG, and
-  one its response's own failure ended at WARN; the call log and the disconnect's line show the request's method and path
-  escaped, a long path cut, the disconnect's line naming an exception with no message by its class alone, and the call
-  log names the client by its address, escaped, never looking its host name up; a request Ktor can't read, a malformed
-  percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught exception a 500 whose
-  logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a MockK call)
+  keeping it, but no body for a `HEAD`'s; a call cancelled by a client disconnect, or a write to one that has gone, is
+  logged at DEBUG, while an unexpected exception still logs at WARN; a client that hangs up mid-call on a real server
+  leaves one DEBUG line and none of Ktor's, with the call log on or off, what the route throws as it does is logged, a
+  JVM Error at ERROR, and a call cancelled while its client waits gets a 500; a compressed write to a client that has
+  gone is logged at DEBUG, and one its response's own failure ended at WARN; the call log and the disconnect's line show
+  the request's method and path escaped, a long path cut, the disconnect's line naming an exception with no message by
+  its class alone, and the call log names the client by its address, escaped, never looking its host name up; a request
+  Ktor can't read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an
+  uncaught exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a
+  MockK call)
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression, and the service
   discovery route on and off, serving each path's target and labels as `application/json` at an `sdPath` given with its
   leading slash or without; the scrape port's `nosniff` and sandbox headers; `recordScrapeOutcome`'s `/debug` line,
@@ -973,7 +987,9 @@ Five support helpers also live here (not test classes themselves):
   past the budget answered 503 and counted as `proxy_result_bytes_limit`; a scrape of a path Prometheus percent-encodes,
   such as `métriques` asked for as `/m%C3%A9triques`, and of a path registered encoded, asked for as sent or encoded
   again, reaches the registered key, under which it's sent, recorded, and labeled, while one that decodes to a `/`
-  (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400
+  (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; a `HEAD`, read from a raw socket, answered 405 with
+  `Allow: GET` for a path an agent serves and for the service discovery path, and 404 for any other, with no body, no
+  scrape, and nothing counted
 - **RegisteredPathTest** — the one resolver of a scrape's path to its registered key (`RegisteredPath`, through
   `ProxyPathManager.registeredPath`), which the scrape route calls: a path found as
   given, with what the path map holds for it; one Prometheus percent-encodes found decoded once, under the key it
@@ -989,9 +1005,10 @@ Five support helpers also live here (not test classes themselves):
   results as `missing_results`, and a success, plain or gzipped), a gzipped body of exactly
   `maxUnzippedContentSizeMBytes` served and one a byte longer a 413, the labels a target's status maps to, and a
   non-exposition content type served as text/plain, and an exposition type's parameter value of 64 characters kept and
-  one of 65 dropped; a huge agent content type is logged cut and escaped; a handler that times out or is cancelled drops
-  its scrape's unfinished chunked transfer, counted as abandoned once; a scrape counted against its path's identity's
-  share of the in-flight slots; a gzipped body that unzips past the in-flight result budget failing its scrape as
+  one of 65 dropped, and its `charset` served as `utf-8` whatever the target named; a huge agent content type is logged
+  cut and escaped; a handler that times out or is cancelled drops its scrape's unfinished chunked transfer, counted
+  as abandoned once; a scrape counted against its path's identity's share of the in-flight slots; a gzipped body
+  that unzips past the in-flight result budget failing its scrape as
   `proxy_result_bytes_limit`, and a consolidated scrape's bodies held to `maxUnzippedContentSizeMBytes` together, the
   agent past it answering 413; the agent's backlog cap twice the configured size, or the most an `Int` holds; one
   agent's web page or JSON, or its OpenMetrics without the last `# EOF` line, left out of a consolidated path's answer
@@ -2050,7 +2067,8 @@ These support helpers also live here (not test classes themselves):
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
   sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest`, `AgentHttpServiceTest`, and
   `EachAddressEngineTest`; and what the specs that speak HTTP over a plain socket share, `Socket.readHead()`, a
-  request's lines through its last header, and `Socket.sendGet(target, headers)`
+  request's lines through its last header, `Socket.sendGet(target, headers)`, and `rawRequest(port, target, method)`, a
+  request's whole answer as it came, body and all
 - **WithoutAccess** — `File.withoutAccess { … }`, which runs a block with a file or directory closed to everyone, and
   skips it as root, which opens any file; shared by the specs of a config, an include, or a certificate that can't be
   read
@@ -3416,7 +3434,9 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 - **config_test.go** — each setting `New` refuses, what `ConfigFromEnv` reads, a certificate in quotes among it, and the
   token left out of a printed or logged `Config` or `Agent`
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
-  or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served
+  or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served;
+  and an answer cut short, or in a `Content-Encoding`, failing its scrape, while one only marked with an encoding is
+  served
 - **result_test.go** — which form a body is sent in, and the chunks' counts and checksums
 - **pb_test.go** — that a program can link messages with the names of the proxy's proto's
 - **loadfarm/main_test.go** — the load harness's Go farm: the commands it takes, the replies it gives, and its scrapes'

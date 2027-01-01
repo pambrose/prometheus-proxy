@@ -1122,7 +1122,7 @@
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
         "tooltip": { "mode": "single", "sort": "none" }
       },
-      "description": "Scrapes a path's metric filter let through unfiltered: a body not text, or not valid UTF-8."
+      "description": "Scrapes a path's metric filter let through unfiltered: a body neither text nor protobuf."
     },
     {
       "id": 45,

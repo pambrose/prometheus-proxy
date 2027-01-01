@@ -1,6 +1,7 @@
 package io.prometheus.agent.filter
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
+import io.prometheus.agent.GzipMembers
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Exposition
 import java.io.IOException
@@ -24,9 +25,6 @@ internal data class FilterResult(
 internal enum class FailOpenReason {
   /** The scrape's content type was neither text nor protobuf. */
   NON_TEXT,
-
-  /** The scrape's body wasn't valid UTF-8. */
-  INVALID_UTF8,
 }
 
 /**
@@ -39,6 +37,7 @@ internal enum class FailOpenReason {
  * @param text the filtered payload as text, or null for protobuf
  * @param linesDropped how many lines the filter removed, or null for protobuf
  * @param bytesSaved how many bytes filtering removed from the raw payload
+ * @param wasUtf8 false for a text payload that isn't valid UTF-8, read with U+FFFD in place of what isn't
  */
 
 internal class FilterOutcome(
@@ -46,6 +45,7 @@ internal class FilterOutcome(
   val text: String?,
   val linesDropped: Int?,
   val bytesSaved: Int,
+  val wasUtf8: Boolean = true,
 )
 
 /**
@@ -79,7 +79,7 @@ internal class MetricFilter private constructor(
   // feed.
   private val onFailedOpen: (String) -> Unit,
 ) {
-  // Latched the first time each fail-open guard trips. A scrape recurs every scrape interval forever,
+  // Latched the first time each warning is logged. A scrape recurs every scrape interval forever,
   // so an unguarded warn would be a permanent log-spam source. Scoped to this filter instance -- which
   // is already 1:1 with a path -- so the latches are reclaimed with the filter when a path goes away.
   private val contentTypeWarned = AtomicBoolean(false)
@@ -104,25 +104,21 @@ internal class MetricFilter private constructor(
 
   /** Why the filter has let a scrape through unfiltered, or null when it never has (see [filterBytes]). */
   val failedOpen: String?
-    get() =
-      when {
-        contentTypeWarned.load() -> "a scrape's content type was not text"
-        invalidUtf8Warned.load() -> INVALID_UTF8
-        else -> null
-      }
+    get() = if (contentTypeWarned.load()) "a scrape's content type was not text" else null
 
   /**
    * Filters [bytes], or returns `null` when the payload was deliberately left untouched.
    *
-   * Fails open on a [contentType] that is neither text nor protobuf, or a text body that is not valid UTF-8, warning
-   * once per condition. A `null` return means "use the raw bytes" and is distinct from a filter that ran and
-   * happened to drop nothing, so a fail-open scrape never records filter metrics. A protobuf body it can't read throws
-   * an [IOException] instead, to fail the scrape: Prometheus couldn't read it either, and let through, it would carry
-   * the denied families out.
+   * Fails open on a [contentType] that is neither text nor protobuf, warning once. A `null` return means "use the raw
+   * bytes" and is distinct from a filter that ran and happened to drop nothing, so a fail-open scrape never records
+   * filter metrics. A text body that isn't valid UTF-8 is filtered as the proxy decodes it, with U+FFFD in place of
+   * what isn't, so the same families are dropped from it, and that's logged once too. A protobuf body it can't read, or
+   * a gzipped one that came as text, throws an [IOException] instead, to fail the scrape: Prometheus couldn't read it
+   * either, and let through, protobuf would carry the denied families out.
    *
    * What it drops is added to [linesDropped], for a text body, and [bytesSaved]; [previewBytes] filters alike and
    * leaves no trace. [onFailOpen] is told why each fail-open happened, every time, for agent_filter_fail_open_total;
-   * the warning is logged only the first. [ensureActive], called at each line or protobuf family, throws to stop the
+   * its warning is logged only the first. [ensureActive], called at each line or protobuf family, throws to stop the
    * filter: the scrape's, so its timeout can.
    */
   fun filterBytes(
@@ -137,12 +133,16 @@ internal class MetricFilter private constructor(
     }?.also {
       droppedLines += (it.linesDropped ?: 0).toLong()
       savedBytes += it.bytesSaved.toLong()
+      // The only sign of it: Prometheus stores the altered label, and the path stays up
+      if (!it.wasUtf8 && invalidUtf8Warned.compareAndSet(expectedValue = false, newValue = true))
+        logger.warn { "The body scraped for /$path is not valid UTF-8: Prometheus gets U+FFFD in place of what isn't" }
     }
 
   /**
    * Filters [bytes] as [filterBytes] does, leaving no trace: what it drops isn't added to [linesDropped] and
-   * [bytesSaved], and a payload it lets through unfiltered is neither logged nor told to the activity feed, nor shown
-   * in [failedOpen]. For a scrape a dashboard asked for, which isn't one of Prometheus's.
+   * [bytesSaved], a payload it lets through unfiltered is neither logged nor told to the activity feed, nor shown in
+   * [failedOpen], and one that isn't valid UTF-8 isn't logged. For a scrape a dashboard asked for, which isn't one of
+   * Prometheus's.
    */
   fun previewBytes(
     bytes: ByteArray,
@@ -166,13 +166,6 @@ internal class MetricFilter private constructor(
           onFailedOpen("a scrape's content type, $contentType, was not text")
         }
       }
-
-      FailOpenReason.INVALID_UTF8 -> {
-        if (invalidUtf8Warned.compareAndSet(expectedValue = false, newValue = true)) {
-          logger.warn { "Skipping metric filter for /$path: response body is not valid UTF-8" }
-          onFailedOpen(INVALID_UTF8)
-        }
-      }
     }
   }
 
@@ -194,37 +187,43 @@ internal class MetricFilter private constructor(
       }
 
       else -> {
-        textOutcome(bytes, ensureActive, failsOpen)
+        textOutcome(bytes, ensureActive)
       }
     }
 
   private fun textOutcome(
     bytes: ByteArray,
     ensureActive: () -> Unit,
-    failsOpen: (FailOpenReason) -> Unit,
-  ): FilterOutcome? {
-    // Lenient decodeToString() replaces each malformed byte with U+FFFD, which encodes back to 3 bytes
-    // -- silently corrupting the payload, and (if the expansion outgrows what filtering removed)
-    // driving bytesSaved negative, which Counter.inc() rejects with IllegalArgumentException, turning a
-    // routine scrape into a 503. A strict decode sidesteps both: on malformed input it throws instead
-    // of substituting, so we can detect it and pass the raw bytes through untouched.
-    val decoded =
+  ): FilterOutcome {
+    // A body that isn't valid UTF-8, such as one in Latin-1, is read with U+FFFD in place of each malformed part, as
+    // the proxy reads what it's sent, and so as Prometheus gets it: the path's rules hold for it too. Decoded strictly
+    // first, to tell the two apart.
+    val strict =
       try {
         bytes.decodeToString(throwOnInvalidSequence = true)
       } catch (expected: CharacterCodingException) {
         null
       }
-    if (decoded == null) {
-      failsOpen(FailOpenReason.INVALID_UTF8)
-      return null
-    }
 
-    val result = filterText(decoded, ensureActive)
-    // filtered.size <= raw.size is a provable invariant here: filterText only removes whole lines from
-    // a successfully strict-decoded string, and re-encoding a string that came from valid UTF-8
-    // reproduces the exact bytes it was decoded from -- so bytesSaved can never go negative.
+    // A gzipped file that a target serves as text, with no Content-Encoding. Prometheus can't read it, but an allow
+    // list would drop all of it, and leave a path that's up with no metrics.
+    if (strict == null && GzipMembers.isGzipped(bytes))
+      throw IOException(
+        "the path's metric filter can't read the target's body: it's gzipped, which its headers don't say",
+      )
+
+    val result = filterText(strict ?: bytes.decodeToString(), ensureActive)
     val filtered = result.text.encodeToByteArray()
-    return FilterOutcome(filtered, result.text, result.linesDropped, bytes.size - filtered.size)
+    // filterText only removes whole lines, and text that came from valid UTF-8 encodes to the bytes it came from, so
+    // that body never grows. One that isn't can, as U+FFFD takes 3 bytes, often in place of 1: it has saved nothing
+    // then, where a count below zero would fail the scrape, since Counter.inc() refuses one.
+    return FilterOutcome(
+      bytes = filtered,
+      text = result.text,
+      linesDropped = result.linesDropped,
+      bytesSaved = (bytes.size - filtered.size).coerceAtLeast(0),
+      wasUtf8 = strict != null,
+    )
   }
 
   // A protobuf body, filtered. The Prometheus text format gives a family the name protobuf does, so the same rules keep
@@ -475,8 +474,6 @@ internal class MetricFilter private constructor(
         null
       else
         MetricFilter(path, allow.map { compile(it, path) }, deny.map { compile(it, path) }, onFailedOpen)
-
-    private const val INVALID_UTF8 = "a scrape's body was not valid UTF-8"
 
     // How much of a content type the warning shows, enough for any the exposition formats use
     private const val SHOWN_CONTENT_TYPE_CHARS = 256

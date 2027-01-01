@@ -53,6 +53,21 @@
 - **A scrape can't change a query parameter that a filtered path's `url` sets.** On a path with a metric filter, the
   agent now leaves such a parameter out of what it adds from the scrape. If a job's `params` changes or adds to one,
   such as `collect[]`, set it in only one of the two. A path with no filter is unchanged.
+- **A metric filter now covers text that isn't UTF-8 too.** When a target puts another encoding in a label, such as a
+  name in Latin-1, the agent now drops what the path's rules drop from that answer as well. A path with only a
+  `metricNameAllow` list then gives only what the list names: check that it names what you read. The label itself is
+  stored as before, with the character U+FFFD in place of what isn't UTF-8. `agent_filter_fail_open_total` no longer
+  counts such an answer: look for `is not valid UTF-8` in the agent's log.
+- **If you embed the agent, check whether your app filters its metrics.** A `PrometheusRegistry` the agent serves
+  in-process now obeys the Prometheus Java client's `io.prometheus.exporter.filter` settings, as the client's own HTTP
+  server does. If the app sets them, the metrics they exclude are gone from the agent's path once you upgrade. See
+  [Upgrading an Embedded Agent](https://prometheus-proxy.com/embedded-upgrading/#upgrading-from-4110).
+- **A scrape job with `name[]` can get more metrics from an embedded agent.** For a registry the agent serves
+  in-process, a name now also brings each metric whose name it starts with, as on the Prometheus Java client's own HTTP
+  server. A job that asks only for `http_server_requests_seconds_max`, which Micrometer keeps beside a timer, now gets
+  the `http_server_requests_seconds` histogram too. Drop what you don't want with the path's
+  [metric filter](https://prometheus-proxy.com/configuration/agent/#metric-filtering), or with the job's
+  `metric_relabel_configs`.
 - **An agent with `HTTPS_PROXY` in its environment now goes out through that HTTP proxy.** Earlier releases ignored the
   variable, in capitals or lower case, and connected directly. An agent on a machine that sets it for other programs, or
   in an app that does, changes its route as it's upgraded, and can't connect if the HTTP proxy won't tunnel to the
@@ -300,6 +315,20 @@
   Ktor plugin mask a secret under a `settings` key written with hyphens, such as `agent-token`, and a login in a URL
   under any key. The error for an option given as `--option=value`, which the proxy and the agent don't take, names the
   option alone.
+- **A target that always gzips its answer can be scraped.** nginx with `gzip_static always`, or an exporter that gzips
+  without being asked, was up when Prometheus scraped it directly and always down through the agent, which didn't say
+  why. The agent now unzips the answer, and a body up to `agent.http.maxContentLengthMBytes` (10 MiB) unzipped is
+  served. If a target uses an encoding the agent can't undo, the scrape fails with a 503, and the agent's log names the
+  encoding.
+- **Accented letters in labels survive a wrong charset.** When a server added a charset other than UTF-8 to its metrics'
+  content type, as Perl's CGI module does, a label such as `Zürich` was stored as `Z?rich`, or Prometheus refused the
+  whole answer. The proxy now serves the metrics as UTF-8, as Prometheus reads them. Only the proxy needs the upgrade.
+- **`curl -I` of a path that works no longer says 404.** The proxy answers a `HEAD` of it with a 405 and `Allow: GET`,
+  and doesn't scrape the target. An uptime monitor that sends a `HEAD` now gets that 405: have it send a `GET` to see
+  the target's status. A path with no agent is still a 404. Only the proxy needs the upgrade.
+- **A scrape job with `name[]` gets its metrics from an embedded agent.** For a registry the agent serves in-process, a
+  series' name, such as `sales_total` or `latency_seconds_count`, found nothing when the metric was declared as `sales`
+  or `latency_seconds`. It now finds the metric, as it does on the Prometheus Java client's own HTTP server.
 - **A proxy address that never answers no longer holds up a failover.** When a proxy's host is gone, and doesn't even
   refuse connections, an agent with a failover list now tries the next proxy after 10 seconds, not 30. If the proxy's
   name has another address, the agent tries that one first; before, it never got to it. A standalone agent also gets
@@ -473,6 +502,10 @@
 
 ### Documentation
 
+- **Why a small exporter can be up directly and down through the agent.** One that sends neither the length of its
+  answer nor `Connection: close` fails with a 503 through the agent. The docs site's
+  [Troubleshooting](https://prometheus-proxy.com/troubleshooting/#503-service-unavailable) page now gives the log line,
+  and three ways to fix the exporter.
 - **How to scrape an app with several pods.** If an agent's `url` names a Kubernetes Service with more than one pod,
   each scrape reaches any one of them, and Prometheus takes their counters for one series, whose rates come out far too
   high, with nothing logged. The docs site's

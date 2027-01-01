@@ -15,6 +15,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
@@ -35,6 +36,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import io.prometheus.common.rawRequest
 import io.prometheus.common.sendGet
 import io.prometheus.Proxy
 import io.prometheus.common.CountingProxyMetrics
@@ -146,18 +148,6 @@ class ProxyHttpRoutesTest : StringSpec() {
       server.stop(0, 0)
     }
   }
-
-  // Sends [target] to the loopback [port] as it is, in a raw request line, rather than through a client, which would
-  // encode it, and returns the whole response.
-  private fun rawGet(
-    port: Int,
-    target: String,
-  ): String =
-    Socket(LOOPBACK_HOST, port).use { socket ->
-      socket.soTimeout = 5_000
-      socket.sendGet(target, "Connection: close\r\n")
-      socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
-    }
 
   // Turns on every consumer of a scrape's path on [proxy]: debug and the dashboard, so a scrape writes its /debug line,
   // its dashboard record, and its event, which goes to the returned bus; and the metrics, whose proxy.metrics { }
@@ -408,6 +398,59 @@ class ProxyHttpRoutesTest : StringSpec() {
       withScrapeRoutes(createSpyProxyForRoutes()) { port, client ->
         client.get("http://localhost:$port/unknown-metrics").status shouldBe HttpStatusCode.NotFound
       }
+    }
+
+    // A HEAD, as curl -I and some uptime monitors send, of a path that Prometheus scrapes well was a 404, as though no
+    // agent had it. It asks no agent for the metrics, and no scrape is counted, recorded, or told to /debug.
+    "a HEAD should tell a path an agent serves from one none does, without a scrape or a body" {
+      val proxy =
+        createSpyProxyForRoutes(
+          "--sd_enabled",
+          "--sd_path",
+          "discovery",
+          "--sd_target_prefix",
+          "proxy.example.com:$PROXY_HTTP_PORT",
+        )
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+      val served = AgentContext("test-remote")
+      val gone = AgentContext("test-remote")
+      proxy.pathManager.addPath("métriques", "", served)
+      proxy.pathManager.addPath("gone-metrics", "", gone)
+      gone.invalidate()
+
+      withScrapeRoutes(proxy, configured = true) { port, client ->
+        for (path in ["/m%C3%A9triques", "//m%C3%A9triques?debug=1", "/discovery"]) {
+          withClue(path) {
+            val answer = rawRequest(port, path, method = "HEAD")
+            answer shouldStartWith "HTTP/1.1 405 Method Not Allowed\r\n"
+            answer shouldContain "\r\nAllow: GET\r\n"
+            answer shouldEndWith "\r\n\r\n"
+          }
+        }
+        for (path in ["/gone-metrics", "/unknown", "/", "/a/b", "/favicon.ico"]) {
+          withClue(path) {
+            val answer = rawRequest(port, path, method = "HEAD")
+            answer shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+            answer shouldNotContain "Allow:"
+            answer shouldEndWith "\r\n\r\n"
+          }
+        }
+        // Any other method is answered as it was
+        for ((method, path, status) in [
+          Triple("POST", "/m%C3%A9triques", "404 Not Found"),
+          Triple("OPTIONS", "/unknown", "404 Not Found"),
+          Triple("DELETE", "/discovery", "405 Method Not Allowed"),
+        ]) {
+          withClue("$method $path") { rawRequest(port, path, method) shouldStartWith "HTTP/1.1 $status\r\n" }
+        }
+        client.get("http://localhost:$port/discovery").status shouldBe HttpStatusCode.OK
+      }
+
+      served.scrapeRequestBacklogSize shouldBe 0
+      // The probes that find the server ready are scrapes of a path no agent has, and the only ones
+      verify(exactly = 0) { proxy.logActivity(match { "/__readiness__" !in it }) }
+      counts.scrapeRequests.collect().dataPoints.map { it.labels.get("type") }.distinct() shouldBe
+        [ProxyUtils.INVALID_PATH_LABEL]
     }
 
     "handleClientRequests should return 42 for blitz request" {
@@ -664,10 +707,10 @@ class ProxyHttpRoutesTest : StringSpec() {
 
       withScrapeRoutes(proxy) { port, _ ->
         ["/%2Fmetrics", "/%2fmetrics", "/%2Emetrics"].forEach { target ->
-          withClue(target) { rawGet(port, target) shouldStartWith "HTTP/1.1 404" }
+          withClue(target) { rawRequest(port, target) shouldStartWith "HTTP/1.1 404" }
         }
         ["/metrics%zz", "/metrics%"].forEach { target ->
-          withClue(target) { rawGet(port, target) shouldStartWith "HTTP/1.1 400" }
+          withClue(target) { rawRequest(port, target) shouldStartWith "HTTP/1.1 400" }
         }
       }
     }
@@ -774,7 +817,7 @@ class ProxyHttpRoutesTest : StringSpec() {
 
       val messages =
         captureLogs<ProxyHttpRoutes>(Level.DEBUG) {
-          withScrapeRoutes(proxy) { port, _ -> rawGet(port, "/$path?$query") }
+          withScrapeRoutes(proxy) { port, _ -> rawRequest(port, "/$path?$query") }
         }.map { it.formattedMessage }
           .filter { "Servicing request" in it && "[2J" in it }
 

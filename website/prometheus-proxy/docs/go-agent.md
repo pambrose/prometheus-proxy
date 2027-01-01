@@ -169,6 +169,9 @@ With `PROMETHEUS_PROXY_CERT`, the agent trusts that certificate, such as the one
   That's one whose body isn't as long as its `Content-Length`, or whose handler panics with `http.ErrAbortHandler`, as
   an `httputil.ReverseProxy` does when its target goes away partway through. That panic is logged only as a failed
   scrape.
+- **A compressed answer fails its scrape** with a 503, and the agent's log names its `Content-Encoding`. The agent asks
+  for none, and gzips what it sends the proxy itself, so don't wrap the handler in one that always compresses.
+  `promhttp.Handler()` compresses only when it's asked to.
 - **A handler that hangs holds up only its scrape.** At the timeout, the agent answers with a 408 and leaves the handler
   behind, its request's context done. Until that call returns, the path's scrapes get a 503, so calls don't pile up.
 - **A handler sees the scrape's request.** It has Prometheus's query string, such as its `name[]` parameters, and its

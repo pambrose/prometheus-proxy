@@ -6,6 +6,8 @@ import com.pambrose.common.util.runCatchingCancellable
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.ContentType
 import io.ktor.http.ContentType.Text
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.RequestConnectionPoint
 import io.ktor.http.formUrlEncode
@@ -13,9 +15,11 @@ import io.ktor.http.isSuccess
 import io.ktor.http.withCharset
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.path
+import io.ktor.server.response.header
 import io.ktor.server.routing.Routing
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
+import io.ktor.server.routing.head
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ScrapeTracing.Companion.SCRAPE_SPAN
@@ -73,6 +77,7 @@ internal object ProxyHttpRoutes {
       get(sdPath) {
         call.respondWith(proxy.serviceDiscoveryText(), ContentType.Application.Json.withCharset(Charsets.UTF_8))
       }
+      head(sdPath) { respondGetOnly() }
     } else {
       logger.info { "Not adding ${proxy.options.sdPath.ensureLeadingSlash()} service discovery endpoint" }
     }
@@ -104,6 +109,23 @@ internal object ProxyHttpRoutes {
       // has been sent, whatever ends the scrape (December 16 review, #3).
       ScrapeBodies.of(proxy).use { bodies -> respondTo(proxy, path, queryParams, bodies) }
     }
+
+    // A HEAD, as curl -I and some uptime monitors send, is told whether an agent serves the path, and asks no agent: a
+    // 404 said that a path Prometheus scrapes well wasn't there. It's no scrape, so it counts as none, and only the
+    // call log has it.
+    head("/*") {
+      val registered = proxy.pathManager.registeredPath(call.request.path().trimStart('/'))
+      if (registered == null || registered.info.isNotValid())
+        call.respondWith("", status = HttpStatusCode.NotFound)
+      else
+        respondGetOnly()
+    }
+  }
+
+  // Answers a HEAD of a path that only a GET gets, as Prometheus answers one of its own /metrics
+  private suspend fun RoutingContext.respondGetOnly() {
+    call.response.header(HttpHeaders.Allow, HttpMethod.Get.value)
+    call.respondWith("", status = HttpStatusCode.MethodNotAllowed)
   }
 
   // Answers the scrape of [path], its agents' bodies held in [bodies]. A scrape that throws ends as StatusPages' 500,

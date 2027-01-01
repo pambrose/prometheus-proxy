@@ -113,7 +113,7 @@ Explicitly **out of scope** for now: the Zensical documentation site at
   `proxy.agentToken` maps to an allow-all identity so existing deployments keep working.
 - Per-path metric filtering (allow/deny regexes, Prometheus-compatible anchoring); whole metric
   families are kept or dropped atomically, in text and in protobuf, and filtering fails open on a payload that's
-  neither, or text that isn't UTF-8.
+  neither.
 - TLS with optional mutual auth.
 - An agent dashboard (`agent.dashboard`, off by default) on the same design system and server code as the proxy's,
   showing what the proxy's can't: an agent's connection while it can't reach the proxy, each path the proxy

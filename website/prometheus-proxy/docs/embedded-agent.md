@@ -219,14 +219,21 @@ debug, such as `localhost`, since nothing else needs it.
 
 - **The agent writes the format Prometheus asks for:** the Prometheus text format, OpenMetrics, or, for a job that
   scrapes [native histograms](configuration/agent.md#native-histograms), protobuf, as Prometheus's `Accept` header
-  allows, and only the metric families Prometheus names with `name[]` parameters, if it names any. It brings the
-  Prometheus client's writers itself, so the app declares nothing more.
+  allows. It brings the Prometheus client's writers itself, so the app declares nothing more.
+- **It serves what the Prometheus client's own HTTP server would.** If the app's `io.prometheus.exporter.filter`
+  settings exclude a metric, as `metric_name_must_not_start_with` does, the agent leaves it out too. Micrometer's and
+  Spring Boot's endpoints don't apply these settings, so in such an app the agent's path has less than the endpoint.
+- **A scrape can ask for metrics by name,** with `name[]` parameters, as on that server: by a metric's name, or by that
+  of any of its series, such as `orders_total`. A name also brings each metric whose name it starts with, so
+  `http_server_requests_seconds_max`, which Micrometer keeps beside a timer, brings the timer's histogram,
+  `http_server_requests_seconds`, too.
 - **It's read as a target's body is,** on a thread it can block: up to `agent.http.maxContentLengthMBytes`, past which
   the scrape is refused, and through the path's [metric filter](configuration/agent.md#metric-filtering).
 - **The agent's own metrics aren't among the app's.** With its metrics on, the agent keeps them in the default
   registry, `PrometheusRegistry.defaultRegistry`, which a plain program's metrics are often in too; a source of it
   leaves them out, so each series is served once. [`agentMetricsAt`](#the-agents-own-metrics) serves them at a
-  separate path.
+  separate path, whatever the app's `io.prometheus.exporter.filter` settings exclude. The agent's metrics port, if it's
+  on, does follow those settings.
 - **A source's trouble stays in its scrape.** At the scrape timeout, the agent answers without waiting for it, and
   whatever reading the registry throws, short of a `VirtualMachineError`, fails the scrape, as a target that can't be
   reached does, and the agent goes on.

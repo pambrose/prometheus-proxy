@@ -85,7 +85,7 @@ func startAgent(ctx context.Context, config agent.Config) {
   until the last job is done, give `Run` a context of its own, cancelled after the work.
 - **`Connected()` and `ProxyEndpoint()`** give the agent's connection, for a health check that never fails the program.
 - **A handler that panics or hangs** fails only its scrape. So does an answer cut short, whose body isn't as long as its
-  `Content-Length`.
+  `Content-Length`, and a compressed one, since the agent asks for no `Content-Encoding`.
 
 ## Settings
 

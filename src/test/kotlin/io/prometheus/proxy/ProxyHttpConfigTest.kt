@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import io.mockk.verify
 import io.mockk.Called
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.assertions.throwables.shouldThrow
@@ -54,6 +55,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.rawRequest
 import io.prometheus.common.startAndAwaitReady
 import io.ktor.util.cio.ChannelWriteException
 import io.ktor.utils.io.ClosedByteChannelException
@@ -311,6 +313,25 @@ class ProxyHttpConfigTest : StringSpec() {
         }
 
         client.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // HTTP allows a HEAD's answer no body, and a client that reads none takes the text for the start of the next
+    // answer.
+    "the 404 handler should give a HEAD no body" {
+      val server =
+        embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+          install(StatusPages) { with(ProxyHttpConfig) { configureStatusPages() } }
+          routing { get("/found") { call.respondText("found") } }
+        }
+
+      try {
+        rawRequest(server.startAndAwaitReady(), "/nonexistent", method = "HEAD").also {
+          it shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+          it shouldEndWith "\r\n\r\n"
+        }
       } finally {
         server.stop(0, 0)
       }

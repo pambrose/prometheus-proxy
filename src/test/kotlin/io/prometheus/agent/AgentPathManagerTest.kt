@@ -691,12 +691,12 @@ class AgentPathManagerTest : StringSpec() {
       val manager = AgentPathManager(agent)
 
       manager.filtersByPath.getValue("a_metrics").filterBytes("up 1\n".encodeToByteArray(), "application/json")
-      manager.filtersByPath.getValue("b_metrics").filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain")
+      manager.filtersByPath.getValue("b_metrics").filterBytes("up 1\n".encodeToByteArray(), "text/html")
 
       log.snapshot().entries.map { it.paths to it.detail }.reversed() shouldBe
         [
           ["a_metrics"] to "a scrape's content type, application/json, was not text",
-          ["b_metrics"] to "a scrape's body was not valid UTF-8",
+          ["b_metrics"] to "a scrape's content type, text/html, was not text",
         ]
     }
 

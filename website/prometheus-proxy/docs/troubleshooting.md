@@ -291,7 +291,8 @@ The proxy has an agent token configured and the agent's token is missing or does
 
 ## Prometheus Scrape Returns an Error
 
-Scrape the path directly with `curl -i` and match the status. A non-2xx status the target answers with passes
+Scrape the path directly with `curl -i` and match the status. (`curl -I` sends a `HEAD`, which the proxy answers without
+a scrape: a 405 for a path an agent serves, and a 404 for any other.) A non-2xx status the target answers with passes
 through to Prometheus. Each cause below gives, in parentheses, the `type` it counts as in
 `proxy_scrape_requests_total`, which tells apart causes that share a status. A target's status counts as
 `path_not_found` for a 404, `upstream_timed_out` for a 408 or 504, `content_too_large` for a 413, and `upstream_error`
@@ -341,6 +342,25 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   doesn't resolve, or refused its certificate, and answered 503 itself. The agent's log says why, and
   [TLS Handshake Failures](#tls-handshake-failures) what to do about a certificate. The agent counts these in
   `agent_scrape_request_count_total{type="failure"}`, and a 503 the target answered with as `unsuccessful`.
+- **Target up directly but not through the agent** (`upstream_error`): the target's answer doesn't say where it ends. It
+  has no `Content-Length`, isn't chunked, and is in HTTP/1.1 without a `Connection: close` header, as a small
+  hand-written exporter's or a shell script's can be. Prometheus reads such an answer until the connection closes, and
+  the agent can't. The agent's log says:
+
+    ```text
+    Scrape of http://localhost:8000/metrics failed [IOException: The target's body ended early: Failed to parse request body: request body length should be specified, …]
+    ```
+
+    Any one of these in the target fixes it: send `Connection: close`, send a `Content-Length`, or answer in HTTP/1.0.
+
+- **Compressed body the agent can't read** (`upstream_error`): the agent asks a target for no compression, and unzips a
+  body gzipped all the same. It fails one in another encoding, such as `deflate` or `br`, and one whose gzip is damaged
+  or cut short. The agent's log says `The agent can't undo the Content-Encoding of the target's body`, and names the
+  encoding, or `The target's gzipped body can't be unzipped`. Have the target compress its metrics only when it's asked
+  to. On a path with a [metric filter](configuration/agent.md#metric-filtering), a gzipped body that the target serves
+  as text, with no `Content-Encoding`, fails too, logged as `the path's metric filter can't read the target's body`:
+  have the target send the header. A [Go](go-agent.md) agent, which reads a handler's answer in-process, fails a gzipped
+  one too, and its log says `the path's handler answered in the encoding`, and names it.
 
 ### `502 Bad Gateway`
 
@@ -362,9 +382,9 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 
 The scrape body exceeded a configured size limit.
 
-- **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`). Outcome label
-  `content_too_large`. A [Go](go-agent.md) or [Rust](rust-agent.md) agent's limit is 10 MiB too, but no setting
-  changes it, so split the program's metrics across several paths.
+- **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`), which also limits the unzipped size of a
+  body the target gzipped. Outcome label `content_too_large`. A [Go](go-agent.md) or [Rust](rust-agent.md) agent's limit
+  is 10 MiB too, but no setting changes it, so split the program's metrics across several paths.
 - **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes`, the limit on a result's size once it's
   unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. It holds the bodies of a
   [consolidated](advanced.md#consolidated-mode) path's agents together, so only the agent whose body passes what the
