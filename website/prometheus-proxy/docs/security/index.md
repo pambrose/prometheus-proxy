@@ -27,6 +27,12 @@ opened to reach the agents' networks. From there:
   startup while it listens on every interface.
 - The agent limits each header line of a target's response to 8 KiB, but not how many lines there are, so a target
   that sends headers without end can exhaust the agent's memory. Scrape only targets you trust.
+- The proxy's scrape port and the dashboards limit a request's headers the same way, and read them before any login, so
+  a client can exhaust the memory of the proxy, or of an agent with a dashboard. That
+  [ends the process](../troubleshooting.md#out-of-memory) where its JVM runs with `-XX:+ExitOnOutOfMemoryError`, as in
+  the Docker images; without the flag, it can go on running without serving anything. Keep those ports where only
+  clients you trust reach them, or put a reverse proxy that limits a request's headers in front of them, as nginx does
+  by default.
 
 !!! warning "The agent gRPC port is unauthenticated by default"
 

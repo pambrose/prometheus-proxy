@@ -32,6 +32,15 @@ class ShownThrowableTest : StringSpec() {
       shown.message.orEmpty().none { it.isISOControl() }.shouldBeTrue()
     }
 
+    "each message should be redacted as the caller says too" {
+      val e = IllegalStateException("bad entry s3cret", IOException("s3cret at http://user:pass@host/m"))
+
+      val shown = ShownThrowable.of(e) { it.replace("s3cret", "***") }
+
+      shown.message shouldBe "java.lang.IllegalStateException: bad entry ***"
+      shown.cause.shouldNotBeNull().message shouldBe "java.io.IOException: *** at http://***@host/m"
+    }
+
     "the stack should be the throwable's own" {
       val e = IllegalStateException("failed\r\nFORGED")
 

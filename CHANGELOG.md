@@ -80,6 +80,29 @@ All notable changes to this project are documented in this file.
 - `Invalid config filename: …` says why, and names the file: no such file, permission denied, or a directory in its
   place, as Docker makes for a bind mount whose file is missing. It named only the config, even when the file that
   couldn't be read was one the config requires
+- **A proxy or an agent whose heap runs out ends, with status 3**, for its restart policy to start it again: the Docker
+  images, the Helm charts, the Homebrew formulas, and the docs' systemd unit run the JVM with
+  `-XX:+ExitOnOutOfMemoryError`. It could go on without serving anything, and not stop when told to. A proxy that ends
+  has every agent reconnect, and **a container or service with no restart policy stays stopped**. An embedded agent
+  leaves the flag to its app. The docs' Security Model says to keep the scrape port and the dashboards where only
+  clients you trust reach them, or behind a reverse proxy that limits a request's headers
+- The standalone proxy and agent end with status 1 when a fatal error stops them while they run, once it's logged. They
+  ended with 0, which `on-failure` in Docker and systemd takes for a clean stop. A stop by a signal keeps its status,
+  and an app that calls `Agent.main`, `Agent.startSyncAgent`, or `Proxy.main` still goes on when its agent or proxy
+  fails like that
+- An agent with nothing to serve, with no path, no in-process source, and no discovery, warns of it as it starts, as one
+  whose settings are outside `agent { }` does. It only logged that it had connected
+- **A discovery file with no `paths` key counts as a failed read**, so the agent keeps the paths it last read, and
+  warns. It removed every discovered path, without a word, when it read the file while a script was writing it, or with
+  the key mistyped. An empty file, or one of comments alone, is one too: a script that emptied it to remove every path
+  has to write `paths = []`
+- An agent whose read of its discovery file hangs, as on a network mount that doesn't answer, reconnects and stops all
+  the same. A read counts as failed after 10 seconds, with a warning, and no other starts until it ends, when its paths
+  are used. The next gets twice as long as it took, up to a minute, so a slow mount isn't a warning at every read
+- A discovery file with values nested thousands deep fails the read, as any malformed file does. It stopped the agent,
+  its static paths with it
+- An agent masks the login of a URL that the parse error of a discovery file quotes, one whose password has a space or a
+  `/` in it too, in its log and in what it sends the proxy for its relayed dashboard
 - The proxy and the agent take an RSA or EC private key in its older form, `BEGIN RSA PRIVATE KEY` or
   `BEGIN EC PRIVATE KEY`, as cert-manager writes one by default, from a file or as PEM. They took only PKCS#8, and
   refused any other as `Input stream does not contain valid private key`. A key they can't use is now named by its

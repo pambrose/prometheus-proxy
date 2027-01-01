@@ -43,6 +43,8 @@ internal fun interface PathDiscoverySource {
    * A valid source with no entries returns an empty list (which the reconciler treats as "remove all
    * discovered paths"). A read or parse **failure** must **throw** rather than return empty, so the
    * caller can tell failure apart from emptiness and preserve the last-known-good set.
+   *
+   * It may block: [PathDiscoveryService] gives each call a thread of its own, and makes one at a time.
    */
   fun read(): List<DiscoveredPath>
 }

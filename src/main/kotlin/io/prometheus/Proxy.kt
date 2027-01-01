@@ -926,16 +926,16 @@ class Proxy(
      * JVM entry point for the standalone Proxy process.
      *
      * Logs the Proxy ASCII banner and version, parses [args] into a [ProxyOptions], constructs a [Proxy],
-     * and immediately calls `startSync()`. Control returns to the JVM only after the Proxy terminates (e.g.
-     * process signal, fatal error, or explicit shutdown).
+     * and immediately calls `startSync()`, which returns once the Proxy runs. The Proxy's service thread isn't a daemon
+     * thread, so the JVM keeps running until the Proxy stops (e.g. process signal, fatal error, or explicit shutdown).
      *
      * A config that can't be loaded, or a setting the options or the Proxy reject (a value of the wrong type or
      * out of range, an unresolved `${…}` substitution, a malformed `proxy.auth` entry), logs the reason and exits
      * the process with code 1, with any credentials in a config URL redacted.
      *
-     * `prometheus-proxy.jar` starts here, through a launcher that first turns off kotlin-logging's startup
-     * message. Unlike [Agent.main], the Proxy always loads its built-in reference config when no
-     * `--config`/`PROXY_CONFIG` is supplied, so there is no `exitOnMissingConfig` flag to plumb through here.
+     * `prometheus-proxy.jar` starts a proxy as this does, through a launcher that also ends the process with status 1
+     * if the proxy fails while it runs. Unlike [Agent.main], the Proxy always loads its built-in reference config when
+     * no `--config`/`PROXY_CONFIG` is supplied, so there is no `exitOnMissingConfig` flag to plumb through here.
      *
      * For embedded use inside another JVM (mirroring [Agent.startAsyncAgent]), construct a [Proxy] directly
      * and call `startAsync()` rather than using this method.
@@ -944,6 +944,15 @@ class Proxy(
      */
     @JvmStatic
     fun main(args: Array<String>) {
+      startStandalone(args) {}
+    }
+
+    // What main does, with [beforeStart] run on the proxy once it's built: ProxyLauncher has the proxy end the process
+    // if it fails (exitOnFailure), which one an app started mustn't.
+    internal fun startStandalone(
+      args: Array<String>,
+      beforeStart: Proxy.() -> Unit,
+    ) {
       // Check for version and usage flags and exit before the banner is logged
       ProxyOptions(args, parseOnly = true)
       logger.apply {
@@ -953,7 +962,7 @@ class Proxy(
       // A setting the options or the Proxy reject ends startup as a config that can't be loaded does: a redacted log
       // line and exit code 1, where it escaped main() as an uncaught exception whose stack trace began with the config
       // URL, credentials and all (November #8).
-      failOnInvalidConfig(embedded = false) { Proxy(options = ProxyOptions(args)) }.startSync()
+      failOnInvalidConfig(embedded = false) { Proxy(options = ProxyOptions(args)) }.apply(beforeStart).startSync()
     }
   }
 }

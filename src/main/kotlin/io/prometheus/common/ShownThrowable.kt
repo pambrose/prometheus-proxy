@@ -27,9 +27,15 @@ internal class ShownThrowable private constructor(
   override fun fillInStackTrace(): Throwable = this
 
   companion object {
-    /** [e] as a log should show it: itself when its chain's messages need nothing done, or else a ShownThrowable. */
-    fun of(e: Throwable): Throwable =
-      e.withMessagesShown(::shownMessage) { original, shown, cause ->
+    /**
+     * [e] as a log should show it: itself when its chain's messages need nothing done, or else a ShownThrowable. Each
+     * message goes through [redact] first, for a secret [shownMessage] can't find.
+     */
+    fun of(
+      e: Throwable,
+      redact: (String) -> String = { it },
+    ): Throwable =
+      e.withMessagesShown({ shownMessage(redact(it)) }) { original, shown, cause ->
         // The line a logger prints for the original, its class and its message
         ShownThrowable(listOfNotNull(original.javaClass.name, shown).joinToString(": "), cause)
       }

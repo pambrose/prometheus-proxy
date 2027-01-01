@@ -105,10 +105,21 @@ In production, run the proxy and agents under a supervisor that starts them at b
 they exit. `nohup` keeps a process running after you log out, but nothing restarts it, so don't rely on it
 here.
 
-A proxy that can't start, for example because one of its ports is already taken, logs the reason and exits with
-status 1, so the supervisor's restart policy retries it. Before 4.3.0 it logged the error but kept running, holding
-its admin and metrics ports, so no restart policy ever fired. See
-[The proxy or agent exits at startup](troubleshooting.md#the-proxy-or-agent-exits-at-startup).
+The process's exit status tells the supervisor's restart policy whether to start it again:
+
+| Status | What ended it |
+|---|---|
+| `1` | It couldn't start, for example because one of its ports is already taken ([The Proxy or Agent Exits at Startup](troubleshooting.md#the-proxy-or-agent-exits-at-startup)), or a fatal error stopped it while it ran. Its log has the reason. |
+| `3` | [Its heap ran out](troubleshooting.md#out-of-memory), where the JVM runs with `-XX:+ExitOnOutOfMemoryError`, as in the Docker images, the Helm charts, the Homebrew formulas, and the systemd unit below. |
+| `143` | `SIGTERM` stopped it, as a supervisor does. |
+
+With no restart policy, it stays stopped, whatever ended it.
+
+??? note "Through 4.11.0"
+
+    A proxy or an agent that a fatal error stopped while it ran ended with status 0, which `on-failure` takes for a
+    clean stop, and one whose heap ran out could go on running without serving anything. Before 4.3.0, a proxy whose
+    port was taken kept running too.
 
 - **Kubernetes** restarts a failed container and reschedules its pod. See [Kubernetes](kubernetes.md).
 - **Docker** does it with `--restart unless-stopped`, or `restart: unless-stopped` in Compose. See
@@ -129,7 +140,8 @@ its admin and metrics ports, so no restart policy ever fired. See
 
     [Service]
     User=prometheus
-    ExecStart=/usr/bin/java -jar /opt/prometheus-proxy/prometheus-proxy.jar --config /etc/prometheus-proxy/proxy.conf
+    # ExitOnOutOfMemoryError ends the JVM once its heap runs out, for systemd to start it again.
+    ExecStart=/usr/bin/java -XX:+ExitOnOutOfMemoryError -jar /opt/prometheus-proxy/prometheus-proxy.jar --config /etc/prometheus-proxy/proxy.conf
     Restart=on-failure
     RestartSec=5
     # The JVM exits with 143 when systemd stops it with SIGTERM; count that as a clean stop.

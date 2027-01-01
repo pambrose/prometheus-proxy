@@ -70,6 +70,15 @@
   without TLS, and an error in one stops the proxy or agent from starting. Before you upgrade, look for `include` in
   each config and file named either way, and read what it names. To see what will change, give the release you run now
   the same names as `./proxy.conf` and `include file("./other.conf")`. Every other include is read as it was.
+- **A proxy or an agent whose heap runs out now ends, so give each one a restart policy.** The Docker images, the Helm
+  charts, and the Homebrew formulas now run the JVM with `-XX:+ExitOnOutOfMemoryError`, which ends the process with
+  status 3. Earlier releases might go on, though often without serving anything. When it's the proxy that ends, every
+  agent connects again once it's back. Kubernetes and `brew services` start it again by themselves, but a container or a
+  service with no restart policy now stays stopped: run a container with `--restart unless-stopped`, or
+  `restart: unless-stopped` in Compose. In a systemd unit, add the flag before `-jar`, as
+  [Running as a Service](https://prometheus-proxy.com/production/#running-as-a-service) does, and run
+  `sudo systemctl daemon-reload` before you restart the service. If one ends more than once, give it more heap. An app
+  that embeds the agent isn't changed.
 - **The proxy refuses to start with a private key that isn't its certificate's.** Such a proxy started before, but no
   agent could connect to it. The log names both settings.
 - **An HTTPS target's certificate must name the host in the target's URL.** The agent now looks for it in the
@@ -110,6 +119,11 @@
   - At an IPv4 address, the agent now asks for the certificate by the address, where it gave its reverse DNS name. A
     target that picks its certificate by the name it's asked for, and refuses the address, needs its host name in the
     `url`.
+- **An empty discovery file no longer removes the discovered paths.** With `agent.discovery`, a file with no `paths`
+  key, such as an empty one or one of comments alone, now counts as a failed read: the agent logs a warning and keeps
+  the paths it last read. If a script empties the file to remove every path, or leaves the key out when it has none,
+  have it write `paths = []` instead, which still removes them all. Do so too for a file that starts empty, or the
+  agent's discovery shows as failed until it's filled.
 - **The agent's `Cannot connect to proxy` line ends differently.** It gives the cause, such as
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
@@ -243,6 +257,21 @@
 - **A config file that can't be read says why.** The error named only the config, whether its name was wrong, its user
   had no access to it, Docker had made a directory in its place, or a file it requires couldn't be read. It now names
   the file and the reason.
+- **A restart policy sees a fatal error.** A standalone proxy or agent that a fatal error stopped while it ran ended
+  with status 0, which `restart: on-failure` and systemd's `Restart=on-failure` take for a clean stop, so nothing
+  started it again. It now ends with status 1.
+- **An agent with nothing to serve says so.** An agent whose settings were outside `agent { }` in its config file
+  connected, logged no warning, and served no path. It now logs a warning that says where to look.
+- **A discovery file read at a bad moment no longer drops your targets.** When the agent read the file just as a script
+  had emptied it to write it again, or with `paths` mistyped, it removed every discovered path, and nothing said why. It
+  now keeps them and logs a warning.
+- **A discovery file on a dead network mount no longer holds the agent.** While a read of the file hung, the agent
+  couldn't reconnect after the proxy restarted, and didn't stop when told to. It now does both, and logs a warning about
+  the file.
+- **A bad discovery file no longer stops the agent.** One with values nested thousands deep did, its static paths with
+  it. It now fails the read, as any malformed file does.
+- **A target's login in a discovery file stays with the agent.** When the file can't be parsed, the error can quote a
+  target's URL. Its login is now masked in what the agent sends the proxy about it, to show on the proxy's screens page.
 - **Private keys work in their older forms.** The proxy and the agent refused a key that begins with
   `BEGIN RSA PRIVATE KEY` or `BEGIN EC PRIVATE KEY`, which cert-manager writes by default, and now take it, as a file or
   as an environment variable. A key they still can't use, such as one with a passphrase, is named by its setting, with

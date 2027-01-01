@@ -406,6 +406,11 @@ object TestPorts {
   // ProxyGrpcServiceTest: a proxy's TLS agent port, to which a client sends bytes that aren't TLS.
   const val PROXY_GRPC_TLS_PORT = 11500
 
+  // ExitOnFailureTest: the scrape and agent ports of the proxy its forked JVMs run; its agents dial the second, where
+  // nothing listens
+  const val EXIT_ON_FAILURE_HTTP_PORT = 11510
+  const val EXIT_ON_FAILURE_AGENT_PORT = 11511
+
   // InProcessZipkinTest: the HTTP port of each case's proxy, and a Zipkin port nothing listens on, which the reporter
   // fails to send to without holding up startup, a scrape, or shutdown.
   const val ZIPKIN_UNREACHABLE_PORT = 9710

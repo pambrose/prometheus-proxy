@@ -68,6 +68,12 @@ class ShownFailureTest : StringSpec() {
       }
     }
 
+    // What a message holds can span its lines, so it's redacted before the first is taken.
+    "an exception's message should be redacted as the caller says, whole" {
+      ShownFailure.of(IllegalStateException("bad entry s3\ncret")) { it.replace("s3\ncret", "***") }.message shouldBe
+        "IllegalStateException: bad entry ***"
+    }
+
     // A reason in the proxy's words isn't an exception's message: it keeps every line, escaped, and isn't cut at an
     // exception's limit.
     "a reason should not be cut at an exception's limit, and its line breaks should be escaped" {
