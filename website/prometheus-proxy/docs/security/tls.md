@@ -87,6 +87,23 @@ collection they were given (see [Monitoring](../monitoring.md#proxy-metrics)), a
 [alerting rules](../grafana.md#alerting-rules)' `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days
 ahead.
 
+### Renewing a Certificate
+
+The proxy and the agents read their certificates only at startup. Restart each one whose certificate, key, or CA
+changed, or it goes on with the old one. Nothing fails at first: when the proxy's old certificate expires, the agents
+that are connected stay connected, and each is refused the next time it connects. The expiry metrics and alerts above
+go by the certificates in use, so they still warn about one that was renewed without a restart.
+
+On Kubernetes, a mounted `Secret`'s new files reach the pod within a minute or two, but don't restart it:
+
+```bash
+kubectl rollout restart deploy/prometheus-proxy --namespace monitoring
+```
+
+Where something renews the certificates by itself, as cert-manager does, have something restart the Deployment too.
+[Reloader](https://github.com/stakater/Reloader), for one, restarts a Deployment annotated with
+`reloader.stakater.com/auto: "true"` each time a `Secret` it uses changes.
+
 ### Private Keys { #private-keys }
 
 The commands above write private keys the proxy and the agents can use. One from another tool has to be:

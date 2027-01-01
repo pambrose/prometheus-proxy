@@ -432,8 +432,11 @@ retry, and no discovery then reconnects rather than stay connected to a proxy th
 connect, a proxy that refuses every one of its static paths sends such an agent on to the next in
 `agent.proxy.endpoints`. With `agent.discovery.enabled`, the agent stays connected, to register its discovered paths.
 
-If both agents should serve the paths, set `agent.consolidated = true` on each (`Consolidated` in a Go agent, and
-`consolidated` in a Rust one). If only one should, remove the paths from the other's config, or stop it.
+If both agents should serve the paths, as an app's replicas should, set `agent.consolidated = true` on each
+(`Consolidated` in a Go agent, and `consolidated` in a Rust one), and give each one's series
+[a label that tells them apart](cloud-platforms.md#a-label-for-each-instance), or Prometheus drops the second agent's as
+duplicates. Or give each agent a separate path. If only one should, remove the paths from the other's config, or stop
+it.
 
 A displaced [Go](go-agent.md#when-another-agent-takes-a-path) or [Rust](rust-agent.md#when-another-agent-takes-a-path)
 agent takes its path back the same way. It has no dashboard or metrics to show the path waiting, so read its log.
@@ -565,6 +568,23 @@ Cannot connect to proxy at mesh.example.com:50051 using plaintext - RequestFailu
 
 An agent that is alone behind such a thing can log this once as it restarts, when it comes back before the proxy has seen
 its last connection end. It gets in at its next try, 3 seconds later by default.
+
+The proxy also refuses an agent whose calls come over several connections, as they do through nginx. The agent connects
+again every few seconds, and its paths answer `404`. Behind an nginx that opens a connection for each call, the proxy
+refuses the agent's registration:
+
+``` { .text .pp-output title="The agent's log" }
+Cannot connect to proxy at mesh.example.com:50051 using plaintext - RequestFailureException: registerAgent() - agentId 3446402293664822 does not match the connection's agentId (registerAgent)
+```
+
+Behind one that keeps its connections to the proxy open, as an nginx ingress does, the agent can register its paths, and
+the proxy refuses its other calls:
+
+``` { .text .pp-output title="The agent's log" }
+readRequestsFromProxy(): PERMISSION_DENIED agentId 3446402293664822 does not match the connection's agentId (readRequestsFromProxy)
+```
+
+The fix is the same. The proxy counts each of these refusals in `proxy_binding_mismatches_total`.
 
 ## The Dashboard behind a Reverse Proxy Stays on `reconnecting…`
 

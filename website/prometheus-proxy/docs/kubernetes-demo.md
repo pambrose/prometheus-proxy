@@ -388,7 +388,8 @@ which mounts all of `agent-tls`, logs `Connected to proxy at ... using TLS with 
 `openssl x509 -in build/tls/proxy.pem -noout -text` shows the proxy's certificate: issued by the demo's CA, to the
 `pp-monitoring` node's address the agent dials, under Subject Alternative Name, which is how the agent checks it's
 talking to the proxy. The agent's certificate is issued for client authentication. On a cluster of your own, they'd
-come from your CA, or from cert-manager; [TLS Setup](security/tls.md#creating-certificates) covers making them.
+come from your CA, or from cert-manager; [TLS Setup](security/tls.md#creating-certificates) covers making them, and the
+restart a [renewed one](security/tls.md#renewing-a-certificate) needs.
 
 ## Scenario Reference
 

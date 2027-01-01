@@ -147,7 +147,7 @@ its targets, are left alone.
 | `discovery.reconcileIntervalSecs`        | `30`                                       | How often the list is re-read                                                      |
 | `agentToken.existingSecret`              | `""`                                       | Secret holding the shared agent token (`AGENT_TOKEN`)                              |
 | `tls.secretName`                         | `""`                                       | Secret mounted at `/app/certs`; `tls.caFile` (default `ca.pem`) verifies the proxy |
-| `tls.certFile` / `tls.keyFile`           | `""`                                       | A client certificate and its key, for mutual TLS; both or neither                  |
+| `tls.certFile` / `tls.keyFile`           | `""`                                       | A client certificate and its key in that Secret, for mutual TLS; both or neither   |
 | `tls.overrideAuthority`                  | `""`                                       | The name to verify the proxy's certificate against                                 |
 | `admin.enabled` / `admin.port`           | `true` / `8093`                            | `/ping` and `/healthcheck`, used by the probes                                     |
 | `metrics.enabled` / `metrics.port`       | `true` / `8083`                            | The agent's own metrics                                                            |

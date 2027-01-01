@@ -366,10 +366,11 @@ it: its proxy tab turns red, and the relayed agent dashboards come back as the a
 Someone deployed agent-east's config twice. The copy registers the same paths with the same identity, and the newer
 registration takes each one: agent-east-copy serves all six, and agent-east stays connected with none. The two settle;
 agent-east waits, rather than the two taking the paths from each other every few seconds. The command prints the proxy's
-log line, which names both agents by agentId and gives the fix: `agent.consolidated = true` on each, if both should
-serve the paths. The proxy told agent-east, whose dashboard lists its six paths as `retrying`, each taken over by
-agent-east-copy. `./demo.sh duplicate-agent-stop` removes the copy, and agent-east, told that no agent serves its paths
-any more, takes them back within seconds, with no restart.
+log line, which names both agents by agentId and gives the fix, if both should serve the paths:
+`agent.consolidated = true` on each, and a label that tells their series apart. The proxy told agent-east, whose
+dashboard lists its six paths as `retrying`, each taken over by agent-east-copy. `./demo.sh duplicate-agent-stop`
+removes the copy, and agent-east, told that no agent serves its paths any more, takes them back within seconds, with no
+restart.
 
 ### A Login for the Dashboard
 

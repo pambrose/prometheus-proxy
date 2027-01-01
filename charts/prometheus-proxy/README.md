@@ -22,7 +22,9 @@ every path at the same address, so without that label the series of two paths, `
 
 The chart runs one proxy per release: agents register their paths with the proxy they connect to, so a second replica
 behind the same Service would answer scrapes for paths it doesn't hold. For high availability, install a second
-release and give the agents both proxies (a comma-separated `proxy.hostname` in the agent chart).
+release and give the agents both proxies (a comma-separated `proxy.hostname` in the agent chart). Scrape the pair's
+paths with a `ScrapeConfig` for each, not with `serviceMonitor.paths`, which would give an app new series at each
+failover: see [With the Prometheus Operator](https://prometheus-proxy.com/production/#with-the-prometheus-operator).
 
 ## Memory
 

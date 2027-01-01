@@ -357,7 +357,7 @@ starts with agent-rogue, which part 8 left running.
   agent-east with 0: <http://localhost:8094/screens#proxy>
 - They settle. agent-east stays connected without paths and waits, rather than the two taking the paths from each
   other every few seconds. The command prints the proxy's log line, which names both agents by agentId and says the
-  fix: `agent.consolidated = true` on each, if both should serve the paths.
+  fix, if both should serve the paths: `agent.consolidated = true` on each, and a label that tells their series apart.
 - The proxy told agent-east. Its relayed dashboard lists its six paths as `retrying`, each taken over by
   agent-east-copy, and its **Activity** view has the takeover: <http://localhost:8094/screens#agent-east>
 - The copy's relayed dashboard lists the six paths, each green, since the proxy accepted every one:

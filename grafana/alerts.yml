@@ -92,7 +92,10 @@ groups:
           summary: "Proxy keeps refusing agent connects ({{ $labels.reason }})"
 
       # The stock agent never names another agent or identity than its connection's, so one refused call is a client
-      # that isn't one, and warns at once, for the 15 minutes it stays in the window.
+      # that isn't one, and warns at once, for the 15 minutes it stays in the window. There are two exceptions. Behind a
+      # reverse proxy or ingress that spreads each agent's calls over several connections, such as nginx, every agent is
+      # refused, until transportFilterDisabled is set on the proxy and its agents. And an agent from 4.11.0 or earlier
+      # has a call refused each time its connection reaches proxy.grpc.maxConnectionAgeSecs, if that's set.
       - alert: ProxyBindingMismatches
         expr: sum by (rpc) (increase(proxy_binding_mismatches_total[15m])) > 0
         labels: { severity: warning }

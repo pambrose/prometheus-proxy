@@ -4,6 +4,9 @@
 {{- if and .Values.tls.keyFile (not .Values.tls.certFile) }}
 {{- fail "tls.keyFile needs tls.certFile, the client certificate of that key" }}
 {{- end }}
+{{- if and .Values.tls.certFile (not .Values.tls.secretName) }}
+{{- fail "tls.certFile needs tls.secretName, the Secret that holds it with its key: without it, the agent would connect without TLS and present no certificate" }}
+{{- end }}
 {{- $dashboard := include "prometheus-agent.dashboard" . | fromYaml -}}
 apiVersion: apps/v1
 kind: Deployment

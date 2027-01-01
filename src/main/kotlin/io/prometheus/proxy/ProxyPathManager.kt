@@ -793,7 +793,7 @@ internal class ProxyPathManager(
     logger.info {
       "agentId ${displacedContext.agentId} keeps its connection without paths after agentId " +
         "${agentContext.agentId}, of another launch, took over /$path; to serve a path from both agents, " +
-        "set agent.consolidated = true on each$toldHint"
+        "set agent.consolidated = true on each, and give each one's series a label that tells them apart$toldHint"
     }
     return false
   }

@@ -16,6 +16,7 @@ spec:
       labels:
         app: prometheus-proxy
     spec:
+      enableServiceLinks: false   # a Service named metrics would otherwise set METRICS_PORT
       containers:
         - name: proxy
           image: pambrose/prometheus-proxy:4.11.0
@@ -108,6 +109,7 @@ spec:
       labels:
         app: prometheus-agent
     spec:
+      enableServiceLinks: false   # a Service named metrics would otherwise set METRICS_PORT
       containers:
         - name: agent
           image: pambrose/prometheus-agent:4.11.0
@@ -139,6 +141,20 @@ spec:
             name: prometheus-agent-config
 ; --8<-- [end:agent-deployment]
 
+; --8<-- [start:agent-targets-mount]
+# Agent container spec excerpt — mount the targets as a directory, never with subPath:
+          volumeMounts:
+            - { name: config, mountPath: /app/agent.conf, subPath: agent.conf }
+            - { name: targets, mountPath: /etc/prometheus-proxy }
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-agent-config
+        - name: targets
+          configMap:
+            name: agent-targets
+; --8<-- [end:agent-targets-mount]
+
 ; --8<-- [start:agent-sidecar]
 apiVersion: apps/v1
 kind: Deployment
@@ -157,6 +173,8 @@ spec:
       labels:
         app: my-app
     spec:
+      # For every container of the pod: a Service named metrics would otherwise set METRICS_PORT
+      enableServiceLinks: false
       containers:
         - name: my-app
           image: my-app:latest
@@ -204,6 +222,29 @@ spec:
         - sourceLabels: [ __metrics_path__ ]
           targetLabel: metrics_path
 ; --8<-- [end:servicemonitor]
+
+; --8<-- [start:ha-scrapeconfig]
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: my-app
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: proxied-metrics
+  metricsPath: /my_app_metrics   # A path the agent registers
+  staticConfigs:
+    - targets:
+        - proxy-a-prometheus-proxy.monitoring.svc:8080
+        - proxy-b-prometheus-proxy.monitoring.svc:8080
+  # One instance for the series, whichever proxy serves them; up keeps each proxy's own
+  metricRelabelings:
+    - sourceLabels: [instance]
+      regex: proxy-[ab]-prometheus-proxy\.monitoring\.svc:8080
+      targetLabel: instance
+      replacement: proxied-metrics
+; --8<-- [end:ha-scrapeconfig]
 
 ; --8<-- [start:tls-secret]
 # Bundle the proxy's certificate and key, and for mutual TLS the CA that signed the agents', into a Secret:

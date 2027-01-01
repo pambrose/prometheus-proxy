@@ -73,11 +73,15 @@ their [budget](configuration/proxy.md#internal-settings) of memory.
 retrying, naming the reason, and `AgentDiscoverySkippedEntries` once an agent's discovery file has kept an entry it
 skips for 5.
 
-The security rules warn on what a stock agent and an honest viewer never do, with one exception.
+The security rules warn on what a stock agent and an honest viewer never do, with a few exceptions.
 `ProxyBindingMismatches` and `ProxyAgentScreensRefusals` warn at the first call that names another agent or identity, or
-the first relayed dashboard refused for a reason no reconnect gives. The exception: with agent auth off, a stock agent
-that reconnects before the proxy has dropped the connection it lost has its launch counted once as `connected` while it
-waits for the old connection to go. `ProxyTlsHandshakeFailures` warns on a client that spoke plaintext to a TLS agent
+the first relayed dashboard refused for a reason no reconnect gives. The exceptions: behind a reverse proxy or ingress
+that spreads an agent's calls over several connections, such as nginx, every agent is refused until the
+[transport filter is off](troubleshooting.md#shared-connection). With `proxy.grpc.maxConnectionAgeSecs` set, an older
+agent has a call refused now and then, until you upgrade it ([Monitoring](monitoring.md#counters) gives the versions).
+And with agent auth off, a stock agent that reconnects before the proxy has dropped the connection it lost has its
+launch counted once as `connected` while it waits for the old connection to go.
+`ProxyTlsHandshakeFailures` warns on a client that spoke plaintext to a TLS agent
 port or a certificate one side refused, leaving out the closed and timed-out handshakes that TCP health checks and port
 scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit, a
 `transportFilterDisabled` that differs from the proxy's, or a connection another agent has.

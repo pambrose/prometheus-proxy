@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import java.lang.System.getenv
 
 /**
@@ -17,10 +18,16 @@ import java.lang.System.getenv
  * variable to have the config's value apply. The two exceptions are read as unset when they're blank:
  * [PROXY_HOSTNAME], as `EmbeddedAgentConfig.namesProxy` reads it, since an empty list names no proxy to connect to, and
  * [DASHBOARD_USERNAME], since an empty username is one the login refuses.
+ *
+ * The five ports, [PROXY_PORT], [AGENT_PORT], [DASHBOARD_PORT], [METRICS_PORT], and [ADMIN_PORT], are read as unset,
+ * with a line in the log, when they hold an address such as `tcp://10.96.31.119:80`, which Kubernetes gives them in
+ * every pod of a namespace that has a Service named `proxy`, `agent`, `dashboard`, `metrics`, or `admin`.
  */
 enum class EnvVars(
   // Whether a blank value counts as unset, as the class's KDoc says of the two that do
   private val blankIsUnset: Boolean = false,
+  // Whether a Service's address counts as unset, as the class's KDoc says of the ports
+  private val serviceLinkIsUnset: Boolean = false,
 ) {
   // ---- Proxy ----
 
@@ -28,10 +35,10 @@ enum class EnvVars(
   PROXY_CONFIG,
 
   /** TCP port the Proxy serves proxied scrape requests on (the port Prometheus connects to). Default `8080`. */
-  PROXY_PORT,
+  PROXY_PORT(serviceLinkIsUnset = true),
 
   /** TCP port the Proxy listens on for incoming gRPC connections from agents. Default `50051`. */
-  AGENT_PORT,
+  AGENT_PORT(serviceLinkIsUnset = true),
 
   /**
    * Enable Prometheus HTTP service-discovery on the Proxy. When `true` the Proxy serves a discovery document
@@ -53,7 +60,7 @@ enum class EnvVars(
   DASHBOARD_ENABLED,
 
   /** Listen port for the proxy's or the agent's dashboard. Default `8094` for the proxy, `8095` for the agent. */
-  DASHBOARD_PORT,
+  DASHBOARD_PORT(serviceLinkIsUnset = true),
 
   /** Base HTTP path the operational dashboard is served from. Default `dashboard`. */
   DASHBOARD_PATH,
@@ -205,7 +212,7 @@ enum class EnvVars(
   METRICS_ENABLED,
 
   /** Listen port for this process's Prometheus metrics endpoint. */
-  METRICS_PORT,
+  METRICS_PORT(serviceLinkIsUnset = true),
 
   /** Listen address for this process's Prometheus metrics endpoint. Default `0.0.0.0`. */
   METRICS_HOST,
@@ -214,7 +221,7 @@ enum class EnvVars(
   ADMIN_ENABLED,
 
   /** Listen port for this process's admin servlets. */
-  ADMIN_PORT,
+  ADMIN_PORT(serviceLinkIsUnset = true),
 
   /** Listen address for this process's admin servlets. Default `0.0.0.0`. */
   ADMIN_HOST,
@@ -310,10 +317,32 @@ enum class EnvVars(
 
   // This variable's value as [env] gives it, `System::getenv` or a test's lookup, since a test can't set a variable
   // in-process: null when it's unset, or blank for one that reads a blank value as unset, [PROXY_HOSTNAME] and
-  // [DASHBOARD_USERNAME]. getEnv reads through it, so every reader agrees on the rule.
-  internal fun valueIn(env: (String) -> String?): String? = env(name)?.takeUnless { blankIsUnset && it.isBlank() }
+  // [DASHBOARD_USERNAME], or a Service's address for a port. getEnv reads through it, so every reader agrees on the
+  // rules.
+  internal fun valueIn(env: (String) -> String?): String? =
+    env(name)
+      ?.takeUnless { blankIsUnset && it.isBlank() }
+      ?.takeUnless { ignoresServiceLink(it) }
+
+  // Whether this is a port variable whose [value] is a Service's address, which Kubernetes put there, not a port
+  // someone chose. Logged, since the value is left out.
+  private fun ignoresServiceLink(value: String): Boolean {
+    val ignored = serviceLinkIsUnset && SERVICE_LINK_SCHEMES.any { value.startsWith(it) }
+    if (ignored) {
+      logger.info {
+        "Ignoring $name=$value, which isn't a port number: Kubernetes sets it in each pod of a namespace that has a " +
+          "Service named ${name.removeSuffix("_PORT").lowercase()}, unless the pod's spec has enableServiceLinks: false"
+      }
+    }
+    return ignored
+  }
 
   internal companion object {
+    private val logger = logger {}
+
+    // What the address Kubernetes puts in <SERVICE>_PORT begins with, by the protocol of the Service's first port
+    private val SERVICE_LINK_SCHEMES: List<String> = ["tcp://", "udp://", "sctp://"]
+
     internal fun parseBooleanStrict(
       envName: String,
       value: String,

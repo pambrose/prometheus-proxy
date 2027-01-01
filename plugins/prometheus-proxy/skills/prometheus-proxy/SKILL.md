@@ -63,7 +63,7 @@ and the scrape config.
   `?`, or `#`: the proxy refuses such a path, and the agent refuses to start with one in its `pathConfigs`. Give each
   app, and each replica that should be its own target, a path of its own: a second agent of the same identity that
   registers a path takes it over, unless both set `agent.consolidated = true`, when the proxy scrapes each and joins
-  their results.
+  their results, whose series then need a label that tells the replicas apart.
 - **Prometheus scrapes the proxy.** Its target is the proxy's scrape port, and its `metrics_path` is the path, with one
   leading slash. With the proxy's service discovery on, one `http_sd_configs` job finds every path; have it copy
   `__metrics_path__` to a `metrics_path` label, as `references/standalone.md` shows, or two paths of one agent write to

@@ -1760,7 +1760,9 @@ Three support helpers also live here (not test classes themselves):
   variable, a set one's value read as the default's type, and refusing, naming the variable, a value its type can't
   read; every variable, and `EnvironmentSetting`'s, left out of the specs' environment by the build; the strict number
   and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the
-  config's value stays, and keeps every other variable's empty or blank value
+  config's value stays, and keeps every other variable's empty or blank value, and a port variable that holds a
+  Kubernetes Service's address as unset too, with a line in the log that names it, where any other value that isn't a
+  number is refused
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `isProtobufContentType` takes the Prometheus protobuf type alone, as loosely; `firstNonBlank` finds a

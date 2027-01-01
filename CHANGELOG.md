@@ -235,7 +235,16 @@ All notable changes to this project are documented in this file.
 - The proxy chart installs with `agentService.enabled` under a release name of 40 characters or more, where the agents'
   Service got a name longer than the 63 characters Kubernetes allows. What comes before its `-agents` is cut to fit
 - The proxy chart refuses to render with `tls.caFile` but no `tls.secretName`, and the agent chart with only one of
-  `tls.certFile` and `tls.keyFile`. The message names the value that's missing
+  `tls.certFile` and `tls.keyFile`, or with both but no `tls.secretName`, where its agent connected without TLS. The
+  message names the value that's missing
+- A Kubernetes Service named `proxy`, `agent`, `dashboard`, `metrics`, or `admin` no longer keeps the proxy or an agent,
+  embedded ones included, from starting in its namespace. Kubernetes gives each pod there an address such as
+  `METRICS_PORT=tcp://10.96.31.119:80`, which they refused as no port number. They now ignore such a value in their five
+  port variables, with a line in the log, and still refuse any other that isn't a number. The Kubernetes page's pods set
+  `enableServiceLinks: false`, and the charts' set the variables themselves
+- The agent's and the proxy's log lines for a path another agent took over say that consolidated agents need a label
+  that tells their series apart, too. With `agent.consolidated = true` alone, as they advised, Prometheus drops the
+  second agent's series as duplicates
 - The agent chart's README and install notes say to add a discovery target to `discovery.targets` in the values, or to a
   ConfigMap of your own, where they said to edit the one the chart makes: the next `helm upgrade` undid the edit without
   a word, or, with Helm 4 and a release it had installed, failed on it
@@ -312,6 +321,20 @@ All notable changes to this project are documented in this file.
 - The agent chart's README gives how long an agent's paths are gone when its node is lost, almost six minutes, and the
   tolerations that cut it to about 80 seconds. A second replica is hardly quicker
 - Scaling & Sizing gives the container's memory for each heap, twice the heap
+- The Kubernetes page mounts the discovery ConfigMap as a directory. Mounted with `subPath`, as the page mounts the main
+  config, it never updates in a running pod, so an added target was never scraped
+- The TLS Setup and Kubernetes pages say that the proxy and the agents read their certificates only at startup, so a
+  renewed one needs a restart
+- The Embedded Agent page has a section on an app with several replicas, of which only one is scraped at a path they
+  share, and the Spring Boot Starter and Ktor Plugin pages link to it. The Kubernetes page gives each cluster's agent
+  separate paths
+- The Cloud Platforms, Kubernetes, and Running in Production pages say that in a deploy, a new version's agent takes the
+  path before the app is ready for traffic, so the version still serving goes unscraped until then, or for as long as
+  the deploy is stalled, and how to scrape both
+- The Running in Production page has the Prometheus Operator's form of a pair of proxies, a `ScrapeConfig` for each
+  path. Through the chart's ServiceMonitors, an app's series changed at each failover, and the page's alert never fired
+- The Troubleshooting page has the refusals agents log behind nginx or an nginx ingress with the transport filter on,
+  and the Monitoring and Grafana pages say that they raise `proxy_binding_mismatches_total` with no attack behind them
 
 ### Build & Tooling
 
@@ -340,8 +363,8 @@ All notable changes to this project are documented in this file.
   `make release-check` fails until each is published, or once it has changed since
 - `make helm-lint` checks that the proxy chart's agent Service keeps to a name's 63 characters, that each path of its
   ServiceMonitor has a `metrics_path` label, that `agentAppProtocol` reaches both Services, and that neither chart
-  renders half of a TLS config. `HelmChartsTest` checks the charts' memory defaults, what the docs say of them, and the
-  charts' links to the docs site
+  renders half of a TLS config, or the agent's a client certificate without its Secret. `HelmChartsTest` checks the
+  charts' memory defaults, what the docs say of them, and the charts' links to the docs site
 - `make docker-push` creates its `buildx` builder on the Docker VM's host network. On Docker Desktop, large uploads from
   a container on the default bridge failed in tests where the same uploads from the host network passed. An existing
   `buildx` builder is used as it is

@@ -116,9 +116,12 @@
   their series, `up` included, starts again as a new one when you upgrade the chart. Change a query, rule, or alert that
   a new label breaks, such as a join that matches on every label. With two paths or more, don't trust the old series of
   a metric that several of them have: Prometheus had stored them as one.
-- **The Helm charts refuse half of a TLS config.** The proxy chart needs `tls.secretName` whenever `tls.caFile` is set,
-  and the agent chart needs both of `tls.certFile` and `tls.keyFile`, or neither. Otherwise `helm upgrade` stops with a
-  message that names the missing value, and changes nothing. Set that value before you upgrade, or clear the other one.
+- **The Helm charts refuse half of a TLS config.** The proxy chart needs `tls.secretName` whenever `tls.caFile` is set.
+  The agent chart needs both of `tls.certFile` and `tls.keyFile`, or neither, and `tls.secretName` with them. Otherwise
+  `helm upgrade` stops with a message that names the missing value, and changes nothing. Set that value before you
+  upgrade, or clear the others. If it's `tls.secretName`, clear the others to go on as now: that proxy or agent has been
+  running without TLS. Setting `tls.secretName` turns TLS on for that side alone, and agents can't connect until the
+  other side has TLS too.
 - **If you edited the discovery ConfigMap the agent chart makes, copy its list into `discovery.targets` before you
   upgrade.** The chart's notes told you to edit it, but it belongs to the release, so this upgrade, like any other, puts
   back the list in your values. The targets you added are then gone, and nothing says so. Only Helm 4, and only for a
@@ -343,6 +346,11 @@
   values, and a counter's rates came out far too high. Each path's series now have its `metrics_path`.
 - **The proxy chart takes a long release name with `agentService.enabled`.** With one of 40 characters or more, the
   agents' Service got a name Kubernetes refuses, and the install failed.
+- **A Kubernetes Service named `metrics` no longer stops the proxy or an agent.** Kubernetes gives each pod a variable
+  for every Service in its namespace, and one named `proxy`, `agent`, `dashboard`, `metrics`, or `admin` gives a
+  variable that they read as a port, such as `METRICS_PORT=tcp://10.96.31.119:80`. They refused to start on it, and an
+  app with an embedded agent ran without its metrics, or failed to start. They now ignore such an address and log that
+  they did. The Helm charts' pods weren't affected.
 
 ### Documentation
 
@@ -351,6 +359,19 @@
   high, with nothing logged. The docs site's
   [Kubernetes](https://prometheus-proxy.com/kubernetes/#scraping-an-app-with-several-pods) page gives three ways to
   scrape every pod.
+- **A renewed TLS certificate needs a restart.** That's as before, but the docs now say it: the proxy and the agents
+  read their certificates only at startup, so one that cert-manager renews isn't used until then. See [Renewing a
+  Certificate](https://prometheus-proxy.com/security/tls/#renewing-a-certificate).
+- **An app with several replicas.** Of replicas that share a path, only one is scraped, with `up` at 1, and the Spring
+  Boot starter's default path is the same for every replica, which its page didn't say. The
+  [Embedded Agent](https://prometheus-proxy.com/embedded-agent/#an-app-with-several-replicas) page has two ways to
+  scrape them all.
+- **Targets that change in a running pod.** The Kubernetes page now mounts the discovery ConfigMap as a directory. If
+  you mounted yours with `subPath`, as the page's other manifests do, Kubernetes never updates it in a running pod: see
+  [Updating Targets](https://prometheus-proxy.com/kubernetes/#updating-targets-without-restarting-the-agent).
+- **A pair of proxies under the Prometheus Operator.** The Running in Production page has a
+  [`ScrapeConfig`](https://prometheus-proxy.com/production/#with-the-prometheus-operator) that keeps an app's series the
+  same across a failover, and whose alert fires once neither proxy serves the path.
 - **What losing a node costs.** Kubernetes takes almost six minutes to replace an agent whose node is gone. The agent
   chart's README has the tolerations that cut that to about 80 seconds.
 

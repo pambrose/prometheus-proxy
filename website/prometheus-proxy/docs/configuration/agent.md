@@ -146,8 +146,8 @@ Every interval the agent registers newly-listed paths, unregisters removed ones,
 path whose URL or labels changed.
 
 Because the file is a plain list, it can be **generated** rather than hand-maintained: by a Kubernetes
-`ConfigMap` mounted into the agent pod (see
-[the Kubernetes walkthrough](../kubernetes.md#updating-targets-without-restarting-the-agent)), an
+`ConfigMap` mounted into the agent pod, as a directory, since Kubernetes never updates a `subPath` mount in a
+running pod (see [the Kubernetes walkthrough](../kubernetes.md#updating-targets-without-restarting-the-agent)), an
 Ansible template, or a cron job querying a service registry. Automation then needs permission only to
 write a file, never to restart the agent, and the churning target list stays separate from the stable
 config holding ports, TLS, and the proxy address. The file gives its writer nothing more of the agent: an `include`

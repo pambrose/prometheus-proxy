@@ -92,7 +92,7 @@ The proxy always runs standalone. Pages:
 - **A path** can't hold whitespace, a control character, `?`, or `#`: the proxy refuses it, and the agent refuses to
   start with one in its `pathConfigs`. One agent serves each path: a second agent of the same auth identity that
   registers it takes it over, unless both set `agent.consolidated = true`, when the proxy scrapes each and joins the
-  results.
+  results, whose series then need a label that tells the agents' apart.
 - **Starting an embedded agent.** `startIfConfigured()` returns null, logging why, when the settings name no proxy or
   the start fails, so the app runs on without it; `start()` throws when the start fails. Stop the agent with the app:
   `use { }`, `close()`, or `shutdown()` on the `EmbeddedAgentInfo` it returns. The Ktor plugin and the Spring Boot

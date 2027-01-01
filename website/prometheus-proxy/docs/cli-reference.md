@@ -19,7 +19,9 @@ A variable set to an empty string counts as set, as a `${?VAR}` substitution in 
 string variable replaces the config file's value: an empty `DASHBOARD_PASSWORD` turns the dashboard's login off, and an
 empty `AGENT_TOKEN` sets no token, even where the config file sets one. An empty number or boolean stops the process
 as invalid. Unset a variable to use the config file's value. `PROXY_HOSTNAME` and `DASHBOARD_USERNAME` are the
-exceptions: blank, each counts as unset.
+exceptions: blank, each counts as unset. So does a port variable, `PROXY_PORT`, `AGENT_PORT`, `DASHBOARD_PORT`,
+`METRICS_PORT`, or `ADMIN_PORT`, that holds an address such as `tcp://10.96.31.119:80`. Kubernetes sets `METRICS_PORT`
+to one in every pod of a namespace that has a Service named `metrics`, and so on; the log says so at startup.
 
 - **Proxy:** [Startup](#proxy-startup), [Ports and Agents](#proxy-ports-and-agents),
   [Admin and Metrics](#proxy-admin-and-metrics), [Service Discovery](#proxy-service-discovery),
