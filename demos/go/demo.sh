@@ -265,8 +265,9 @@ cmd_squid_stop() {
   point "The proxy dashboard's Agents view is empty, and its Paths view lists the six paths as 'gone':" \
     "${SCREENS_URL}#proxy/paths"
   point "Grafana's top row turns red, and its graphs stop: ${SCREENS_URL}#grafana"
-  point "The taco truck's log has one warning for all its attempts, since a repeat within 10 minutes is logged at" \
-    "DEBUG: $0 logs taco-truck"
+  point "The taco truck's log has a warning for each new reason it isn't connected, such as the connection that" \
+    "ended, and then that Squid's name can't be looked up, since Docker drops a stopped container's. The agent logs" \
+    "a repeat within 10 minutes only at DEBUG: $0 logs taco-truck"
   follow_up "To start Squid again, run" "$0 squid-start"
 }
 

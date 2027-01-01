@@ -1,8 +1,8 @@
 // Command foodtruck is one of the Go demo's food trucks: it sells the dishes on its menu, and has no HTTP server. The
 // agent embedded in it connects out to a Prometheus Proxy, and answers Prometheus's scrapes with the handlers below.
 //
-// TRUCK names the truck: taco, pizza, or noodle. agent.ConfigFromEnv reads the proxy and the token, and gRPC, under the
-// agent, HTTPS_PROXY.
+// TRUCK names the truck: taco, pizza, or noodle. agent.ConfigFromEnv reads the proxy and the token, and the agent
+// follows HTTPS_PROXY.
 package main
 
 import (

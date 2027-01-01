@@ -227,7 +227,9 @@ reload reaches every agent within 10 seconds, at the cost of one reconnect each.
 Under the 20-second timeouts, agent-current is cut off about every 20 seconds. Two of its streams go quiet for 20
 seconds before their keepalives come, at 30: its stream for results in chunks, which nginx ends with 408, from
 `client_body_timeout`, and the proxy's stream of path notices to it, which nginx ends with 504, from
-`grpc_read_timeout`, the reason its Activity view shows:
+`grpc_read_timeout`. A disconnect's reason is that of whichever stream the agent sees end first: usually
+`RST_STREAM closed stream`, which is how it sees the 408, and now and then `HTTP status code 504`. Its Activity view
+shows each one:
 <http://localhost:8594/screens#agent-current/activity>
 
 ```bash
