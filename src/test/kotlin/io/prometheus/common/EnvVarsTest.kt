@@ -10,6 +10,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -17,6 +18,7 @@ import io.kotest.matchers.string.shouldContain
 import io.prometheus.agent.EnvironmentSetting
 import io.prometheus.agent.HttpProxyVariable
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
+import java.io.File
 
 class EnvVarsTest : StringSpec() {
   init {
@@ -76,13 +78,19 @@ class EnvVarsTest : StringSpec() {
       EnvVars.PROXY_CONFIG.getEnv("default-value") shouldBe (System.getenv("PROXY_CONFIG") ?: "default-value")
     }
 
-    // The build reads the names from the enums' sources (configureTestEnvironment in build.gradle.kts), so this fails
-    // on an entry written in a form it doesn't match, whose variable a developer's .env or shell would give the specs.
-    "the build should leave every variable the options and fromEnvironment read out of the specs' environment" {
+    // The build reads the names from the enums' sources and the Makefile (configureTestEnvironment in
+    // build.gradle.kts), so this fails on an entry written in a form it doesn't match, whose variable a developer's
+    // .env or shell, or the command line of a make the tests run under, as in make release RELEASE_BRANCH=master,
+    // would give the specs.
+    "the build should leave every variable the options, fromEnvironment, and make read out of the specs' environment" {
+      val makeVariables = MAKE_VARIABLE.findAll(File("Makefile").readText()).map { it.groupValues[1] }.toList()
+      makeVariables shouldContainAll ["RELEASE_BRANCH", "RELEASE_COMMIT"]
       val read =
         EnvVars.entries.map { it.name } +
           EnvironmentSetting.entries.map { it.variable } +
-          HttpProxyVariable.entries.flatMap { it.names }
+          HttpProxyVariable.entries.flatMap { it.names } +
+          makeVariables +
+          MAKE_FLAGS
 
       withClue("The variables the build removed, which only a run through Gradle has") {
         System.getProperty("removedEnvVars").orEmpty().split(",") shouldContainExactlyInAnyOrder read
@@ -374,5 +382,11 @@ class EnvVarsTest : StringSpec() {
       )
     private val SERVICE_ADDRESSES: List<String> =
       ["tcp://10.96.31.119:80", "udp://10.96.31.119:53", "sctp://10.96.31.119:9999", "tcp://[fd00:10:96::1f]:80"]
+
+    // A variable the Makefile sets only when the environment doesn't
+    private val MAKE_VARIABLE = Regex("""(?m)^\s*([^\s#]+)\s*\?=""")
+
+    // The variables make passes its command line on in, its variables included
+    private val MAKE_FLAGS: List<String> = ["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]
   }
 }

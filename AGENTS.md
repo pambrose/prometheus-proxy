@@ -869,7 +869,12 @@ sections for the version dated the day it runs (`_check-changelogs`), so the las
 them; the version, and not the previous one, in every bumped file (`_check-version-files`); every demo's
 `NEEDS_RELEASE_AFTER` below the version (`_check-demos-pull-release`); the Rust agent's version, which the docs have
 users add, on crates.io and tagged, and the agent unchanged since (`_check-rust-crate`); the Go agent tagged, and
-unchanged since (`_check-go-agent`); not already published).
+unchanged since (`_check-go-agent`); not already published). It keeps the commit it passed in git's directory, and the
+targets that publish from the checkout, `publish-maven-central`, `docker-push`, `release-tag`, and `release-sums`, which
+`github-release` runs, fail on any other, or on a changed tree (`_check-release-commit`), since the tests run for long
+in between and a stopped release is finished later. A new target that publishes from it has to run the check as its
+recipe's first line, as they do, not as a prerequisite, which make runs once for all the targets it's given
+(`ReleaseCommitTest`).
 `RELEASE_VERSION_FILES` in the `Makefile` mirrors step 2's list of hard-coded version literals, as the
 publishing-release skill's list does; keep the three in step (`ReleaseCheckTest` compares the files they name, and fails
 on a file off the list, but the changelogs' and the reviews' history, that gives the release where a bump changes it). A
@@ -939,8 +944,11 @@ text, and other files the `misc/` specs and `TestPortsTest` read for `unitTest` 
 reruns `unitTest` but not the harness specs. A new spec that reads a file outside those adds it there.
 
 Every `Test` task, the subprojects' too, runs without the variables `EnvVars`, `EnvironmentSetting`, and
-`HttpProxyVariable` name, whether a developer's shell or `.env` sets them, so a spec needs no guard against them:
-`configureTestEnvironment` removes them as the task starts, taking the names from the enums' sources, each entry on a line of its own, which `EnvVarsTest` checks.
+`HttpProxyVariable` name, whether a developer's shell or `.env` sets them, and without those the `Makefile` sets with
+`?=` and make's own `MAKEFLAGS`, which would give the specs that run make the branch of a `make release
+RELEASE_BRANCH=master`. So a spec needs no guard against them: `configureTestEnvironment` removes them as the task
+starts, taking the names from the `Makefile` and the enums' sources, each entry on a line of its own, which
+`EnvVarsTest` checks.
 Keep it in the task's action: reading a task's environment as it's configured stores all of it in the configuration
 cache.
 

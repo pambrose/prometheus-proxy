@@ -329,11 +329,10 @@ class ReleaseCheckTest : StringSpec() {
     }
   }
 
-  // The mentions of a version step 2 of docs/RELEASE.md leaves alone: release annotations, such as the README's New
-  // Features summary, which each release rewrites.
+  // The mentions of a version step 2 of docs/RELEASE.md leaves alone: release annotations.
   private fun historyPatterns(version: String): List<Regex> {
     val v = Regex.escape(version)
-    return [Regex("""Since $v\b"""), Regex("""\($v\)"""), Regex("""Version $v adds""")]
+    return [Regex("""Since $v\b"""), Regex("""\($v\)""")]
   }
 
   // The list of bumped files in the release doc at path: from the line that starts it to the paragraph that says

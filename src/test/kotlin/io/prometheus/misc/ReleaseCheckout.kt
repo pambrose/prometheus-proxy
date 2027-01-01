@@ -10,9 +10,10 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
-// The checkout an agent's release is made from, for GoReleaseTest and RustReleaseTest: a clone of origin, a repository
-// made for the test, on develop, which origin has, as it has master, with the Makefile committed. A gh on the PATH
-// answers for GitHub's CI, and the spec adds the stubs of what its release publishes with.
+// The checkout a release is made from, an agent's for GoReleaseTest and RustReleaseTest, and the proxy's for
+// ReleaseCommitTest: a clone of origin, a repository made for the test, on develop, which origin has, as it has
+// master, with the Makefile committed. A gh on the PATH answers for GitHub's CI, and the spec adds the stubs of what
+// its release publishes with.
 internal class ReleaseCheckout private constructor(
   root: File,
   private val target: String,

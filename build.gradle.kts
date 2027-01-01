@@ -678,28 +678,37 @@ fun Project.configureDotEnv() {
 }
 
 // Leaves the variables an agent or a proxy reads, EnvVars', those fromEnvironment() reads, EnvironmentSetting's, and
-// those it shares with other programs, HttpProxyVariable's, out of every Test task's environment, the subprojects' too, whether a .env or the shell sets them: the options read them
-// ahead of a config, so a developer's own settings failed the specs that check what a config gives, or had them skipped.
+// those it shares with other programs, HttpProxyVariable's, out of every Test task's environment, the subprojects' too,
+// whether a .env or the shell sets them: the options read them ahead of a config, so a developer's own settings failed
+// the specs that check what a config gives, or had them skipped. Those the Makefile takes from the environment (?=) are
+// left out too: make gives a variable on its command line to all it runs, so `make release RELEASE_BRANCH=master` gave
+// it to the specs that run make themselves, which failed.
 // It's done as the task starts, not as it's configured, when reading the environment would store all of it in the
-// configuration cache, for every later run. The names come from the enums' sources, so a new one is left out too, and
-// the specs get them as a system property, for EnvVarsTest to check against the enums.
+// configuration cache, for every later run. The names come from the enums' sources and the Makefile, so a new one is
+// left out too, and the specs get them as a system property, for EnvVarsTest to check.
 fun Project.configureTestEnvironment() {
   fun namesIn(
-    source: String,
+    path: String,
     entry: String,
   ): Provider<List<String>> =
     providers
-      .fileContents(layout.projectDirectory.file("src/main/kotlin/io/prometheus/$source"))
+      .fileContents(layout.projectDirectory.file(path))
       .asText
       .map { text -> Regex(entry, RegexOption.MULTILINE).findAll(text).map { it.groupValues[1] }.toList() }
 
+  val sources = "src/main/kotlin/io/prometheus"
   val names =
-    namesIn("common/EnvVars.kt", "^  ([A-Z][A-Z0-9_]+)(?:\\(.*\\))?,$")
-      .zip(namesIn("agent/EnvironmentSetting.kt", "^  [A-Z]+\\(\"([A-Z_]+)\",")) { own, embedded -> own + embedded }
+    namesIn("$sources/common/EnvVars.kt", "^  ([A-Z][A-Z0-9_]+)(?:\\(.*\\))?,$")
+      .zip(namesIn("$sources/agent/EnvironmentSetting.kt", "^  [A-Z]+\\(\"([A-Z_]+)\",")) { own, embedded ->
+        own + embedded
+      }
       // Each read in capitals and in lower case, as other programs read them
-      .zip(namesIn("agent/HttpProxyVariable.kt", "^  ([A-Z_]+),$")) { read, shared ->
+      .zip(namesIn("$sources/agent/HttpProxyVariable.kt", "^  ([A-Z_]+),$")) { read, shared ->
         read + shared + shared.map { it.lowercase() }
       }
+      .zip(namesIn("Makefile", "^([A-Z_]+) \\?= ")) { read, make -> read + make }
+      // Where make passes its command line's variables on too
+      .map { it + listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS") }
 
   allprojects {
     tasks.withType<Test>().configureEach {

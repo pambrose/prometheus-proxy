@@ -361,6 +361,11 @@ All notable changes to this project are documented in this file.
 - The three agents' tests read what `NO_PROXY` covers from one table, `go/agent/testdata/no_proxy.txt`
 - `make go-release` and `make rust-release` publish the Go and Rust agents, once their job has passed for the commit.
   `make release-check` fails until each is published, or once it has changed since
+- `make release` publishes only the commit `make release-check` passed, with nothing changed, and names it when it asks
+  whether to go on. A branch switched or a file edited while the tests ran, or before a stopped release was finished,
+  would have gone out as the release. Now `make publish-maven-central`, `make docker-push`, `make release-tag`, and
+  `make github-release` each fail on it, and say how to go on
+- `make release-check` fails while the README's New Features section still announces the previous release
 - `make helm-lint` checks that the proxy chart's agent Service keeps to a name's 63 characters, that each path of its
   ServiceMonitor has a `metrics_path` label, that `agentAppProtocol` reaches both Services, and that neither chart
   renders half of a TLS config, or the agent's a client certificate without its Secret. `HelmChartsTest` checks the
@@ -394,7 +399,7 @@ All notable changes to this project are documented in this file.
   GitHub's advisory database and the security advisories in each library's own GitHub repository, which the database can
   lack. It runs the `com.pambrose.advisories` 1.3.0 Gradle plugin. `make release` runs it after `make release-check`,
   and the new Advisories workflow every Monday on `master`, so an advisory published since the last release shows up
-  before the next one
+  before the next one. One of low or medium severity with no fixed version is only listed, and fails neither
 
 ### Dependencies
 
