@@ -4,6 +4,7 @@ import io.prometheus.common.dashboard.DashboardLogo.brand
 import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
+import io.prometheus.common.dashboard.DashboardServer.Companion.SESSION_SEGMENT
 import io.prometheus.common.dashboard.LoginHtml
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
@@ -326,7 +327,7 @@ internal object ScreensHtml {
     routeBase: String,
   ): String? =
     when {
-      screen.id == Screen.PROXY_ID -> "$routeBase/session"
+      screen.id == Screen.PROXY_ID -> "$routeBase/$SESSION_SEGMENT"
       screen.relayed -> null
       else -> screen.probeUrl
     }

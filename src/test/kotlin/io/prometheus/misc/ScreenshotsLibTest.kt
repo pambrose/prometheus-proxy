@@ -273,7 +273,7 @@ class ScreenshotsLibTest : StringSpec() {
         .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         .apply {
           val environment = environment()
-          environment.keys.removeAll(["CHROME", "CHROME_MODE", "WAIT_SECS", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
+          environment.keys.removeAll(["CHROME", "CHROME_MODE", "WAIT_SECS"])
           environment["PATH"] = stubs.path + File.pathSeparator + environment["PATH"].orEmpty()
           environment.putAll(env)
         }.start()

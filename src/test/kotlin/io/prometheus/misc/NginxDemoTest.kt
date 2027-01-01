@@ -158,7 +158,7 @@ class NginxDemoTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS", "NGINX_DEMO_KEEPALIVE_SECS"])
+            env.remove("NGINX_DEMO_KEEPALIVE_SECS")
             env["MAKE"] = "make"
             env["STATE"] = state.path
             env["DEMO_SH"] = DEMO_SH

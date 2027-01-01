@@ -145,7 +145,6 @@ class DemoReleaseGateTest : StringSpec() {
       ProcessBuilder("bash", "-c", HARNESS)
         .redirectErrorStream(true)
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["DEMO_SH"] = demo.script.path
           environment()["GATE_RELEASE"] = release
           environment()["GATE_LOCAL"] = if (local) "1" else ""
@@ -160,7 +159,6 @@ class DemoReleaseGateTest : StringSpec() {
   private fun siteVersion(): String {
     val process =
       ProcessBuilder("make", "-s", "--no-print-directory", "site-version")
-        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
     process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()

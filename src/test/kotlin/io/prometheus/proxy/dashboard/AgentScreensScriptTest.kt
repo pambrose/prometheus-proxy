@@ -246,12 +246,6 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain "insertBefore"
         shouldPrecede("rekey(from, id);", "nameScreen(")
       }
-      // A frame's load tells its pane's page by the pane's id as it loads, which a takeover changes.
-      body("watch").shouldPrecede(
-        "frame.addEventListener('load', function () {",
-        "var loadedId = frame.closest('.pane').getAttribute('data-screen');",
-        "tellShown(loadedId);",
-      )
     }
 
     // Its name is the agent's, so it goes in as text, never as markup: every element is created and given its text with

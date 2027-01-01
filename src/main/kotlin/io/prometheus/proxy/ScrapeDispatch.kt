@@ -22,6 +22,7 @@ import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.FORWARD_SPAN
 import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
+import io.prometheus.common.backlogCapacity
 import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.ScrapeRequestManager.Admission
 import kotlinx.coroutines.async
@@ -76,7 +77,7 @@ internal object ScrapeDispatch {
   // The one exposition format that isn't text, whose bodies are carried as bytes (BinaryBody).
   private val PROTOBUF = ContentType.parse(Exposition.PROTOBUF_MEDIA_TYPE)
 
-  internal val OPEN_METRICS = ContentType("application", "openmetrics-text")
+  internal val OPEN_METRICS = ContentType.parse(Exposition.OPEN_METRICS_MEDIA_TYPE)
 
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
   private val EXPOSITION_CONTENT_TYPES = [Text.Plain, OPEN_METRICS, PROTOBUF]
@@ -95,22 +96,15 @@ internal object ScrapeDispatch {
   // it can't serve them.
   private val NO_CONTENT_STATUSES: Set<Int> = [204, 205, 304]
 
-  // Each agent's queue is capped at this multiple of scrapeRequestBacklogUnhealthySize, so the health check can fire
-  // before the queue is full.
-  private const val BACKLOG_CAPACITY_MULTIPLIER = 2
-
   // The most characters /debug keeps, or a log line shows, of an agent's per-scrape failure reason, URL, or content
   // type: what the proxy keeps of each as a result arrives, sent whole or in chunks (November #12). The scrape route's
   // /debug line uses it too.
   internal const val MAX_SHOWN_RESULT_CHARS = ResultFields.MAX_RESULT_FIELD_LENGTH
 
   // The most scrape requests one agent's queue holds. One chunked stream's transfers under way are capped at the same
-  // number (ProxyServiceImpl's readHeader). Clamped, since a size whose double is past an Int came out negative, a cap
-  // every scrape was over.
+  // number (ProxyServiceImpl's readHeader).
   internal fun maxAgentBacklog(proxy: Proxy): Int =
-    (proxy.proxyConfigVals.internal.scrapeRequestBacklogUnhealthySize.toLong() * BACKLOG_CAPACITY_MULTIPLIER)
-      .coerceAtMost(Int.MAX_VALUE.toLong())
-      .toInt()
+    backlogCapacity(proxy.proxyConfigVals.internal.scrapeRequestBacklogUnhealthySize)
 
   // Combines the per-agent responses for a (possibly consolidated) path into a single HTTP response:
   // overall OK if any agent returned OK (otherwise the first distinct status code), the servedContentType, and the

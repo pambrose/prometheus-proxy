@@ -21,6 +21,7 @@ import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardServer
+import io.prometheus.common.dashboard.DashboardServer.Companion.SESSION_SEGMENT
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
@@ -100,7 +101,7 @@ internal class RelayPages(
       }
     }
     // Whether the page may still use the dashboard, asked as its socket closes: the login check answers first.
-    get("$relayRoute/session") { call.respond(HttpStatusCode.NoContent) }
+    get("$relayRoute/$SESSION_SEGMENT") { call.respond(HttpStatusCode.NoContent) }
     if (scrapeNowEnabled) {
       scrapeNowRoute(server, "$relayRoute/scrape") { call, path, client ->
         scrape(call.pathParameters[LAUNCH_PARAM].orEmpty(), path, client)

@@ -65,13 +65,13 @@ class RowFilterTest : StringSpec() {
       matches("registering", departedPathView(lastScrape = scrapeRecord(agentName = "Unassigned"))).shouldBeTrue()
     }
 
-    // A consolidated path lists every agent in agentNames, though its row names only one.
+    // A consolidated path has several agents, though its row names only one.
     "a query should match any agent on a consolidated path" {
       matches("agent-west-2", pathView(agentIds = ["1", "2"], agentNames = ["agent-west-1", "agent-west-2"]))
         .shouldBeTrue()
     }
 
-    // A gone path the proxy kept only the scrapes of has no agentNames; its row names the agent from its last scrape,
+    // A gone path the proxy kept only the scrapes of has no agents; its row names the agent from its last scrape,
     // so a search should find it there.
     "a query should match the agent a departed path names" {
       val gone = departedPathView(lastScrape = scrapeRecord(agentName = "warehouse-01", path = "orphan_metrics"))
@@ -111,11 +111,13 @@ class RowFilterTest : StringSpec() {
 
     "a query and problems only should both have to match" {
       val failingEast = payments.copy(history = [scrapeRecord(agentId = "3", statusCode = 500)])
+      val failingWest =
+        failingEast.copy(identity = "", agents = failingEast.agents.map { it.copy(name = "agent-west") })
       val filter = RowFilter.of("east", problemsOnly = true)
 
       filter.matches(failingEast).shouldBeTrue()
       filter.matches(payments).shouldBeFalse()
-      filter.matches(failingEast.copy(identity = "", agentNames = ["agent-west"])).shouldBeFalse()
+      filter.matches(failingWest).shouldBeFalse()
     }
 
     // Browser input, on a port with no auth, matched against every row on every push.

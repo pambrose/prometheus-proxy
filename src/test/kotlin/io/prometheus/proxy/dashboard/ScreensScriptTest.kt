@@ -630,6 +630,7 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "near[id] = entry.isIntersecting;"
         this shouldContain "tellShown(id);"
       }
+      // By the pane's id as its frame loads, which a takeover changes
       body("watch").shouldPrecede(
         "frame.addEventListener('load', function () {",
         "var loadedId = frame.closest('.pane').getAttribute('data-screen');",

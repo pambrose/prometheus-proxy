@@ -5,6 +5,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
 import io.prometheus.common.ScrapeRequestAction
 import io.prometheus.common.ScrapeResults
+import io.prometheus.common.backlogCapacity
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.TimeMark
@@ -146,19 +147,14 @@ internal class AgentConnectionContext(
 // a proxy that sends requests without end can't fill the heap with them.
 private const val MIN_BACKLOG_CAPACITY = 1_000
 
-// The channel is sized at 2x the backlog-unhealthy threshold, if that's more, so the health check can fire
-// (backlog >= threshold) before the channel actually blocks senders (finding 28).
-private const val BACKLOG_CAPACITY_MULTIPLIER = 2
-
 /**
- * A connection's channels for this agent, which count a result the connection can't send as dropped (November #6).
- * Twice the threshold is clamped to an Int, past which it came out negative.
+ * A connection's channels for this agent, which count a result the connection can't send as dropped (November #6). The
+ * one for requests holds more than its health check's threshold, so the check can fail before it blocks senders
+ * (finding 28).
  */
 internal fun Agent.newConnectionContext() =
   AgentConnectionContext(
     backlogCapacity =
-      (agentConfigVals.internal.scrapeRequestBacklogUnhealthySize.toLong() * BACKLOG_CAPACITY_MULTIPLIER)
-        .coerceIn(MIN_BACKLOG_CAPACITY.toLong(), Int.MAX_VALUE.toLong())
-        .toInt(),
+      maxOf(MIN_BACKLOG_CAPACITY, backlogCapacity(agentConfigVals.internal.scrapeRequestBacklogUnhealthySize)),
     onUndeliveredResult = { updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) },
   )

@@ -125,7 +125,7 @@ class DemoScreenshotsTest : StringSpec() {
         ProcessBuilder("bash", File(root, SCRIPT).path)
           .redirectErrorStream(true)
           .apply {
-            environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS", "LOG_DIR", "WAIT_SECS"])
+            environment().keys.removeAll(["LOG_DIR", "WAIT_SECS"])
             environment()["PATH"] = "${tools.path}${File.pathSeparator}${System.getenv("PATH")}"
             environment()["DEMOS"] = demos.joinToString(" ")
             environment()["MAKE"] = File(tools, "make").path

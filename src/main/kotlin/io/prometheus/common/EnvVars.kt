@@ -26,8 +26,6 @@ import java.lang.System.getenv
 enum class EnvVars(
   // Whether a blank value counts as unset, as the class's KDoc says of the two that do
   private val blankIsUnset: Boolean = false,
-  // Whether a Service's address counts as unset, as the class's KDoc says of the ports
-  private val serviceLinkIsUnset: Boolean = false,
 ) {
   // ---- Proxy ----
 
@@ -35,10 +33,10 @@ enum class EnvVars(
   PROXY_CONFIG,
 
   /** TCP port the Proxy serves proxied scrape requests on (the port Prometheus connects to). Default `8080`. */
-  PROXY_PORT(serviceLinkIsUnset = true),
+  PROXY_PORT,
 
   /** TCP port the Proxy listens on for incoming gRPC connections from agents. Default `50051`. */
-  AGENT_PORT(serviceLinkIsUnset = true),
+  AGENT_PORT,
 
   /**
    * Enable Prometheus HTTP service-discovery on the Proxy. When `true` the Proxy serves a discovery document
@@ -60,7 +58,7 @@ enum class EnvVars(
   DASHBOARD_ENABLED,
 
   /** Listen port for the proxy's or the agent's dashboard. Default `8094` for the proxy, `8095` for the agent. */
-  DASHBOARD_PORT(serviceLinkIsUnset = true),
+  DASHBOARD_PORT,
 
   /** Base HTTP path the operational dashboard is served from. Default `dashboard`. */
   DASHBOARD_PATH,
@@ -212,7 +210,7 @@ enum class EnvVars(
   METRICS_ENABLED,
 
   /** Listen port for this process's Prometheus metrics endpoint. */
-  METRICS_PORT(serviceLinkIsUnset = true),
+  METRICS_PORT,
 
   /** Listen address for this process's Prometheus metrics endpoint. Default `0.0.0.0`. */
   METRICS_HOST,
@@ -221,7 +219,7 @@ enum class EnvVars(
   ADMIN_ENABLED,
 
   /** Listen port for this process's admin servlets. */
-  ADMIN_PORT(serviceLinkIsUnset = true),
+  ADMIN_PORT,
 
   /** Listen address for this process's admin servlets. Default `0.0.0.0`. */
   ADMIN_HOST,
@@ -324,14 +322,15 @@ enum class EnvVars(
       ?.takeUnless { blankIsUnset && it.isBlank() }
       ?.takeUnless { ignoresServiceLink(it) }
 
-  // Whether this is a port variable whose [value] is a Service's address, which Kubernetes put there, not a port
-  // someone chose. Logged, since the value is left out.
+  // Whether this is a port variable, one whose name Kubernetes would set for a Service, and its [value] is a Service's
+  // address, which Kubernetes put there, not a port someone chose. Logged, since the value is left out.
   private fun ignoresServiceLink(value: String): Boolean {
-    val ignored = serviceLinkIsUnset && SERVICE_LINK_SCHEMES.any { value.startsWith(it) }
+    val ignored = name.endsWith(PORT_SUFFIX) && SERVICE_LINK_SCHEMES.any { value.startsWith(it) }
     if (ignored) {
       logger.info {
         "Ignoring $name=$value, which isn't a port number: Kubernetes sets it in each pod of a namespace that has a " +
-          "Service named ${name.removeSuffix("_PORT").lowercase()}, unless the pod's spec has enableServiceLinks: false"
+          "Service named ${name.removeSuffix(PORT_SUFFIX).lowercase()}, unless the pod's spec has " +
+          "enableServiceLinks: false"
       }
     }
     return ignored
@@ -339,6 +338,8 @@ enum class EnvVars(
 
   internal companion object {
     private val logger = logger {}
+
+    private const val PORT_SUFFIX = "_PORT"
 
     // What the address Kubernetes puts in <SERVICE>_PORT begins with, by the protocol of the Service's first port
     private val SERVICE_LINK_SCHEMES: List<String> = ["tcp://", "udp://", "sctp://"]

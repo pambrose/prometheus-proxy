@@ -121,7 +121,7 @@ internal object AgentDashboardHtml {
   const val CONNECTION_ID = "connection-pane"
   const val ACTIVITY_ID = "activity"
 
-  // A row's id is this and its path, so a keyboard user keeps their place in the list across the push that replaces it.
+  // A row's id is this and its path, by which a push finds it again, so a keyboard user keeps their place in the list.
   // No region id starts with it, so no path can give a row the id of a region.
   const val PATH_ROW_ID_PREFIX = "path-row-"
 

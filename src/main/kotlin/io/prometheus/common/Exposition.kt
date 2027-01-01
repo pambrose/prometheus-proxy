@@ -14,6 +14,9 @@ internal object Exposition {
   /** The OpenMetrics end-of-stream marker, a body's last line. */
   const val EOF_MARKER = "# EOF"
 
+  /** The media type of the OpenMetrics text format. */
+  const val OPEN_METRICS_MEDIA_TYPE = "application/openmetrics-text"
+
   /** The media type of the Prometheus protobuf format, the only one Prometheus reads native histograms in. */
   const val PROTOBUF_MEDIA_TYPE = "application/vnd.google.protobuf"
 
@@ -37,7 +40,7 @@ internal object Exposition {
    */
   fun isTextContentType(contentType: String): Boolean =
     contentType.substringBefore(';').trim().lowercase()
-      .let { it.isEmpty() || it == "text/plain" || it == "application/openmetrics-text" }
+      .let { it.isEmpty() || it == "text/plain" || it == OPEN_METRICS_MEDIA_TYPE }
 
   /**
    * Whether a body of [contentType] is in the Prometheus protobuf format, whatever its parameters and case: bytes that

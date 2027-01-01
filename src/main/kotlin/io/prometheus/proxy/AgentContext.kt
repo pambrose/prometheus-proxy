@@ -113,11 +113,11 @@ internal class AgentContext(
   internal fun markAnnounced(): Boolean = state.compareAndSet(expectedValue = State.PENDING, newValue = State.ANNOUNCED)
 
   // Readable rather than private: the dashboard displays it to distinguish two runs of the same agent name.
-  var launchId: String by nonNullableReference("Unassigned")
+  var launchId: String by nonNullableReference(UNASSIGNED)
     private set
-  var hostName: String by nonNullableReference("Unassigned")
+  var hostName: String by nonNullableReference(UNASSIGNED)
     private set
-  var agentName: String by nonNullableReference("Unassigned")
+  var agentName: String by nonNullableReference(UNASSIGNED)
     private set
   var consolidated: Boolean by atomicBoolean(false)
     private set
@@ -390,6 +390,9 @@ internal class AgentContext(
 
   companion object {
     private val logger = logger {}
+
+    /** An agent's name, its host's, and its launch ID, until it registers. */
+    internal const val UNASSIGNED = "Unassigned"
 
     // Counts up from a random number, not 0, so an agentId one proxy gave out names no agent of the proxy that takes
     // its place: counted from 0, it named another agent there, whose context the first one's calls then acted on, with

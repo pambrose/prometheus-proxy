@@ -135,7 +135,7 @@ class PathTableHtmlTest : StringSpec() {
       DashboardCss.CSS shouldNotContain ".hist i.empty"
     }
 
-    // A table wider than the window scrolls sideways in its scroller. The push replaces the region inside it, not the
+    // A table wider than the window scrolls sideways in its scroller. The push changes the region inside it, not the
     // scroller, which kept starting again at the left on every refresh when it was the region itself.
     "the path table's scroller should stay on the page, and a push should change only the region inside it" {
       val page = renderFullPage(snapshot(), DashboardLayout.PATH)
@@ -313,8 +313,8 @@ class PathTableHtmlTest : StringSpec() {
       html shouldNotContain """ title="Prometheus""""
     }
 
-    // The push replaces the table every refresh, and htmx hands focus back only to the element with the id the focused
-    // one had; the id follows the link's place in the config, so it holds when a link before it is left out.
+    // A push finds the table's elements again by their ids, and a link's follows its place in the config, so it holds
+    // when a link before it is left out.
     "each link's id should name its place in the config and its path, so it keeps its focus across a push" {
       val html = pathPush([departedPathView("orphan_metrics")], links = iconLinks + runbook)
 

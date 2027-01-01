@@ -372,7 +372,7 @@ class DemoLibTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(["JAVA_HOME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
+            env.remove("JAVA_HOME")
             env["PATH"] = bin.path + File.pathSeparator + env["PATH"].orEmpty()
             env["MAKE"] = "make"
             env["DEMO_LIB"] = File(DEMO_LIB).absolutePath

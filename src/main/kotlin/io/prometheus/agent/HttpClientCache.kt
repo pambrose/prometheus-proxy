@@ -160,7 +160,7 @@ internal class HttpClientCache(
   // address, is never used for another. Targets over plain HTTP share the client of those with host names.
   data class ClientKey(
     val credentials: Credentials?,
-    val certificateName: CertificateName = CertificateName.HOST_NAME,
+    val certificateName: CertificateName,
   ) {
     // The login a URL gives, where a missing password is an empty one, as curl and browsers take it. An empty user name
     // with no password, which a variable left unset makes of a login, is none.

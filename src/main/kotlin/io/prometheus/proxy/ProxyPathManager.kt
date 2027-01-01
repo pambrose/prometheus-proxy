@@ -61,8 +61,9 @@ internal class ProxyPathManager(
     // Immutable: mutations replace the pathMap entry with a copy() carrying a new list, so a
     // data-class copy() can never share a still-mutating list with the stored entry.
     val agentContexts: List<AgentContext>,
-    // Reported by the agent at registration: the target and source of the path's first agent, the one the dashboard
-    // names, which follow it when it leaves (see agentTargets). Empty when the agent predates the fields.
+    // Reported by the agent at registration: the target and source of the path's first agent, which its departure keeps
+    // and /debug prints, and which follow it when it leaves (see agentTargets, which the dashboard reads). Empty when
+    // the agent predates the fields.
     val targetUrl: String = "",
     val pathSource: String = "",
     // The auth identity the path's first registrant connected as, empty when agent auth is disabled. On a

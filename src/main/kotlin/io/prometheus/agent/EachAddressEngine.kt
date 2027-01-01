@@ -22,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -126,14 +125,20 @@ internal class EachAddressEngine private constructor(
     /** On a request: when its scrape runs out of time, which a name's addresses share. */
     val DEADLINE = AttributeKey<TimeMark>("ScrapeDeadline")
 
-    // How long a connect may take, CIO's default for a name's only address, which the addresses of a name share
+    // How long a connect may take: a name's only address has it all, and the addresses of a name share it
     private val CONNECT_TIMEOUT = 5.seconds
 
     // The least of a longer time left that an address gets, however many follow it: long enough for a lost SYN to be
     // sent again
     private val MIN_CONNECT_TIMEOUT = 2.seconds
 
-    override fun create(block: CIOEngineConfig.() -> Unit): HttpClientEngine = EachAddressEngine(CIO.create(block))
+    override fun create(block: CIOEngineConfig.() -> Unit): HttpClientEngine =
+      EachAddressEngine(
+        CIO.create {
+          endpoint.connectTimeout = CONNECT_TIMEOUT.inWholeMilliseconds
+          block()
+        },
+      )
 
     /** The `dnsResolver` the engine needs, which finds a name's addresses with [lookup]. */
     fun resolver(lookup: suspend (String) -> List<String>): suspend (String) -> List<String> =

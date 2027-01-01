@@ -191,7 +191,6 @@ class SiteVersionTest : StringSpec() {
     val process =
       ProcessBuilder("bash", script)
         .apply {
-          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["PATH"] = "${dir.path}${File.pathSeparator}${System.getenv("PATH")}"
           environment()["STUB_HUB"] = hub
           proxyHostname?.let { environment()["PROXY_HOSTNAME"] = it }
@@ -206,7 +205,6 @@ class SiteVersionTest : StringSpec() {
   private fun makeVariable(name: String): String {
     val process =
       ProcessBuilder("make", "-s", "--no-print-directory", "-p", "-n", "_require-version")
-        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     process.waitFor(MAKE_TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
@@ -215,12 +213,10 @@ class SiteVersionTest : StringSpec() {
       .trim()
   }
 
-  // Runs make site-version from the project directory, with a parent make's flags left out, since the build can run
-  // under one (make ci-build).
+  // Runs make site-version from the project directory.
   private fun siteVersion(vararg args: String): MakeResult {
     val process =
       ProcessBuilder(["make", "-s", "--no-print-directory", "site-version"] + args)
-        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val errors = process.errorStream.bufferedReader().use { it.readText() }
