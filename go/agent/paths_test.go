@@ -131,6 +131,105 @@ func TestAReconnectDoesNotTakeAPathBack(t *testing.T) {
 	})
 }
 
+// turnAway is what an agent sees of a proxy that goes down, until welcome.
+func (p *fakeProxy) turnAway() {
+	p.change(func() { p.refusal = "going down" })
+	p.end(readRequests, nil)
+}
+
+func (p *fakeProxy) welcome() { p.change(func() { p.refusal = "" }) }
+
+// What one proxy says of a path says nothing of another, where the agent that took it may still serve it.
+func TestAPathLostAtOneProxyIsNotTakenBackThereOnceAnotherGivesIt(t *testing.T) {
+	for name, test := range map[string]struct {
+		cause      pb.PathRejectionCause // Why the other refuses it at first
+		reclaiming []time.Duration
+	}{
+		"at once":      {accepted, []time.Duration{7 * second}},
+		"after a wait": {pb.PathRejectionCause_PATH_FULL, []time.Duration{7 * second, 17 * second}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+				next := startFakeProxy(t, network, secondProxy)
+				next.answerPaths(test.cause)
+				a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy} })
+				defer a.stop()
+				elapse(4 * second)
+				proxy.takeOver("orders-2")
+				proxy.turnAway()
+				elapse(3 * second)
+				next.answerPaths(accepted)
+				elapse(11 * second)
+				wantReclaims(t, next.seen(registerPath), nil, test.reclaiming...)
+				proxy.welcome()
+				next.end(readRequests, nil)
+				wantReclaims(t, proxy.seen(registerPath), []time.Duration{0}, 18*second)
+				if !a.Connected() || a.ProxyEndpoint() != firstProxy {
+					t.Errorf("connected %t, to %s, want the first proxy again", a.Connected(), a.ProxyEndpoint())
+				}
+			})
+		})
+	}
+}
+
+// The first giving the path back doesn't make it the agent's at the second.
+func TestAPathLostAtTwoProxiesIsReclaimedUntilEachGivesIt(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		next := startFakeProxy(t, network, secondProxy)
+		a := start(t, network, func(c *Config) { c.Proxies = []string{firstProxy, secondProxy} })
+		defer a.stop()
+		elapse(4 * second)
+		proxy.takeOver("orders-2")
+		proxy.turnAway()
+		elapse(3 * second)
+		next.takeOver("orders-2")
+		proxy.answerPaths(accepted)
+		proxy.welcome()
+		next.end(readRequests, nil)
+		elapse(4 * second)
+		next.answerPaths(accepted)
+		proxy.turnAway()
+		elapse(5 * second)
+		wantReclaims(t, next.seen(registerPath), nil, 7*second, 16*second)
+
+		// It's the agent's again at both, so the next connection takes it as any path
+		proxy.welcome()
+		next.end(readRequests, nil)
+		elapse(3 * second)
+		wantReclaims(t, proxy.seen(registerPath), []time.Duration{0, 19 * second}, 10*second)
+	})
+}
+
+// A proxy refuses a reclaim so, as of a path lost at another proxy, and the connection can end before the agent reads
+// the notice of who has the path.
+func TestAPathRefusedAsAnotherAgentsIsLost(t *testing.T) {
+	for name, test := range map[string]struct {
+		cause      pb.PathRejectionCause // Why the proxy refuses it at first
+		taking     []time.Duration
+		reclaiming []time.Duration
+	}{
+		"at once": {
+			pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT, []time.Duration{0}, []time.Duration{10 * second, 15 * second},
+		},
+		"after a wait": {
+			pb.PathRejectionCause_PATH_FULL, []time.Duration{0, 10 * second}, []time.Duration{15 * second},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+				proxy.answerPaths(test.cause)
+				a := start(t, network, nil)
+				defer a.stop()
+				elapse(5 * second)
+				proxy.answerPaths(pb.PathRejectionCause_HELD_BY_ANOTHER_AGENT)
+				elapse(10 * second)
+				proxy.end(readRequests, nil)
+				wantReclaims(t, proxy.seen(registerPath), test.taking, test.reclaiming...)
+			})
+		})
+	}
+}
+
 // A program that runs its agent again, as one elected leader again does, starts it afresh, and the last agent to start
 // has the path.
 func TestAnAgentRunAgainTakesItsPaths(t *testing.T) {

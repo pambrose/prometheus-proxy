@@ -166,6 +166,11 @@ All notable changes to this project are documented in this file.
 - An agent tries again after `agent.internal.rejectedPathRetrySecs` (10 seconds) when its first try to take back a path
   fails, whether the path was just freed or the agent just reconnected. It kept the wait it had grown to while another
   agent held the path, up to `rejectedPathRetryMaxSecs` (5 minutes)
+- An agent that lost a path to another agent no longer takes it back while that agent serves it, in two cases: when it
+  returns from another proxy of its failover list, where it had the path to itself, and when it reconnects after a proxy
+  refused to give it the path back for a cause that can't clear, such as `proxy.internal.maxPathsPerAgent`. Prometheus
+  then got its metrics, an old version's in a deploy, until it stopped. It now asks for the path as a reclaim until
+  every proxy it lost the path at has accepted it
 - The proxy also tells an agent that a path it's waiting for is free when an agent of another identity, or consolidated
   agents, held it. It told only agents waiting on one of their identity, so the path came back at the agent's next try,
   up to `agent.internal.rejectedPathRetryMaxSecs` (5 minutes) later. It tells them once the path has been free for the

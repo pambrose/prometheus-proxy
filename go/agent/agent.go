@@ -168,7 +168,9 @@ func (a *Agent) addPaths(paths []Path) error {
 		if err != nil {
 			problems = append(problems, fmt.Errorf("the path %q: %w", path.Path, err))
 		}
-		a.paths = append(a.paths, &servedPath{name: name, handler: path.Handler, labels: labels})
+		a.paths = append(a.paths, &servedPath{
+			name: name, handler: path.Handler, labels: labels, lostAt: map[string]string{},
+		})
 	}
 	return errors.Join(problems...)
 }
@@ -231,7 +233,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.warned = map[warning]map[string]time.Time{}
 	// Paths lost in an earlier Run are taken again, as a newly started agent takes its own
 	for _, path := range a.paths {
-		path.lost, path.holder = false, ""
+		clear(path.lostAt)
 	}
 	for {
 		started := time.Now()

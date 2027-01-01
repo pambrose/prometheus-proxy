@@ -7,6 +7,7 @@ import io.prometheus.common.runCatchingNonFatal
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
+import io.prometheus.agent.LostPaths.Holder
 import io.prometheus.agent.discovery.DiscoveredPath
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.agent.filter.PathFilters
@@ -103,6 +104,10 @@ internal class AgentPathManager(
   // notice never waits on a reconcile; the wake rouses reclaimTakenOverPathsWhile.
   private val paths = ConcurrentHashMap<String, PathEntry>()
   private val reclaimWake = Channel<Unit>(CONFLATED)
+
+  // The paths asked for only as a reclaim: every taken-over one, marked with its entry in paths, and those whose entry
+  // says nothing of it any more, since another proxy gave the path back, or one refused it for good.
+  private val lostPaths = LostPaths()
 
   // Held across a whole pass of registrations, reclaims, or unregisters, of which askAtOnce runs several at once, each
   // of another path. So it keeps one pass from another, but not a pass's calls from each other: what they touch must be
@@ -312,10 +317,9 @@ internal class AgentPathManager(
       if (!isToRegister)
         return@holding
       try {
-        doRegisterPath(context)
-        rejectedStaticPaths -= config
-        if (repeat)
+        if (doRegisterPath(context) && repeat)
           logger.info { registeredOnceRejected(context) }
+        rejectedStaticPaths -= config
       } catch (e: RequestFailureException) {
         // A null from compute removes the entry, so a rejection that can't clear drops the path from retrying. The
         // proxy answered, so the record starts with no transport failure: one that comes back is news.
@@ -442,11 +446,13 @@ internal class AgentPathManager(
     notice: PathNotice,
   ) {
     val holder = Holder.of(notice)
-    var prior: TakenOver? = null
+    // Who had the path, as far as this agent knew: by its entry, which a reconnect keeps, to another proxy too, and at
+    // this proxy, which another may have given the path back since.
+    var known: List<Holder?> = []
     // Marks the path's own entry, so a path dropped meanwhile has nothing to mark.
     val marked =
       paths.computeIfPresent(path) { _, entry ->
-        prior = entry.takenOver
+        known = [entry.takenOver?.holder, lostPaths.lose(path, agent.proxyHost, holder)]
         entry.copy(takenOver = takenOverBy(holder, entry.takenOver))
       }
     val entry = marked ?: if (holder == Holder.Nobody) keepFreed(path) else null
@@ -457,7 +463,7 @@ internal class AgentPathManager(
     val next = if (entry.hadIt) "taking it back" else "registering it"
     when {
       holder !is Holder.Agent -> logger.info { "No agent serves path /$path any more; $next" }
-      prior?.holder == holder -> logger.debug { "Path /$path is still held by ${shownValue(holder.name)}" }
+      holder in known -> logger.debug { "Path /$path is still held by ${shownValue(holder.name)}" }
       else -> noteTakeover(path, holder.name)
     }
     reclaimWake.trySend(Unit)
@@ -481,6 +487,7 @@ internal class AgentPathManager(
     val entry = PathEntry(context, takenOverBy(Holder.Nobody, null), hadIt = false)
     // Kept before its rejection goes, so servesNothing never finds a static path in neither.
     paths[path] = entry
+    lostPaths.lose(path, agent.proxyHost, Holder.Nobody)
     config?.let { rejectedStaticPaths -= it }
     discoveredRejections -= path
     registrationFailures -= path
@@ -546,9 +553,9 @@ internal class AgentPathManager(
 
   // Records [e], the failure of a reclaim of [current] tried as [tried]. A refusal that can't clear drops the path,
   // which then shows as refused, as at connect, and a connection it leaves serving nothing ends (see
-  // reclaimTakenOverPathsWhile), except INVALID_AGENT: the proxy has already dropped this connection's context, so the
-  // connection is ending, and the takeover stays for the next connection to reclaim, as ProxyRegistry.tla's told does.
-  // Dropping it would have the reconnect register the path without reclaim, taking it back from the agent serving it.
+  // reclaimTakenOverPathsWhile). The path is still lost, so whatever asks for it next, such as the next connection,
+  // asks for it as a reclaim (see LostPaths). INVALID_AGENT doesn't drop it: the proxy has already dropped this
+  // connection's context, so the connection is ending, and the takeover stays for the next connection to reclaim.
   // Anything else keeps it taken over and waits longer before the next try, unless a notice held meanwhile then says
   // it's free. The proxy's refusal while another agent holds the path is what the takeover already shows, so it is
   // logged at DEBUG; INVALID_AGENT, which keeps the path, at INFO (see noteContextDropped); one for another cause, such
@@ -653,6 +660,8 @@ internal class AgentPathManager(
       discoveredRejections.keys.retainAll(desiredByPath.keys)
       // And their registration failures: every recorded failure is a configured path's or a desired discovered one's.
       registrationFailures.keys.retainAll { it in configuredStaticPaths || it in desiredByPath }
+      // And that a path was lost, for one the proxy then refused for good: one in paths forgets it as it's dropped.
+      lostPaths.retain { it in configuredStaticPaths || it in desiredByPath || paths.containsKey(it) }
 
       unregisterStaleDiscoveredPaths(desiredByPath.keys)
 
@@ -829,33 +838,30 @@ internal class AgentPathManager(
     return PathContext(0L, path, url, labelsJson, source, filtersByPath[path], queryFilter, metricsSource)
   }
 
-  // Registers [context] with the proxy and records it. A taken-over path is registered as a reclaim, by whichever route
-  // registers it, and the proxy accepting it ends its takeover. Another path is a reclaim when [reclaim] asks, and
-  // waits as taken over if the proxy refuses it because another agent holds the path (see waitForPath). Callers MUST
-  // hold pathMutex, which isn't reentrant, so this can't take it, and be in noticeGate.holding, which this checks.
+  // Registers [context] with the proxy, records it, and returns true. A lost path is registered as a reclaim, by
+  // whichever route registers it (see LostPaths), and the proxy accepting it ends its takeover. So is another path when
+  // [reclaim] asks. A reclaim refused because another agent holds the path leaves it waiting as taken over, and this
+  // returns false, or throws the refusal if it waited so already (see waitForPath). Callers MUST hold pathMutex, which
+  // isn't reentrant, so this can't take it, and be in noticeGate.holding, which this checks.
   private suspend fun doRegisterPath(
     context: PathContext,
     reclaim: Boolean = false,
-  ) {
+  ): Boolean {
     val path = context.path
     check(noticeGate.isHolding(path)) { "Path /$path is being registered without holding back its notices" }
-    val isTakenOver = paths[path]?.takenOver != null
-    val grpc = agent.grpcService
-    val source = context.source.name
-    if (!isTakenOver && !reclaim) {
-      recordRegistered(context, grpc.registerPathOnProxy(path, context.labels, context.url, source).pathId)
-      return
-    }
+    val asReclaim = reclaim || path in lostPaths
+    val ask = if (asReclaim) agent.grpcService::reclaimPathOnProxy else agent.grpcService::registerPathOnProxy
     val pathId =
       try {
-        grpc.reclaimPathOnProxy(path, context.labels, context.url, source).pathId
+        ask(path, context.labels, context.url, context.source.name).pathId
       } catch (e: RequestFailureException) {
-        if (isTakenOver || e.rejectionCause != HELD_BY_ANOTHER_AGENT)
+        if (!asReclaim || e.rejectionCause != HELD_BY_ANOTHER_AGENT)
           throw e
         waitForPath(context, e)
-        return
+        return false
       }
     recordRegistered(context, pathId)
+    return true
   }
 
   // Records [context], which the proxy has just registered as [pathId].
@@ -876,22 +882,31 @@ internal class AgentPathManager(
       }
     }
     paths[path] = PathEntry(context.copy(pathId = pathId))
+    lostPaths.accepted(path, agent.proxyHost)
     registrationFailures -= path
     agent.activityLog?.record(AgentActivityKind.PATH_REGISTERED, path, sourceName.lowercase(), sourceName)
   }
 
   // Keeps [context] as a path another agent took over, as the proxy's refusal [e] of its reclaim says, for the reclaim
-  // task to take back once no agent serves it. The proxy's notice naming the holder follows, and reports the takeover,
-  // so the refusal is logged as a repeat. Callers MUST hold pathMutex.
+  // task to take back once no agent serves it. One already kept so is the reclaim task's, for which this throws [e].
+  // Either way the path is lost at this proxy, whose notice of that the agent may never read. The notice, which names
+  // the holder, follows, and reports the takeover, so the refusal is logged as a repeat. But if this proxy named the
+  // holder before, as when the agent is back from another proxy, where it had the path, the notice is the repeat, and
+  // only the refusal says the path isn't served. Callers MUST hold pathMutex.
   private fun waitForPath(
     context: PathContext,
     e: RequestFailureException,
   ) {
     val path = context.path
+    val known = lostPaths.lose(path, agent.proxyHost, Holder.Unnamed)
+    val current = paths[path]
+    if (current?.takenOver != null)
+      throw e
     val takenOver = TakenOver.unnamed(e, staticPacing.afterInterval())
-    paths[path] = PathEntry(context, takenOver)
+    // An edited path, which this agent had until now, is still in paths
+    paths[path] = PathEntry(context, takenOver, hadIt = current != null)
     reclaimWake.trySend(Unit)
-    logRejection(context.source, path, e, repeat = true, retryIn = takenOver.backoff.wait)
+    logRejection(context.source, path, e, repeat = known !is Holder.Agent, retryIn = takenOver.backoff.wait)
   }
 
   // Lock-free unregistration body; callers MUST hold pathMutex (see doRegisterPath).
@@ -915,9 +930,11 @@ internal class AgentPathManager(
     dropLocally(path)
   }
 
-  // Forgets [path], with its takeover, and its last failure, as an unregister ends. Callers MUST hold pathMutex.
+  // Forgets [path], with its takeover, that it was lost, and its last failure, as an unregister ends: added again, it's
+  // registered as a path newly configured is. Callers MUST hold pathMutex.
   private fun dropLocally(path: String) {
     val entry = paths.remove(path)
+    lostPaths.forget(path)
     registrationFailures -= path
     if (entry == null) {
       logger.info { "No path value /$path found when unregistering" }
@@ -1124,8 +1141,9 @@ internal class AgentPathManager(
     ),
   }
 
-  // A path this agent serves, or asks for only as a reclaim: what it points at, and in the second case its takeover.
-  // [hadIt] is false only for one the proxy has never accepted from this agent (see keepFreed).
+  // A path this agent serves, or waits to take back: what it points at, and in the second case its takeover.
+  // [hadIt] is false for one the proxy refused this agent, rather than took from it (see keepFreed and waitForPath), so
+  // the log doesn't call it taken back.
   private data class PathEntry(
     val context: PathContext,
     val takenOver: TakenOver? = null,
@@ -1142,29 +1160,6 @@ internal class AgentPathManager(
           "Took back path /${context.path} from the agent that had taken it over"
         else
           registeredOnceRejected(context)
-  }
-
-  // Who holds a path another agent took from this one, as the proxy said.
-  private sealed interface Holder {
-    companion object {
-      // The agent [notice] names as the path's holder, or Nobody when it says no agent serves the path.
-      fun of(notice: PathNotice): Holder =
-        if (notice.heldByAgentId.isEmpty() && notice.heldByAgentName.isEmpty())
-          Nobody
-        else
-          Agent(notice.heldByAgentName.ifEmpty { "agentId ${notice.heldByAgentId}" })
-    }
-
-    // An agent, by the name it gave, or its agentId without one.
-    data class Agent(
-      val name: String,
-    ) : Holder
-
-    // No agent: the one that took the path left, so it's free.
-    data object Nobody : Holder
-
-    // An agent the proxy hasn't named yet: it refused a registration because one holds the path (see waitForPath).
-    data object Unnamed : Holder
   }
 
   // What marks a path as asked for only as a reclaim, so never taken from another agent: one the proxy gave to another

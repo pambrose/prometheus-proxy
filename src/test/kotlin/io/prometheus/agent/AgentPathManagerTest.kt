@@ -3325,6 +3325,31 @@ class AgentPathManagerTest : StringSpec() {
       }
     }
 
+    // The takeover is news once, from the proxy's notice, which follows the refusal. The agent had the path until then.
+    "a discovery edit refused because another agent took the path should be logged as a takeover, then as taken back" {
+      val agent = createMockAgent(agentHocon = "discovery.enabled = true")
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+
+      val warnings =
+        captureLogs<AgentPathManager>(Level.WARN) {
+          manager.reconcileDiscoveredPaths(editedDMetrics)
+          manager.notePathNotice(takenNotice("d_metrics", "agent-east-copy"))
+        }
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse { valid = true }
+      val lines =
+        captureLogs<AgentPathManager>(Level.INFO) {
+          manager.notePathNotice(freeNotice("d_metrics"))
+          manager.reclaimTakenOverPaths()
+        }
+
+      warnings.single().formattedMessage shouldContain "Proxy gave path /d_metrics to agent-east-copy"
+      lines.map { it.formattedMessage } shouldContain
+        "Took back path /d_metrics from the agent that had taken it over"
+    }
+
     // Until the proxy's notice names the holder, the path's holder is unknown, not gone: a second refusal, before the
     // notice came, showed it as having left. The proxy's refusal names the holder, so it is shown instead.
     "a path refused again before the proxy names its holder should still show the proxy's refusal" {
@@ -3445,6 +3470,252 @@ class AgentPathManagerTest : StringSpec() {
 
       coVerify(exactly = 1) { grpc.registerPathOnProxy("discovered", any(), any(), any()) }
       manager.takenOverContexts.map { it.path } shouldBe ["discovered"]
+    }
+
+    // The refusal drops the path, and with it went that another agent took it: the next connection registered the path
+    // the usual way, taking it from the agent that serves it.
+    "a taken-over path the proxy refused for good should be asked for only as a reclaim on the next connection" {
+      val (agent, grpc) = agentWithStaticPaths("metrics", "other")
+      val manager = AgentPathManager(agent)
+      manager.registerPaths()
+      manager.notePathNotice(freeNotice("metrics"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      manager.reclaimTakenOverPaths()
+      manager.takenOverContexts.shouldBeEmpty()
+
+      manager.clear()
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      manager.registerPaths()
+
+      coVerify(exactly = 1) { grpc.registerPathOnProxy("metrics", any(), any(), any()) }
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy("metrics", any(), any(), "STATIC") }
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
+      manager.registeredPaths.map { it.path } shouldBe ["other"]
+    }
+
+    // The reconcile tries a dropped path again as soon as its entry in the file changes, on the same connection.
+    "a taken-over discovered path the proxy refused for good should be asked for only as a reclaim once it's edited" {
+      val agent = createMockAgent(agentHocon = "discovery.enabled = true")
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      manager.notePathNotice(freeNotice("d_metrics"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      manager.reclaimTakenOverPaths()
+      manager.takenOverContexts.shouldBeEmpty()
+
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      manager.reconcileDiscoveredPaths(editedDMetrics)
+
+      coVerify(exactly = 1) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+      coVerify(exactly = 1) { grpc.reclaimPathOnProxy("d_metrics", any(), "http://d/v2", "DISCOVERED") }
+      manager.takenOverContexts.single().url shouldBe "http://d/v2"
+    }
+
+    // The second proxy gives the agent the path, which another agent may still serve at the first. Registered the usual
+    // way there, it was taken from that agent.
+    "a path lost at one proxy should be asked for only as a reclaim there, though another has given it back" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val manager = AgentPathManager(agent)
+      every { agent.proxyHost } returns "first:50051"
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+
+      every { agent.proxyHost } returns "second:50051"
+      manager.clear()
+      manager.registerPaths()
+      manager.reclaimTakenOverPaths()
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+
+      every { agent.proxyHost } returns "first:50051"
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      manager.clear()
+      manager.registerPaths()
+
+      coVerify(exactly = 1) { grpc.registerPathOnProxy(any(), any(), any(), any()) }
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy("metrics", any(), any(), any()) }
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
+    }
+
+    // The proxy's notice that names the agent can come too late for the connection to read, and a gateway may not know
+    // its stream at all. Only the notice marked the second proxy, so once the first had given the path back, the agent
+    // took it from the one serving it at the second.
+    "a path refused as another agent's should be asked for only as a reclaim at that proxy, with no notice of it" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val manager = AgentPathManager(agent)
+      every { agent.proxyHost } returns "first:50051"
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+
+      every { agent.proxyHost } returns "second:50051"
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      manager.clear()
+      manager.registerPaths()
+      manager.reclaimTakenOverPaths()
+
+      every { agent.proxyHost } returns "first:50051"
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse { valid = true }
+      manager.clear()
+      manager.registerPaths()
+      manager.reclaimTakenOverPaths()
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+
+      every { agent.proxyHost } returns "second:50051"
+      manager.clear()
+      manager.registerPaths()
+
+      coVerify(exactly = 1) { grpc.registerPathOnProxy(any(), any(), any(), any()) }
+      coVerify(exactly = 3) { grpc.reclaimPathOnProxy("metrics", any(), any(), any()) }
+    }
+
+    // Each return was counted as a takeover, though no agent had taken anything since the first. The refusal says why
+    // the path, which the agent served at the other proxy, isn't served here.
+    "a path still held as the agent returns from another proxy should be logged as refused, not as taken over again" {
+      val log = AgentActivityLog(capacity = 20)
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      every { agent.activityLog } returns log
+      val counts = CountingAgentMetrics().also { it.installOn(agent) }
+      val manager = AgentPathManager(agent)
+      every { agent.proxyHost } returns "first:50051"
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+
+      val warnings =
+        captureLogs<AgentPathManager>(Level.WARN) {
+          repeat(2) {
+            every { agent.proxyHost } returns "second:50051"
+            coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns
+              registerPathResponse { valid = true }
+            manager.clear()
+            manager.registerPaths()
+            manager.reclaimTakenOverPaths()
+            manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+
+            every { agent.proxyHost } returns "first:50051"
+            coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal("held by another")
+            manager.clear()
+            manager.registerPaths()
+            manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+          }
+        }
+
+      warnings.map { it.formattedMessage }.forEach { it shouldContain "Proxy rejected static path /metrics" }
+      warnings shouldHaveSize 2
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 1.0
+      log.snapshot().entries.count { it.kind == AgentActivityKind.PATH_TAKEN_OVER } shouldBe 1
+      manager.pathFailures.getValue("metrics").reason.message shouldContain "agent-east-copy"
+
+      // Another agent has the path by now, which is news
+      manager.notePathNotice(takenNotice("metrics", "agent-west"))
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 2.0
+    }
+
+    // The agent that took the path holds it at each proxy the two fail over to, and the path never came back between.
+    "a takeover should be counted once, though the same agent holds the path at another proxy too" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val counts = CountingAgentMetrics().also { it.installOn(agent) }
+      val manager = AgentPathManager(agent)
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      every { agent.proxyHost } returns "first:50051"
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+
+      ["second:50051", "first:50051"].forEach { proxy ->
+        every { agent.proxyHost } returns proxy
+        manager.clear()
+        manager.registerPaths()
+        manager.reclaimTakenOverPaths()
+        manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      }
+
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 1.0
+    }
+
+    // No agent took the path from this one, which never had it.
+    "a path the proxy refuses again on the next connection should be logged as one it had rejected, not as taken back" {
+      val (manager, grpcService) = managerRejectingMetrics2()
+      manager.registerPaths()
+      manager.notePathNotice(freeNotice("metrics2"))
+      coEvery { grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      manager.reclaimTakenOverPaths()
+      manager.clear()
+      coEvery { grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+      manager.registerPaths()
+      coEvery { grpcService.reclaimPathOnProxy(any(), any(), any(), any()) } returns
+        registerPathResponse { valid = true }
+
+      val lines =
+        captureLogs<AgentPathManager>(Level.INFO) {
+          manager.notePathNotice(freeNotice("metrics2"))
+          manager.reclaimTakenOverPaths()
+        }.map { it.formattedMessage }
+
+      lines shouldContain "No agent serves path /metrics2 any more; registering it"
+      lines shouldContain "Registered static path /metrics2 after the proxy had rejected it"
+      lines.none { "back" in it }.shouldBeTrue()
+    }
+
+    // Asked for only as a reclaim from then on, the path would go to the agent that lost it first at every outage.
+    "a path the proxy it was lost at has given back should be registered as before on the next connection" {
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val manager = AgentPathManager(agent)
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      manager.clear()
+      manager.registerPaths()
+      manager.reclaimTakenOverPaths()
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
+
+      manager.clear()
+      manager.registerPaths()
+
+      coVerify(exactly = 2) { grpc.registerPathOnProxy("metrics", any(), any(), any()) }
+      coVerify(exactly = 1) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+    }
+
+    "a lost discovered path that leaves the file and returns should be registered as a new one is" {
+      val agent = createMockAgent(agentHocon = "discovery.enabled = true")
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent)
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+
+      // Left while it's taken over, and then after the proxy refused it for good
+      listOf(takenNotice("d_metrics", "agent-east-copy"), freeNotice("d_metrics")).forEach { notice ->
+        manager.reconcileDiscoveredPaths(dMetrics)
+        manager.notePathNotice(notice)
+        if (notice.heldByAgentId.isEmpty())
+          manager.reclaimTakenOverPaths()
+        manager.reconcileDiscoveredPaths([])
+      }
+      manager.reconcileDiscoveredPaths(dMetrics)
+
+      coVerify(exactly = 3) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
+      coVerify(exactly = 1) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      manager.registeredPaths.map { it.path } shouldBe ["d_metrics"]
+    }
+
+    // The retry ends with the path taken over, not registered.
+    "a lost static path whose retry finds another agent serving it should wait for it, and not be logged registered" {
+      val (agent, grpc) = agentWithStaticPaths("metrics", "other")
+      val clock = TestTimeSource()
+      val manager = AgentPathManager(agent, clock)
+      manager.registerPaths()
+      manager.notePathNotice(freeNotice("metrics"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws notAuthorized()
+      manager.reclaimTakenOverPaths()
+      manager.clear()
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws
+        RequestFailureException.fromProxy("registerPathOnProxy", "full", PathRejectionCause.PATH_BUDGET_FULL)
+      manager.registerPaths()
+      manager.hasRejectedStaticPaths.shouldBeTrue()
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
+
+      val lines =
+        captureLogs<AgentPathManager>(Level.INFO) { clock.tick(1, 10.seconds) { manager.retryRejectedStaticPaths() } }
+
+      lines.map { it.formattedMessage }.filter { "after the proxy had rejected it" in it }.shouldBeEmpty()
+      manager.hasRejectedStaticPaths.shouldBeFalse()
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 
     // The reclaim loop sleeps while nothing is taken over, and while a path is, until its try is due, and a notice

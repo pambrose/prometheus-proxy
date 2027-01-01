@@ -523,17 +523,25 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   path the agent doesn't wait for is ignored; and the reclaim loop returning, which ends the connection, once a reclaim
   refused for a cause that can't clear leaves no static path registered, taken over, or waiting to be retried, with
   discovery off, and running on while one is, or with discovery on, as `registerPaths` keeps a connect at which the
-  proxy refuses every static path for good, with discovery on; a path the proxy frees while the agent checks whether it
-  serves any, counted as served; a discovery edit the proxy refused leaving no failure once it's undone, and tried again
-  when it's made again; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up, and
-  counted; a takeover counted once however often the proxy names its holder, and again when another agent takes the path
-  once it's free; and the paths waiting, a taken-over one as taken over, and a static path the retry task tries again,
-  after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but not a
-  refusal that can't clear; an `agent.filters` entry's `allowedQueryParams` limiting its path's query, with metric name
-  rules or without, an entry with neither changing nothing, and the registration's log line naming what an entry gave
-  its path; the debug page's discovered paths, a URL with a line break shown escaped on its entry's one line; and the
-  warning of an agent with nothing to serve, its settings outside `agent { }` or its embedding app's code adding none,
-  which one with a path, a source, its metrics' path, or discovery doesn't get
+  proxy refuses every static path for good, with discovery on; a lost path asked for only as a reclaim after the proxy
+  refused it for good, by the next connection or a discovery edit, and at the proxy it was lost at, or that refused it
+  as another agent's with no notice, after another gave it back, but registered as before once that proxy has given it
+  back, or once it left the discovery file and returned; such a path still held as the agent returns from another proxy
+  logged as refused, not as taken over again, and once it's free, as one the proxy had rejected, not as taken back,
+  while one lost to an edit's refusal is logged as a takeover by its notice alone, then as taken back; a path the proxy
+  frees while the agent checks whether it serves any, counted as served; a discovery edit the proxy refused leaving no
+  failure once it's undone, and tried again when it's made again; a reclaim refused as `INVALID_AGENT` logged once at
+  INFO, then at DEBUG, never as given up, and counted; a takeover counted once however often the proxy names its holder,
+  at a second proxy too, and again when another agent takes the path once it's free; and the paths waiting, a taken-over
+  one as taken over, and a static path the retry task tries again, after a refusal that can clear or a call that failed,
+  or a discovered one the reconcile does, as retrying, but not a refusal that can't clear; an `agent.filters` entry's
+  `allowedQueryParams` limiting its path's query, with metric name rules or without, an entry with neither changing
+  nothing, and the registration's log line naming what an entry gave its path; the debug page's discovered paths, a URL
+  with a line break shown escaped on its entry's one line; and the warning of an agent with nothing to serve, its
+  settings outside `agent { }` or its embedding app's code adding none, which one with a path, a source, its metrics'
+  path, or discovery doesn't get
+- **LostPathsTest** — the paths the agent lost to another agent, each until every proxy it was lost at has accepted it,
+  or until it's forgotten; and who has each at each proxy, whom a refusal that names no agent leaves as it was
 - **PathNoticeGateTest** — a proxy's notice about a path applied at once, but for a path being registered, whose latest
   waits until that's over, even when it throws, and holds up no other path's; which path is being registered, and one
   that is never registered twice at once
@@ -2522,18 +2530,19 @@ mechanism that the standard suite cannot reach:
   chunks, and scrapes at once each getting their own; the `name[]` parameters, and an `Accept` header without protobuf
   for a consolidated path; protobuf bodies, byte for byte, unless `-PconformanceLeavesOut=protobuf` says the agent
   leaves them out; unless it lists `notices`, a path another agent took coming back once that agent leaves, and not
-  before, a path the proxy refused an agent served as soon as the proxy says it's free, sooner than a timed retry would,
-  and one it refused two agents going to one of them, which keeps it, both with the proxy's `freedPathNoticeDelaySecs`
-  at 0, the takeovers counted from the proxy's log; a slow path timing out alone at its scrape's deadline, 300 scrapes
-  of one, all sent at once, holding no other path's scrape up once they've run out of time, a failing one and one too
-  large, with the agent still connected; a proxy that restarts, evicts the agent, or fails over and back;
-  heartbeats alone keeping an idle agent from eviction; the token, refused and then taken; TLS, a certificate for
-  another host refused, and mutual TLS; a held path retried on the same connection and a denied one tried once;
-  consolidated agents; a prompt stop, connected or not; the transport filter disabled; a connection past the proxy's
-  `maxConnectionAgeSecs` replaced with no call refused, by connecting again, or with the filter disabled, under the same
-  agent ID; and, through a reverse proxy (`ReverseProxyStandIn`), streams kept open by keepalives, a reconnect when
-  any one of them ends, and, with the transport filter on, over the one connection it shares and keeps open, an agent
-  refused until the one that has it leaves, and one that restarts or is evicted served again
+  before, also when a second proxy gives the path back meanwhile, or refuses it for good, a path the proxy refused an
+  agent served as soon as the proxy says it's free, sooner than a timed retry would, and one it refused two agents going
+  to one of them, which keeps it, both with the proxy's `freedPathNoticeDelaySecs` at 0, the takeovers counted from the
+  proxy's log; a slow path timing out alone at its scrape's deadline, 300 scrapes of one, all sent at once, holding no
+  other path's scrape up once they've run out of time, a failing one and one too large, with the agent still connected;
+  a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an idle agent from eviction;
+  the token, refused and then taken; TLS, a certificate for another host refused, and mutual TLS; a held path retried on
+  the same connection and a denied one tried once; consolidated agents; a prompt stop, connected or not; the transport
+  filter disabled; a connection past the proxy's `maxConnectionAgeSecs` replaced with no call refused, by connecting
+  again, or with the filter disabled, under the same agent ID; and, through a reverse proxy (`ReverseProxyStandIn`),
+  streams kept open by keepalives, a reconnect when any one of them ends, and, with the transport filter on, over the
+  one connection it shares and keeps open, an agent refused until the one that has it leaves, and one that restarts or
+  is evicted served again
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
@@ -3417,9 +3426,10 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   cause of a failed connect at once, one that differs only in its numbers as the same, no more than five causes in 10
   minutes, and the whole of a long one, which ends with the name a certificate isn't for
 - **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
-  then, and never taken from an agent that serves it, whatever the connection does meanwhile; each takeover warned of
-  once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
-  registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
+  then, and never taken from an agent that serves it, whatever the connection does meanwhile, nor at a proxy it was lost
+  at once another has given it back; one the proxy refused because another agent has it, counted as lost; each takeover
+  warned of once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to
+  the registration it's about; a proxy with no notices; a path refused for good while it's lost; a proxy that no longer
   knows the agent, which isn't a refusal of its path; an agent run again, which takes its paths afresh; and many paths,
   as the agent connects and when they fall due together, asked for several at once, but not too many, and no longer once
   one fails as it connects; and why a path was refused, in words in a JSON log too
@@ -3468,9 +3478,9 @@ nothing of.
   place of an answer; failover, and the pause between attempts; a prompt stop, whatever it's doing, and a source that
   hangs not keeping the program from ending; an agent ID it can't take; and what's logged, and how often
 - **tests/paths.rs** — a path another agent took, or the proxy refused: when it's asked for again, that it's never taken
-  from an agent that serves it, the notices that come before an answer, a proxy or a gateway with no notices, and the
-  causes that are retried; and many paths asked for several at once, but not too many, and no longer once one fails as
-  the agent connects
+  from an agent that serves it, nor at a proxy it was lost at once another has given it back, the notices that come
+  before an answer, a proxy or a gateway with no notices, and the causes that are retried; and many paths asked for
+  several at once, but not too many, and no longer once one fails as the agent connects
 - **tests/config.rs** — each setting `build` refuses, what `from_env` reads, and that no secret is shown
 - **tests/dial.rs** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, and its tunnel, and
   that one that never answers is named; a name's addresses, the HTTP proxy's too: which failures have an attempt go on

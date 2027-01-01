@@ -231,6 +231,24 @@ With no restart policy, it stays stopped, whatever ended it.
   An app that carries its agent, embedded or as a sidecar, can hand its path to the new version
   [before that version is ready](cloud-platforms.md#what-the-app-platform-must-give-it).
 
+    An agent with many paths, far from its proxy, can make some targets **miss one scrape** as it takes
+    them over from an agent that still runs. It answers scrapes only once the proxy has taken the last of
+    its `pathConfigs`, and the proxy queues 50 scrapes for it meanwhile. The rest get a 503
+    (`agent_backlog_full`). At a 40 ms round trip, that takes about 750 paths scraped every 15 seconds, or
+    1,500 scraped every minute. There are two ways around it:
+
+    - **List the paths in a [discovery file](configuration/agent.md#dynamic-target-discovery)**, not in
+      `pathConfigs`. The agent registers those while it answers scrapes.
+    - **Or raise `proxy.internal.scrapeRequestBacklogUnhealthySize`** on the proxy, 25 by default. The
+      proxy queues twice that many scrapes for each agent, so 100 is enough for 1,000 paths scraped every
+      15 seconds at that round trip. Registering them takes 2.5 seconds, and a scrape can wait that long
+      in the queue. The proxy's `/healthcheck` also turns unhealthy at this setting, so a higher one tells
+      you later that an agent has stopped answering, and each scrape that waits takes one of the
+      `proxy.internal.maxInFlightScrapeRequests`, 1,000 by default, that all the agents share.
+
+    Neither helps while no agent has the paths, as when an agent reconnects, or starts once the old one has
+    stopped. Each path then answers 404 until the agent has registered it.
+
 - For **health probes**, point Kubernetes liveness probes at `/ping`, and readiness probes at `/ping`
   on the proxy and `/healthcheck` on the agent. The proxy's `/healthcheck` measures load, so alert on it
   rather than take a busy proxy out of rotation. See [Kubernetes](kubernetes.md#health-probes-resources).
