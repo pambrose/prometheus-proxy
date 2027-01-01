@@ -117,7 +117,7 @@ for one first:
 | `Name`                 | `Unnamed-` and the host | The agent's name, as the proxy's dashboard and logs show it                                                                                                        |
 | `Proxies`              |                         | The proxies' agent ports, each `host:port`, or `host` for port 50051, in order of preference. The agent moves to the next when it can't register with one, and starts from the first when a connection drops |
 | `Paths`                |                         | The paths to serve, each with its `Path`, `Handler`, and `Labels`                                                                                                  |
-| `Token`                |                         | The [token](security/index.md#agent-authentication-pre-shared-token) the agent presents to the proxy. Without TLS, it crosses the network as it is                 |
+| `Token`                |                         | The [token](security/index.md#agent-authentication-pre-shared-token) the agent presents to the proxy. Without TLS, it crosses the network as it is. Printing or logging a `Config` shows only that it's set, unless the `Config` is in an unexported field of what's printed |
 | `TLS`                  | `nil`, plaintext        | How to connect with TLS, a `*tls.Config`                                                                                                                           |
 | `Consolidated`         | `false`                 | Whether other agents that set it too can serve the same paths, in [consolidated mode](advanced.md#consolidated-mode)                                               |
 | `ScrapeTimeout`        | 15 seconds              | The longest a scrape may take. Prometheus's timeout applies when it's shorter, less up to half a second on a consolidated path                                     |
@@ -245,8 +245,20 @@ and a path another agent took, which are always a WARN.
 
 | The log line                                              | What to do                                                                                                                                                                                        |
 |:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `The agent isn't connected to its proxy, and tries again` | Read its `error`. `connection refused` or a timeout is the proxy's address or a firewall, `Unauthenticated` the [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token), and `x509` or `tls` the certificate or the name it's checked for, which comes last ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)). After `through the HTTP proxy` comes what [that one](troubleshooting.md#through-an-http-proxy) answered |
+| `The agent isn't connected to its proxy, and tries again` | Its `error` says why, as the next table has it                                                                                                                                                    |
 | `Ignoring the HTTP proxy in the environment, so the agent connects to its proxy directly` | Its `variable` names a proxy the agent can't use, and its `error` says why. [An HTTP proxy's URL](configuration/agent.md#going-out-through-an-http-proxy) has to be an `http://` one |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself ([Registration Is Rejected](troubleshooting.md#registration-is-rejected))                                            |
 | `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, whose new version takes the path. If both agents should be scraped, see [When Another Agent Takes a Path](#when-another-agent-takes-a-path) |
 | `A scrape failed`                                         | Its `status` and `reason` say what became of the handler, and its `cause` has the start of what one that answered with an error wrote, which the proxy isn't told ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error)) |
+
+What the `error` of an agent that isn't connected says:
+
+| The `error` has | Cause and fix |
+|:--|:--|
+| `connection refused`, or a timeout | The proxy's address is wrong, the proxy is down, or a firewall is in the way |
+| `produced zero addresses` | DNS doesn't know the proxy's host name |
+| `network is unreachable` | The machine has no route to an address of the proxy's. For a name with several, this is only the last one the agent tried, often an IPv6 one from a container without IPv6, and the `error` leaves out why the others failed. The proxy's IPv4 address in place of its name shows the real reason |
+| `error reading server preface` | Most often, the proxy, or a gateway in front of it, expects TLS, and the agent has no [TLS settings](#tls). Otherwise, it's the wrong port |
+| `x509` or `tls` | The certificate, or the name it's checked for, which comes last ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
+| `Unauthenticated` | The [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token) |
+| `through the HTTP proxy` | What comes after it is why [the HTTP proxy](troubleshooting.md#through-an-http-proxy) gave no tunnel |

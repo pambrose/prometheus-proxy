@@ -3270,7 +3270,8 @@ there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest
 `make go-check` runs them, with the race detector, and CI's `go` job runs it, then `make go-demo-check`, the Go demo's
 truck's tests (`demos/go/app`), and `make go-conformance`, at the oldest Go the module supports. They need no JVM:
 `fakeproxy_test.go` is a proxy that keeps what an agent sends it and fails as a test asks, which a real one can't be
-made to. What an agent has to do for the real proxy is `AgentConformanceTest`'s.
+made to, and `fakedns_test.go` a name server that knows the names a test gives it. What an agent has to do for the real
+proxy is `AgentConformanceTest`'s.
 
 The connection's tests run in a `testing/synctest` bubble, over an in-memory network. Its clock moves only when
 everything in it waits, so they run the agent at its real timings and assert the exact moment of each call, and an hour
@@ -3279,9 +3280,10 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
 - **agent_test.go** — `Run`: what the agent registers; scrapes answered, and how many at once; heartbeats and
   keepalives; what ends a connection, and that a heartbeat that fails while results go out doesn't; refused paths,
   retried or not; failover, and the pause between attempts; a prompt stop, whatever it's doing; the token reaching only
-  the proxy; an endpoint with an IPv6 zone; and what's logged, and how often: a new cause of a failed connect at once,
-  one that differs only in its numbers as the same, no more than five causes in 10 minutes, and the whole of a long one,
-  which ends with the name a certificate isn't for
+  the proxy; an endpoint with an IPv6 zone; a limit on scrapes at once as large as an `int` holds; a program whose gRPC
+  codec takes only its own messages; the two of gRPC's errors the docs explain; and what's logged, and how often: a new
+  cause of a failed connect at once, one that differs only in its numbers as the same, no more than five causes in 10
+  minutes, and the whole of a long one, which ends with the name a certificate isn't for
 - **paths_test.go** — a path another agent took: taken back at once when it's free, asked for less and less often until
   then, and never taken from an agent that serves it, whatever the connection does meanwhile; each takeover warned of
   once; a free path soon asked for again when the call for it fails; a notice that comes before the answer to the
@@ -3295,8 +3297,10 @@ of retries takes well under a second. A goroutine the agent leaves behind fails 
   dial that gRPC called off retires nothing
 - **dial_test.go** — which HTTP proxy a connection goes through, by `HTTPS_PROXY` and `NO_PROXY`, read as the other agents
   read them; one the agent can't use, ignored with a warning, and never sent its login; its tunnel, and one it refuses,
-  answers without end, or never answers; and an agent connected through one
-- **config_test.go** — each setting `New` refuses, and what `ConfigFromEnv` reads
+  answers without end, or never answers; the next address of its name, tried when one gives no tunnel or is slow to
+  answer, while the slow one still can; and an agent connected through one
+- **config_test.go** — each setting `New` refuses, what `ConfigFromEnv` reads, a certificate in quotes among it, and the
+  token left out of a printed or logged `Config` or `Agent`
 - **scrape_test.go** — the request a handler gets, its `Accept` header above all, and how a handler that panics, hangs,
   or answers with too much fails only its scrape, while one that stops when its scrape times out leaves its path served
 - **result_test.go** — which form a body is sent in, and the chunks' counts and checksums

@@ -182,6 +182,7 @@ The line the agent logs, `Cannot connect to proxy at <host:port> using …`, end
 | The line ends with | Cause and fix |
 |:--|:--|
 | `Connection refused`, `UnknownHostException`, `connection timed out`, or `DEADLINE_EXCEEDED` | The agent can't reach the proxy ([Connection Refused / Timeouts on the gRPC Port](#connection-refused-timeouts-on-the-grpc-port)) |
+| `Network is unreachable` | The agent's machine has no route to an address of the proxy's. For a name with several, this is only the last one the agent tried, often an IPv6 one from a container without IPv6. The agent's next line, seconds later, usually has the real reason, and the proxy's IPv4 address in place of its name shows it |
 | `not an SSL/TLS record` | The agent has TLS settings and the proxy has none: give the proxy a certificate, or take the agent's settings out. If the proxy has one, it may be in an Istio mesh, whose sidecar can't read TLS on the agent port ([In a Service Mesh](kubernetes.md#in-a-service-mesh)) |
 | `Network closed for unknown reason` | Often the reverse: the proxy serves TLS, and the agent, `using plaintext`, has no TLS settings |
 | `unable to find valid certification path`, `No subject alternative … matching <host> found`, or `CERTIFICATE_REQUIRED` | One side refused the other's certificate, or the lack of one ([TLS Handshake Failures](#tls-handshake-failures)) |

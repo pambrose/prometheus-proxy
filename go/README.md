@@ -27,8 +27,9 @@ and the docs site's [Go Agent](https://prometheus-proxy.com/go-agent/) page has 
   protobuf.
 - **`Run` never gives up.** It reconnects until its context is done, and moves through `Proxies` in order when it can't
   register with one. `Connected` and `ProxyEndpoint` are for a health check.
-- **The last agent to register a path takes it over,** as a deploy's new version should. The one that had it logs who
-  took it, and takes it back once no agent serves it. Set `Consolidated` in agents meant to share a path.
+- **The last agent of an identity to register a path takes it over,** as a deploy's new version should. The one that had
+  it logs who took it, and takes it back once no agent serves it. An agent's identity comes from its token, and one of
+  another identity is refused the path while it's served. Set `Consolidated` in agents meant to share a path.
 - **It leaves the program alone.** A handler that panics fails only its scrape, and one that outlasts its scrape isn't
   called again until it returns.
 - **Native histograms** reach Prometheus when its job has `scrape_native_histograms`.

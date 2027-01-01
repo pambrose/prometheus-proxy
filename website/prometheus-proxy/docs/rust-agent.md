@@ -291,7 +291,17 @@ and a path another agent took, which are always a WARN.
 
 | The log line                                              | What to do                                                                                                                                                                                        |
 |:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `The agent isn't connected to its proxy, and tries again` | Read its `error`. `Connection refused` or a timeout is the proxy's address or a firewall, `Unauthenticated` the [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token), `invalid peer certificate` the certificate or the name it's checked for ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)), and `connection error`, during `connectAgent`, most often a proxy that expects TLS from an agent without it |
+| `The agent isn't connected to its proxy, and tries again` | Its `error` says why, as the next table has it                                                                                                                                                    |
 | `The proxy refused a path`                                | Its `reason` says why, and `retried` whether the agent tries again by itself ([Registration Is Rejected](troubleshooting.md#registration-is-rejected))                                            |
 | `Another agent took a path, which this one takes back once it's free` | Its `by` names the agent. Expect it in a deploy, whose new version takes the path. If both agents should be scraped, see [When Another Agent Takes a Path](#when-another-agent-takes-a-path) |
 | `A scrape failed`                                         | Its `status`, `reason`, and `cause` say what became of the closure ([Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error))                                  |
+
+What the `error` of an agent that isn't connected says:
+
+| The `error` has | Cause and fix |
+|:--|:--|
+| `Connection refused`, or a timeout | The proxy's address is wrong, the proxy is down, or a firewall is in the way |
+| `Network is unreachable`, or `Network unreachable` with musl | The machine has no route to an address of the proxy's. For a name with several, this is only the last one the agent tried, often an IPv6 one from a container without IPv6, and the `error` leaves out why the others failed. The proxy's IPv4 address in place of its name shows the real reason |
+| `connection error`, during `connectAgent` | Most often, the proxy, or a gateway in front of it, expects TLS, and the agent has no [TLS settings](#tls) |
+| `invalid peer certificate` | The certificate, or the name it's checked for ([TLS Handshake Failures](troubleshooting.md#tls-handshake-failures)) |
+| `Unauthenticated` | The [token](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token) |

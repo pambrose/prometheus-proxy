@@ -5,14 +5,19 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -235,6 +240,168 @@ func TestATunnelTheHTTPProxyDoesNotOpen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// twoAddresses starts an HTTP proxy at each of two addresses of the name it returns, with a port. The one the agent
+// connects to first answers as first says, and the other as second does. asked gives the address of each one asked for
+// a tunnel, in order.
+func twoAddresses(t *testing.T, first, second func(client net.Conn)) (address string, asked func() []string) {
+	t.Helper()
+	one, two := listenAtTwoAddresses(t)
+	var mu sync.Mutex
+	var seen []string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		mu.Lock()
+		seen = append(seen, client.LocalAddr().String())
+		answer := second
+		if client.LocalAddr().String() == seen[0] {
+			answer = first
+		}
+		mu.Unlock()
+		answer(client)
+	})
+	addresses := []netip.Addr{}
+	for _, listener := range []net.Listener{one, two} {
+		server := httptest.NewUnstartedServer(handler)
+		_ = server.Listener.Close()
+		server.Listener = listener
+		server.Start()
+		t.Cleanup(server.Close)
+		addresses = append(addresses, listener.Addr().(*net.TCPAddr).AddrPort().Addr().Unmap())
+	}
+	fakeDNS(t, map[string][]netip.Addr{"squid.test.": addresses})
+	port := one.Addr().(*net.TCPAddr).Port
+	return fmt.Sprintf("squid.test:%d", port), func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(seen)
+	}
+}
+
+// listenAtTwoAddresses listens on one port of two of this machine's own addresses. Linux has all of 127.0.0.0/8, and
+// macOS only the first of it.
+func listenAtTwoAddresses(t *testing.T) (one, two net.Listener) {
+	t.Helper()
+	one, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(one.Addr().String())
+	for _, host := range []string{"127.0.0.2", "::1"} {
+		if two, err := net.Listen("tcp", net.JoinHostPort(host, port)); err == nil {
+			return one, two
+		}
+	}
+	_ = one.Close()
+	t.Skip("this machine has one loopback address")
+	return nil, nil
+}
+
+func silent(client net.Conn) { _, _ = io.Copy(io.Discard, client) }
+
+// dialInTime is dialThrough for a connection that comes before ctx is done, not as it ends.
+func dialInTime(ctx context.Context, t *testing.T, url string) net.Conn {
+	t.Helper()
+	conn, err := dialThrough(ctx, t, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if ctx.Err() != nil {
+		t.Error("it took all the time there was")
+	}
+	return conn
+}
+
+// The dialer goes on by itself only from an address it can't connect to.
+func TestTheAgentGoesOnToTheHTTPProxysNextAddress(t *testing.T) {
+	for name, first := range map[string]func(net.Conn){
+		"from one that closes":        func(client net.Conn) { _ = client.Close() },
+		"from one that refuses":       answering("HTTP/1.1 403 Forbidden\r\n\r\n"),
+		"from one that never answers": silent,
+	} {
+		t.Run(name, func(t *testing.T) {
+			address, asked := twoAddresses(t, first, answering("HTTP/1.1 200 OK\r\n\r\n"))
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			conn := dialInTime(ctx, t, "http://"+address)
+			if got := asked(); len(got) != 2 || got[0] == got[1] || conn.RemoteAddr().String() != got[1] {
+				t.Errorf("asked %v, and connected to %v, want the second of two", got, conn.RemoteAddr())
+			}
+		})
+	}
+}
+
+// One that's slow to answer is as slow at each of its addresses, so the agent would never get through if it hung up.
+func TestAnHTTPProxysAddressCanAnswerWhileTheNextIsAsked(t *testing.T) {
+	nextAsked, nextLeft := make(chan struct{}), make(chan struct{})
+	address, asked := twoAddresses(t, func(client net.Conn) {
+		<-nextAsked
+		_, _ = io.WriteString(client, "HTTP/1.1 200 OK\r\n\r\n")
+	}, func(client net.Conn) {
+		close(nextAsked)
+		silent(client)
+		close(nextLeft)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	conn := dialInTime(ctx, t, "http://"+address)
+	if got := asked(); len(got) != 2 || conn.RemoteAddr().String() != got[0] {
+		t.Errorf("asked %v, and connected to %v, want the first of two", got, conn.RemoteAddr())
+	}
+	select {
+	case <-nextLeft:
+	case <-ctx.Done():
+		t.Error("the connection to the other address is still open")
+	}
+}
+
+// localhost has two addresses, and an HTTP proxy often listens on one of them.
+func TestAnHTTPProxyWhoseOtherAddressesDoNotConnectGetsAllTheTime(t *testing.T) {
+	const share, slow, all = 100 * time.Millisecond, 500 * time.Millisecond, 20 * time.Second
+	started := startHTTPProxy(t, func(client net.Conn) {
+		time.Sleep(slow)
+		_, _ = io.WriteString(client, "HTTP/1.1 200 OK\r\n\r\n")
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), all)
+	defer cancel()
+	httpProxy := &httpProxy{address: started.address}
+	conn, err := httpProxy.tunnelPast(ctx, "proxy.invalid:50051", nil, int(all/share))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+}
+
+func TestATunnelNoneOfTheHTTPProxysAddressesOpens(t *testing.T) {
+	address, asked := twoAddresses(
+		t, answering("HTTP/1.1 403 Forbidden\r\n\r\n"), answering("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
+	_, err := dialThrough(t.Context(), t, "http://"+address)
+	if want := "through the HTTP proxy " + address + `: it answered "403 Forbidden"`; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if got := asked(); len(got) != 2 || got[0] == got[1] {
+		t.Errorf("asked %v, want each address once", got)
+	}
+}
+
+func TestEachOfTheHTTPProxysAddressesHasAnEqualShareOfTheTimeLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*second)
+		defer cancel()
+		time.Sleep(4 * second)
+		for left, want := range map[int]time.Duration{1: 16 * second, 2: 8 * second, 4: 4 * second} {
+			if got := shareOfTime(ctx, left); got != want {
+				t.Errorf("with %d addresses left: got %v, want %v", left, got, want)
+			}
+		}
+	})
 }
 
 // gRPC gives a connection 20 seconds, and an agent that stops gives it none.

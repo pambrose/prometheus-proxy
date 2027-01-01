@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,6 +25,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/encoding"
+	"google.golang.org/grpc/encoding/proto"
+	"google.golang.org/grpc/mem"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -388,6 +392,26 @@ func TestOnlySoManyScrapesRunAtOnce(t *testing.T) {
 			t.Errorf("%d ran at once", most.Load())
 		}
 	})
+}
+
+// Every connection once started as many goroutines as the limit, so one as good as none took all the memory. The first of
+// these limits is large enough to show it, and small enough to do no harm.
+func TestTheLimitOnScrapesAtOnceCostsNothingByItself(t *testing.T) {
+	for _, limit := range []int{10_000, math.MaxInt} {
+		onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+			before := runtime.NumGoroutine()
+			a := start(t, network, func(c *Config) { c.MaxConcurrentScrapes = limit })
+			defer a.stop()
+			if started := runtime.NumGoroutine() - before; started > 100 {
+				t.Fatalf("a limit of %d started %d goroutines", limit, started)
+			}
+			proxy.requests <- &pb.ScrapeRequest{ScrapeId: 1, Path: "metrics"}
+			wantTimes(t, "answers", proxy.seen(writeResponses), 0)
+		})
+		if t.Failed() {
+			return
+		}
+	}
 }
 
 func TestEachResponseStreamSendsKeepalivesWhenQuiet(t *testing.T) {
@@ -903,6 +927,58 @@ func TestStoppingIsPrompt(t *testing.T) {
 	})
 }
 
+// stuckConn is a connection that takes nothing more once it's stuck, as one whose link has gone doesn't once its buffers
+// are full, until it's closed.
+type stuckConn struct {
+	net.Conn
+	stuck  *atomic.Bool
+	closed context.Context
+	close  context.CancelFunc
+}
+
+func (c *stuckConn) Write(data []byte) (int, error) {
+	if c.stuck.Load() {
+		<-c.closed.Done()
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(data)
+}
+
+func (c *stuckConn) Close() error {
+	c.close()
+	return c.Conn.Close()
+}
+
+// gRPC gives such a connection 5 seconds to take its last message.
+func TestStoppingDoesNotWaitForAConnectionThatTakesNothing(t *testing.T) {
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		var stuck atomic.Bool
+		a := newAgent(t, Config{Proxies: []string{firstProxy}, Paths: validConfig().Paths}, grpc.WithContextDialer(
+			func(ctx context.Context, address string) (net.Conn, error) {
+				conn, err := network.dial(ctx, address)
+				closed, closeIt := context.WithCancel(context.Background())
+				return &stuckConn{Conn: conn, stuck: &stuck, closed: closed, close: closeIt}, err
+			}))
+		ctx, stop := context.WithCancel(t.Context())
+		ended := make(chan error, 1)
+		go func() { ended <- a.Run(ctx) }()
+		elapse(second)
+		if !a.Connected() {
+			t.Fatal("the agent isn't connected")
+		}
+		stuck.Store(true)
+		stopped := time.Now()
+		stop()
+		if err := <-ended; err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+		if took := time.Since(stopped); took != closeTime {
+			t.Errorf("Run took %v to return, want %v", took, closeTime)
+		}
+		elapse(10 * second) // Lets gRPC finish, which the bubble waits for
+	})
+}
+
 func TestAnAgentRunsOnceAtATime(t *testing.T) {
 	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
 		a := start(t, network, nil)
@@ -1053,6 +1129,108 @@ func TestTheLogNamesTheHostACertificateIsNotFor(t *testing.T) {
 			t.Errorf("%q isn't in the log: %s", want, a.logged)
 		}
 	}, grpc.Creds(credentials.NewServerTLSFromCert(&server.TLS.Certificates[0])))
+}
+
+// The docs name these two of gRPC's errors, which don't say what is wrong, so they have to stay as they are.
+func TestTheErrorsTheDocsExplainAreGRPCs(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
+	for name, c := range map[string]struct {
+		proxy func(t *testing.T) string
+		want  string
+	}{
+		"a name DNS doesn't know": {func(t *testing.T) string {
+			fakeDNS(t, nil)
+			return "proxy.example.com:50051"
+		}, "produced zero addresses: the proxy's host name wasn't found"},
+		"a proxy that expects TLS": {startTLSProxy, "error reading server preface"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged bytes.Buffer
+			config := validConfig()
+			config.Proxies = []string{c.proxy(t)}
+			config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+			a := newAgent(t, config)
+			a.warned = map[warning]map[string]time.Time{}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*second)
+			defer cancel()
+			_, err := a.connect(ctx)
+			if err == nil {
+				t.Fatal("it connected")
+			}
+			a.warnOfFailure(err)
+			if !strings.Contains(logged.String(), c.want) {
+				t.Errorf("the log doesn't say %q: %s", c.want, logged.String())
+			}
+		})
+	}
+}
+
+// startTLSProxy returns the address of a proxy that expects TLS. It listens on a real port, since on the in-memory
+// network an agent without TLS can fail to send before it reads that the proxy hung up, which is another error.
+func startTLSProxy(t *testing.T) string {
+	t.Helper()
+	certified := httptest.NewTLSServer(nil) // For its certificate
+	certified.Close()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(credentials.NewServerTLSFromCert(&certified.TLS.Certificates[0])))
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	return listener.Addr().String()
+}
+
+// gRPC has one codec for the whole program, and one such as vtprotobuf's takes only messages generated with its helpers.
+func TestAnAgentConnectsWhateverCodecTheProgramHas(t *testing.T) {
+	original := encoding.GetCodecV2(proto.Name)
+	onNetwork(t, func(t *testing.T, network *fakeNet, proxy *fakeProxy) {
+		encoding.RegisterCodecV2(refusingCodec{})
+		defer encoding.RegisterCodecV2(original)
+		large := randomBytes(chunkSize * 2)
+		a := start(t, network, func(c *Config) {
+			c.Paths = append(c.Paths, Path{Path: "large", Handler: http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(large) },
+			)})
+		})
+		defer a.stop()
+		if !a.Connected() {
+			t.Fatalf("the agent isn't connected: %s", a.logged)
+		}
+		proxy.requests <- &pb.ScrapeRequest{ScrapeId: 1, Path: "metrics"}
+		proxy.requests <- &pb.ScrapeRequest{ScrapeId: 2, Path: "large"}
+		if got := proxy.seen(writeResponses); len(got) != 1 {
+			t.Errorf("got the answers %v", got)
+		}
+		var zipped []byte
+		for _, part := range proxy.seen(writeChunks) {
+			zipped = append(zipped, part.message.(*pb.ChunkedScrapeResponse).GetChunk().GetChunkBytes()...)
+		}
+		if !bytes.Equal(unzipped(t, zipped), large) {
+			t.Error("a large result didn't come as it was")
+		}
+		// A gateway's rule may not expect a codec's name after it
+		for _, name := range []string{connectAgent, registerAgent, readRequests, writeChunks} {
+			for _, c := range proxy.seen(name) {
+				if got := c.metadata.Get("content-type"); !slices.Equal(got, []string{"application/grpc"}) {
+					t.Errorf("%s has the content type %q", name, got)
+				}
+			}
+		}
+	}, grpc.ForceServerCodecV2(original))
+}
+
+type refusingCodec struct{}
+
+func (refusingCodec) Name() string { return proto.Name }
+
+func (refusingCodec) Marshal(message any) (mem.BufferSlice, error) {
+	return nil, fmt.Errorf("failed to marshal, message is %T (missing helpers)", message)
+}
+
+func (refusingCodec) Unmarshal(_ mem.BufferSlice, message any) error {
+	return fmt.Errorf("failed to unmarshal, message is %T (missing helpers)", message)
 }
 
 func TestAnEndpointWithAZoneIsDialed(t *testing.T) {

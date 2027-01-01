@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 )
@@ -127,16 +130,89 @@ func (p *httpProxy) dial(ctx context.Context, endpoint string) (net.Conn, error)
 	return conn, nil
 }
 
+// tunnel asks the HTTP proxy for a tunnel to endpoint, at each address of its name until one gives it, and returns why
+// the first didn't if none does.
 func (p *httpProxy) tunnel(ctx context.Context, endpoint string) (net.Conn, error) {
-	conn, err := new(net.Dialer).DialContext(ctx, "tcp", p.address)
+	host, _, _ := net.SplitHostPort(p.address)
+	addresses, err := net.DefaultResolver.LookupHost(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	// The HTTP proxy may never answer
+	return p.tunnelPast(ctx, endpoint, nil, len(addresses))
+}
+
+// tunnelPast asks for a tunnel at one of the addresses left, none of them one of tried, and then at the others. The
+// dialer goes on by itself from an address it can't connect to, and tunnelPast from one that takes the connection and
+// gives no tunnel, as a load balancer with nothing behind it does. The others are also asked once an address has had its
+// share of the time, since it may never answer. It still can, though: a slow HTTP proxy is as slow at its other
+// addresses.
+func (p *httpProxy) tunnelPast(ctx context.Context, endpoint string, tried []string, left int) (net.Conn, error) {
+	conn, err := p.dialPast(ctx, tried)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	others := make(chan net.Conn, 1) // The tunnel another address gave, or nil
+	askOthers := func() {
+		other := p.tunnelAtOthers(ctx, endpoint, append(tried, conn.RemoteAddr().String()), left-1)
+		if other != nil {
+			_ = conn.Close() // Ends the wait for this one's answer
+		}
+		others <- other
+	}
+	turn := time.AfterFunc(shareOfTime(ctx, left), askOthers)
+	tunnel, err := p.askUntilDone(ctx, conn, endpoint)
+	if turn.Stop() { // Before the others were asked
+		if err == nil {
+			return tunnel, nil
+		}
+		askOthers()
+	} else if err == nil {
+		cancel() // The others needn't answer now
+	}
+	if other := <-others; other != nil {
+		return other, nil
+	}
+	return tunnel, err
+}
+
+// tunnelAtOthers returns a tunnel from one of the addresses left, none of them one of tried, or nil if they give none.
+func (p *httpProxy) tunnelAtOthers(ctx context.Context, endpoint string, tried []string, left int) net.Conn {
+	if left == 0 {
+		return nil
+	}
+	conn, _ := p.tunnelPast(ctx, endpoint, tried, left)
+	return conn
+}
+
+// shareOfTime returns how much of the time ctx leaves is for each of the addresses left.
+func shareOfTime(ctx context.Context, left int) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return math.MaxInt64
+	}
+	return time.Until(deadline) / time.Duration(left)
+}
+
+// dialPast connects to the HTTP proxy at an address that isn't one of tried.
+func (p *httpProxy) dialPast(ctx context.Context, tried []string) (net.Conn, error) {
+	dialer := net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+		if slices.Contains(tried, address) {
+			return errors.New("it was asked for a tunnel already")
+		}
+		return nil
+	}}
+	return dialer.DialContext(ctx, "tcp", p.address)
+}
+
+// askUntilDone returns conn once it's a tunnel, and closes it if the HTTP proxy opens none, or hasn't answered when ctx is
+// done.
+func (p *httpProxy) askUntilDone(ctx context.Context, conn net.Conn, endpoint string) (net.Conn, error) {
 	release := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	err = p.ask(conn, endpoint)
+	err := p.ask(conn, endpoint)
 	if !release() {
-		err = ctx.Err()
+		return nil, ctx.Err()
 	}
 	if err != nil {
 		_ = conn.Close()

@@ -43,6 +43,8 @@ const (
 	reconnectPause = 3 * time.Second
 	// The most a call to the proxy may take, but for the streams.
 	unaryDeadline = 30 * time.Second
+	// How long the agent waits for gRPC to close a connection, which takes far less while the network works.
+	closeTime = 100 * time.Millisecond
 	// How long a failure that repeats is logged only at DEBUG after a warning of it.
 	warningInterval = 10 * time.Minute
 	// How many causes of one failure are worth a warning in that time, since each one's text could be new.
@@ -182,6 +184,8 @@ func dialOptions(config Config) []grpc.DialOption {
 	return []grpc.DialOption{
 		// The proxy publishes no service config, so gRPC needn't look in DNS for one
 		grpc.WithDisableServiceConfig(),
+		// The program may have replaced gRPC's with one that takes only the program's messages
+		grpc.WithDefaultCallOptions(grpc.ForceCodecV2(pb.Codec{})),
 		grpc.WithUnaryInterceptor(func(
 			ctx context.Context, method string, request, answer any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker,
 			options ...grpc.CallOption,
@@ -214,7 +218,8 @@ func toProxy(ctx context.Context, token string) context.Context {
 // It never gives up: when it can't connect, or a connection drops, it tries again every 3 seconds, and logs why.
 //
 // It returns an error only when the agent is already running. A handler that hasn't returned by the time Run does is
-// left behind, its request's context done.
+// left behind, its request's context done. So are a few of gRPC's goroutines, for some seconds, when the network is gone
+// as Run ends.
 func (a *Agent) Run(ctx context.Context) error {
 	if !a.running.CompareAndSwap(false, true) {
 		return errors.New("agent: the agent is already running")
@@ -247,6 +252,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 }
 
+// String returns the agent's name and proxy, so that logging an agent shows none of its settings, the token among them.
+func (a *Agent) String() string {
+	return fmt.Sprintf("agent %q at %s", a.config.Name, a.ProxyEndpoint())
+}
+
+// GoString is String, for %#v.
+func (a *Agent) GoString() string { return a.String() }
+
 // Connected says whether the agent is registered with a proxy, for a health check. A program can do its work without
 // its metrics, so think twice before failing its liveness check on it.
 func (a *Agent) Connected() bool { return a.connected.Load() }
@@ -267,10 +280,24 @@ func (a *Agent) connect(ctx context.Context) (registered bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = conn.Close() }()
+	defer closeSoon(conn)
 	registered, err = newConnection(a, conn, binding).run(ctx)
 	// A call that was cut short as the connection was retired says only that it was canceled
 	return registered, cmp.Or(context.Cause(ctx), err)
+}
+
+// closeSoon closes conn, and leaves gRPC to finish by itself past closeTime. It can take 5 seconds more when no name
+// server answers, or the connection takes no more bytes, and a program that stops, or the next attempt, waits for it.
+func closeSoon(conn *grpc.ClientConn) {
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_ = conn.Close()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(closeTime):
+	}
 }
 
 // warning is what the agent warns of: a call that fails at a proxy, or a path the proxy refuses.
@@ -282,6 +309,9 @@ func (a *Agent) warnOfFailure(err error) {
 		call = step.step
 	}
 	text := cut(err.Error(), maxCause)
+	if strings.HasSuffix(text, "produced zero addresses") { // All gRPC says of a name DNS doesn't know
+		text += ": the proxy's host name wasn't found"
+	}
 	// gRPC gives most failures to connect the same code, and only text for why
 	cause := digit.ReplaceAllString(text, "")
 	a.warn(call, cause, "The agent isn't connected to its proxy, and tries again", "error", text)
