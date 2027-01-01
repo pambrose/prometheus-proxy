@@ -348,6 +348,8 @@ object TestPorts {
   const val DASHBOARD_PUSH_WRITE_CANCELLED_PORT = 11420
   const val DASHBOARD_PUSH_COLLECT_PAGE_PORT = 11426
   const val DASHBOARD_PUSH_BASIC_LOGIN_PORT = 11427
+  const val DASHBOARD_PUSH_PING_TIMEOUT_PORT = 11428
+  const val DASHBOARD_PUSH_SAME_MESSAGE_PORT = 11464
 
   // DashboardResponsesTest: a DashboardServer per case, serving a site the spec stands in for, with no proxy or agent.
   const val DASHBOARD_RESPONSES_FRAMING_PORT = 11430
@@ -385,6 +387,7 @@ object TestPorts {
   const val DASHBOARD_SECOND_PAGE_END_PORT = 11458
   const val DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT = 11459
   const val DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT = 11460
+  const val DASHBOARD_SECOND_PAGE_ROOM_PORT = 11463
 
   // AgentHttpProxyTest: its proxy's scrape and agent ports. The HTTP proxy it goes through listens on a port the OS
   // picks, and holds it.

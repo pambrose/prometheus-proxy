@@ -177,8 +177,8 @@ internal object ScreensCss {
     @supports (aspect-ratio: 1) { .stage.all .view { height:auto; aspect-ratio:$FRAME_WIDTH / $FRAME_HEIGHT; } }
     .stage.all .view iframe { right:auto; bottom:auto; width:${FRAME_WIDTH}px; height:${FRAME_HEIGHT}px;
       transform:scale(var(--s, .3)); transform-origin:0 0; }
-    /* A screen that isn't answering says so over its frame, which reloads once it answers again. Inside the view only:
-       a tab's state class is down too. */
+    /* A screen that isn't answering says so over its frame until it answers again. Inside the view only: a tab's state
+       class is down too. */
     .view .down { position:absolute; inset:0; display:none; place-content:center; gap:4px; padding:22px;
       text-align:center; color:var(--ink-2); background:var(--bg); }
     .pane.is-down .view .down { display:grid; }

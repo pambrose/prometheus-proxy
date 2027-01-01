@@ -80,7 +80,7 @@ internal class PathDiscoveryService(
     val skipped = skippedEntries
     if (skipped.isEmpty())
       return "Skipped Discovery Entries: none"
-    return "Skipped Discovery Entries (a path and a url are required):\n" +
+    return "Skipped Discovery Entries (a single-segment path and a url are required):\n" +
       skipped.joinToString("\n") { it.shown }
   }
 

@@ -134,6 +134,8 @@ class ProxySettingsTest : StringSpec() {
       settings.value("Agent limits", "Stale agent check") shouldBe "on, every 10s, evicting after 60s idle"
       settings.value("Agent limits", "Paths per identity") shouldBe "100000"
       settings.value("Agent limits", "Agents per path") shouldBe "100"
+      // Worked out from the JVM's heap, so it varies; the case below has the sizes.
+      settings.value("Agent limits", "Path memory") shouldContain "for one identity's"
       settings.value("Agent limits", "Freed path notice") shouldBe "after 30s"
       settings.value("Agent limits", "Labels per path") shouldBe "64"
       settings.value("Service discovery", "Service discovery") shouldBe "off"
@@ -141,6 +143,15 @@ class ProxySettingsTest : StringSpec() {
       settings.value("Dashboard", "Links") shouldBe "none"
       settings.value("Dashboard", "Screens") shouldBe "none"
       settings.value("About", "Overrides (-D)") shouldBe "none"
+    }
+
+    // A path refused for the path budgets sends its operator here, where the other limits are. The settings are 0 by
+    // default, so what the proxy worked out from its heap shows nowhere else.
+    "the path budgets should show what every identity's paths, and one's, may hold" {
+      val args = ["-Dproxy.internal.maxPathMBytes=3", "-Dproxy.internal.maxPathMBytesPerIdentity=2"]
+
+      ProxySettings.of(proxy("", extraArgs = args)).value("Agent limits", "Path memory") shouldBe
+        "3.0 MB, 2.0 MB for one identity's"
     }
 
     // The view is open to whoever reaches the dashboard, behind a login or not, so a secret never reaches it.

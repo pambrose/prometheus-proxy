@@ -227,7 +227,7 @@ class PathDiscoveryServiceTest : StringSpec() {
       source.skippedEntries = skipped
       service.skippedToPlainText().lines() shouldBe
         [
-          "Skipped Discovery Entries (a path and a url are required):",
+          "Skipped Discovery Entries (a single-segment path and a url are required):",
           """path='m\n/forged', url='http://***@bad.local/metrics'""",
           """path='', url='http://bad.local/m\r\npath='forged' url='x''""",
         ]

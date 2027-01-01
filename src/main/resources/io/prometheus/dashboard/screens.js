@@ -13,12 +13,16 @@
 // - The row. The tabs fit one row: those that don't fit are hidden, never moved, keeping the selected screen's, and
 //   the More button says how many the row leaves out and how many of those aren't answering. Its menu lists every
 //   screen, with a search, and its entries work as tabs do.
-// - Dots. Each screen is probed every few seconds, while the page is visible, with a request that can't read the
-//   answer and succeeds whenever the screen answers. A screen that comes back reloads its frame.
+// - Dots. Each screen is probed every few seconds, while the page is visible, with a request that succeeds whenever
+//   the screen answers, and whose answer it can read only from the page's own origin, where a reverse proxy can answer
+//   for a screen that's down. A tool that comes back reloads its frame. The proxy's dashboard reconnects itself, so its
+//   frame, as an agent's, is loaded again only if it was loaded while the proxy didn't answer.
 // - Agents. With proxy.dashboard.agentScreens on, the agent list is asked for with the probes: an agent that connects
 //   gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with its
-//   relay up. A gone agent's screen stays, down, never covered or reloaded, until the proxy no longer keeps its launch
-//   or a connected agent of its name has a screen of its own, and goes once it isn't shown, which moves no other frame.
+//   relay up; while the list isn't answered, every agent's is down. A gone agent's screen stays, down, never covered,
+//   until the proxy no longer keeps its launch or a connected agent of its name has a screen of its own, and goes once
+//   it isn't shown, which moves no other frame. Its frame is loaded again only if it was loaded while the list didn't
+//   name the agent, when it can hold an error page.
 // - Shown or hidden. Each frame of the page's own origin is told whether its pane is shown, and in All, near the
 //   grid's view, so a hidden dashboard closes its socket (dashboard.js), one the browser put back from its history
 //   on a Back included.
@@ -36,10 +40,6 @@
   var PROBE_INTERVAL_MILLIS = 5000;
   // How long a check waits for a screen to answer: less than the interval, so the next check finds it free.
   var PROBE_TIMEOUT_MILLIS = 4000;
-  // A probe's signal, which gives it up after PROBE_TIMEOUT_MILLIS, where the browser can.
-  function probeSignal() {
-    return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
-  }
   // The proxy's own screen's id, and the start of each agent's screen's id.
   var PROXY_ID = 'proxy';
   var AGENT_ID_PREFIX = 'agent.';
@@ -111,6 +111,11 @@
   function isAgent(id) {
     return panes[id].hasAttribute('data-agent');
   }
+  // Whether a screen is a dashboard the proxy serves, its own or an agent's, whose page reconnects itself once the
+  // proxy is back and keeps the reader's place, so its frame is reloaded only if it may hold no such page (proven).
+  function isDashboard(id) {
+    return id === PROXY_ID || isAgent(id);
+  }
   // The screen a link's id names: the screen of that id, or, for an id no screen has, an agent's whose name gives it
   // (agentNamed); or null.
   function screenOf(id) {
@@ -121,12 +126,17 @@
   // down, which the page rendered or the agent list added as connected, else the last; or null. A namesake that went is
   // marked down once the agent list no longer names it connected, so the name opens the agent connected now. An agent
   // names itself, so while two connected agents give the same alias, the name opens neither, and a link to it the
-  // proxy's tab: either could be standing in for the other.
+  // proxy's tab: either could be standing in for the other. While the list isn't answered, which marks every agent
+  // down, the name goes by what the list last said (agentListLost).
   function agentNamed(alias) {
     var named = ids.filter(function (id) { return panes[id].getAttribute('data-alias') === alias; });
-    var live = named.filter(function (id) { return !tabs[id].classList.contains('down'); });
+    var live = named.filter(function (id) { return !isDown(id) || panes[id].getAttribute('data-missed') === 'up'; });
     if (live.length > 1) return null;
     return live.length ? live[0] : named[named.length - 1] || null;
+  }
+  // Whether a screen is marked down.
+  function isDown(id) {
+    return tabs[id].classList.contains('down');
   }
   // Where a screen starts, its url and its start, which the page renders joined (ScreensHtml).
   function startUrl(frame) {
@@ -144,13 +154,23 @@
     if (rest.charAt(0) === '?' || rest.charAt(0) === '#') return url + rest;
     return url.replace(/\/+$/, '') + '/' + rest;
   }
-  // The one place a frame's src is set: by the load rule (load), and for a screen that answers again (mark). The
-  // pane's Open in a tab follows it.
+  // The one place a frame's src is set: by the load rule (load), and for a screen that answers again (coverPane, or a
+  // dashboard's, proven). The pane's Open in a tab follows it.
   function setSrc(frame, url) {
     frame.src = url;
     var pane = frame.closest('.pane');
     pane.removeAttribute('data-reload');
     pane.querySelector('a.open').setAttribute('href', url);
+    frameLoads(pane.getAttribute('data-screen'));
+  }
+  // A dashboard's frame that loads a page: noted until the proxy is known to serve the page (proven), and asked about
+  // at once, so an outage between two of the page's rounds isn't missed. As its src is set, as its page says it leaves
+  // for another (screensLeaving), and as a page has loaded (watch), since of a link followed in the frame to the
+  // browser's error page, Firefox gives no load, and Chrome never delivers the page's last word.
+  function frameLoads(id) {
+    if (!isThePage || !isDashboard(id)) return;
+    panes[id].setAttribute('data-unproven', '');
+    if (isAgent(id)) refreshAgents(); else probe(id);
   }
   // Loads a link's path into a screen's frame, or its start when the path is null, and remembers which.
   function load(id, path) {
@@ -568,16 +588,20 @@
     if (isThePage) follow(parseLink(location.hash.slice(1)));
   });
   // A link a screen's frame asks the page to follow ({screensLink}, dashboard.js): a row's link on the proxy's
-  // dashboard into a tool the page lists, which opens the tool's screen beside the dashboard (PathLink). Only a frame
-  // of this page, of its own origin, can ask, and only the copy that took over a handoff follows it.
-  function fromFrame(source) {
-    return ids.some(function (id) {
+  // dashboard into a tool the page lists, which opens the tool's screen beside the dashboard (PathLink). Or a
+  // dashboard's word that its frame goes to another page ({screensLeaving}), by a link the reader follows in it. Only
+  // a frame of this page, of its own origin, can send either, and only the copy that took over a handoff takes them.
+  function senderOf(source) {
+    return ids.filter(function (id) {
       return frameOf(id).contentWindow === source;
-    });
+    })[0];
   }
   window.addEventListener('message', function (e) {
-    if (e.origin !== location.origin || !e.data || typeof e.data.screensLink !== 'string') return;
-    if (isThePage && fromFrame(e.source)) follow(parseLink(e.data.screensLink));
+    if (e.origin !== location.origin || !e.data || !isThePage) return;
+    var id = senderOf(e.source);
+    if (!id) return;
+    if (typeof e.data.screensLink === 'string') follow(parseLink(e.data.screensLink));
+    else if (e.data.screensLeaving === true) frameLoads(id);
   });
 
   // All: each screen lays out at the config's frameWidth, as the stylesheet's tiles do, and is drawn at its tile's
@@ -628,23 +652,26 @@
     if (sizer) sizer.observe(panes[id].querySelector('.view'));
     loader.observe(panes[id]);
     // By its pane's id as the frame loads, which an agent's new launch changes (relaunch).
-    frame.addEventListener('load', function () { tellShown(frame.closest('.pane').getAttribute('data-screen')); });
+    frame.addEventListener('load', function () {
+      var loadedId = frame.closest('.pane').getAttribute('data-screen');
+      tellShown(loadedId);
+      frameLoads(loadedId);
+    });
   }
   ids.forEach(watch);
 
   // Marks a screen up or down from its probe, or an agent's from the agent list, on its tab and its menu entry, in
-  // words for a screen reader, and on its pane, when that changes. A screen that answers again reloads its frame,
-  // at once if it's shown, else when it next shows (show). An agent's pane is neither covered nor reloaded: its
-  // page keeps showing the agent's last state, with a notice of its own, which the cover would hide, and
-  // reconnects itself.
+  // words for a screen reader, and on its pane, when that changes. A tool that answers again reloads its frame, at once
+  // if it's shown, else when it next shows (show). An agent's pane isn't covered: its page keeps showing the agent's
+  // last state, with a notice of its own, which the cover would hide.
   function mark(id, up) {
     var tab = tabs[id];
     if (tab.classList.contains(up ? 'up' : 'down')) return;
-    var cameBack = up && tab.classList.contains('down');
+    var cameBack = up && isDown(id);
     markLinks(id, up);
     updateMore();
     if (isAgent(id)) return;
-    coverPane(id, up, cameBack);
+    coverPane(id, up, cameBack && !isDashboard(id));
   }
   // A screen's tab and menu entry marked up or down, in words too.
   function markLinks(id, up) {
@@ -655,34 +682,46 @@
       link.querySelector('.state').textContent = text;
     });
   }
-  // A screen's pane, never an agent's (mark): covered while the screen is down, and once it comes back, its frame, if
-  // it had loaded, reloaded, at once if it's shown, else when it next shows (show).
-  function coverPane(id, up, cameBack) {
+  // A screen's pane, never an agent's (mark): covered while the screen is down, and once a tool comes back (reloads),
+  // its frame, if it had loaded, reloaded, at once if it's shown, else when it next shows (show).
+  function coverPane(id, up, reloads) {
     var pane = panes[id];
     pane.classList.toggle('is-down', !up);
-    if (cameBack && frameOf(id).getAttribute('src')) {
+    if (reloads && frameOf(id).getAttribute('src')) {
       pane.setAttribute('data-reload', '');
       if (pane.classList.contains('shown')) show(id);
     }
   }
-  // A request the page can't read, which succeeds whenever the screen answers and fails when its port doesn't. A
-  // HEAD, so no screen renders a page for it, and with no cookie, so a page left open doesn't keep its login from
-  // going idle, as the dashboards' pages don't. One at a time for each screen, so a slow one doesn't pile them up,
-  // and given up before the next round, so a host that drops the request is marked as not answering then, not when
-  // the browser gives up on the connection, and the next round finds it free. Freed before it's marked, so a mark
-  // that throws can't leave it checked forever. Not an agent's screen, whose state the agent list gives.
+  // A request that succeeds whenever the screen answers and fails when its port doesn't. The browser lets the page read
+  // an answer's status only from the page's own origin, where a 502 or above is a reverse proxy's for a screen that
+  // doesn't answer it, the proxy's own screen among them (bar.js's isUp); from any other, every answer counts. A HEAD,
+  // so no screen renders a page for it, and with no cookie, so a page left open doesn't keep a tool's login from going
+  // idle. The proxy's own goes with them: its dashboard counts no HEAD as a reader's, and a reverse proxy that has a
+  // login answers a request without one itself, whether or not the proxy is up. One at a time for each screen, so a
+  // slow one doesn't pile them up, and given up before the next round, so a host that drops the request is marked as
+  // not answering then, not when the browser gives up on the connection, and the next round finds it free. Freed before
+  // it's marked, so a mark that throws can't leave it checked forever. Not an agent's screen, whose state the agent
+  // list gives.
   var probing = Object.create(null);
   function probe(id) {
     if (probing[id] || isAgent(id)) return;
     probing[id] = true;
     var frame = frameOf(id);
     fetch(frame.getAttribute('data-probe'), {
-      method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()
+      method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: id === PROXY_ID ? 'same-origin' : 'omit',
+      signal: window.dashboardBar.giveUpAfter(PROBE_TIMEOUT_MILLIS)
     })
       .then(
-        function () { probing[id] = false; mark(id, true); },
-        function () { probing[id] = false; mark(id, false); }
+        function (response) { probing[id] = false; probed(id, window.dashboardBar.isUp(response)); },
+        function () { probing[id] = false; probed(id, false); }
       );
+  }
+  // What a probe found: the screen marked, and, of the proxy's dashboard, what its frame may hold, as the agent list
+  // tells of an agent's (proven).
+  function probed(id, up) {
+    if (id === PROXY_ID && up) proven(id);
+    else if (id === PROXY_ID) panes[id].setAttribute('data-missed', '');
+    mark(id, up);
   }
   function probeAll() {
     if (document.hidden) return;
@@ -696,22 +735,53 @@
   // dot set from the list, and a gone agent's screen kept, down, until it departs (departed). The request is bar.js's,
   // with the header the page's script sends with each request, and carries the session cookie, behind the login, which
   // doesn't count it as the reader's (the site's quiet paths); never a cached answer. A 401 means the login ended: the
-  // reload leads to the login page (bar.js's sessionEnded). One at a time, given up before the next round, and freed
-  // before the list is applied, as a probe is.
+  // reload leads to the login page (bar.js's sessionEnded). No answer, or any other that isn't the list, as a reverse
+  // proxy's for a proxy that's down, marks every agent's screen down (agentListLost). One at a time, given up before
+  // the next round, and freed before the list is applied, as a probe is.
   var agentList = stage.getAttribute('data-agent-list');
   var refreshing = false;
   function refreshAgents() {
     if (!agentList || refreshing) return;
     refreshing = true;
-    window.dashboardBar.request(agentList, { cache: 'no-store', credentials: 'same-origin', signal: probeSignal() })
+    window.dashboardBar.request(agentList, {
+      cache: 'no-store', credentials: 'same-origin', signal: window.dashboardBar.giveUpAfter(PROBE_TIMEOUT_MILLIS)
+    })
       .then(function (response) {
         if (window.dashboardBar.sessionEnded(response)) return null;
-        return response.ok ? response.json() : null;
+        if (!response.ok) throw new Error('No agent list, but a ' + response.status);
+        return response.json();
       })
       .then(function (list) {
         refreshing = false;
         if (Array.isArray(list)) applyAgents(list);
-      }, function () { refreshing = false; });
+      }, function () {
+        refreshing = false;
+        agentListLost();
+      });
+  }
+  // The agent list not answered: every agent's screen marked down, and its pane noted as one the list didn't name
+  // (proven), with whether it was up until then, which a link by an agent's name goes by meanwhile (agentNamed).
+  function agentListLost() {
+    ids.filter(isAgent).forEach(function (id) {
+      if (!panes[id].hasAttribute('data-missed')) panes[id].setAttribute('data-missed', isDown(id) ? '' : 'up');
+      mark(id, false);
+    });
+  }
+  // A dashboard whose page the proxy serves: an agent's that the list names, connected or kept, or the proxy's, which
+  // answered its probe. A frame that loaded a page while the proxy may not have served it, the proxy not answering, or
+  // its list not naming the agent, as after the proxy restarted and before the agent was back, can hold the browser's
+  // error page, a reverse proxy's, or the proxy's 404, none of which loads itself again: it's loaded again, at once if
+  // it's shown, else when it next shows (show). Not one loaded before, whose page reconnects itself and keeps the
+  // reader's place. No frame is looked into to see which it holds, since Safari logs each refusal.
+  function proven(id) {
+    var pane = panes[id];
+    if (!pane) return;
+    var broken = pane.hasAttribute('data-missed') && pane.hasAttribute('data-unproven');
+    pane.removeAttribute('data-missed');
+    pane.removeAttribute('data-unproven');
+    if (!broken) return;
+    pane.setAttribute('data-reload', '');
+    if (isShown(id)) show(id);
   }
   // The agent list: a screen for each connected agent not on the page yet, at the end (addScreen), but for a new
   // launch of an agent whose screen isn't connected, as after the agent restarted, which takes that screen over where
@@ -737,17 +807,20 @@
       if (applyEntry(entry, connected)) changed = true;
     });
     ids.forEach(function (id) {
-      if (isGone(id, connected)) mark(id, false);
+      if (!isGone(id, connected)) return;
+      mark(id, false);
+      if (!kept[id]) panes[id].setAttribute('data-missed', '');
     });
     var removed = departed(connected, kept);
     removed.forEach(removeScreen);
     if (changed || removed.length) screensChanged();
   }
   // One entry of the agent list: a connected launch the page hasn't a screen for takes over its gone namesake's
-  // (relaunch) or gets one of its own (addScreen), a screen on the page takes the entry's name, and either its dot.
-  // Whether the screens changed.
+  // (relaunch) or gets one of its own (addScreen), a screen on the page takes the entry's name, and a fresh load of a
+  // frame that may be broken (proven), and either its dot. Whether the screens changed.
   function applyEntry(entry, connected) {
     var changed = false;
+    proven(entry.id);
     if (!panes[entry.id]) {
       if (!connected[entry.id]) return false;
       var gone = goneNamesake(namesakeOf(entry), connected);
@@ -784,7 +857,7 @@
   function paneIdentity(id) {
     return panes[id].getAttribute('data-identity') || '';
   }
-  // The screen a new launch of an agent takes over (relaunch): the last agent's screen of its namesake, its alias and
+  // The screen a new launch of an agent takes over (relaunch): the last agent's screen of its namesake, its name and
   // identity, whose agent the list doesn't name connected, its launch gone or only kept, or null. A namesake connected
   // beside it keeps its screen, and so does one of another identity, which an agent of another identity can't take over
   // by taking its name: the new launch gets one of its own.
@@ -796,8 +869,8 @@
   }
   // The agents' screens that departed: each whose agent the list doesn't name connected, once the proxy no longer
   // keeps its launch, which it drops 10 minutes after the agent left and no page of it was open, or once a connected
-  // agent's screen has its alias, its name's id, and its identity, as after a restart the page saw while the old launch
-  // was still connected. Never a shown one (isShown), which departs at a later round, once it's hidden.
+  // agent's screen has its name and its identity, as after a restart the page saw while the old launch was still
+  // connected. Never a shown one (isShown), which departs at a later round, once it's hidden.
   function departed(connected, kept) {
     var live = Object.create(null);
     ids.forEach(function (id) {
@@ -809,12 +882,12 @@
       return !kept[id] || hasLiveNamesake(id, live);
     });
   }
-  // What a screen's namesakes share, its alias and the name of its agent's identity, as its pane carries it (Screen's
-  // namesake); empty for a screen with no alias.
+  // What a screen's namesakes share, its agent's name and the name of its agent's identity, as its pane carries it
+  // (Screen's namesake); empty for an agent with no name, and for a listed screen.
   function namesakeKey(id) {
     return panes[id].getAttribute('data-namesake') || '';
   }
-  // Whether a connected agent's screen has a screen's alias and identity (live, by namesakeKey).
+  // Whether a connected agent's screen has a screen's name and identity (live, by namesakeKey).
   function hasLiveNamesake(id, live) {
     var key = namesakeKey(id);
     return !!key && live[key] === true;
@@ -869,6 +942,8 @@
     var id = entry.id;
     var url = String(entry.url);
     rekey(from, id);
+    // The list names the launch whose page its frame loads now.
+    panes[id].removeAttribute('data-missed');
     nameScreen(id, String(entry.name));
     var frame = frameOf(id);
     frame.setAttribute('data-url', url);

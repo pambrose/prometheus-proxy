@@ -313,6 +313,7 @@ internal object DashboardCss {
       margin-top:7px; }
     .column-guide dd { color:var(--ink-2); }
     .match-count { padding:7px 15px; color:var(--ink-3); font-size:11.5px; border-bottom:1px solid var(--line-soft); }
+    .md-detail .match-count { padding:7px 18px; }
     /* A path's recent scrapes, oldest first. Each <i> is a run of like results and paints a 4px dot every 6px, so a
        healthy strip is one element however long it is. Round, as everything that reports state is. A full strip, at
        the default 20 scrapes, is 120px, and until a history fills, its first run is .slot (not .empty, the empty

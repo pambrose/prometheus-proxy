@@ -9,7 +9,10 @@ import io.prometheus.proxy.ActivityEntry
 import io.prometheus.proxy.ActivityLog
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
 import io.prometheus.proxy.PathHistory
+import io.prometheus.proxy.ProxyPathManager.PathTarget
 import io.prometheus.proxy.ScrapeRecord
+import io.prometheus.proxy.dashboard.ProxyDashboardHtml.UNASSIGNED
+import io.prometheus.proxy.relay.LAUNCH_ID
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,9 +28,16 @@ import kotlin.time.Instant
  * of state can only ever show what is currently live. A path that stopped serving is the single most
  * useful thing an operator can be shown, and without this it is the one thing that silently disappears.
  *
- * @param targetUrl the URL the path's agent scrapes; for a departed path, the one it scraped as it left
- * @param agentNames the names of the agents backing the path; for a departed path, the agent its departure names, or
- *   none, when the proxy kept only its scrapes
+ * A row is about **one agent**, though several may share its path: the first whose last scrape failed, or else the
+ * first. Its name, target, source, and last scrape are all that agent's, and so is whether the path is failing. They
+ * once came from two agents, the first one's name and target beside the newest scrape, whichever agent's it was: a
+ * failure read as another agent's, or went unseen behind another's success.
+ *
+ * @param agentIds the agents backing the path, in the order they joined it; none for a departed path
+ * @param targets what each of [agentNames] scrapes for the path and where it got it, in their order; for a departed
+ *   path, what its agent scraped as it left, or none, when the proxy kept only its scrapes
+ * @param agentNames the names of the agents backing the path, in the order of [agentIds]; for a departed path, the
+ *   agent its departure names, or none, when the proxy kept only its scrapes
  * @param labels the labels the path registered with, as the proxy keeps them (see [Proxy.pathLabels]); none for a
  *   departed path, whose labels went with its entry
  * @param history the path's recent scrapes, newest first, at most `proxy.dashboard.pathHistorySize` of them
@@ -38,33 +48,58 @@ internal data class PathView(
   val path: String,
   val agentIds: List<String>,
   val labels: JsonObject,
-  val targetUrl: String = "",
-  val pathSource: String = "",
+  val targets: List<PathTarget> = [],
   val isDeparted: Boolean = false,
   val agentNames: List<String> = [],
   val history: List<ScrapeRecord> = [],
   val identity: String = "",
 ) {
-  /** The path's most recent scrape, or null for one not yet scraped. */
-  val lastScrape: ScrapeRecord? get() = history.firstOrNull()
+  /**
+   * The last scrape of the agent the row is about, or null for a path not yet scraped.
+   *
+   * Each agent's is its newest record, by its ID, so one that left, or that has joined since the path was last scraped,
+   * has no say in which agent the row is about. Computed once per snapshot, as the two at the end are.
+   */
+  val lastScrape: ScrapeRecord? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val latest = agentIds.mapNotNull { id -> history.firstOrNull { it.agentId == id } }
+    latest.firstOrNull { !it.isSuccess } ?: latest.firstOrNull() ?: earlierScrape()
+  }
 
-  /** Whether the last scrape of this registered path failed. A departed path counts separately. */
+  // The scrape a path shows when none of its agents has one by its ID, as a departed path's, which keeps only a name,
+  // and a reconnected agent's, whose ID is new: the newest by the name the row gives, never another agent's, such as
+  // the one the path was taken over from. With no name to go by, the newest, whose agent names the row.
+  private fun earlierScrape(): ScrapeRecord? {
+    val name = agentNames.firstOrNull() ?: return history.firstOrNull()
+    return history.firstOrNull { it.agentName == name }
+  }
+
+  // The place of the agent the row is about among the path's: its last scrape's, or the first.
+  private val shownPlace: Int get() = agentIds.indexOf(lastScrape?.agentId).coerceAtLeast(0)
+
+  /** The URL the row's agent scrapes, or empty when the agent, or a departed path's departure, gave none. */
+  val targetUrl: String get() = targets.getOrNull(shownPlace)?.targetUrl.orEmpty()
+
+  /** Where the row's agent got the path, its config or its discovery, as it names it; empty when unknown. */
+  val pathSource: String get() = targets.getOrNull(shownPlace)?.pathSource.orEmpty()
+
+  /** Whether this registered path's last scrape failed for any of its agents. A departed path counts separately. */
   val isFailing: Boolean get() = !isDeparted && lastScrape?.isSuccess == false
 
   /** What the "problems only" filter keeps: a path whose last scrape failed, or whose agent has gone. */
   val isProblem: Boolean get() = isFailing || isDeparted
 
   /**
-   * The agent that last served this path, named the way the agent list names it.
+   * The agent the row is about, named the way the agent list names it; a departed path's is the one that last served
+   * it.
    *
    * Deliberately a name and not an [agentIds] entry: the two layouts are read together — an operator
    * finds a failing path here and then looks that agent up in the agent view — and an internal id would
    * force them to translate between the two by hand. For a departed path the name comes from its
    * departure, or, when the proxy kept only its scrapes, from the last scrape, both of which outlive the agent.
    */
-  val servingAgent: String? get() = agentNames.firstOrNull() ?: lastScrape?.agentName
+  val servingAgent: String? get() = agentNames.getOrNull(shownPlace) ?: lastScrape?.agentName
 
-  /** How many agents beyond the first back this path, for the `+N` marker on a consolidated row. */
+  /** How many agents beyond the one the row names back this path, for the `+N` marker on a consolidated row. */
   val additionalAgents: Int get() = (agentIds.size - 1).coerceAtLeast(0)
 
   // The two below are computed once per snapshot, not on every read: a snapshot is rendered for every session and
@@ -203,7 +238,47 @@ internal data class ProxySnapshot(
   /** Which proxy this is, in the bar and the tab's title: its host and the port Prometheus scrapes. */
   val dashboardName: String get() = dashboardName(hostName, scrapePort)
 
-  fun agent(agentId: String): AgentView? = agents.firstOrNull { it.agentId == agentId }
+  /**
+   * The launch IDs that agents of more than one auth identity have sent, whether connected or in the [activity]. An
+   * agent chooses its launch ID, and no process has two identities, so one of these names no agent: it would give one
+   * agent's links to another that sent its launch ID.
+   */
+  private val sharedLaunches: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    (agents.asSequence().map { it.launchId to it.identity } + activity.asSequence().map { it.launchId to it.identity })
+      .distinct()
+      .groupingBy { (launchId) -> launchId }
+      .eachCount()
+      .filterValues { it > 1 }
+      .keys
+  }
+
+  /**
+   * Each connected agent by both the IDs a link can name it by: its launch ID, and its agent ID, which the proxy makes,
+   * so one agent's launch ID can't take a link from another's agent ID, nor from another identity's launch ID
+   * ([sharedLaunches]). A launch ID names the newest of its agent's connections, while an earlier one is still closing,
+   * and only one a URL can hold as it is ([LAUNCH_ID]) does, and not the one every agent has until it registers. Worked
+   * out once per snapshot, at the first read.
+   */
+  private val agentsByLink: Map<String, AgentView> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    val byLaunch =
+      agents
+        .filter { it.launchId != UNASSIGNED && LAUNCH_ID.matches(it.launchId) && it.launchId !in sharedLaunches }
+        .groupingBy { it.launchId }
+        .reduce { _, newest, next -> if (next.connectedFor < newest.connectedFor) next else newest }
+    byLaunch + agents.associateBy { it.agentId }
+  }
+
+  /**
+   * The ID a link to [agent]'s detail names it by: its launch ID, which the agent makes as its process starts and keeps
+   * for as long as it runs, or its agent ID where its launch ID doesn't name it ([agent]).
+   *
+   * The proxy gives an agent a new agent ID each time it connects, so a link by that one, bookmarked or in an open
+   * page, named no agent once the agent had reconnected or the proxy restarted.
+   */
+  fun linkIdOf(agent: AgentView): String = if (agentsByLink[agent.launchId] === agent) agent.launchId else agent.agentId
+
+  /** The connected agent a link names by [id], its launch ID ([linkIdOf]) or its agent ID, or null when it has gone. */
+  fun agent(id: String): AgentView? = agentsByLink[id]
 
   /**
    * Each connected agent's latest scrapes, newest first, at most [MAX_DETAIL_SCRAPES] of each, which its detail's
@@ -234,35 +309,41 @@ internal data class ProxySnapshot(
   fun scrapesOf(agentId: String): List<ScrapeRecord> = agentScrapes[agentId].orEmpty()
 
   /**
-   * The name of each agent the snapshot still remembers but that is no longer connected, by its id, as its newest
-   * [activity] line or scrape in a path's history names it, which is usually the line recording its departure.
+   * The name of each agent the snapshot still remembers but that is no longer connected, by its agent ID and, from the
+   * [activity] lines, its launch ID, the two a link names it by ([agent]), as its newest line or scrape in a path's
+   * history names it, which is usually the line recording its departure.
    *
    * For the gone agent's detail, which named it by its id, a counter no view shows, so an operator couldn't tell
    * which agent the Agents, Paths, and Activity views had named. Worked out once per snapshot, at the first read, as
    * [agentScrapes] is, and only when a session's selected agent has gone.
    */
   private val goneAgentNames: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-    val connected = agents.mapTo(HashSet()) { it.agentId }
+    val connected = agents.flatMapTo(HashSet()) { [it.agentId, it.launchId] }
     val sightings =
-      activity.asSequence().map { Sighting(it.agentId, it.agentName, it.at) } +
+      activity.asSequence().flatMap { entry ->
+        [entry.agentId, entry.launchId].map { Sighting(it, entry.agentName, entry.at) }
+      } +
         paths.asSequence().flatMap { it.history }.map { Sighting(it.agentId, it.agentName, it.at) }
     sightings
-      .filter { it.agentId !in connected && it.agentId.isNotEmpty() && it.agentName.isNotEmpty() }
-      .groupingBy { it.agentId }
+      .filter { it.id !in connected && it.id !in sharedLaunches && it.id.isNotEmpty() && it.agentName.isNotEmpty() }
+      .groupingBy { it.id }
       // The newest, and of those at one time, the first.
       .reduce { _, newest, next -> if (next.at > newest.at) next else newest }
       .mapValues { (_, newest) -> newest.agentName }
   }
 
-  // An agent, by its id and name, as an activity line or a scrape named it at a time.
+  // An agent, by one of its ids and its name, as an activity line or a scrape named it at a time.
   private class Sighting(
-    val agentId: String,
+    val id: String,
     val agentName: String,
     val at: Instant,
   )
 
-  /** The name of [agentId], an agent no longer connected, if the snapshot holds an activity line or scrape of it. */
-  fun goneAgentName(agentId: String): String? = goneAgentNames[agentId]
+  /**
+   * The name of the agent a link named by [id], no longer connected, if the snapshot holds an activity line or scrape
+   * of it.
+   */
+  fun goneAgentName(id: String): String? = goneAgentNames[id]
 
   companion object {
     /** A proxy's name, in the bar and the tab's title, and the screens page's proxy tab: its host and scrape port. */
@@ -326,8 +407,7 @@ internal data class ProxySnapshot(
         path = path,
         agentIds = [],
         labels = Proxy.NO_LABELS,
-        targetUrl = departure?.targetUrl.orEmpty(),
-        pathSource = departure?.pathSource.orEmpty(),
+        targets = listOfNotNull(departure?.let { PathTarget(it.targetUrl, it.pathSource) }),
         isDeparted = true,
         // Left empty without a departure's name, so servingAgent falls through to the last scrape's.
         agentNames = listOfNotNull(departure?.agentName?.ifEmpty { null }),
@@ -377,8 +457,8 @@ internal data class ProxySnapshot(
               path = path,
               agentIds = info.agentContexts.map { it.agentId },
               labels = info.labels,
-              targetUrl = info.targetUrl,
-              pathSource = info.pathSource,
+              // Every agent on the path has its target there; an empty one would only keep the two lists in step.
+              targets = info.agentContexts.map { info.agentTargets[it.agentId] ?: PathTarget("", "") },
               agentNames = info.agentContexts.map { it.agentName },
               identity = info.identityName,
             )

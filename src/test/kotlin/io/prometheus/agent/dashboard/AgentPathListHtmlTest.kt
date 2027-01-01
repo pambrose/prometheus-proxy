@@ -81,6 +81,11 @@ class AgentPathListHtmlTest : StringSpec() {
       page(snapshot()) shouldContain "column-guide"
     }
 
+    // The strip reads left to right in time (DashboardPage.historyRuns), and the guide said newest first.
+    "the column guide should give the strip's order as it's drawn" {
+      page(snapshot()) shouldContain "<dd>How the path's latest scrapes went, oldest on the left.</dd>"
+    }
+
     "a selected path beyond row 500 should still draw its detail" {
       val html = page(many, selected = "p599")
       html shouldNotContain """id="path-row-p599""""

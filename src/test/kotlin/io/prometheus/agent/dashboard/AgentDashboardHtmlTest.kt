@@ -30,6 +30,7 @@ import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.shouldPrecede
+import io.prometheus.proxy.dashboard.DashboardFixtures.shouldKeepClicks
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.buildJsonObject
@@ -120,10 +121,11 @@ class AgentDashboardHtmlTest : StringSpec() {
       )
     }
 
-  // The values dashboard.js reads on the agent's pages, its socket's end named [subject].
+  // The values dashboard.js reads on the agent's pages, served at /dashboard, its socket's end named [subject].
   private fun agentConfig(subject: String) =
     buildJsonObject {
       put("subject", subject)
+      put("home", "/dashboard")
       putJsonObject("layouts") {
         put("connection", "CONNECTION")
         put("activity", "ACTIVITY")
@@ -262,7 +264,7 @@ class AgentDashboardHtmlTest : StringSpec() {
           intervalSecs = 30,
           failure = ShownFailure("ConfigException: line 3: expecting a value", at),
           entries = 2,
-          skipped = [SkippedEntry("no_url", "")],
+          skipped = [SkippedEntry("no_url", ""), SkippedEntry("two/segments", "http://app/metrics")],
           collisions = ["orders_metrics"],
           duplicates = ["billing_metrics"],
         )
@@ -270,7 +272,9 @@ class AgentDashboardHtmlTest : StringSpec() {
         .apply {
           this shouldContain "/etc/agent/targets.conf"
           this shouldContain "failed, keeping the paths last read: ConfigException: line 3: expecting a value"
-          this shouldContain "'no_url' ''"
+          // Why each was skipped: a path of more than one segment has both a path and a URL.
+          this shouldContain "Skipped, without a single-segment path and a URL"
+          this shouldContain "'no_url' '', 'two/segments' 'http://app/metrics'"
           this shouldContain "/orders_metrics"
           this shouldContain "/billing_metrics"
         }
@@ -298,14 +302,26 @@ class AgentDashboardHtmlTest : StringSpec() {
       }
       AgentDashboardHtml.pushFragment(snapshot, AgentView(AgentLayout.PATHS, "orders", seq = 4), "/dashboard").apply {
         this shouldContain """${DashboardPage.VIEW_ATTR}="4""""
-        this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
-        this shouldContain """id="${AgentDashboardHtml.DETAIL_ID}" hx-swap-oob="true""""
+        this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="outerMorph""""
+        this shouldContain """id="${AgentDashboardHtml.DETAIL_ID}" hx-swap-oob="outerMorph""""
         this shouldNotContain AgentDashboardHtml.CONNECTION_ID
       }
       AgentDashboardHtml.pushFragment(snapshot, AgentView(AgentLayout.CONNECTION), "/dashboard").apply {
         this shouldContain """id="${AgentDashboardHtml.CONNECTION_ID}" hx-swap-oob="true""""
         this shouldNotContain AgentDashboardHtml.PATH_LIST_ID
       }
+    }
+
+    // As on the proxy's dashboard: a push that replaced the path list dropped a click on a row that it came in the
+    // middle of.
+    "a push should change a region with something to click in place, never replace it" {
+      val snapshot = snapshot([scraped(scrape())], activity = activity)
+
+      fun clickable(layout: AgentLayout) =
+        shouldKeepClicks(AgentDashboardHtml.pushFragment(snapshot, AgentView(layout, "orders"), "/dashboard"))
+
+      clickable(AgentLayout.PATHS) shouldBe [AgentDashboardHtml.PATH_LIST_ID, AgentDashboardHtml.DETAIL_ID]
+      (AgentLayout.entries - AgentLayout.PATHS).flatMap { clickable(it) } shouldBe []
     }
 
     // Newest last on the strip, as the proxy's path table draws it, with the places of the scrapes still to come.

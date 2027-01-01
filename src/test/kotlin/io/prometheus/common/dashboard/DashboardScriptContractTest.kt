@@ -26,6 +26,7 @@ import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 import io.prometheus.common.dashboard.DashboardPage.THEME_KEY
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
+import io.prometheus.common.dashboard.DashboardScript.SCREENS_LEAVING
 import io.prometheus.common.dashboard.DashboardScript.SCREENS_LINK
 import io.prometheus.common.dashboard.DashboardScript.SCREENS_SHOWN
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
@@ -83,6 +84,7 @@ class DashboardScriptContractTest : StringSpec() {
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
           "$SCREENS_SHOWN:",
           "e.data.$SCREENS_LINK",
+          "e.data.$SCREENS_LEAVING === true",
         ],
       "dashboard.js" to
         [
@@ -94,6 +96,7 @@ class DashboardScriptContractTest : StringSpec() {
           "getElementById('$LOGOUT_ID')",
           "e.data.$SCREENS_SHOWN",
           "{ $SCREENS_LINK: screensLink }",
+          "{ $SCREENS_LEAVING: true }",
           "closest('a[$SCREENS_LINK_ATTR]')",
           "getAttribute('$SCREENS_LINK_ATTR')",
           "getElementById('$FILTER_QUERY_ID')",

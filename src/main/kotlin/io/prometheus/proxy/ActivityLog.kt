@@ -51,6 +51,8 @@ internal enum class ActivityKind(
  *   cause, so two causes stay two lines, or a bad token's source
  * @param pathCount how many paths the line concerns, more than [paths] holds once a burst outgrows them; a path that
  *   comes back within the burst, as Scrape now clicked again on one path does, counts once
+ * @param launchId the launch ID the agent registered with, by which a link to the agent names it, so its page can name
+ *   it once it has gone; empty for an event that has no agent
  */
 internal data class ActivityEntry(
   val at: Instant,
@@ -63,6 +65,7 @@ internal data class ActivityEntry(
   val detail: String = "",
   val group: String = "",
   val pathCount: Int = paths.size,
+  val launchId: String = "",
 ) {
   // Whether [next] is the same kind of event, from the same agent and identity, in the same group, which a burst's
   // events share.
@@ -243,6 +246,7 @@ internal class ActivityLog(
     paths = if (path.isEmpty()) [] else [truncate(path, MAX_FIELD_CHARS)],
     detail = truncate(detail, MAX_DETAIL_CHARS),
     group = truncate(group, MAX_FIELD_CHARS),
+    launchId = truncate(agent?.launchId.orEmpty(), MAX_FIELD_CHARS),
   )
 
   // Folds [entry], marked [now], into the line of its burst, the newest like line begun within [window] of [now], and

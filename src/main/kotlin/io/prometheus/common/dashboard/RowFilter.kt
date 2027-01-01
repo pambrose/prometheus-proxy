@@ -13,8 +13,8 @@ import io.prometheus.common.dashboard.DashboardPage.QUERY_PARAM
  * those matching a search, and optionally only the problems. Each dashboard says how a row of its own matches, by what
  * the row shows and whether it is a problem ([matches]).
  *
- * Applied on the server, to the table each push renders, rather than in the browser: the push replaces the table every
- * refresh, so a filter applied to the page would be undone by the next frame. It lives in the page's URL
+ * Applied on the server, to the table each push renders, rather than in the browser: the push brings the whole table
+ * every refresh, so a filter applied to the page would be undone by the next frame. It lives in the page's URL
  * (`/paths?q=team-a&problems=1`), so a filtered view can be bookmarked or shared, and reaches the server two ways,
  * both read by [of]: the URL a page is opened at, and that URL's query in each WebSocket message, so a change applies
  * at once without a reload.

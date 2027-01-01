@@ -154,7 +154,8 @@ internal data class SkippedEntry(
  *
  * @param failure the last reconcile's failure, or null after a success
  * @param entries how many entries the last good read found
- * @param skipped the entries the last read dropped as unusable, missing a path or a URL, their URLs redacted
+ * @param skipped the entries the last read dropped as unusable, without a single-segment path and a URL, their URLs
+ *   redacted
  * @param collisions discovered paths that collide with static paths, which keep them
  * @param duplicates discovered paths the file lists more than once
  */

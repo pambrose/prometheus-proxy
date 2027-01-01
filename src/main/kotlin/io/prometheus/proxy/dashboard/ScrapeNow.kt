@@ -1,8 +1,10 @@
 package io.prometheus.proxy.dashboard
 
+import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.segmentProblem
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.dashboard.RawScrape
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
@@ -27,10 +29,10 @@ import kotlin.time.TimeSource
  * it.
  *
  * A scrape-now leaves no trace in what the proxy reports: not in its scrape metrics, the path's History, or the agent's
- * recent scrapes, which stay a record of Prometheus's own scrapes. It goes in the activity feed instead, with the
- * address it came from, so a scrape no one at Prometheus asked for can be traced to a browser. The agent is told the
- * dashboard asked for it ([ScrapeOrigin.DASHBOARD]), so it counts it in `agent_dashboard_scrapes_total` rather than
- * its own scrape metrics; an agent older than that field can't tell, and counts it as Prometheus's.
+ * recent scrapes, which stay a record of Prometheus's own scrapes. It goes in the activity feed and the log instead,
+ * with the address it came from, so a scrape no one at Prometheus asked for can be traced to a browser. The agent is
+ * told the dashboard asked for it ([ScrapeOrigin.DASHBOARD]), so it counts it in `agent_dashboard_scrapes_total` rather
+ * than its own scrape metrics; an agent older than that field can't tell, and counts it as Prometheus's.
  *
  * Bounded, so clicks can't take the in-flight slots Prometheus's scrapes need: within [ScrapeNowLimits], and each agent
  * is waited on for at most [TIMEOUT] and a grace, the timeout the agent is told too.
@@ -82,6 +84,11 @@ internal class ScrapeNow(
     summary: ScrapeSummary,
   ) {
     val status = summary.statusCode.value
+    // As the agent's dashboard logs its own, and no more than the limits let through.
+    logger.info {
+      "Dashboard scrape of /${ProxyPathManager.shownPath(request.key)} from ${request.client}: " +
+        "$status ${shownValue(summary.outcome)} in ${summary.durationMillis} ms"
+    }
     proxy.activityLog?.record(
       ActivityKind.SCRAPED_NOW,
       request.info.agentContexts.firstOrNull(),
@@ -93,6 +100,8 @@ internal class ScrapeNow(
   }
 
   companion object {
+    private val logger = logger {}
+
     // How long a scrape-now waits for its target, which the agent is told; the grace covers the agent's answer.
     private val TIMEOUT = 10.seconds
     private val TIMEOUT_GRACE = 5.seconds

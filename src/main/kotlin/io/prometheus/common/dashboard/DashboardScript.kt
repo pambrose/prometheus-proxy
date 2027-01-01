@@ -23,10 +23,18 @@ internal object DashboardScript {
   const val SCREENS_LINK = "screensLink"
 
   /**
+   * The key of a frame's message telling the screens page that the frame's page leaves for another, which each
+   * dashboard's page sends as it goes, and the page's script reads, since the next may be the browser's error page.
+   */
+  const val SCREENS_LEAVING = "screensLeaving"
+
+  /**
    * The page's values the script reads, as JSON in its tag's `data-config`:
    *
    * @param subject the process the page reports on, `proxy` or `agent`, as the connection's announcements name it,
    *   which also keeps the script's tab-focus key apart by dashboard; `subject`
+   * @param homeBase the base, normalized, of the dashboard that serves the page, whose `/session` the script asks
+   *   whether the dashboard is up: the page's own, but for a relayed agent's page, whose is the proxy's; `home`
    * @param views the dashboard's views: the one served at its base, also shown with a row selected, its
    *   `defaultLayout`, and the others, each at its own route, by that route's segment, its `layouts`
    *   (`{"paths":"PATH",...}`)
@@ -35,11 +43,13 @@ internal object DashboardScript {
    */
   fun config(
     subject: String,
+    homeBase: String,
     views: List<DashboardView>,
     selectionSegment: String,
   ): JsonObject =
     buildJsonObject {
       put("subject", subject)
+      put("home", homeBase)
       putJsonObject("layouts") {
         views.filter { it.segment.isNotEmpty() }.forEach { put(it.segment, it.name) }
       }

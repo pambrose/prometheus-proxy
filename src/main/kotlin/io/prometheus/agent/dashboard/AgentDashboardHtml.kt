@@ -10,6 +10,7 @@ import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardLogo.brand
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardPage.DASH
+import io.prometheus.common.dashboard.DashboardPage.MORPH
 import io.prometheus.common.dashboard.DashboardPage.STATUS_ID
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
@@ -131,15 +132,6 @@ internal object AgentDashboardHtml {
   /** The route segment a selected path follows: `<base>/paths/<path>`. */
   const val SELECTION_SEGMENT = "paths"
 
-  // The values the page's script (dashboard.js, DashboardScript) reads, for the agent's views: Paths at the base, a
-  // path selected at paths/<path>.
-  private val SCRIPT_CONFIG =
-    DashboardScript.config(subject = "agent", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT)
-
-  // The same for a page the proxy serves, whose socket is the proxy's, so a lost one says so.
-  private val RELAY_SCRIPT_CONFIG =
-    DashboardScript.config(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT)
-
   /** The region a relay's notice is in, outside the live region and every pushed region but its own. */
   const val RELAY_NOTICE_ID = "relay-notice"
 
@@ -229,9 +221,14 @@ internal object AgentDashboardHtml {
   ) {
     // Declared so assistive tech pronounces paths and status text as English.
     attributes["lang"] = "en"
+    // The values the page's script (dashboard.js, DashboardScript) reads, for the agent's views: Paths at the base, a
+    // path selected at paths/<path>. A page the proxy serves, for a relay, has its socket at the proxy, so a lost one
+    // says so.
+    val subject = if (relay == null) "agent" else "proxy"
+    val config = DashboardScript.config(subject, homeBase, AgentLayout.entries, SELECTION_SEGMENT)
     // The bar's script, then the page's own, with its values. At [homeBase], the proxy's for a relayed page, since no
     // asset is served under the agent's pages.
-    head { dashboardHead(title, homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG) }
+    head { dashboardHead(title, homeBase, "dashboard.js", config) }
     body {
       // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
       attributes["hx-ws:connect"] = "$routeBase/events"
@@ -384,7 +381,7 @@ internal object AgentDashboardHtml {
     oob: Boolean,
   ) {
     attributes["id"] = DETAIL_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
+    if (oob) attributes["hx-swap-oob"] = MORPH
     if (selectedPath == null) {
       div("empty pad") { +"Select a path to see where it stands with the proxy" }
       return
@@ -525,7 +522,7 @@ internal object AgentDashboardHtml {
       }
     }
     kv(
-      "Skipped, missing a path or URL",
+      "Skipped, without a single-segment path and a URL",
       discovery.skipped.joinToString(", ") { (path, url) ->
       "'$path' '$url'"
     }.ifEmpty { DASH },
@@ -563,8 +560,8 @@ internal object AgentDashboardHtml {
     }
 
   /**
-   * The page's title: the dashboard's name, after a count of the problems while there are any, so a dashboard in a
-   * background tab still says when something is wrong: each path refused or retrying, and a connection failing.
+   * The page's title: the dashboard's name, after a count of the problems while there are any, each path refused or
+   * retrying, and a connection failing ([DashboardPage.pageTitle]).
    */
   internal fun pageTitle(
     snapshot: AgentSnapshot,

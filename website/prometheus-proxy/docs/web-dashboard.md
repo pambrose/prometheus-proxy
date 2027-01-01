@@ -204,11 +204,12 @@ file.
 The bar across the top appears in every view. It starts with the logo and which proxy the page is: its host's name
 and the port Prometheus scrapes, as `Proxy: proxy:8080`, so the dashboards of several proxies are told apart at a
 glance. After the tabs it shows the connection's **live** indicator, the current **agents** and **paths** counts, how
-many paths are **failing** (their last scrape failed) or **departed** (their agent has gone) when there are any, and two
-health gauges, **chunks** and **scrapes**.
+many paths are **failing** (their last scrape failed, for any one of the agents sharing the path) or **departed** (their
+agent has gone) when there are any, and two health gauges, **chunks** and **scrapes**.
 
 The browser tab's title names the proxy the same way and counts the failing and departed paths too, as
-`(3 problems) Proxy: proxy:8080`, so a dashboard left in a background tab still says when something is wrong.
+`(3 problems) Proxy: proxy:8080`, so a row of tabs says which dashboard to look at. A tab in the background gets no
+updates, so its count is as of when you last had it in view.
 
 At the bar's end, the theme button shows the theme in force, **light** (the sun), **dark** (the moon), or **auto**
 (the half-filled circle), the default, which follows your system's light or dark setting. Each click moves to the next
@@ -220,12 +221,19 @@ dashboard, and its login page uses it too. The dashboard's other open pages foll
 
 The **live** indicator is the connection's status, not the proxy's. If the proxy restarts or the
 connection drops, the green dot turns red and reads **reconnecting…**; the browser retries roughly every
-two seconds and the dot returns to green on its own once it reconnects — no reload. A page that still
-says *live* is genuinely receiving updates, so a frozen dashboard cannot masquerade as a healthy one.
+two seconds and the dot returns to green on its own once it reconnects — no reload.
+
+A host that freezes, or a network that drops, can leave the connection open with nobody at the other end. So a page that
+has heard nothing for 10 seconds asks the proxy whether it's up. When nothing answers, or a reverse proxy answers in the
+proxy's place, the dot turns red, within 15 seconds of the last time the page heard from the proxy, or of your return to
+it. When the proxy answers but the page's connection doesn't, as when a firewall has dropped it, the page opens another.
 
 A tab in the background gives up its connection and reconnects as soon as you return to it. That is a
 pause, not an outage, so it doesn't turn the dot red, and tabs left open in the background don't count
 against `proxy.dashboard.maxSessions`.
+
+Once that many pages are open, 50 by default, the next one shows the state it loaded with and stays at
+**reconnecting…** until another closes. The proxy's log has a warning that names the setting.
 
 The retry interval is deliberately short and fixed. htmx's default WebSocket backoff doubles after each
 failed attempt, up to a minute, which for an internal dashboard means the page can stay dark for tens of
@@ -271,7 +279,7 @@ Agents are listed on the left. Selecting one shows, on the right:
 |---|---|
 | **Identity** | agent name, remote address, host name, the [auth identity](security/index.md) it connected as, launch ID, consolidated flag |
 | **Liveness** | uptime, idle time, scrape backlog depth, and, while the [stale-agent check](configuration/proxy.md#internal-settings) runs, seconds until it evicts the agent |
-| **Paths** | every path this agent has registered, and whether a path is shared with other agents |
+| **Paths** | how many paths this agent has registered, the first 500 of them, and whether a path is shared with other agents; for an agent with more, the [Paths view's search](#searching-and-filtering) finds the rest |
 | **Recent scrapes** | this agent's latest 25 scrapes across its paths, newest first, with status, duration and payload size |
 
 An agent's recent scrapes come from each path's history, the one behind the [History](#the-paths-layout) column, so
@@ -282,7 +290,9 @@ The remote address is the `host:port` the agent's connection came from, without 
 transport filter disabled, as behind an nginx reverse proxy, it reads `Unknown`: the connection there comes from the
 reverse proxy, not the agent. Before 4.3.0 it read `Unknown` for every agent.
 
-Selection lives in the URL, so one agent's panel is a link you can bookmark or share.
+Selection lives in the URL, so one agent's panel is a link you can bookmark or share. The link names the agent by its
+launch ID, so it lasts as long as the agent's process does, through a reconnect or a restart of the proxy. An agent that
+restarts has a new link.
 
 The page updates **live over a WebSocket** — an agent connecting, disconnecting, or registering a path
 appears without a refresh. If the agent you are looking at disconnects, the panel says so explicitly,
@@ -297,11 +307,11 @@ how its last scrape went:
 | Column | What it shows |
 |---|---|
 | **Path** | the registered path Prometheus scrapes, with a button beside it that copies its URL on the proxy, the one to curl, built from the address you opened the dashboard at and the proxy's scrape port, and one that [scrapes it now](#scrape-now) |
-| **Agent(s)** | the agent serving it; a consolidated path shows the first plus a `+N` count |
+| **Agent(s)** | the agent serving it; for a consolidated path, [one of its agents](#shared-path-rows) plus a `+N` count of the others |
 | **Identity** | with [agent authentication](security/index.md) on, the identity that registered the path, which any other agent joining it must share; the legacy shared `agentToken` reads *shared token* |
 | **Target** | the URL the agent actually fetches, with a button beside it that copies it to the clipboard |
 | **Src** | `cfg` for a statically configured path, `disc` for one from [dynamic discovery](configuration/agent.md#dynamic-target-discovery) |
-| **Last scrape / Status / Duration** | the most recent result for that path |
+| **Last scrape / Status / Duration** | the most recent result for that path, from the agent the row names |
 | **History** | the path's recent scrapes as a row of dots, oldest on the left, green for a success and red for a failure, with faint dots holding the places of scrapes still to come, then the share that succeeded |
 | **Links** | with [links](#links) configured, the path's links into other tools, such as Prometheus and Grafana, by name or by the tool's icon |
 
@@ -312,14 +322,19 @@ Status says how the last scrape went; History says whether that is news. A targe
 failed once in twenty look the same in Status alone. Each path keeps its last `pathHistorySize` scrapes (default 20)
 whatever the other paths are doing, and the percentage is rounded down, so a path with any failure never reads 100%.
 
+<span id="shared-path-rows"></span>A row is about one agent. On a [consolidated](advanced.md#consolidated-mode) path,
+which several share, that's the first whose last scrape failed, or else the first to have registered the path. The
+target, source, status, and duration are all that agent's, and the path counts as failing while the last scrape failed
+for any of its agents. The History column has every agent's scrapes.
+
 The copy button copies the URL as the table shows it. The agent [redacts](security/index.md#credentials-in-urls) a
 target URL's user info and query values before sending it to the proxy, so a URL that carries either is copied with
 `***` in their place.
 
 ### What a Failing Row Means
 
-Status gives the HTTP status of the path's last scrape. Each red status, a `gone` agent, and a path with no row has a
-Troubleshooting section that says why, and what to do:
+Status gives the HTTP status of the path's last scrape, from the agent the row names. Each red status, a `gone` agent,
+and a path with no row has a Troubleshooting section that says why, and what to do:
 
 | The row shows | What it means | See |
 |---|---|---|
@@ -358,10 +373,10 @@ port.
 
 A scrape from the dashboard isn't one of Prometheus's, so it leaves no trace in what the proxy reports: not in the
 `proxy_scrape_*` metrics, the path's History, or the agent's recent scrapes. The [Activity](#the-activity-layout) view
-records it instead, with the [address](dashboard-exposure.md#client-addresses) of the browser that asked. The proxy
-tells the agent the scrape came from the dashboard, so the agent counts it in `agent_dashboard_scrapes_total` rather
-than its `agent_scrape_*` counters and latency histogram. An agent older than this feature can't tell, and counts
-it as one of Prometheus's. The target sees it as any other scrape.
+records it instead, and so does the proxy's log, with the [address](dashboard-exposure.md#client-addresses) of the
+browser that asked. The proxy tells the agent the scrape came from the dashboard, so the agent counts it in
+`agent_dashboard_scrapes_total` rather than its `agent_scrape_*` counters and latency histogram. An agent older than
+this feature can't tell, and counts it as one of Prometheus's. The target sees it as any other scrape.
 
 So clicks can't crowd out Prometheus, at most four dashboard scrapes run at once, a path is scraped from the dashboard
 at most once every five seconds, and each waits at most ten seconds for its target. Past either limit the panel says
@@ -404,7 +419,7 @@ A template can use:
 | Placeholder | Filled with |
 |---|---|
 | `{path}` | the path, without its leading slash |
-| `{agent}` | the name of the agent serving the path, as the Agent(s) column shows it |
+| `{agent}` | the name of the agent serving the path, as the Agent(s) column shows it, so on a path agents share, one whose last scrape failed comes first |
 | `{identity}` | the path's [auth identity](security/index.md); there is none with agent auth off or with the legacy shared `agentToken` |
 | `{label.<name>}` | the value of the label `<name>` the agent registered the path with, such as `{label.job}` |
 
@@ -515,7 +530,7 @@ what it runs with without reading its startup log:
 | Agent authentication | off, a shared token, or how many identities; each identity's name and the path globs it may register; reflection; and the transport filter |
 | TLS | plaintext, TLS, or mutual TLS, and where each certificate and key comes from |
 | Scrapes | the scrape timeout, how many scrapes may be in flight, and the sizes and thresholds that turn the healthcheck unhealthy |
-| Agent limits | the stale-agent check, and the limits on what one agent, or one identity's agents, may register and report |
+| Agent limits | the stale-agent check, and the limits on what one agent, or one identity's agents, may register and report, and on the memory all the paths, and one identity's, may hold |
 | gRPC server | handshake, keepalive, and connection age settings, with gRPC's default named where one is left unset |
 | Service discovery | the endpoint's path and target, and whether agents' `job` and `instance` labels are kept |
 | Dashboard | where it listens, its login's username, its limits, what it keeps, its links, and its screens |

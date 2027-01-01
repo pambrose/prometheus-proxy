@@ -120,6 +120,14 @@ internal object DashboardPage {
   const val PROXY_PATH_ATTR = "data-proxy-path"
   const val SCRAPE_PORT_ATTR = "data-scrape-port"
 
+  /**
+   * The `hx-swap-oob` of a pushed region with something in it to click: htmx changes the region's elements in place,
+   * matched by their ids, where `true` replaces them all. A browser drops a click whose element went between the press
+   * and the release, so a push that replaced the rows lost it. It also takes about half the time over a table of
+   * [MAX_PATH_ROWS] rows few of which changed, and no longer over one all of whose rows did.
+   */
+  const val MORPH = "outerMorph"
+
   // The search above the Paths and Activity tables. One set of ids for both: the two never show on one page.
   const val FILTER_QUERY_ID = "filter-q"
   const val FILTER_PROBLEMS_ID = "filter-problems"
@@ -130,7 +138,7 @@ internal object DashboardPage {
   const val COLUMN_GUIDE_ID = "column-guide"
   const val COLUMN_GUIDE_TOGGLE_ID = "column-guide-toggle"
 
-  // On the table region a push replaces: how many rows the filter left, which the page's script says aloud once per
+  // On the table region a push brings: how many rows the filter left, which the page's script says aloud once per
   // change of filter.
   const val MATCH_COUNT_ATTR = "data-match-count"
 
@@ -172,8 +180,9 @@ internal object DashboardPage {
   const val DASH = "\u2013"
 
   /**
-   * The most path rows a Paths view draws, the proxy's table or the agent's list, so a process with thousands of paths
-   * doesn't render, and send, them all on every push; a longer one says so, and the search narrows it.
+   * The most path rows a Paths view draws, the proxy's table or the agent's list, and the proxy's Agents view for the
+   * agent selected, so a process with thousands of paths doesn't render, and send, them all on every push; a longer one
+   * says so, and the Paths view's search narrows it.
    */
   const val MAX_PATH_ROWS = 500
 
@@ -262,8 +271,9 @@ internal object DashboardPage {
   }
 
   /**
-   * A page's title: the [brand], after a count of the [problems] while there are any, so a dashboard left in a
-   * background tab still says when something is wrong.
+   * A page's title: the [brand], after a count of the [problems] while there are any, so a row of browser tabs says
+   * which dashboard to look at. Each push sets it, and a hidden tab gets none, its socket closed, so a background tab's
+   * count is as of when the tab was last in view.
    */
   fun pageTitle(
     brand: String,
@@ -461,8 +471,8 @@ internal object DashboardPage {
 
   /**
    * The button that scrapes [path] now and shows the result in the [scrapeResultPanel]. The page's script reads the
-   * path back out of its id, which is built from the path, unique on the page, so the push that replaces the region it
-   * is in hands focus back to it.
+   * path back out of its id, which is built from the path, unique on the page, so a push keeps the button, and the
+   * focus on it, and never makes it another path's ([MORPH]).
    */
   fun FlowContent.scrapeNowButton(path: String) {
     button(type = ButtonType.button, classes = "scrape-now") {

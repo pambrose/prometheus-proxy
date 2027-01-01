@@ -744,26 +744,28 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   with its last error, the one being tried, and "failed over"; the connection's age on the agent's own page from its
   monotonic mark, whichever way the wall clock is set, and on a relayed page from the agent's start, never below zero;
   the title's count of refused and retrying paths and a failing connection; a push's status bar first and stamped, with
-  the regions of the page's view alone; a row's encoded selection URL and the script's agent views; a row's last result
-  and history strip, a registered path not scraped yet saying so; the detail pane's Recent scrapes, with the body's
-  sizes, gzip, chunking, a failure's reason escaped, and a scrape from the proxy's dashboard marked; and the Scrape now
-  button in the pushed detail pane, its result panel outside every push on the Paths view alone, and neither with Scrape
-  now off; and the Activity view: newest first, a problem a crit tag and news a warn one, a run counted and its paths
-  named, escaped, its search and column guide, filtered with a count, a path matched with its slash, its empty state,
-  and its push carrying the table out of band, or not when told; its column guide explaining each header in the header's
-  order, after the search and ahead of the table, and in no view's push; the Settings view's groups, escaped, none of
-  them on the Connection view, and its push carrying them out of band, or not when told; the polite live region on every
-  view's page and in no push; each tab carrying its view's icon, a different one for each view; the stored theme applied
-  in the page's head, with the theme button in the bar and in no push; and each view's scripts, `bar.js` then
-  `dashboard.js` with a `data-config` that parses to the agent's values (`agent`, its views, Paths by default, `paths`),
+  the regions of the page's view alone, each with something to click changed in place; a row's encoded selection URL and
+  the script's agent views; a row's last result and history strip, a registered path not scraped yet saying so; the
+  detail pane's Recent scrapes, with the body's sizes, gzip, chunking, a failure's reason escaped, and a scrape from the
+  proxy's dashboard marked; and the Scrape now button in the pushed detail pane, its result panel outside every push on
+  the Paths view alone, and neither with Scrape now off; and the Activity view: newest first, a problem a crit tag and
+  news a warn one, a run counted and its paths named, escaped, its search and column guide, filtered with a count, a
+  path matched with its slash, its empty state, and its push carrying the table out of band, or not when told; its
+  column guide explaining each header in the header's order, after the search and ahead of the table, and in no view's
+  push; the Settings view's groups, escaped, none of them on the Connection view, and its push carrying them out of
+  band, or not when told; the polite live region on every view's page and in no push; each tab carrying its view's icon,
+  a different one for each view; the stored theme applied in the page's head, with the theme button in the bar and in no
+  push; and each view's scripts, `bar.js` then `dashboard.js` with a `data-config` that parses to the agent's values
+  (`agent`, its base, its views, Paths by default, `paths`),
   at the current version, both deferred in the head, no script in the body, and no inline script but the head's theme
   one, and a page drawn for the proxy loading both at the proxy's base, its config naming the proxy
 - **AgentPathListHtmlTest** (`dashboard/`) — the agent dashboard's Paths view list (`AgentPathListHtml`): a row's
   selection link carrying no character reference, whatever the path holds, and, for a filtered list, the list's filter
   as its query, on the agent's own page and a relayed one; at most 500 rows drawn, with how many matched, and the search
-  by path, target, or name; the search outside the pushed list; a selected path's detail drawn past the last row; and
-  the pushes carrying the list (`agentFrame`): left out while unchanged, and sent again once it changes, once the page
-  has sent a message since (`PathTableShown`), or once the page comes back to the view
+  by path, target, or name; the search outside the pushed list; the column guide giving the strip's order as it's drawn;
+  a selected path's detail drawn past the last row; and the pushes carrying the list (`agentFrame`): left out while
+  unchanged, and sent again once it changes, once the page has sent a message since (`PathTableShown`), or once the page
+  comes back to the view
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
   started: its groups in order; what it resolved, its endpoints, its trust store and TLS files, and its login's
   username; the defaults with nothing configured; with `tls.enabled` and no trust collection, the JVM's trust store as
@@ -784,14 +786,13 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
 - **PathDiscoveryServiceTest** (`discovery/`) — A failed read reconciles the last good read, so a reconnect registers
   its paths again, and reconciles nothing before the first; a successful read, including an empty one, reconciles the
   desired set; a repeating failure logs one WARN, compared by gRPC status code, or by class and message without one, so
-  timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a
-  read's failure told to the activity feed when it is new or changes, not while it repeats, and the read that works
-  after it once, the next connection's first included; every reconcile reported
-  for the agent's metrics by whether it succeeded; an ordinary exception from the reconcile failing only its tick, which
-  is warned about and kept, and the next tick's reconcile going ahead; a JVM `Error` from the read or the reconcile
-  propagated, not logged
-  as a failed tick; and the debug page's skipped entries, each path and url escaped on its entry's one line, the url
-  redacted
+  timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a read's
+  failure told to the activity feed when it is new or changes, not while it repeats, and the read that works after it
+  once, the next connection's first included; the skipped entries as `/debug` lists them, escaped, with why they were
+  skipped; every reconcile reported for the agent's metrics by whether it succeeded; an ordinary exception from the
+  reconcile failing only its tick, which is warned about and kept, and the next tick's reconcile going ahead; a JVM
+  `Error` from the read or the reconcile propagated, not logged as a failed tick; and the debug page's skipped entries,
+  each path and url escaped on its entry's one line, the url redacted
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
   families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved; a
   counter matched by either of its names, with and without `_total`, in the text format and in OpenMetrics, HELP line
@@ -1197,14 +1198,14 @@ Five support helpers also live here (not test classes themselves):
   registries holding a copy in part for each, and 0 for each with agent screens off; and the labeled counters' known
   labels exposed at zero before anything is counted, those of the dashboard's refusals, the TLS handshake failures, and
   the relay's refusals included, and every type a scrape can end as in `proxy_scrape_requests_total`
-- **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
-  dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
-  agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's
-  events within its window counted on one line, past its most sources a window the rest counted on one, every value cut,
-  a log with no room refused, and which kinds are problems; a burst naming and counting each of its paths once, until
-  its window has passed; every write, a burst's join and a source's repeat included, adding one to the change count a
-  snapshot reads with the lines, and a read leaving it as it was; and a burst's window, and a source window, measured
-  on the monotonic clock (`TestTimeSource`), whichever way the wall clock the lines' times read is set
+- **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent, its launch, and its
+  time, the oldest dropped once full, a burst from one agent folded into one line that counts it and names its first
+  paths, bursts from agents registering at once each one line, a burst ending at its window or at another agent, kind,
+  or group, a source's events within its window counted on one line, past its most sources a window the rest counted on
+  one, every value cut, a log with no room refused, and which kinds are problems; a burst naming and counting each of
+  its paths once, until its window has passed; every write, a burst's join and a source's repeat included, adding one to
+  the change count a snapshot reads with the lines, and a read leaving it as it was; and a burst's window, and a source
+  window, measured on the monotonic clock (`TestTimeSource`), whichever way the wall clock the lines' times read is set
 - **PathHistoryTest** — the dashboard's per-path scrape history and departures: each path keeps only its newest
   records, newest first, and a busy path can't push another's out; recording alone holds the history to the live paths
   plus the gone-path cap, evicting the path scraped least recently, with no snapshot to prune it; a registered path
@@ -1258,63 +1259,67 @@ Five support helpers also live here (not test classes themselves):
   late subscriber, fan-out to multiple subscribers, and AgentContextManager emitting on connect only, an added and
   removed context giving one `AgentConnected`
 - **ProxyDashboardHtmlTest** (`dashboard/`) — Dashboard renderer: the Log out button only with a login and in no push,
-  the Agents view (an agent row's htmx attributes and its one id across the page and the pushes, never a region's; the
-  selected agent marked current; an explicit gone state, its exact notice, for a selected agent that disconnected,
-  naming it through `agentLabel` from a scrape or activity line and never by its id, a prompt when none is selected,
-  and a placeholder for one not yet registered; failover markers; an agent's uptime; the eviction countdown only while
-  the stale-agent check runs; an empty proxy said to be empty), the detail's Recent scrapes (the selected
-  agent's alone from a shared path's history, its latest across its paths, newest first, at most the cap, which the
-  header counts), the pushes (top-level out-of-band regions, exactly those of the session's layout, the status bar alone
-  for a session with no known layout, and the view stamp on the frame's first tag, which an agent-supplied value can't
-  stand in for), tolerant selection, layout, and view count parsing, the status bar's departed count, an agent's
-  identity in its row and detail, the data the demos' screenshot scripts read through `bin/screenshots-lib.sh` (an
-  agent row's id, name, and path count, the name escaped and through `agentLabel`, and the detail's scrape count) and
-  the one width of a scrape time the basics demo's orders as text, links at a root mount, the nav (every layout
-  linked, the current one marked, each tab with its layout's icon, a different one for each, and the tabs borderless,
-  a rounded ground on hover, and the current one over the accent line; under forced colours, a hovered tab in
-  `LinkText`, never a token), the Settings view (its groups, escaped, on no
-  other layout,
-  and its push carrying them out of band, or the status bar alone when told), accessibility (the connection live
-  region, outside every push, and the page's language and main region), the link icons' stylesheet (in the head
-  only while a link shows an icon, with each mark's URL under the route base, at a root mount too, and each colour per
-  theme, and in no push), and each view's scripts, `bar.js` then `dashboard.js` with a `data-config` that parses to the
-  proxy's values (`proxy`, its layouts by route, Agents by default, `agents`), at the current version, under a base
-  path and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one
+  the Agents view (an agent row's htmx attributes, its link naming the agent by its launch ID, and its one id across the
+  page and the pushes, never a region's; the selected agent marked current, by either of its IDs; at most 500 of its
+  paths drawn, with how many it has and where the rest are; an explicit gone state, its exact notice, for a selected
+  agent that disconnected, naming it through `agentLabel` from a scrape or activity line and never by its id, a prompt
+  when none is selected, and a placeholder for one not yet registered; failover markers; an agent's uptime; the eviction
+  countdown only while the stale-agent check runs; an empty proxy said to be empty), the detail's Recent scrapes (the
+  selected agent's alone from a shared path's history, its latest across its paths, newest first, at most the cap, which
+  the header counts), the pushes (top-level out-of-band regions, exactly those of the session's layout, the status bar
+  alone for a session with no known layout, the view stamp on the frame's first tag, which an agent-supplied value can't
+  stand in for, and each region with something to click, whose buttons all have ids, changed in place, never replaced),
+  tolerant selection, layout, and view count parsing, the status bar's departed count, an agent's identity in its row
+  and detail, the data the demos' screenshot scripts read through `bin/screenshots-lib.sh` (an agent row's id, name, and
+  path count, the name escaped and through `agentLabel`, and the detail's scrape count) and the one width of a scrape
+  time the basics demo's orders as text, links at a root mount, the nav (every layout linked, the current one marked,
+  each tab with its layout's icon, a different one for each, and the tabs borderless, a rounded ground on hover, and the
+  current one over the accent line; under forced colours, a hovered tab in `LinkText`, never a token), the Settings view
+  (its groups, escaped, on no other layout, and its push carrying them out of band, or the status bar alone when told),
+  accessibility (the connection live region, outside every push, and the page's language and main region), the link
+  icons' stylesheet (in the head only while a link shows an icon, with each mark's URL under the route base, at a root
+  mount too, and each colour per theme, and in no push), and each view's scripts, `bar.js` then `dashboard.js` with a
+  `data-config` that parses to the proxy's values (`proxy`, its base, its layouts by route, Agents by default,
+  `agents`), at the current version, under a base path and at the root, both deferred in the head, no script in the
+  body, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
   the htmx it runs on: the frame stamp read from the attribute the server writes (the frames dropped are
-  `dashboard.test.js`'s, which runs it), the arrow keys switching views from anywhere but
-  a text field, and left to a focused region that scrolls sideways (`scrollsSideways`, the stylesheet's scroller and
-  Scrape now excerpt among them), a row of the list the search filters (the agent's Paths list, not the proxy's agent
-  list) selected with the page's filter in place of the one it was drawn with, before htmx builds the URL it fetches and
-  pushes (read from the served htmx's source), the column guide opened and closed from its button, its close button, and
-  Escape from anywhere but a text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`,
-  each layout named by its route, an ended session sent to the login page (a session check on the socket's close, and a
-  reload on a refused scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the
-  WebSocket connection indicator (both labels in the status region, the lifecycle events it flips on and the ones it
-  must not, a close while the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect
-  backoff, and the stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane,
-  told only by a message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile,
-  never marked down, and connected again when shown, a page shown again from the back/forward cache connected again at
-  once while its socket is closing or closed, never one the screens page has paused, nothing said of the close of the
-  socket hidden with the page, and the WebSocket extension's closing and reopening that needs it (read from the served
-  extension's source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on
-  the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the scrape port,
-  and the result announced and put back after each push), scrape times in the viewer's zone before each swap, its tags
-  deferred in every view's head with no script in the body and no re-run guard, htmx's history swap cutting a page's
-  head before it runs the scripts it swaps in (read from the served htmx's source), error responses kept from being
-  swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its tag's config
-  (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's id matched
-  by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored theme applied
-  in the head and each press of the theme button setting the next (light, dark, auto), its name and tooltip naming the
-  theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming neither the button nor
-  the live region
+  `dashboard.test.js`'s, which runs it), the arrow keys switching views from anywhere but a text field, and left to a
+  focused region that scrolls sideways (`scrollsSideways`, the stylesheet's scroller and Scrape now excerpt among them),
+  a row of the list the search filters (the agent's Paths list, not the proxy's agent list) selected with the page's
+  filter in place of the one it was drawn with, before htmx builds the URL it fetches and pushes (read from the served
+  htmx's source), the column guide opened and closed from its button, its close button, and Escape from anywhere but a
+  text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout named by its
+  route, an ended session sent to the login page (a session check on the socket's close, and a reload on a refused
+  scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket connection
+  indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a close while
+  the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
+  stylesheet's disconnected treatment), when the WebSocket extension says it's about to connect and that it drops a
+  page's connection, which the check on a page that hears nothing goes by (read from the served extension's source), the
+  socket closed while the screens page hides the page's pane, told only by a message from the page's own origin, through
+  htmx's own teardown, its connects cancelled meanwhile, never marked down, and connected again when shown, a page shown
+  again from the back/forward cache connected again at once while its socket is closing or closed, never one the screens
+  page has paused, nothing said of the close of the socket hidden with the page, and the WebSocket extension's closing
+  and reopening that needs it (read from the served extension's source), no htmx 2 WebSocket names, history pushes heard
+  on the document, copy clicks from one listener on the body (the clipboard fallback outside a secure context, a proxy
+  URL from the page's own host and the scrape port, and the result announced and put back after each push), scrape times
+  in the viewer's zone before each swap, its tags deferred in every view's head with no script in the body and no re-run
+  guard, htmx's history swap cutting a page's head before it runs the scripts it swaps in (read from the served htmx's
+  source), error responses kept from being swapped in, the swap that changes a region in place, by its elements' ids
+  (read from the served htmx's source), and the htmx config ahead of the versioned htmx script; the five values it reads
+  from its tag's config (`DashboardScript.config()`: `subject`, `home`, `layouts`, `defaultLayout`, `selectionSegment`),
+  a selected row's id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`;
+  and the stored theme applied in the head and each press of the theme button setting the next (light, dark, auto), its
+  name and tooltip naming the theme in force and the next, outside every push, all `bar.js`'s, the page's own script
+  naming neither the button nor the live region
 - **PathColumnsHtmlTest** (`dashboard/`) — the Paths view's long-standing columns: a row per path with its target,
   source, and last scrape, and dashes for what a path lacks (no time for one never scraped); its agent named as the
   agent list names it, never by internal id, with the same placeholder before it registers and a consolidated path's
-  other agents as a count; a departed path kept, marked gone, and attributed to its last agent; the buttons that copy a
-  path's proxy URL (none for a departed path, and the scrape port on the page, not in the pushes) and its target (none
-  without one, the URL escaped), each with one id per path across the page and the pushes; a scrape time's instant, to
-  the second, in both layouts; and no button sharing a class with a row of the detail's Recent scrapes
+  other agents as a count; a shared path's row naming the agent that failed, with its target, source, and last scrape; a
+  departed path kept, marked gone, and attributed to its last agent; the buttons that copy a path's proxy URL (none for
+  a departed path, and the scrape port on the page, not in the pushes) and its target (none without one, the URL
+  escaped), each with one id per path across the page and the pushes; a scrape time's instant, to the second, in both
+  layouts; and no button sharing a class with a row of the detail's Recent scrapes
 - **PathTableHtmlTest** (`dashboard/`) — the Paths view's table and search: the history strip (one element per run, a
   floored percentage, no status pill, visible under forced colours), the Identity column (shown while agent auth is
   on, the legacy token as a shared token), the search (matching rows, the match count, the empty states, the form
@@ -1362,8 +1367,9 @@ Five support helpers also live here (not test classes themselves):
   tooltip and frame title, a hostile agent name escaped with them, its picker's option in the "Through the proxy"
   group, none of it on a listed screen, the agent list's `connected` beside `up`, a kept launch's `false`, and the
   demos' screenshot scripts taking only a connected launch's address from it; each agent's identity, as the proxy's
-  dashboard names it, and its namesake, its alias and its identity's own name, so an identity named as the shared
-  token's label is never the shared token's, last in the agent list and on its pane, and its identity in its tooltip
+  dashboard names it, and its namesake, its name and its identity's own name as they are, so an identity named as the
+  shared token's label is never the shared token's, nor an agent another's whose name gives the same alias, as `web.1`
+  and `web_1` or `東京-1` and `名古屋-1` do, last in the agent list and on its pane, and its identity in its tooltip
   and frame title; and the glyph's mask,
   its hover, and its forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
   the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
@@ -1378,24 +1384,26 @@ Five support helpers also live here (not test classes themselves):
   moved, and nothing taken out of the page but a departed agent's screen, by `removeScreen` (where a path loads is
   `screens.test.js`'s, which runs the script); the handoff over a
   `BroadcastChannel`, closing the new tab or showing its notice; the dots' `no-cors` probe, paused while hidden, in
-  words, reloading a screen that answers again, its timeout under its interval, both read off the file's literals;
+  words, reloading a tool that answers again, its timeout under its interval, both read off the file's literals
+  (which answers count is `screens.test.js`'s);
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
   (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
   an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
-  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load, to
-  every frame of it, its `src` set or not, so a page the browser restores from its history into a hidden pane hears it,
-  and to no frame of another origin, whose dropped message the browser logs as an error; the
-  row's fit and the More button, whose name holds the words it shows, in order, and whose open menu follows its right
-  edge as its label changes; the More menu's entries, search, keys, and placement, a search that leaves no screen
-  showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme
-  button left to `bar.js`, the script naming neither `cycleTheme` nor the button
+  cover, and no reload but of a frame that may hold an error page (`proven`, `screens.test.js`'s too); `tellShown`
+  posting to the page's own origin from `render`, the loader, and each frame's load, to every frame of it, its `src` set
+  or not, so a page the browser restores from its history into a hidden pane hears it, and to no frame of another
+  origin, whose dropped message the browser logs as an error; the row's fit and the More button, whose name holds the
+  words it shows, in order, and whose open menu follows its right edge as its label changes; the More menu's entries,
+  search, keys, and placement, a search that leaves no screen showing the no-match line in the list's place and saying
+  it once through `bar.js`'s live region; and the theme button left to `bar.js`, the script naming neither `cycleTheme`
+  nor the button
 - **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script, in `screens.js` after the
   probes: the agent list asked for at the stage's `data-agent-list`, through `bar.js`'s `request`, which adds the
   `HX-Request` header, with the session cookie, `no-store`, and a timeout; a 401 reloading the page (`bar.js`'s
-  `sessionEnded`) and any other refusal changing nothing;
+  `sessionEnded`) and any other refusal marking the agents down (`agentListLost`, `screens.test.js`'s);
   an `agent.` id given only to an agent's screen, a listed screen's new name taken wherever the page shows it
   (`nameScreen`), and the tabs measured only when a screen was added, taken over, renamed, or removed
-  (`screensChanged`); a new launch taking over the screen of its namesake, its alias and identity, whose agent isn't
+  (`screensChanged`); a new launch taking over the screen of its namesake, its name and identity, whose agent isn't
   connected, a kept one's included, and never a connected namesake's or one of another identity; a departed screen
   (which departs is `screens.test.js`'s, which runs the script) removed (`removeScreen`) out of every place `rekey`
   moves it, with focus
@@ -1425,12 +1433,12 @@ Five support helpers also live here (not test classes themselves):
   not to be text (`isText`); a consolidated path's agents merged as Prometheus sees them; a failure's reason cut and
   escaped; a long body cut at its last line break, or short of a surrogate pair with none; and control characters
   escaped but for line breaks, tabs, and carriage returns
-- **ScrapeNowTest** (`dashboard/`) — scrape-now with its scrape stood in for: the summary and the activity feed's line
-  naming the browser; a path not registered, without an agent, or on a proxy not running refused, and one with a slash
-  left after its leading one refused as not registered, never scraped; a path at most once a cooldown; at most a few
-  at once; a failed scrape-now kept apart from a successful one in the feed; a scrape-now's bodies charged to the
-  in-flight result budgets until their merge has been summarized (`ScrapeNow.summarized`); and a scrape-now asking for
-  text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
+- **ScrapeNowTest** (`dashboard/`) — scrape-now with its scrape stood in for: the summary, and the activity feed's and
+  the log's lines naming the browser; a path not registered, without an agent, or on a proxy not running refused, and
+  one with a slash left after its leading one refused as not registered, never scraped; a path at most once a cooldown;
+  at most a few at once; a failed scrape-now kept apart from a successful one in the feed; a scrape-now's bodies charged
+  to the in-flight result budgets until their merge has been summarized (`ScrapeNow.summarized`); and a scrape-now
+  asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
 - **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
@@ -1472,8 +1480,9 @@ Five support helpers also live here (not test classes themselves):
   with neither keeping nothing
 - **ProxySettingsTest** (`dashboard/`) — the proxy's Settings view (`ProxySettings`), from a proxy built but never
   started: its groups in order; what it resolved, each identity and its globs, its TLS files, a stale-agent check the
-  disabled transport filter forces on, and its links; the defaults, warning of an open agent port; the authentication
-  mode's wording and warnings; and no token, password, PEM, or `-D` value anywhere in it
+  disabled transport filter forces on, and its links; the defaults, warning of an open agent port; the path budgets, all
+  identities' and one's; the authentication mode's wording and warnings; and no token, password, PEM, or `-D` value
+  anywhere in it
 - **ProxySnapshotTest** (`dashboard/`) — Dashboard view models: eviction countdown, health thresholds, failover
   position, a path's history as runs of like results, oldest first, and `buildPathViews` joining registered paths to
   their history and latest scrape and surfacing departed ones with theirs: a path that departed before its first scrape,
@@ -1485,7 +1494,10 @@ Five support helpers also live here (not test classes themselves):
   built but never started, reading them from the path history and the activity log's lines with their change count,
   the eviction delay only while the stale-agent check runs, and each agent's launch once, so the launch its view names
   is the one it found relayed though the agent registers again in between (a MockK spy of its context), and how long
-  each agent has been connected, by its context's clock
+  each agent has been connected, by its context's clock; the one agent a shared path's row is about, the first whose
+  last scrape failed or else the first, with its target and source, and no say for an agent that has left the path or
+  joined it since its last scrape; and the agent a link names, by its launch ID across its connections or by its agent
+  ID, which another agent's launch ID can't take
 - **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
   but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
   neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
@@ -1592,10 +1604,10 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardFixtures** (`dashboard/`) — builders for the dashboard view models (`pathView`, `departedPathView`,
   `departure`, `agentView`, `scrapeRecord`, `activityEntry`, `snapshot`) with every field defaulted, `labelsOf` (a
   path's labels as the proxy keeps them once it registers), `scrapeResponse` (an agent's successful answer),
-  `iconLinks` (a Prometheus and a Grafana link shown as icons), `pushedIds` (the regions a frame replaces out of band),
-  and `renderFullPage` for the page a GET serves, shared
-  by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
-  test names only the field it is about
+  `iconLinks` (a Prometheus and a Grafana link shown as icons), `pushedIds` (the regions a frame brings out of band),
+  `shouldKeepClicks` (a frame's regions with something to click, each changed in place), and `renderFullPage` for the
+  page a GET serves, shared by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and
+  `ProxyWebDashboardTest`, so a test names only the field it is about
 - **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
   `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
   `relayCopyBytes()` (what a copy with no budget holds of a state),
@@ -1683,14 +1695,16 @@ Three support helpers also live here (not test classes themselves):
   5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR, the
   loop pushing at its next wake, and costing a page's first push and its message's push alone, logged only at DEBUG, its
   socket kept open for the loop's next good collect; a render that throws logged at ERROR once a run and at DEBUG for
-  the rest of it, a render between two runs ending the first; a page's message that repeats what it shows rendering
-  nothing, as does a run of messages that change only their count, the next frame carrying the latest count, and a burst
-  of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them, collecting
-  and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a script's socket let
-  in by its Basic login kept open across the push loop's pushes, though it sent a stale session cookie too; a page whose
-  socket never reads, after a frame larger than every buffer, holding up no other page's pushes when Log out or the push
-  loop (its login past its age) closes it; on a 50 ms tick, such a page closed once its buffer is full, giving up its
-  `maxSessions` slot; and a page whose socket write fails, sent to a channel closed or cancelled (a MockK constructor
+  the rest of it, a render between two runs ending the first; a page's last message, sent again, answered with a blank
+  one and rendering nothing; a page's message that repeats what it shows rendering nothing, as does a run of messages
+  that change only their count, the next frame carrying the latest count, and a burst of 50 messages rendering a few
+  times at most, the latest last; a Log out naming no session, 100 of them, collecting and pushing nothing, and one
+  naming a session closing its page (`VIOLATED_POLICY`) and no other; a script's socket let in by its Basic login kept
+  open across the push loop's pushes, though it sent a stale session cookie too; a page whose socket never reads, after
+  a frame larger than every buffer, holding up no other page's pushes when Log out or the push loop (its login past its
+  age) closes it; on a 50 ms tick, such a page closed once its buffer is full, giving up its `maxSessions` slot; a page
+  whose browser answers no ping, as a laptop that sleeps doesn't, closed by the server, its slot given up, with nothing
+  logged above DEBUG; and a page whose socket write fails, sent to a channel closed or cancelled (a MockK constructor
   mock of `SessionOutbox`) while the page keeps its socket open, ended, its connection dropped and its slot given up
 - **DashboardResponsesTest** (`dashboard/`) — what `DashboardServer` answers over real sockets, serving a site the spec
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
@@ -1734,10 +1748,11 @@ Three support helpers also live here (not test classes themselves):
   then at DEBUG; an empty frame sent to no page, the last frame's kept value staying; the site told every open page's
   view as sockets open, change what they show, and close, a call that throws costing only itself, and a session the
   server ends (a Log out of a socket that never answers its close) told gone at once, while its socket still holds its
-  slot; a quiet path's login check not counting as a request, so a login polled there every second ends at its idle
-  limit while one checked by a request doesn't; and an extra path's sockets closed (`VIOLATED_POLICY`) when the push
-  loop finds their login ended, and counted, with the base's, against `maxSessions`, a second socket on either route
-  refused (`TRY_AGAIN_LATER`)
+  slot; a quiet path's login check, and a `HEAD` of `/session`, not counting as a request, so a login that makes only
+  those every second ends at its idle limit while one checked by a request doesn't; an extra path's sockets closed
+  (`VIOLATED_POLICY`) when the push loop finds their login ended, and counted, with the base's, against `maxSessions`, a
+  second socket on either route refused; and a page past `maxSessions` refused with a 503 before its socket opens, once
+  the login and the Origin check let it in, with a warning that names the setting, at DEBUG when it comes again
 - **DashboardServiceTest** (`dashboard/`) — a dashboard's service lifecycle over a mocked `DashboardServer`: a
   server that fails to start stopped, so Ktor's shutdown hook and application don't outlive it, with a stop that
   fails attached to the start's failure; and a server that starts stopped only when the service stops
@@ -3286,8 +3301,10 @@ locally and fails in CI. Gradle runs none of it, and none of it counts toward Ko
 Support: **page.js** — a page in jsdom that loads `bar.js`, then a page's script, from
 `src/main/resources/io/prometheus/dashboard`, each with the `data-config` the proxy gives it, once the body is parsed,
 as the page's deferred tags do (`openPage`; `withPage` closes it, and `withScreens` opens the screens page); a `fetch`
-that answers the agent list, at the stage's `data-agent-list`, with what a test sets and each probe as answered, a
-`matchMedia`, and an `IntersectionObserver` a test fires (`near`), which jsdom lacks; and the errors jsdom reports, an
+that answers the agent list, at the stage's `data-agent-list`, with what a test sets and each probe as answered, with
+the status a test gives each or none (`setStatus`), another origin's hidden from the page, and keeps what it was asked
+(`requests`), a `matchMedia`, and an `IntersectionObserver` a test fires (`near`), which jsdom lacks; the page's clock
+and intervals, which move only as a test has them (`elapse`); and the errors jsdom reports, an
 uncaught one in a script's handler among them, which each test expects empty. jsdom has no `BroadcastChannel`, so a
 page opened with a link is the page at once. **fixtures/** — the pages' bodies, the agent list, and the scripts'
 configs, as the proxy renders them, which `ScriptFixturesTest` holds them to, so a change to what a script reads fails
@@ -3299,13 +3316,27 @@ there (`UPDATE_JS_FIXTURES=true ./gradlew unitTest --tests '*.ScriptFixturesTest
   entry as the proxy lists one; the agent list (`applyAgents`) adding a connected agent's screen once, after every
   other, built from its name as text, and none for a launch only kept, applying no entry whose id isn't an agent's,
   setting each dot by its relay and marking down an agent it names gone, and a new launch taking over its gone
-  namesake's screen where it is, its old launch kept or dropped in the same round, never one of another identity; and a
-  gone agent's screen departing (`departed`) once the proxy no longer keeps its launch, or a connected agent of its name
-  and identity has a screen, never while it's shown (`isShown`): alone, Split's right one, or a tile near All's view,
-  leaving at a later round once hidden.
+  namesake's screen where it is, its old launch kept or dropped in the same round, never one of another identity, or of
+  another name that gives the same alias; a screen of the page's origin down on a 502 or above (`probe`), and another
+  origin's only with no answer, the proxy's probe alone carrying the page's cookies; the proxy's pane covered while it's
+  down and not reloaded after, as a tool's is, but for a frame first loaded then; every agent down while the list isn't
+  answered (`agentListLost`), a name two connected agents share opening neither then either, round after round, and a
+  frame loaded while the list didn't name its agent loaded again, once, when it does (`proven`), at once or when it next
+  shows, and no other, which keeps the reader's place; a dashboard's frame that loads a page in an outage no round saw
+  loaded again (`frameLoads`), whether it's first opened, fires a load, or its page says it leaves, which costs no load
+  while the proxy answers; and a gone agent's screen departing (`departed`) once the proxy no longer keeps its launch,
+  or a connected agent of its name and identity has a screen, never while it's shown (`isShown`): alone, Split's right
+  one, or a tile near All's view, leaving at a later round once hidden.
 - **dashboard.test.js** — `dashboard.js`: each message the page sends numbered, with its selection, view, and filter,
   and a frame stamped below the count dropped, by the stamp on its first tag alone, which neither a later tag's nor an
-  escaped one in the status region's own attributes can stand in for.
+  escaped one in the status region's own attributes can stand in for; a page that hears nothing (`checkQuiet`): a `HEAD`
+  of `/session` at the config's `home` after 10 seconds of silence, one at a time, with the page's view sent again under
+  the same count, the page left live when the dashboard and the socket answer, whatever the dashboard says, and down
+  when nothing does, a 502 or above comes, or a server takes the question and never answers, connected again once it's
+  answered or shown live by a message; a page whose socket alone is dead connecting again; a page or a screens page's
+  pane shown in an outage, its new socket never opening, down in the same time; and nothing asked by a page whose socket
+  closes, which the extension connects again, nor asked or said by a hidden page or a paused one; and a page the screens
+  page holds telling it as it leaves for another.
 
 ### Go Agent Tests (`go/`)
 

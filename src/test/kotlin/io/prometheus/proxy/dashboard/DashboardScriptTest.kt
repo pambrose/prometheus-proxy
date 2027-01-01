@@ -8,6 +8,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.dashboard.AgentDashboardFixtures
@@ -40,10 +41,10 @@ import kotlinx.serialization.json.putJsonObject
  * it drops, the arrow keys between views, the column guide's button, close button, and Escape, the scrape-now request,
  * the connection indicator (both its labels, the WebSocket lifecycle, its reconnect backoff, the reconnect of a page
  * shown again from the back/forward cache and the extension's behavior it answers, and the stylesheet that switches
- * them), the copy buttons, scrape times in the viewer's zone, the four values the page hands it, its tags in
+ * them), the copy buttons, scrape times in the viewer's zone, the five values the page hands it, its tags in
  * the head, deferred, which htmx's swaps leave out, and htmx's config and assets. The page's tags for it are also
- * `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s, and the frames it drops `src/test/js/dashboard.test.js`'s
- * too, which runs the script (`make js-tests`).
+ * `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s, and the frames it drops and a socket gone quiet
+ * `src/test/js/dashboard.test.js`'s too, which runs the script (`make js-tests`).
  */
 class DashboardScriptTest : StringSpec() {
   private val js = scriptText("dashboard.js")
@@ -294,19 +295,20 @@ class DashboardScriptTest : StringSpec() {
 
     // The values that differ by dashboard come in the script's tag, as JSON, and nothing else does: the ids and names
     // it spells are DashboardScriptContractTest's.
-    "the script should read the page's four values from its tag's config" {
+    "the script should read the page's five values from its tag's config" {
       js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
       Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe
-        ["subject", "layouts", "defaultLayout", "selectionSegment"]
+        ["subject", "home", "layouts", "defaultLayout", "selectionSegment"]
     }
 
     // Each dashboard's values, from its views: the one at the base is the default, and each other one is named by its
     // route's segment. The agent's views are the agent's page's and a relayed page's, the subject naming the socket's
-    // end, the agent or the proxy.
-    "the config should carry the subject, each layout by its route, the default layout, and the selection's segment" {
-      DashboardScript.config("proxy", DashboardLayout.entries, "agents") shouldBe
+    // end, the agent or the proxy, and the home the base of that end's dashboard (RelayPagesTest has a relayed page's).
+    "the config should carry the subject, home, each layout by its route, the default, and the selection's segment" {
+      DashboardScript.config("proxy", "/dashboard", DashboardLayout.entries, "agents") shouldBe
         buildJsonObject {
           put("subject", "proxy")
+          put("home", "/dashboard")
           putJsonObject("layouts") {
             put("paths", "PATH")
             put("activity", "ACTIVITY")
@@ -315,9 +317,10 @@ class DashboardScriptTest : StringSpec() {
           put("defaultLayout", "AGENT")
           put("selectionSegment", "agents")
         }
-      DashboardScript.config("agent", AgentLayout.entries, AgentDashboardHtml.SELECTION_SEGMENT) shouldBe
+      DashboardScript.config("agent", "", AgentLayout.entries, AgentDashboardHtml.SELECTION_SEGMENT) shouldBe
         buildJsonObject {
           put("subject", "agent")
+          put("home", "")
           putJsonObject("layouts") {
             put("connection", "CONNECTION")
             put("activity", "ACTIVITY")
@@ -343,7 +346,10 @@ class DashboardScriptTest : StringSpec() {
     // window, so a linter needs no globals list.
     "the script should name htmx and the bar's script through window" {
       // A global's member or call, unqualified; an event's name, such as 'htmx:ws:close', is neither.
-      Regex("""(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|(say|showTheme|typingIn|request|sessionEnded)\s*\()""")
+      Regex(
+        """(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|""" +
+          """(say|showTheme|typingIn|request|sessionEnded|giveUpAfter|isUp)\s*\()""",
+      )
         .findAll(code)
         .map { it.value }
         .toList()
@@ -369,15 +375,32 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "addEventListener('htmx:ws:close'"
       js shouldContain "addEventListener('htmx:ws:after:connection'"
       js shouldContain "ws-down"
-      // before:connection also fires for the first connect on load; reacting to it would flash red before
-      // the initial open, so its one listener only cancels a connect while the screens page has the page's pane
-      // hidden (see below), and marks nothing down. ws:error also reports a message that failed to send or swap on an
-      // open socket, so no listener may be wired for it. Asserted as the precise listener form rather than the bare
-      // event name, which the explaining comment legitimately mentions.
+      // before:connection also fires for the first connect on load; reacting to it would flash red before the initial
+      // open, so its one listener only cancels a connect while the screens page has the page's pane hidden (see below),
+      // or begins to count the page's silence, and marks nothing down. ws:error also reports a message that failed to
+      // send or swap on an open socket, so no listener may be wired for it. Asserted as the precise listener form
+      // rather than the bare event name, which the explaining comment legitimately mentions.
       val beforeConnection =
         js.substringAfter("addEventListener('htmx:ws:before:connection', function (evt) {").substringBefore("});")
-      beforeConnection.trim() shouldBe "if (paused) evt.preventDefault();"
+      beforeConnection.trim() shouldBe "if (paused) evt.preventDefault(); else listenAfresh();"
       js shouldNotContain "addEventListener('htmx:ws:error'"
+    }
+
+    // What the check on a page that hears nothing relies on (checkQuiet, which src/test/js/dashboard.test.js runs), in
+    // the extension the dashboards serve: it fires before:connection before the first connect and each retry, so a page
+    // whose socket closes is never quiet while the extension tries again; it connects as a tab is shown without firing
+    // it, for which the page listens itself; and dropping the page's connection fires a close, which shows the page
+    // down until its next socket opens.
+    "the WebSocket extension should say as it's about to connect, and as it drops the page's connection" {
+      val ext = htmxText("ext/hx-ws.js")
+      Regex("triggerHtmxEvent\\(element, 'htmx:ws:before:connection'").findAll(ext).count() shouldBe 2
+      ext.substringAfter("connection.visibilityHandler = () => {").substringBefore("};") shouldNotContain
+        "before:connection"
+      js shouldContain "document.addEventListener('visibilitychange', listenAfresh);"
+      ext.substringAfter("function cleanupElement(element) {").substringBefore("\n    }\n").shouldPrecede(
+        "api.triggerHtmxEvent(element, 'htmx:ws:close', {",
+        "cleanupConnection(element, connection);",
+      )
     }
 
     // The proxy's screens page never unloads a frame, so a hidden pane's page would keep its socket, holding one of
@@ -447,7 +470,7 @@ class DashboardScriptTest : StringSpec() {
       pageShow shouldNotContain "connected("
       pageShow shouldNotContain "say("
       // The socket the extension's own pagehide listener, which runs first, has just closed.
-      js.substringAfter("window.addEventListener('pagehide', function () {").substringBefore("});").trim() shouldBe
+      js.substringAfter("window.addEventListener('pagehide', function () {").trim() shouldStartWith
         "hiddenSocket = conn && conn.socket;"
     }
 
@@ -526,7 +549,7 @@ class DashboardScriptTest : StringSpec() {
         "else if (up && wasDown) window.dashboardBar.say('Connection to the ' + cfg.subject + ' restored.');"
     }
 
-    // The table is replaced on every push, so a listener attached to a copy button would last one frame.
+    // Rows come and go with the pushes, so a listener attached to a copy button could go with its row.
     "the page should handle copy clicks from one listener on the body" {
       js shouldContain "document.body.addEventListener('click'"
       js shouldContain "evt.target.closest('button.copy')"
@@ -548,7 +571,7 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "btn.getAttribute('${DashboardPage.PROXY_PATH_ATTR}')"
     }
 
-    // A push that lands while the mark is showing replaces the marked button with an unmarked one.
+    // A push that lands while the mark is showing gives the marked button the server's class again, without the mark.
     // After each push: the copy result back on its button, the title's problem count, and a new filter's row count.
     "the page should put a copy result back on the button, and update the title, after each push" {
       val handler =
@@ -607,6 +630,15 @@ class DashboardScriptTest : StringSpec() {
       // A history restore swaps the refetched page with this, into <body>.
       htmx.substringAfter("async #restoreHistory(").substringBefore("#resolveHistoryAction(") shouldContain
         "swap: 'outerSync',"
+    }
+
+    // What the pushed regions rely on (DashboardPage.MORPH): htmx has a swap of that name, which changes the elements
+    // there in place and never takes one with an id for another's. An htmx that renamed it would throw on each push, as
+    // on any swap it doesn't know, and the page would stand still.
+    "htmx should have the swap that changes a region in place, by its elements' ids" {
+      val htmx = htmxText("htmx.js")
+      htmx shouldContain "} else if (swapStyle === '${DashboardPage.MORPH}') {"
+      htmx shouldContain "return !oldNode.id || oldNode.id === newNode.id;"
     }
 
     // The extension's default backoff doubles up to a minute and only resets on a successful open, so a

@@ -729,7 +729,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`), which names the gone agents' launches the registry
   still keeps too (`connected` false), so a page keeps a gone agent's tab, down, until the registry drops its launch or
-  a connected agent of its name has a tab, never removing a shown one (`screens.js`'s `departed`). A link names an
+  a connected agent of its name and identity has a tab, never removing a shown one (`screens.js`'s `departed`). Those
+  two, as they are, are an agent's `namesake`, whose gone tab a new launch takes over; never compare aliases there,
+  since `web.1` and `web_1` share one and `京都` has none. A link names an
   agent's tab by the id its agent's name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed
   screen's by its own, since the tab's own id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed
   agent screens left commented out,
@@ -746,16 +748,19 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage` and
   `DashboardCss` are the page and stylesheet both render with, `dashboard.js` their script (`DashboardScript` is its
   Kotlin side: the per-page config and the message key), and `RowFilter` and `TableText` the filtered
-  tables of both Activity views and the proxy's Paths view.
+  tables of both Activity views and the proxy's Paths view. A pushed region with something in it to click goes with
+  `hx-swap-oob` set to `DashboardPage.MORPH`, which changes its rows in place, never `true`, which replaces them: a
+  browser drops a click whose element goes between the press and the release.
   The scripts are files, `bar.js` (the theme button and live region, and, as `window.dashboardBar`, what the page
-  scripts share: `say`, `showTheme`, `typingIn`, to which a checkbox isn't typing, and `request` and `sessionEnded`, a
-  request with htmx's header and the 401 that reloads to the login page), `screens.js` (the screens page's, reading
-  `cfg.frameWidth`), and `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`,
-  `cfg.layouts`, `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own
-  script, both deferred from its head (`DashboardPage.dashboardHead`), which htmx 4 cuts from a back or forward's
-  refetched page before it runs the scripts it swaps into `<body>`, so each runs once per page load, with no guard
-  against a second run (`bar.js` names the theme button a restore brings on `htmx:after:swap`). Never move them into
-  `<body>`, where each back or forward would run them again and stack their listeners. They
+  scripts share: `say`, `showTheme`, `typingIn`, to which a checkbox isn't typing, `request` and `sessionEnded`, a
+  request with htmx's header and the 401 that reloads to the login page, and `giveUpAfter` and `isUp`, a request's time
+  limit and whether its answer is a server's that's up, not a reverse proxy's for one that isn't), `screens.js` (the
+  screens page's, reading `cfg.frameWidth`), and `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages,
+  reading `cfg.subject`, `cfg.home`, `cfg.layouts`, `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with
+  the bar loads `bar.js`, then its own script, both deferred from its head (`DashboardPage.dashboardHead`), which htmx 4
+  cuts from a back or forward's refetched page before it runs the scripts it swaps into `<body>`, so each runs once per
+  page load, with no guard against a second run (`bar.js` names the theme button a restore brings on `htmx:after:swap`).
+  Never move them into `<body>`, where each back or forward would run them again and stack their listeners. They
   sit in `src/main/resources/io/prometheus/dashboard/`, which `DashboardAssets` serves from `assets/app/<version>/`
   (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex digits of a SHA-256 over each file's name, length, and
   bytes, so an edit changes the URL and the year-long cache, `immutable` so a reload doesn't revalidate it, never holds
@@ -778,11 +783,11 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   (`viewsChanged`). A page drawn before the agent's
   state comes, the usual first draw, since a connected agent's state is kept only while a page of it is open, is
   `RelayPageHtml`'s waiting page, which holds every region the view's frames fill.
-  A client's address, for the limit on wrong logins, their WARNs, the throttle on refused Origin and Host notices, and
-  Scrape now's record, comes from `DashboardServer.clientAddress` alone (`TrustedProxies`, from
-  `<role>.dashboard.trustedProxies`), which reads `X-Forwarded-For` only from a listed peer, never `Forwarded`; don't
-  read `request.origin` for one, or install Ktor's `XForwardedHeaders`, which believes the header from any peer and lets
-  a guesser pick a fresh address.
+  A client's address, for the limit on wrong logins, the log's lines for logins and Log out, the throttle on refused
+  Origin and Host notices, the WARN for a page past `maxSessions`, and Scrape now's record and log line, comes from
+  `DashboardServer.clientAddress` alone (`TrustedProxies`, from `<role>.dashboard.trustedProxies`), which reads
+  `X-Forwarded-For` only from a listed peer, never `Forwarded`; don't read `request.origin` for one, or install Ktor's
+  `XForwardedHeaders`, which believes the header from any peer and lets a guesser pick a fresh address.
   The Links column's brand icons (`LinkIcon`) come from the Simple Icons WebJar, of which the build's
   `extractDashboardIcons` copies only the SVGs `LinkIcon` names into the main resources, so the 7.5 MB WebJar stays off
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.

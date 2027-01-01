@@ -32,6 +32,7 @@ import kotlinx.html.strong
 import kotlinx.html.style
 import kotlinx.html.ul
 import kotlinx.html.unsafe
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
@@ -153,18 +154,25 @@ internal object ScreensHtml {
   private fun agentScreen(
     tab: AgentRelayRegistry.Tab,
     routeBase: String,
-  ): Screen {
-    val alias = Screen.aliasOf(tab.name)
-    return Screen(
-      id = Screen.agentId(tab.launch),
-      name = tab.title,
-      url = RelayPages.relayBase(routeBase, tab.launch),
-      start = "",
-      alias = alias,
-      identity = identityLabel(tab.identity).orEmpty(),
-      namesake = if (alias.isEmpty()) "" else "$alias ${tab.identity}",
-    )
-  }
+  ) = Screen(
+    id = Screen.agentId(tab.launch),
+    name = tab.title,
+    url = RelayPages.relayBase(routeBase, tab.launch),
+    start = "",
+    alias = Screen.aliasOf(tab.name),
+    identity = identityLabel(tab.identity).orEmpty(),
+    namesake = namesakeOf(tab),
+  )
+
+  // What a new launch of [tab]'s agent must share to take its screen over (Screen.namesake).
+  private fun namesakeOf(tab: AgentRelayRegistry.Tab): String =
+    if (tab.name.isBlank())
+      ""
+    else
+      buildJsonArray {
+        add(tab.name)
+        add(tab.identity)
+      }.toString()
 
   /** The page [page] describes. */
   fun HTML.renderScreens(page: Page) {
@@ -362,7 +370,7 @@ internal object ScreensHtml {
         if (probe != null)
           div("down") {
             strong { +"${screen.name} isn't answering." }
-            span { +"Its pane reloads once it answers." }
+            span { +"Its pane comes back once it answers." }
           }
       }
     }

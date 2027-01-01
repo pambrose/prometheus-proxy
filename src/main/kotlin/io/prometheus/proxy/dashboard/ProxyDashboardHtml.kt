@@ -2,6 +2,8 @@ package io.prometheus.proxy.dashboard
 
 import io.prometheus.common.dashboard.DashboardLogo.brand
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
+import io.prometheus.common.dashboard.DashboardPage.MORPH
 import io.prometheus.common.dashboard.DashboardPage.SCRAPE_PORT_ATTR
 import io.prometheus.common.dashboard.DashboardPage.STATUS_ID
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
@@ -40,6 +42,7 @@ import kotlinx.html.stream.createHTML
 import kotlinx.html.style
 import kotlinx.html.unsafe
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.rowCapNotice
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.barTail
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
@@ -90,7 +93,7 @@ internal object ProxyDashboardHtml {
   const val COPY_PROXY_ID_PREFIX = "copy-proxy-"
 
   // A row's links (PathTableHtml): the prefix of each one's id, which the link's place in proxy.dashboard.links and
-  // then the path follow, so a link keeps its focus across the push that replaces the table.
+  // then the path follow, so a push that changes the table keeps the link, and the focus on it.
   const val LINK_ID_PREFIX = "link-"
 
   // On a row's link into a tool the screens page lists, the link the page follows to open it in that tool's screen,
@@ -131,7 +134,7 @@ internal object ProxyDashboardHtml {
       // does not model, above all telling the server which agent THIS session is viewing, so the push loop knows
       // whether to send a detail pane. hx-push-url already puts the selection in the URL, so it reads it back rather
       // than tracking state of its own.
-      dashboardHead(pageTitle(snapshot), routeBase, "dashboard.js", SCRIPT_CONFIG) {
+      dashboardHead(pageTitle(snapshot), routeBase, "dashboard.js", scriptConfig(routeBase)) {
         linkIconStyle(snapshot.links, routeBase)
         if (snapshot.screensPage) style { unsafe { raw(ProxyDashboardCss.SCREENS_LINK_CSS) } }
       }
@@ -247,7 +250,7 @@ internal object ProxyDashboardHtml {
     oob: Boolean,
   ) {
     attributes["id"] = AGENT_LIST_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
+    if (oob) attributes["hx-swap-oob"] = MORPH
     div("md-head") {
       span { +"Agents" }
       span { +"${snapshot.agents.size}" }
@@ -256,12 +259,14 @@ internal object ProxyDashboardHtml {
       div("empty") { +"No agents connected" }
       return
     }
+    val selected = selectedId?.let(snapshot::agent)
     snapshot.agents.forEach { agent ->
       button(classes = "md-row") {
-        // The push loop replaces this list every frame, and htmx gives focus back only to the element with the id
-        // the focused one had, so without an id a keyboard user lost their place in the list on every refresh.
+        // Every frame changes this list in place, and a row with an id is kept as the agent's own (MORPH), so a click
+        // across a frame still lands, and on the row pressed, and a keyboard user keeps their place in the list.
         attributes["id"] = "$AGENT_ROW_ID_PREFIX${agent.agentId}"
-        attributes["hx-get"] = "$routeBase/agents/${agent.agentId}"
+        // The URL the click leaves in the address bar, so by the ID that lasts as long as the agent's process.
+        attributes["hx-get"] = "$routeBase/agents/${snapshot.linkIdOf(agent)}"
         attributes["hx-target"] = "#$DETAIL_ID"
         // outerHTML, so the returned #detail element replaces the old one in place rather than nesting a
         // second #detail inside it (the fragment IS the element, not its inner content).
@@ -270,7 +275,7 @@ internal object ProxyDashboardHtml {
         attributes[AGENT_ATTR] = agent.agentId
         attributes[AGENT_NAME_ATTR] = agentLabel(agent.agentName)
         attributes[PATH_COUNT_ATTR] = "${agent.paths.size}"
-        if (agent.agentId == selectedId) attributes["aria-current"] = "true"
+        if (agent === selected) attributes["aria-current"] = "true"
         span {
           span(if (agent.isValid) "led ok" else "led crit") {}
           +agentLabel(agent.agentName)
@@ -294,7 +299,7 @@ internal object ProxyDashboardHtml {
     oob: Boolean,
   ) {
     attributes["id"] = DETAIL_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
+    if (oob) attributes["hx-swap-oob"] = MORPH
     if (selectedId == null) {
       div("empty pad") { +"Select an agent to see its paths and recent scrapes" }
       return
@@ -314,7 +319,11 @@ internal object ProxyDashboardHtml {
     if (agent.paths.isEmpty()) {
       div("empty pad") { +"This agent has registered no paths" }
     } else {
-      agent.paths.forEach { path ->
+      // Every frame draws the pane again for every page that shows it, so no more rows than the Paths table draws.
+      val drawn = agent.paths.take(MAX_PATH_ROWS)
+      if (drawn.size < agent.paths.size)
+        rowCapNotice(drawn.size, agent.paths.size, "paths", rest = "the Paths view's search finds the rest")
+      drawn.forEach { path ->
         div("kv") {
           span("k") { +"/${path.path}" }
           span("v") {
@@ -329,12 +338,12 @@ internal object ProxyDashboardHtml {
 
   // The selected agent disconnected. Say so explicitly rather than leaving a stale pane or a blank one -- a silently
   // frozen detail view is exactly what makes an operator distrust a dashboard. Named as the other views named it, never
-  // by its id, a counter none of them shows.
+  // by the ID the page's URL has, which none of them shows.
   private fun DIV.goneAgent(
     snapshot: ProxySnapshot,
-    agentId: String,
+    selectedId: String,
   ) {
-    val shown = snapshot.goneAgentName(agentId)?.let(::agentLabel) ?: "The selected agent"
+    val shown = snapshot.goneAgentName(selectedId)?.let(::agentLabel) ?: "The selected agent"
     div("empty pad gone") { +"$shown is no longer connected" }
   }
 
@@ -491,17 +500,23 @@ internal object ProxyDashboardHtml {
   internal fun agentLabel(name: String): String = if (name == UNASSIGNED) "(registering…)" else name
 
   /**
-   * The page's title: the dashboard's name, after a count of the paths failing or gone while there are any, so a
-   * dashboard left in a background tab still says when something is wrong. Counted by [PathView.isProblem], as the
-   * "Problems only" filter counts them, so the title and the filtered table agree.
+   * The page's title: the dashboard's name, after a count of the paths failing or gone while there are any
+   * ([DashboardPage.pageTitle]). Counted by [PathView.isProblem], as the "Problems only" filter counts them, so the
+   * title and the filtered table agree.
    */
   private fun pageTitle(snapshot: ProxySnapshot): String =
     pageTitle(snapshot.dashboardName, snapshot.paths.count { it.isProblem })
 
   // The values the page's script (dashboard.js, DashboardScript) reads, for the proxy's layouts: the agent layout at
   // the base, an agent selected at agents/<id>.
-  private val SCRIPT_CONFIG =
-    DashboardScript.config(subject = "proxy", views = DashboardLayout.entries, selectionSegment = "agents")
+  private fun scriptConfig(routeBase: String) =
+    DashboardScript.config(
+      subject = "proxy",
+      homeBase = routeBase,
+      views = DashboardLayout.entries,
+      selectionSegment = "agents",
+    )
 
-  private const val UNASSIGNED = "Unassigned"
+  /** An agent's name, and its launch ID, until it registers ([io.prometheus.proxy.AgentContext]). */
+  const val UNASSIGNED = "Unassigned"
 }

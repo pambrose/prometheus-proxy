@@ -149,7 +149,7 @@ class AgentWebDashboardTest : StringSpec() {
           nextText() shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}""""
           send(Frame.Text("""{"select":"agent_dash_allowed_metrics","layout":"PATHS","seq":1}"""))
           firstFrame { """${DashboardPage.VIEW_ATTR}="1"""" in it && "Metric filter" in it }.apply {
-            this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
+            this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="outerMorph""""
             this shouldContain "go_.*"
           }
           send(Frame.Text("""{"select":null,"layout":"CONNECTION","seq":2}"""))

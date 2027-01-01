@@ -63,22 +63,24 @@ class AgentScreensScriptTest : StringSpec() {
     "the agent list should be asked for with the session and the page's header, uncached and bounded" {
       body("refreshAgents").apply {
         this shouldContain
-          "window.dashboardBar.request(agentList, { cache: 'no-store', credentials: 'same-origin', " +
-          "signal: probeSignal() })"
+          "cache: 'no-store', credentials: 'same-origin', " +
+          "signal: window.dashboardBar.giveUpAfter(PROBE_TIMEOUT_MILLIS)"
         this shouldNotContain "credentials: 'omit'"
       }
     }
 
-    // A 401 means the login ended: the reload leads to the login page (bar.js's sessionEnded). Any other refusal, or an
-    // answer that isn't a list, changes nothing.
-    "a 401 from the agent list should reload the page, and any other refusal change nothing" {
+    // A 401 means the login ended: the reload leads to the login page (bar.js's sessionEnded). Any other refusal marks
+    // the agents down, as no answer does (screens.test.js, which runs the script), and so does a body that isn't JSON,
+    // as a reverse proxy's maintenance page; an answer that's JSON but no list changes nothing.
+    "a 401 from the agent list should reload the page, and any other refusal mark the agents down" {
       body("refreshAgents").apply {
         this shouldContain "if (window.dashboardBar.sessionEnded(response)) return null;"
-        this shouldContain "return response.ok ? response.json() : null;"
+        this shouldContain "if (!response.ok) throw "
+        shouldPrecede("sessionEnded(response)", "if (!response.ok) throw ", "return response.json();")
         this shouldContain "if (Array.isArray(list)) applyAgents(list);"
-        // Freed before the list is applied, or on a failure, so an entry that throws can't stop the polling.
+        // Freed before the list is applied, or before a failure is, so neither, throwing, can stop the polling.
         shouldPrecede("refreshing = false;", "applyAgents(list);")
-        this shouldContain "}, function () { refreshing = false; });"
+        substringAfter("applyAgents(list);").shouldPrecede("refreshing = false;", "agentListLost();")
       }
     }
 
@@ -204,7 +206,7 @@ class AgentScreensScriptTest : StringSpec() {
     }
 
     // A restarted agent is a new launch, with a screen id of its own, so it would get a second tab beside its old one,
-    // marked down. Instead a new launch takes over the screen of its alias whose agent the list doesn't name connected,
+    // marked down. Instead a new launch takes over the screen of its name whose agent the list doesn't name connected,
     // the last such, where it is, so no frame moves: the screen is moved to the launch's id everywhere the page keeps
     // it, takes the launch's name, as text, and its frame the launch's pages, reloaded if it had loaded, with the path
     // a link last gave it. The list names the old launch as kept, not connected, for a while after its agent left, and
@@ -245,8 +247,11 @@ class AgentScreensScriptTest : StringSpec() {
         shouldPrecede("rekey(from, id);", "nameScreen(")
       }
       // A frame's load tells its pane's page by the pane's id as it loads, which a takeover changes.
-      body("watch") shouldContain
-        "frame.addEventListener('load', function () { tellShown(frame.closest('.pane').getAttribute('data-screen')); });"
+      body("watch").shouldPrecede(
+        "frame.addEventListener('load', function () {",
+        "var loadedId = frame.closest('.pane').getAttribute('data-screen');",
+        "tellShown(loadedId);",
+      )
     }
 
     // Its name is the agent's, so it goes in as text, never as markup: every element is created and given its text with
@@ -330,7 +335,8 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain ".src"
       }
       page shouldContain
-        """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha" data-namesake="alpha ">"""
+        """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha" """ +
+        """data-namesake="[&quot;alpha&quot;,&quot;&quot;]">"""
       [
         "Screen in this pane",
         "Open in a tab ↗",

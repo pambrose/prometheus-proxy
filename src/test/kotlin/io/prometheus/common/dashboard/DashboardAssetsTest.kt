@@ -82,7 +82,19 @@ class DashboardAssetsTest : StringSpec() {
       bar shouldContain "evt.target.closest('#${DashboardPage.THEME_BUTTON_ID}')"
       bar shouldContain
         "window.dashboardBar = {\n    say: say,\n    showTheme: showTheme,\n    typingIn: typingIn,\n" +
-        "    request: request,\n    sessionEnded: sessionEnded\n  };"
+        "    request: request,\n    sessionEnded: sessionEnded,\n    giveUpAfter: giveUpAfter,\n" +
+        "    isUp: isUp\n  };"
+    }
+
+    // What the page scripts ask with a time limit: a probe, the agent list, and whether a dashboard gone quiet is up.
+    // Each answer but a reverse proxy's for a server that's down says it's up, one whose status the browser hides, as
+    // another origin's, giving 0, among them (dashboard.test.js and screens.test.js, which run it).
+    "the bar's script should give up a request where the browser can, and take a 502 or above for a server down" {
+      scriptText("bar.js").apply {
+        functionBody("giveUpAfter") shouldContain
+          "return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(millis) : undefined;"
+        functionBody("isUp") shouldContain "return response.status < 502;"
+      }
     }
 
     // Shared by the dashboards' and the screens page's scripts, which leave the arrow keys and Escape to a field being

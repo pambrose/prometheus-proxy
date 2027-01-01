@@ -304,6 +304,46 @@ All notable changes to this project are documented in this file.
   now logged as `UnknownHostException`, with the name, where it was `UnresolvedAddressException`
 - A user name alone in a target's URL, as in `http://token@host/metrics`, is sent as a login with an empty password. The
   agent sent none, and the target answered 401
+- A click on a dashboard's row, button, or link isn't lost when an update lands in the middle of it. Each update
+  replaced the list or the table, and a browser drops a click whose row goes between the press and the release. The
+  update now changes the rows in place, which is quicker too for a long table few of whose rows changed
+- A dashboard's page says `reconnecting…` within 15 seconds when what serves it stops answering without closing the
+  connection, as a frozen process, a lost host, or a dropped network does, one shown again meanwhile included. It said
+  `live`, over figures that no longer changed, until the browser gave up on the connection, which can take minutes. A
+  page whose connection alone was dropped, as by a firewall, now opens another
+- The screens page shows the relayed agents' tabs down while the proxy doesn't answer. Their dots stayed green. Behind a
+  reverse proxy, which answers for a screen that's down, so did the tab of the proxy and of each tool served at the
+  page's own address. A 502 or above from that address now marks a screen down: give a tool there that answers a `HEAD`
+  so while it works a `probe`
+- An agent's tab on the screens page that's first opened while the proxy is down loads the agent's page once the proxy
+  is back. It kept the browser's error page, or the reverse proxy's, until the whole page was reloaded
+- The proxy's pane on the screens page keeps the agent or path the reader selected when the proxy comes back. It was
+  reloaded, which lost it
+- On the screens page, a new agent doesn't take over the tab of a gone one whose name only looks the same in a link, as
+  `web_1` and `web.1`, or `名古屋-1` and `東京-1`, do. And a restarted agent whose name has no letter a to z and no
+  digit, such as `京都`, takes its tab back, where it got another each time
+- A dashboard page past `proxy.dashboard.maxSessions`, or the agent's, says `reconnecting…` until there's room for it,
+  and the log has a warning that names the setting. It went between `live` and `reconnecting…` twice a second, and
+  nothing said why. Its WebSocket is refused with a 503, where it was opened and then closed with code 1013
+- A consolidated path's row on the Paths view is about one agent, the first whose last scrape failed, or else the first.
+  It gave the first agent's name and target beside the last one's result, so one agent's failure showed under another's
+  name, or not at all, and the count of failing paths and **Problems only** missed it. A link's `{agent}` is the agent
+  the row names
+- A link to an agent on the proxy's dashboard lasts as long as the agent's process, through a reconnect or a restart of
+  the proxy. It held the number of the agent's connection, so it then named no agent, or another one
+- The proxy dashboard's Agents view draws the first 500 of an agent's paths, says how many it has, and points to the
+  Paths view's search for the rest. It sent every path every 2 seconds, so with thousands of them, a page on a slow link
+  lost its connection after about a minute, again and again
+- A dashboard viewer whose laptop sleeps, or whose network drops, no longer leaves an ERROR, `Websocket handler failed`,
+  with a stack trace in the proxy's or the agent's log
+- The proxy logs each Scrape now from its dashboard at INFO, with the browser's address and the result, as the agent
+  does for its dashboard. Only the Activity view had it, which a restart empties
+- The proxy dashboard's Settings view shows the limits on the memory that paths may hold, `proxy.internal.maxPathMBytes`
+  and `maxPathMBytesPerIdentity`, as the proxy worked them out
+- Three texts on the dashboards: the agent's column guide says a path's scrapes run from the oldest on the left, where
+  it said newest first; the proxy's **Problems only**, with nothing to show, says that no path's last scrape failed,
+  where it said that every one succeeded, scraped or not; and the agent's Connection view and `/debug` say that a
+  skipped discovery entry has no single-segment path and URL, where they said that it was missing one
 
 ### Documentation
 
@@ -359,6 +399,8 @@ All notable changes to this project are documented in this file.
   path. Through the chart's ServiceMonitors, an app's series changed at each failover, and the page's alert never fired
 - The Troubleshooting page has the refusals agents log behind nginx or an nginx ingress with the transport filter on,
   and the Monitoring and Grafana pages say that they raise `proxy_binding_mismatches_total` with no attack behind them
+- The dashboards' pages say that the count of problems in a background tab's title is as of when the tab was last in
+  view. They said such a tab still shows when something is wrong, but a hidden tab gets no updates
 
 ### Build & Tooling
 

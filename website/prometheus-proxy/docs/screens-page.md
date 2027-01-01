@@ -44,10 +44,15 @@ The proxy's dashboard always has the first tab, and each listed screen has a tab
 A tab's dot is green while its screen answers and red while it doesn't. The page checks every 5 seconds while it's
 visible, with a `HEAD` of the screen's `url`, or of its `probe` when it has one (of `/session` for the proxy's tab).
 The proxy's dashboard and a direct agent dashboard answer it with a 204 before any login, since it says only that
-they're up. Any answer counts, but the browser logs one that isn't a success or a redirect as an error, each time: give
-a tool that refuses a `HEAD` of its `url` a `probe` it answers, such as Prometheus's `/-/healthy`, since Prometheus
-answers a `HEAD` of its pages with a 405. A pane whose screen isn't answering says so, then reloads by itself once it
-answers again.
+they're up. Any answer counts, with one exception: a 502 or above from the address you opened the page at. A reverse
+proxy there gives one for a screen that doesn't answer it, the proxy's or a tool's. The browser hides the status of an
+answer from any other address.
+
+The browser also logs an answer that isn't a success or a redirect as an error, each time. Give a tool that refuses a
+`HEAD` of its `url` a `probe` it answers, such as Prometheus's `/-/healthy`, since Prometheus answers a `HEAD` of its
+pages with a 405. A tool at the page's own address needs one if it answers a `HEAD` of its `url` with a 502 or above
+while it works. A pane whose screen isn't answering says so. Once it answers again, a tool's pane reloads by itself, and
+the proxy's reconnects where you left it.
 
 | Layout | Shows |
 |---|---|
@@ -162,9 +167,10 @@ proxy.dashboard {
 ### What You See
 
 - **A tab for each agent that allows it**, after the listed screens, named for the agent. Its dot is green while the
-  agent is connected and its relay is up. The agent's `agent_dashboard_relay_up` gauge has a series only while the
-  agent is connected to a proxy that shows it here, and is 0 for the 5 seconds the relay waits, after a failure or after
-  the proxy ended its streams, before it opens them again; `agent_dashboard_relay_failures_total` counts each failure
+  agent is connected and its relay is up, and red while the proxy itself doesn't answer. A tab you first open meanwhile
+  loads its page once the proxy is back. The agent's `agent_dashboard_relay_up` gauge has a series only while the agent
+  is connected to a proxy that shows it here, and is 0 for the 5 seconds the relay waits, after a failure or after the
+  proxy ended its streams, before it opens them again; `agent_dashboard_relay_failures_total` counts each failure
   ([Agent Metrics](monitoring.md#agent-metrics)).
 - **A signal glyph** before the name, which says the tab is a relayed agent dashboard. It tells the tab from a listed
   screen, a direct agent dashboard listed by its URL included. Its tooltip and a screen reader say "through the proxy",
@@ -216,9 +222,9 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   ([Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy)).
 - **A page already open keeps a gone agent's tab** for a while, shown down, with the last state it showed. A restarted
   agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on the new launch's
-  page, if it has the same identity. An agent of another identity that takes the name gets a tab of its own. A second
-  agent of the same name that connects while the first is still connected gets a separate tab, the two named with the
-  start of their launch IDs while both are connected.
+  page, if it has exactly the same name and the same identity. An agent with another name, or with the name but another
+  identity, gets a tab of its own. A second agent of the same name that connects while the first is still connected gets
+  a separate tab, the two named with the start of their launch IDs while both are connected.
 - **A gone agent's tab goes** once the proxy drops the agent's launch, 10 minutes after the agent left or after the
   last page showing it closed, whichever is later, or as soon as a connected agent of the same name and identity has a
   tab of its own, so the page holds one tab per name and identity. A tab that's on screen stays until you leave it: the

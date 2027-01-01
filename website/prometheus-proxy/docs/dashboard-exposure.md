@@ -98,8 +98,10 @@ Every request reaches the dashboard from nginx's address. Until you list that ad
 
 The dashboard takes a client's address from its TCP connection, and uses it for:
 
-- the limit on wrong [logins](web-dashboard.md#login), and the WARN for one;
-- the [Activity](web-dashboard.md#the-activity-layout) row of a [Scrape now](web-dashboard.md#scrape-now);
+- the limit on wrong [logins](web-dashboard.md#login), and the log's lines for a login, a wrong one, and a Log out;
+- the [Activity](web-dashboard.md#the-activity-layout) row of a [Scrape now](web-dashboard.md#scrape-now), and its line
+  in the log;
+- the WARN for a page past `proxy.dashboard.maxSessions`;
 - how often the INFO for a refused `Origin` or `Host` is logged.
 
 Behind a reverse proxy, that's the reverse proxy's address, so every user shares one limit, and the log and the
@@ -234,10 +236,11 @@ So a link or form elsewhere can't make it scrape.
 A login doesn't replace these checks, so the dashboard keeps them with a login set, and checks the Origin of the login
 and Log out forms as well.
 
-Open pages, one WebSocket each, are capped at `proxy.dashboard.maxSessions` (default 50). A client that sends an
-oversized message is disconnected. So is one that stops reading, once 32 updates, or 4 MiB of them, are waiting for
-it, the first always sent whatever its size. That frees its place under the cap, so no one client can hold up the
-others' updates, or have the proxy hold many copies of a large page.
+Open pages, one WebSocket each, are capped at `proxy.dashboard.maxSessions` (default 50). The next gets a 503 until one
+closes, and the log a warning that names the setting. A client that sends an oversized message is disconnected. So is
+one that stops reading, once 32 updates, or 4 MiB of them, are waiting for it, the first always sent whatever its size.
+That frees its place under the cap, so no one client can hold up the others' updates, or have the proxy hold many copies
+of a large page.
 
 A page's messages, which say what it shows, update it only when they change that, and at most once every 100
 milliseconds, the first at once. So a client sending them in a loop can't have the proxy render its pages as fast as
@@ -318,10 +321,12 @@ its search has changed.
 - **One shared login, over plain HTTP.** The [login](web-dashboard.md#login) is one username and password for
   everyone, and the dashboard has no TLS. Without a login, rely on network isolation, as with the admin
   port; see [Exposure](#exposure) for what the dashboard itself guards against.
-- **Consolidated paths show one agent's target.** When several agents register the same path, the row names one of
-  them, with the others counted in the `+N`, and shows that agent's target URL and source. When it leaves, the row
-  names the next agent and shows its target. The path's labels, which service discovery serves, stay the first
-  registrant's.
+- **Consolidated paths show one agent at a time.** When several agents register the same path, the row names the first
+  whose last scrape failed, or else the first, with the others counted in the `+N`, and shows that agent's target URL,
+  source, and last scrape. When two agents fail at once, the row shows one of them, and each agent's panel in the Agents
+  view shows that agent's scrapes. The path's labels, which service discovery serves, stay the first registrant's.
+- **A consolidated path needs room for each agent's scrapes.** They share the path's history, so with more agents on a
+  path than `pathHistorySize` (default 20), the row can only be about one whose last scrape is still there.
 - **Departed paths age out.** A gone path stays for `departedPathRetentionSecs` (default 3600) after its agent left or
   its last scrape, whichever is later. At most 1,000 are kept at once, and none survives a proxy restart.
 - **An agent's recent scrapes are what its paths keep.** Its panel lists its latest 25 from the `pathHistorySize`

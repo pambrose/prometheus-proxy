@@ -40,13 +40,20 @@ class ActivityLogTest : StringSpec() {
   private fun agent(
     name: String,
     identity: String = "",
-  ): AgentContext =
-    AgentContext("10.0.1.14:5555").apply { assignProperties(registerAgentRequest { agentName = name }, identity) }
+    launch: String = "LaunchA",
+  ): AgentContext {
+    val registration =
+      registerAgentRequest {
+        agentName = name
+        launchId = launch
+      }
+    return AgentContext("10.0.1.14:5555").apply { assignProperties(registration, identity) }
+  }
 
   init {
     beforeTest { now = start }
 
-    "a log should list its lines newest first, with each event's agent and time" {
+    "a log should list its lines newest first, with each event's agent, its launch, and its time" {
       val log = log()
       val east = agent("agent-east", identity = "east")
 
@@ -58,6 +65,7 @@ class ActivityLogTest : StringSpec() {
       log.entries().last().apply {
         at shouldBe start
         agentId shouldBe east.agentId
+        launchId shouldBe "LaunchA"
         agentName shouldBe "agent-east"
         identity shouldBe "east"
         detail shouldBe "from 10.0.1.14:5555"
@@ -267,10 +275,12 @@ class ActivityLogTest : StringSpec() {
     "every value a line keeps should be cut" {
       val log = log()
 
-      log.record(PATH_REJECTED, agent("n".repeat(1000)), "p".repeat(1000), "d".repeat(5000), "g".repeat(1000))
+      val agent = agent("n".repeat(1000), launch = "l".repeat(1000))
+      log.record(PATH_REJECTED, agent, "p".repeat(1000), "d".repeat(5000), "g".repeat(1000))
 
       log.entries().single().apply {
         agentName.length shouldBe ActivityLog.MAX_FIELD_CHARS
+        launchId.length shouldBe ActivityLog.MAX_FIELD_CHARS
         paths.single().length shouldBe ActivityLog.MAX_FIELD_CHARS
         detail.length shouldBe ActivityLog.MAX_DETAIL_CHARS
         group.length shouldBe ActivityLog.MAX_FIELD_CHARS

@@ -544,8 +544,8 @@ A `<button>` styled as a full-width list row, so it is keyboard-operable by cons
 - **Rest:** transparent background.
 - **Hover:** background steps to `surface-3`. No transition.
 - **Focus:** `2px solid accent` outline, `outline-offset: -2px` so the ring sits *inside* the row and
-  never overlaps its neighbors. The row's id is built from its agent id, so htmx gives focus back after
-  each push replaces the list.
+  never overlaps its neighbors. The row's id is built from its agent id, so each push, which changes the list in
+  place, keeps the row, the focus on it, and a click pressed before the push and released after it.
 - **Current:** background lifts to `surface` (the reading plane, matching the detail pane it controls)
   and the 2px left border becomes `accent`. Marked `aria-current="true"`.
 
@@ -609,7 +609,9 @@ the left, a bare count on the right. The count is never decorated — no pill, n
 ### Key–Value Row
 
 `7px 18px`, `line-soft` divider, `220px` minimum label column. Key in `ink`, value in `ink-3`. The
-scrape variant prepends a fixed `64px` timestamp column so times align down the pane.
+scrape variant prepends a fixed `64px` timestamp column so times align down the pane. The Agents view draws at most
+500 of an agent's paths as these rows, the section's count still the whole number. With more, a Match Count line above
+them says so and points to the Paths view's search.
 
 - **Hover:** the row steps to `surface-2`, the same step the path table's rows take. No transition.
 
@@ -629,6 +631,9 @@ ninth, Identity, after Agent(s) whenever agent auth is on; and Links last whenev
   scanned only after the row is located by path or status.
 - **Row hover:** cells step to `surface-2`. No transition.
 - **Path:** a Copy Button follows a registered path and copies its proxy URL.
+- **Agent(s):** the one agent the row is about, with `+N` in `ink-3` for the others that share its path: the first
+  whose last scrape failed, or else the first. The target, source, last scrape, status, and duration are all that
+  agent's, so a failure never stands beside another agent's name.
 - **Target:** a Copy Button follows the URL in the same cell, showing the target of the agent the row
   names; a departed row keeps the target it had as its agent left. A row with no target shows the en dash
   and no button, since there is nothing to copy.
@@ -646,7 +651,7 @@ ninth, Identity, after Agent(s) whenever agent auth is on; and Links last whenev
   removing it is how the old interface hid exactly that case. It appears as the path leaves, scraped or not.
 - **Match count:** while a search is active, a Meta-type line in `ink-3` above the header says
   `Showing N of M paths`; a search that leaves no row is an Empty State instead (*No paths match the
-  filter*, or *No problems: every path's last scrape succeeded* for "Problems only" alone).
+  filter*, or *No problems: no path's last scrape failed* for "Problems only" alone).
 
 ### Path Search
 
@@ -685,8 +690,8 @@ Activity layouts; the Agents layout has no table columns to explain.
   table shows them. The Event explanation names the problem kinds from `ActivityKind`, so a new kind can't be left out.
 - **A strip, not a layer:** it pushes the table down. A floating panel would cover the columns it explains.
 - **Survives pushes:** outside every out-of-band region, so it stays open as the table updates. Tooltips or a pop-up
-  per header were ruled out for this reason: the table's header is replaced with it every refresh, which would close
-  them; hover reaches neither touch nor the keyboard; and ten icons would crowd the engraved header.
+  per header were ruled out for this reason: a push can replace the table's header, as the Activity table's, which would
+  close them; hover reaches neither touch nor the keyboard; and ten icons would crowd the engraved header.
 - **Behavior:** starts closed on every page load. The button opens and closes it; the close button, or Escape from
   anywhere but a field being typed in, closes it and hands focus back to the button. Not only from inside it: Safari
   doesn't focus a button it clicks, so after a mouse click focus is on `<body>`. Escape in the search still clears it.
@@ -825,8 +830,8 @@ nothing, so they are links, not buttons.
   link blank.
 - **Behavior:** each opens in a new tab, with `rel="noopener noreferrer"`, and names its path and tool in its
   `aria-label` (*Open /orders_metrics in Grafana*), so a screen reader's list of the page's links tells one row's from
-  another's. Its id is its place in `proxy.dashboard.links` and its path (`link-1-orders_metrics`), so the push that
-  replaces the table every refresh hands focus back to it, as a Copy Button's id does.
+  another's. Its id is its place in `proxy.dashboard.links` and its path (`link-1-orders_metrics`), so a push that
+  changes the table keeps the link and the focus on it, as a Copy Button's id does.
 - **Absence:** a link whose template needs a value the path lacks (a label, an identity) is left out, never shown with
   an empty slot, so a departed row, whose labels went with its entry, keeps only the links that use none. A row
   left with no link shows the en dash (see The Named Absence Rule).
@@ -844,7 +849,9 @@ label, both in the top bar.
 - **Reduced motion:** both animations set to `none`. Color and label still carry the full signal, so
   nothing is lost.
 - **Mechanism:** driven by a `ws-down` class on `<body>` rather than by the server, because the status
-  bar is frozen precisely when the connection is down. Both labels are always in the DOM; CSS chooses.
+  bar is frozen precisely when the connection is down. Both labels are always in the DOM; CSS chooses. The
+  page sets it when its socket closes, and when it has heard nothing for 10 seconds and the dashboard doesn't
+  answer, since a frozen or lost host closes nothing.
 
 ### Status Bar
 
@@ -869,8 +876,8 @@ on hover.
 
 A **failing count** joins the run in `crit` whenever a registered path's last scrape failed (`2 failing`),
 and the bar carries the tab's title, which counts the paths failing or departed, the ones "Problems only"
-keeps, and reads `(3 problems) Proxy: proxy:8080`, so a dashboard in a background tab still says something is
-wrong.
+keeps, and reads `(3 problems) Proxy: proxy:8080`, so a row of browser tabs says which dashboard to look at. A
+hidden tab has no socket, so its title shows the count as of when the tab was last in view.
 
 A **departed count** joins the run in `crit` whenever any path is departed (`3 departed`). It exists
 because the paths counter reports *registrations*, so a departed path is deliberately absent from it —
