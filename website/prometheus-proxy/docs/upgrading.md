@@ -89,6 +89,10 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     `params` does, set the parameter in only one of the two. See
     [the query parameters a filter lets through](configuration/agent.md#filter-query-params).
 
+    A path's metric filter now covers text that isn't valid UTF-8 too, such as a body with a Latin-1 name in a label. A
+    path with only a `metricNameAllow` list then gives only what the list names, so check that it names what you read.
+    `agent_filter_fail_open_total` no longer counts such a body: look for `is not valid UTF-8` in the agent's log.
+
     A [consolidated](advanced.md#consolidated-mode) path's targets get up to half a second less than Prometheus's
     `scrape_timeout`, which leaves the proxy time to answer with the other agents' metrics when one hangs. If such a
     target takes almost the whole timeout, its series now go missing from the path's scrapes, which still succeed with

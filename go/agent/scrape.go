@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pambrose/prometheus-proxy/go/internal/pb"
 )
@@ -204,20 +205,22 @@ type answerWriter struct {
 	status      int
 	contentType string
 	length      string // Its Content-Length, as the handler set it
+	encoding    string // And its Content-Encoding
 	body        bytes.Buffer
 	tooLarge    bool
 }
 
 func (w *answerWriter) Header() http.Header { return w.header }
 
-// WriteHeader takes the first status that isn't informational, and the content type and length as they are then, as
-// net/http does.
+// WriteHeader takes the first status that isn't informational, and the content's headers as they are then, as net/http
+// does.
 func (w *answerWriter) WriteHeader(status int) {
 	informational := status >= 100 && status <= 199
 	if w.status == 0 && !informational {
 		w.status = status
 		w.contentType = w.header.Get("Content-Type")
 		w.length = w.header.Get("Content-Length")
+		w.encoding = w.header.Get("Content-Encoding")
 	}
 }
 
@@ -248,6 +251,10 @@ func (w *answerWriter) result() *result {
 		return failure(http.StatusServiceUnavailable, fmt.Sprintf(
 			"the path's handler wrote %d bytes, where its Content-Length is %s", w.body.Len(), w.length))
 	}
+	if w.isEncoded() {
+		return failure(http.StatusServiceUnavailable, fmt.Sprintf(
+			"the path's handler answered in the encoding %q, where the agent takes an answer as it is", shown(w.encoding)))
+	}
 	return newResult(w.status, w.contentType, w.body.Bytes())
 }
 
@@ -257,6 +264,21 @@ func (w *answerWriter) isWhole() bool {
 	length, err := strconv.ParseUint(w.length, 10, 64)
 	return err != nil || length == uint64(w.body.Len())
 }
+
+// isEncoded says whether the body is in the encoding its Content-Encoding names, though the scrape asked for none:
+// passed on, it would reach Prometheus as metrics it can't read. The header alone doesn't tell, since plain text can be
+// marked with one by mistake, its charset for one, and Prometheus reads that. So the body has to begin as gzip does,
+// or, unless it's protobuf, be neither UTF-8 nor free of the control characters no text in another charset has.
+func (w *answerWriter) isEncoded() bool {
+	if w.encoding == "" || strings.EqualFold(w.encoding, "identity") {
+		return false
+	}
+	body := w.body.Bytes()
+	return bytes.HasPrefix(body, []byte{0x1f, 0x8b}) ||
+		mediaType(w.contentType) != protobufMediaType && !utf8.Valid(body) && bytes.ContainsFunc(body, isControl)
+}
+
+func isControl(r rune) bool { return r < ' ' && r != '\t' && r != '\n' && r != '\r' }
 
 // textOnlyAccept returns the entries of accept, a scrape's Accept header, that a handler answers in text, for a scrape
 // whose body has to be: those for the text formats, and for any type. Any client writes the header, so the ones to keep

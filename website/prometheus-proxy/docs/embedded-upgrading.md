@@ -40,6 +40,19 @@ your app's agent connects to, and the standalone agents beside it, see
 - A scrape can't change or add to a query parameter that a filtered path's URL sets, such as `collect[]`. If a job's
   `params` does, set the parameter in only one of the two
   ([the query parameters a filter lets through](configuration/agent.md#filter-query-params)).
+- A `PrometheusRegistry` the agent serves in-process obeys the Prometheus Java client's `io.prometheus.exporter.filter`
+  settings, such as `io.prometheus.exporter.filter.metric_name_must_not_start_with`, where the agent served every
+  metric. An app that sets them no longer gives Prometheus the metrics they exclude through the agent. To go on getting
+  one, take it out of the settings. Micrometer's and Spring Boot's own endpoints don't apply these settings, so in such
+  an app the agent's path now has less than the app's endpoint. The path `agentMetricsAt` gives the agent's own metrics
+  doesn't follow them ([Metrics Served In-Process](embedded-agent.md#metrics-served-in-process)).
+- If a scrape job names metrics of such a registry with `name[]`, it can now get more of them: a name also brings each
+  metric whose name it starts with, as on the Prometheus Java client's own HTTP server. A job that asks only for
+  `http_server_requests_seconds_max`, which Micrometer keeps beside a timer, now gets the `http_server_requests_seconds`
+  histogram too. Drop what you don't want with the path's [metric filter](configuration/agent.md#metric-filtering), or
+  with the job's `metric_relabel_configs`.
+- A path's metric filter now covers text that isn't valid UTF-8 too. With only a `metricNameAllow` list, a path whose
+  target puts another encoding in a label then gives only what the list names.
 - The agent goes out through the HTTP proxy that `HTTPS_PROXY` names in the app's environment, in capitals or lower
   case, where it ignored the variable and connected directly. An app that sets it for its own requests changes the
   agent's route too, and the agent can't connect if the HTTP proxy won't tunnel to the Prometheus Proxy: many tunnel to

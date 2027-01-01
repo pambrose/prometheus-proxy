@@ -18,12 +18,33 @@ fun Socket.readHead(): List<String> =
 fun Socket.sendGet(
   target: String,
   headers: String = "",
+) = sendRequest("GET", target, headers)
+
+private fun Socket.sendRequest(
+  method: String,
+  target: String,
+  headers: String,
 ) {
   getOutputStream().apply {
-    write("GET $target HTTP/1.1\r\nHost: localhost\r\n$headers\r\n".toByteArray(Charsets.ISO_8859_1))
+    write("$method $target HTTP/1.1\r\nHost: localhost\r\n$headers\r\n".toByteArray(Charsets.ISO_8859_1))
     flush()
   }
 }
+
+// Sends a [method] of [target] to the loopback [port] as it is, in a raw request line, rather than through a client,
+// which would encode it, and returns every byte of the answer: a client shows none of a body a HEAD's answer shouldn't
+// have.
+fun rawRequest(
+  port: Int,
+  target: String,
+  method: String = "GET",
+): String =
+  Socket(LOOPBACK_HOST, port).use { socket ->
+    socket.soTimeout = 5_000
+    // With no length, a POST's body would go on to the connection's close
+    socket.sendRequest(method, target, "Connection: close\r\nContent-Length: 0\r\n")
+    socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+  }
 
 // Runs [respond] with each connection a plain socket server on a loopback port accepts, each on a daemon thread of its
 // own, for the length of [block], which is given the port. It then closes the server and every connection it accepted,

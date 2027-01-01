@@ -2,6 +2,7 @@
 
 package io.prometheus.agent
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.shouldBe
@@ -10,14 +11,24 @@ import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.mockk.every
+import io.mockk.mockk
 import io.prometheus.common.NATIVE_HISTOGRAMS_ACCEPT
 import io.prometheus.common.mockAgentForMetrics
+import io.prometheus.metrics.config.ExporterFilterProperties
+import io.prometheus.metrics.config.PrometheusProperties
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
+import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.exporter.common.PrometheusHttpExchange
+import io.prometheus.metrics.exporter.common.PrometheusHttpRequest
+import io.prometheus.metrics.exporter.common.PrometheusHttpResponse
+import io.prometheus.metrics.exporter.common.PrometheusScrapeHandler
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.URLClassLoader
+import java.util.Collections
 import java.util.function.Function
 
 // A registry served in-process, as MetricsSource.of and the builder's source(path, registry) serve it, and the agent's
@@ -72,6 +83,72 @@ class RegistryMetricsSourceTest : StringSpec() {
       }
     }
 
+    // What an app serves over HTTP with the client's own handler is what the agent serves of the same registry. The
+    // source served families the app's io.prometheus.exporter.filter settings keep from Prometheus, and took a name[]
+    // only for the family it's equal to, where the client's takes every family the name starts with.
+    "writes the families the client's own scrape handler does, by the app's filter settings and the names asked for" {
+      val served = PrometheusRegistry()
+      Counter.builder().name("orders").help("Orders placed").register(served).inc(3.0)
+      Gauge.builder().name("orders_open").help("Orders waiting").register(served).set(7.0)
+      Gauge.builder().name("secret_key_age").help("Age").register(served).set(1.0)
+      Histogram.builder().name("latency_seconds").help("Latency").classicOnly().register(served).observe(0.2)
+
+      val settings =
+        mapOf(
+          "none" to ExporterFilterProperties.builder(),
+          "allowed names" to ExporterFilterProperties.builder().allowedNames("orders", "latency_seconds_count"),
+          "excluded names" to ExporterFilterProperties.builder().excludedNames("orders_total", "secret_key_age"),
+          "allowed prefixes" to ExporterFilterProperties.builder().allowedPrefixes("orders"),
+          "excluded prefixes" to ExporterFilterProperties.builder().excludedPrefixes("secret_", "orders_o"),
+          "all four" to
+            ExporterFilterProperties.builder()
+              .allowedNames("orders_open", "secret_key_age")
+              .excludedNames("orders_open")
+              .allowedPrefixes("secret_", "orders")
+              .excludedPrefixes("late"),
+        )
+      val asked: List<Set<String>> =
+        [
+          [],
+          ["orders"],
+          ["orders_total"],
+          ["orders_open", "secret_key_age"],
+          ["latency_seconds_bucket"],
+          ["order"],
+          ["no_such_metric", ""],
+        ]
+      for ((what, builder) in settings) {
+        val filter = builder.build()
+        for (names in asked) {
+          withClue("$what, asked for $names") {
+            RegistryMetricsSource(served, filter).written(names = names).second shouldBe
+              writtenByClient(served, filter, names)
+          }
+        }
+      }
+      // Neither says so by serving nothing of everything
+      val kept = RegistryMetricsSource(served, settings.getValue("excluded prefixes").build()).written().second
+      kept shouldContain "orders_total 3.0"
+      kept shouldNotContain "secret_"
+    }
+
+    // The client reads its settings once for the JVM, so the sources are loaded again, with their client, once one is
+    // set. They're the app's for its own metrics, so the agent's path goes on without them.
+    "reads the app's filter settings as the client does, which the agent's own source doesn't obey" {
+      // Read before the property is set, so no other spec finds it
+      PrometheusProperties.get()
+      val excluded = "io.prometheus.exporter.filter.metric_name_must_not_start_with"
+      System.setProperty(excluded, "my_,app_")
+      try {
+        val written = writtenBySources(classpath, TEXT)
+
+        written[1] shouldBe ""
+        written[3] shouldContain "app_jobs_total 1.0"
+      } finally {
+        System.clearProperty(excluded)
+      }
+    }
+
     // Prometheus 3 offers escaping=allow-utf-8, and the client's own scrape handler, serving the same registry over
     // HTTP, keeps a name outside the legacy character set as it is. The source wrote every name with underscores, so
     // moving an app from a URL target to source() renamed such a series.
@@ -110,25 +187,14 @@ class RegistryMetricsSourceTest : StringSpec() {
     // leave out. The client picks that writer by the header alone, and it then throws, so every scrape of a job with
     // scrape_native_histograms failed with a 503.
     "writes the text format, names as the scrape asks, when the client's protobuf writer isn't on the classpath" {
-      val classpath = System.getProperty("java.class.path").split(File.pathSeparator)
       val without = classpath.filterNot { File(it).name.startsWith("prometheus-metrics-exposition-formats-") }
       without.size shouldBe classpath.size - 1
 
-      // The platform's loader is the parent, so every class but the JDK's is loaded again, without the module's
-      val urls = without.map { File(it).toURI().toURL() }.toTypedArray()
-      URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use {
-        @Suppress("UNCHECKED_CAST")
-        val writtenBySources =
-          it.loadClass(WrittenBySources::class.java.name).getDeclaredConstructor().newInstance()
-            as Function<String, List<String>>
-
-        // Each source's content type, then its body
-        val written = writtenBySources.apply(NATIVE_HISTOGRAMS_ACCEPT)
-        written[0] shouldStartWith "application/openmetrics-text"
-        written[1] shouldContain """{"my.requests_total"} 1.0"""
-        written[2] shouldStartWith "application/openmetrics-text"
-        written[3] shouldContain "app_jobs_total 1.0"
-      }
+      val written = writtenBySources(without, NATIVE_HISTOGRAMS_ACCEPT)
+      written[0] shouldStartWith "application/openmetrics-text"
+      written[1] shouldContain """{"my.requests_total"} 1.0"""
+      written[2] shouldStartWith "application/openmetrics-text"
+      written[3] shouldContain "app_jobs_total 1.0"
     }
 
     "MetricsSource.of, called from Java, gives the same source" {
@@ -146,8 +212,10 @@ class RegistryMetricsSourceTest : StringSpec() {
           it shouldContain "app_jobs_total 1.0"
           it shouldNotContain "agent_"
         }
-        // Named, by either of a counter's names, they're left out too
-        appSource.written(names = ["agent_disconnects_total", "agent_connected", "app_jobs"]).second.also {
+        // Named, by either of a counter's names or a series', they're left out too
+        val named: Set<String> =
+          ["agent_disconnects_total", "agent_connected", "agent_scrape_queue_wait_seconds_count", "app_jobs"]
+        appSource.written(names = named).second.also {
           it shouldContain "app_jobs_total 1.0"
           it shouldNotContain "agent_"
         }
@@ -217,6 +285,12 @@ class RegistryMetricsSourceTest : StringSpec() {
         it shouldContain """agent_disconnects_total{launch_id="first-launch"} 0.0"""
         it shouldNotContain "agent_connected"
       }
+      // A series' name takes its family, as it does from a registry's source
+      openMetrics.single().scrapeQueueWait.labelValues("first-launch").observe(0.1)
+      source.written(names = ["agent_scrape_queue_wait_seconds_bucket"]).second.also {
+        it shouldContain """agent_scrape_queue_wait_seconds_count{launch_id="first-launch"} 1"""
+        it shouldNotContain "agent_connected"
+      }
     }
 
     // A standalone agent's JVM is its own, so its path serves the JVM's metrics too, as its metrics port would
@@ -249,6 +323,24 @@ class RegistryMetricsSourceTest : StringSpec() {
     }
   }
 
+  private val classpath: List<String> get() = System.getProperty("java.class.path").split(File.pathSeparator)
+
+  // What WrittenBySources gives for [accept], loaded again from [classpath] with every class but the JDK's, whose
+  // loader, the platform's, is the parent: each source's content type, then its body
+  private fun writtenBySources(
+    classpath: List<String>,
+    accept: String,
+  ): List<String> {
+    val urls = classpath.map { File(it).toURI().toURL() }.toTypedArray()
+    return URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use {
+      @Suppress("UNCHECKED_CAST")
+      val written =
+        it.loadClass(WrittenBySources::class.java.name).getDeclaredConstructor().newInstance()
+          as Function<String, List<String>>
+      written.apply(accept)
+    }
+  }
+
   private companion object {
     const val OPEN_METRICS = "application/openmetrics-text;version=1.0.0;q=0.9,$TEXT"
 
@@ -270,6 +362,34 @@ private fun MetricsSource.written(
   val out = ByteArrayOutputStream()
   val contentType = write(accept = accept, names = names, out = out)
   return contentType to out.toString(Charsets.UTF_8)
+}
+
+// The body the client's own scrape handler, set up with [settings], writes for a scrape of [registry] that asks for
+// [names]
+private fun writtenByClient(
+  registry: PrometheusRegistry,
+  settings: ExporterFilterProperties,
+  names: Set<String>,
+): String {
+  val out = ByteArrayOutputStream()
+  val request = mockk<PrometheusHttpRequest>()
+  every { request.method } returns "GET"
+  every { request.getHeaders(any()) } returns Collections.emptyEnumeration()
+  every { request.getHeader(any()) } returns null
+  every { request.getHeader("Accept") } returns TEXT
+  every { request.getParameter(any()) } returns null
+  every { request.getParameterValues("name[]") } returns names.toTypedArray()
+  val response = mockk<PrometheusHttpResponse>(relaxed = true)
+  every { response.sendHeadersAndGetBody(200, any()) } returns out
+  val exchange = mockk<PrometheusHttpExchange>(relaxed = true)
+  every { exchange.request } returns request
+  every { exchange.response } returns response
+  every { exchange.handleException(any<IOException>()) } answers { throw firstArg<IOException>() }
+  every { exchange.handleException(any<RuntimeException>()) } answers { throw firstArg<RuntimeException>() }
+
+  val properties = PrometheusProperties.builder().exporterFilterProperties(settings).build()
+  PrometheusScrapeHandler(properties, registry).handleRequest(exchange)
+  return out.toString(Charsets.UTF_8)
 }
 
 // The content type and body each of the agent's sources writes for the Accept header it's given: a registry's, then the

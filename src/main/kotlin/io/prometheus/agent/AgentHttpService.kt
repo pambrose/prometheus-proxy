@@ -546,9 +546,10 @@ internal class AgentHttpService(
       }
 
       val contentType = response.headers[CONTENT_TYPE].orEmpty()
-      val contentBytes = readBody(response, contentLength)
+      val sent = readBody(response, contentLength)
+      val contentBytes = decoded(sent, response, contentType)
       if (contentBytes.size > maxContentLength) {
-        val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
+        val msg = pastLimit(isUnzipped = contentBytes !== sent)
         logger.warn { "$msg for ${shownTargetUrl(url)} (scrapeId: ${scrapeRequest.scrapeId})" }
         return tooLarge(scrapeRequest, safeUrl, msg)
       }
@@ -596,6 +597,25 @@ internal class AgentHttpService(
     if (bytes.size <= maxContentLength)
       requireWhole(channel, bytes.size, framingLength(response, contentLength))
     return bytes
+  }
+
+  // [bytes], [response]'s body, with its Content-Encoding undone, which is what every size shown is of. The limit holds
+  // for the body as it was sent too, so one past it, which the caller refuses, comes back as it is.
+  private suspend fun decoded(
+    bytes: ByteArray,
+    response: HttpResponse,
+    contentType: String,
+  ): ByteArray {
+    if (bytes.size > maxContentLength)
+      return bytes
+    val encoding = response.headers.getAll(HttpHeaders.ContentEncoding)?.joinToString().orEmpty()
+    val ensureActive = currentCoroutineContext()::ensureActive
+    return TargetEncoding.decoded(bytes, encoding, contentType, maxContentLength, ensureActive)
+  }
+
+  private fun pastLimit(isUnzipped: Boolean): String {
+    val content = if (isUnzipped) "Unzipped content" else "Content"
+    return "$content size exceeds maximum allowed size of $maxContentLength bytes"
   }
 
   // Throws when the body read from [channel], [size] bytes of it, ended before the target had sent all of it: the
@@ -650,8 +670,8 @@ internal class AgentHttpService(
     // Filter before the gzip decision so gzip and chunking both see the reduced payload. The
     // maxContentLength guard deliberately runs against the RAW bytes: it is a memory bound,
     // and filtering must not become a way around it. A null outcome means the filter deliberately
-    // passed the payload through (unfilterable content type, or a body that is not valid UTF-8), so
-    // no metrics are recorded and the raw bytes are used verbatim.
+    // passed the payload through (an unfilterable content type), so no metrics are recorded and the
+    // raw bytes are used verbatim.
     val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) }
     val filteredBytes = outcome?.bytes ?: contentBytes
 
@@ -938,7 +958,7 @@ internal class AgentHttpService(
      * names none, for its target's default.
      *
      * Nor does a `charset` but UTF-8, the only one a filter reads text in, reach the target: Spring writes a handler's
-     * String in the charset the entry asks for, and the filter lets a body that isn't UTF-8 through whole.
+     * String in the charset the entry asks for, and read as UTF-8, a name written in UTF-16 is one no rule matches.
      */
     internal fun filterableAccept(accept: String): String =
       entriesOf(accept) { MetricFilter.isFilterableContentType(it) || isAnyType(it) }

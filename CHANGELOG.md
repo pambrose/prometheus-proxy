@@ -152,10 +152,9 @@ All notable changes to this project are documented in this file.
   so a filter with no allow list let every family through. The agent now leaves `debug`, however its name is encoded,
   out of the query it sends a filtered path's target, and logs the URL as sent. A `debug` in the path's configured URL
   stays
-- Nor can the header's `charset` parameter. A filter reads text only as UTF-8, and lets any other body through whole, so
-  a target that answers in the charset it's asked for, as a Spring handler that returns a `String` does, gave every
-  family to a client that asked for `utf-16`, whatever the filter. The agent now passes a filtered path's target no
-  `charset` but `utf-8`
+- Nor can the header's `charset` parameter. A filter reads text only as UTF-8, so a target that answers in the charset
+  it's asked for, as a Spring handler that returns a `String` does, gave every family to a client that asked for
+  `utf-16`, whatever the filter. The agent now passes a filtered path's target no `charset` but `utf-8`
 - Nor can a scrape override a query parameter the path's configured URL sets, such as Netdata's `format=prometheus`: a
   scrape that added `format=json` got every metric in JSON, which a filter lets through whole. The agent now leaves such
   a parameter out of the query it sends a filtered path's target, even when it's hidden behind an encoded `&`, which
@@ -390,12 +389,40 @@ All notable changes to this project are documented in this file.
   it said newest first; the proxy's **Problems only**, with nothing to show, says that no path's last scrape failed,
   where it said that every one succeeded, scraped or not; and the agent's Connection view and `/debug` say that a
   skipped discovery entry has no single-segment path and URL, where they said that it was missing one
+- A path's metric filter covers text that isn't valid UTF-8 too, such as a body with one Latin-1 character in a label.
+  The agent reads it as the proxy does, with U+FFFD in place of each part that isn't, drops what the rules drop, and
+  logs a warning once. **With only a `metricNameAllow` list, such a body now gives only the families the list names.**
+  `agent_filter_fail_open_total` no longer counts one, so its `invalid_utf8` reason is gone. A gzipped body that a
+  target serves as text, without saying that it's gzipped, was never readable, and now fails a filtered path's scrape
+  with a 503
+- The agent unzips the body of a target that gzips its answer unasked, as nginx does with `gzip_static always`, before
+  it filters it. It passed the gzipped bytes on as text, so the path was always down, with nothing in the log. Unzipped,
+  the body can be up to `agent.http.maxContentLengthMBytes`, past which the scrape fails with a 413. A body in an
+  encoding the agent can't undo fails with a 503, and the agent's log names the encoding. Plain text that a target only
+  marks with an encoding is served as before
+- The proxy answers a `HEAD` of a path that has an agent with a 405 and `Allow: GET`, and scrapes nothing for it, where
+  it said that the path wasn't there. A `HEAD` of any other path is still a 404, now without the text after its headers,
+  which HTTP doesn't allow. The service discovery path's 405 names `GET` too
+- The proxy serves a target's metrics as UTF-8 whatever charset the target names, as the metrics formats require and
+  Prometheus reads them. Text marked `us-ascii` had `?` in place of each character that isn't ASCII, text marked
+  ISO-8859-1 or windows-1252 came out in bytes Prometheus refuses, and a charset Java doesn't know took the path down
+- A `PrometheusRegistry` an embedded agent serves in-process obeys the Prometheus Java client's
+  `io.prometheus.exporter.filter` settings, as the client's own HTTP server does, where the agent served every metric.
+  **An app that sets them for that server no longer gives Prometheus the metrics they exclude through the agent
+  either.** The path `agentMetricsAt` gives the agent's own metrics doesn't follow them
+- A scrape's `name[]` parameters find the metrics of an in-process registry as the Prometheus Java client's own HTTP
+  server does: by the name of any of their series, such as `sales_total` for a counter declared as `sales`, or
+  `latency_seconds_count` for a histogram. The agent took only the name as declared, and answered with nothing for the
+  others. **As on that server, a name now also brings each metric whose name it starts with**, so a job that asks only
+  for `http_server_requests_seconds_max`, which Micrometer keeps beside a timer, gets the timer's histogram too
 
 ### Documentation
 
 - The Security and Agent Configuration pages say what a target's certificate must name, with the commands to make one,
   and what the agent can't do for a target: show it a client certificate, or pass on any header of a job's but
   `Authorization`
+- Troubleshooting says why a target can be up directly and down through the agent when its HTTP/1.1 answer has neither a
+  length nor `Connection: close`, and gives three ways to fix it
 - The docs say what a target that never answers counts as at the default timeouts: `client_cancelled`, since Prometheus
   hangs up at 10 seconds and the agent stops at 15. They said `upstream_timed_out`, which it is only with
   `agent.scrapeTimeoutSecs` below Prometheus's `scrape_timeout`, or on a consolidated path

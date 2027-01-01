@@ -7,6 +7,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -17,6 +18,9 @@ import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.common.captureLogs
 import kotlinx.coroutines.CancellationException
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.zip.GZIPOutputStream
 
 class MetricFilterTest : StringSpec() {
   private fun filter(
@@ -32,13 +36,8 @@ class MetricFilterTest : StringSpec() {
       val filter =
         MetricFilter.createOrNull([], ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
       repeat(2) { filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") }
-      repeat(2) { filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") }
 
-      reasons shouldBe
-        [
-          "a scrape's content type, text/html, was not text",
-          "a scrape's body was not valid UTF-8",
-        ]
+      reasons shouldBe ["a scrape's content type, text/html, was not text"]
     }
 
     // The warning and the activity feed hear of each reason once; agent_filter_fail_open_total counts every scrape.
@@ -49,10 +48,78 @@ class MetricFilterTest : StringSpec() {
       repeat(2) {
         filter.filterBytes("up 1\n".encodeToByteArray(), "text/html") { reasons += it }
       }
-      filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") { reasons += it }
+      filter.filterBytes(NOT_UTF8, "text/plain") { reasons += it }
       filter.filterBytes("up 1\n".encodeToByteArray(), "text/plain") { reasons += it }
 
-      reasons shouldBe [FailOpenReason.NON_TEXT, FailOpenReason.NON_TEXT, FailOpenReason.INVALID_UTF8]
+      reasons shouldBe [FailOpenReason.NON_TEXT, FailOpenReason.NON_TEXT]
+    }
+
+    // The proxy reads a body it's sent as UTF-8, with U+FFFD in place of what isn't, and that's what Prometheus gets,
+    // so a path's rules hold for such a body too: every family is kept or dropped as in the text Prometheus gets.
+    "a text body that isn't valid UTF-8 should be filtered as the proxy decodes it" {
+      val body =
+        """
+          # TYPE kept gauge
+          kept{city="Zürich"} 1
+          # TYPE secret_a gauge
+          secret_a{city="Zürich"} 2
+
+        """.trimIndent().toByteArray(Charsets.ISO_8859_1)
+      val decoded = "# TYPE kept gauge\nkept{city=\"Z\uFFFDrich\"} 1\n"
+
+      [filter(deny = ["secret_.*"]), filter(allow = ["kept"])].forEach { filter ->
+        val outcome = filter.filterBytes(body, "text/plain").shouldNotBeNull()
+
+        outcome.text shouldBe decoded
+        outcome.bytes shouldBe decoded.encodeToByteArray()
+        outcome.linesDropped shouldBe 2
+        outcome.bytesSaved shouldBe body.size - decoded.encodeToByteArray().size
+        filter.failedOpen.shouldBeNull()
+      }
+      // A name that isn't valid UTF-8 is matched as Prometheus gets it
+      filter(deny = ["Z.rich"]).filterBytes("Zürich 1\nup 1\n".toByteArray(Charsets.ISO_8859_1), "")
+        .shouldNotBeNull().text shouldBe "up 1\n"
+    }
+
+    // U+FFFD takes 3 bytes in place of 1, so a body can come out larger than it went in. The counts only go up, and a
+    // counter given a number below zero throws, which would fail the scrape.
+    "a body that grows as it's decoded should save no bytes, not fewer than none" {
+      val filter = filter(deny = ["noise"])
+      val outcome = filter.filterBytes(NOT_UTF8, "text/plain").shouldNotBeNull()
+
+      outcome.bytes.size shouldBeGreaterThan NOT_UTF8.size
+      outcome.bytesSaved shouldBe 0
+      filter.bytesSaved shouldBe 0L
+    }
+
+    // An allow list would drop every line of one, and leave the path up with no metrics and no word of why. Text can
+    // hold any other byte, so nothing else is refused.
+    "a gzipped body that came as text should be refused, which Prometheus can't read either" {
+      val gzipped =
+        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("kept 1\n".encodeToByteArray()) } }
+          .toByteArray()
+
+      for (filter in [filter(allow = ["kept"]), filter(deny = ["secret"])]) {
+        shouldThrow<IOException> { filter.filterBytes(gzipped, "text/plain") }.message shouldBe
+          "the path's metric filter can't read the target's body: it's gzipped, which its headers don't say"
+        shouldThrow<IOException> { filter.previewBytes(gzipped, "text/plain") }
+        filter.filterBytes(byteArrayOf(0x1f) + NOT_UTF8, "text/plain").shouldNotBeNull()
+      }
+    }
+
+    "a body that isn't valid UTF-8 should be logged once, and not told to the activity feed" {
+      val reasons = mutableListOf<String>()
+      val filter =
+        MetricFilter.createOrNull([], ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
+
+      val logs =
+        captureLogs("io.prometheus.agent.filter") {
+          repeat(2) { filter.filterBytes(NOT_UTF8, "text/plain") }
+        }
+
+      logs.map { it.level } shouldBe [Level.WARN]
+      logs.single().formattedMessage shouldContain "The body scraped for /test_path is not valid UTF-8"
+      reasons.shouldBeEmpty()
     }
 
     // For the agent's dashboard, which shows a path's filter's effect whether or not the agent's metrics are on.
@@ -84,7 +151,7 @@ class MetricFilterTest : StringSpec() {
       val previewLogs =
         captureLogs("io.prometheus.agent.filter") {
           filter.previewBytes("up 1\n".encodeToByteArray(), "text/html").shouldBeNull()
-          filter.previewBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain").shouldBeNull()
+          filter.previewBytes(NOT_UTF8, "text/plain").shouldNotBeNull()
         }
 
       previewLogs.shouldBeEmpty()
@@ -529,5 +596,8 @@ class MetricFilterTest : StringSpec() {
       )
 
     const val UP = "# TYPE up gauge\nup 1\n"
+
+    // A byte that begins a two-byte character, and one that can't end it
+    val NOT_UTF8 = byteArrayOf(0xC3.toByte(), 0x28)
   }
 }

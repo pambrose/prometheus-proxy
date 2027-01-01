@@ -713,12 +713,18 @@ of its series missing.
 !!! note "Fails open on payloads it can't safely filter"
 
     A body with a `Content-Type` that is neither text nor protobuf, such as an HTML error page, passes through
-    unfiltered. A text body that is not valid UTF-8 also passes through unfiltered and byte-exact rather than
-    risk corrupting it. Each logs a warning once per path. The worst that can happen is bandwidth not
-    saved, never a corrupted payload.
+    unfiltered, and the agent logs a warning once per path.
 
     A protobuf body the filter can't read, one that's cut short or in protobuf's text encoding, fails the scrape with a
-    503 instead: Prometheus couldn't read it either.
+    503 instead: Prometheus couldn't read it either. So does a gzipped body that the target serves as text, with no
+    `Content-Encoding`.
+
+!!! note "Text that isn't UTF-8 is filtered too"
+
+    A metrics format is always UTF-8, but a target can put another encoding in a label value, such as a name in
+    Latin-1. The proxy serves such a body with the character U+FFFD in place of each part that isn't UTF-8, and a
+    filter reads it the same way, so its rules hold. The agent logs a warning once per path. Prometheus refuses such a
+    body when it scrapes the target directly.
 
 Filters apply by path to both statically configured paths and paths added by
 [dynamic discovery](#dynamic-target-discovery); a filter's `path` is matched the same way regardless
@@ -747,7 +753,7 @@ that actually have a filter configured:
 |:-----------------------------------|:------------------------------|:---------------------------------------------|
 | `agent_filter_lines_dropped_total` | `launch_id`, `path`           | Lines dropped from text payloads             |
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path`           | Bytes removed from the payload by the filter |
-| `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes let through unfiltered, by reason    |
+| `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes let through unfiltered (`non_text`)  |
 
 A protobuf payload has no lines, so for a path whose job scrapes native histograms, watch
 `agent_filter_bytes_saved_total`, which counts both formats.

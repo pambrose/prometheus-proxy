@@ -73,7 +73,8 @@ KDoc on the interface, `write`, and `of`, covering:
   short of a `VirtualMachineError`, fails only that scrape
 - **write**: its `accept` and `names` (`name[]`) parameters, the content type it returns, and its `IOException` and
   `InterruptedException`
-- **of**: a source of a `PrometheusRegistry`, which leaves out the agent's own metrics
+- **of**: a source of a `PrometheusRegistry`, which leaves out the agent's own metrics, and those the Prometheus
+  client's exporter filter settings exclude
 
 #### `EmbeddedAgentInfo` (`src/main/kotlin/io/prometheus/agent/EmbeddedAgentInfo.kt`)
 

@@ -2,8 +2,10 @@ package agent
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -242,6 +244,71 @@ func TestAnAnswerCutShortFailsItsScrape(t *testing.T) {
 				t.Errorf("logged %s", got)
 			}
 		})
+	}
+}
+
+// The agent passes on no encoding, so Prometheus would get the gzipped bytes as its metrics, and the log wouldn't say
+// why.
+func TestAnEncodedAnswerFailsItsScrape(t *testing.T) {
+	zipped, deflated := string(zip([]byte("up 1\n"))), new(bytes.Buffer)
+	deflater := zlib.NewWriter(deflated)
+	_, _ = io.WriteString(deflater, strings.Repeat("up 1\n", 20))
+	_ = deflater.Close()
+	for name, c := range map[string]struct {
+		encoding, contentType, body string
+	}{
+		"gzip":             {"gzip", "", zipped},
+		"gzipped protobuf": {"gzip", protobufMediaType, zipped},
+		"deflate":          {"deflate", "", deflated.String()},
+		"a forged line":    {"x\nlevel=INFO", "", deflated.String()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, logged := serving(t, marked(c.encoding, c.contentType, c.body))
+			r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
+			if r.status != http.StatusServiceUnavailable || r.text != "" || r.zipped != nil {
+				t.Errorf("got %d %q %q", r.status, r.text, r.zipped)
+			}
+			if !strings.Contains(r.reason, fmt.Sprintf("in the encoding %q", c.encoding)) {
+				t.Errorf("the encoding isn't named: %q", r.reason)
+			}
+			if got := logged.String(); strings.Count(got, "\n") != 1 {
+				t.Errorf("logged %s", got)
+			}
+		})
+	}
+}
+
+// Prometheus reads plain text whatever encoding it's marked with, but gzip, and a program's metrics can hold any label.
+func TestAnAnswerOnlyMarkedWithAnEncodingIsServed(t *testing.T) {
+	for _, encoding := range []string{"identity", "utf-8", "gzip", "deflate", ""} {
+		for name, body := range map[string]string{
+			"text":              "up 1\n",
+			"control character": "up{a=\"\x01\x1bü\"} 1\n",
+			"Latin-1":           "up{city=\"Z\xfcrich\"} 1\n",
+			"nothing":           "",
+		} {
+			t.Run(encoding+" "+name, func(t *testing.T) {
+				a, _ := serving(t, marked(encoding, "", body))
+				r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now())
+				if want := newResult(200, "", []byte(body)); r.status != 200 || r.text != want.text || !bytes.Equal(r.zipped, want.zipped) {
+					t.Errorf("got %d %q %q %q", r.status, r.reason, r.text, r.zipped)
+				}
+			})
+		}
+	}
+	// Its bytes say nothing of an encoding
+	a, _ := serving(t, marked("utf-8", protobufMediaType, "\x05\x0a\x03\xff\xfe\xfd"))
+	if r := a.scrape(t.Context(), scrapeOf("metrics"), time.Now()); r.status != 200 {
+		t.Errorf("protobuf: got %d %q", r.status, r.reason)
+	}
+}
+
+// marked returns a handler that writes body, marked with an encoding, its Content-Encoding.
+func marked(encoding, contentType, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Encoding", encoding)
+		w.Header().Set("Content-Type", contentType)
+		_, _ = io.WriteString(w, body)
 	}
 }
 

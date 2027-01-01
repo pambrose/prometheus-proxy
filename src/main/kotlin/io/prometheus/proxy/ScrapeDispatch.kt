@@ -428,6 +428,10 @@ internal object ScrapeDispatch {
   // each, named in lowercase, with a short token for its value. Ktor matches a type without parameters and kept every
   // one, so an agent could make the header megabytes long, past what Prometheus and a reverse proxy take, or give a
   // parameter a name with CR/LF in it, which Ktor refused only as it wrote the header, answering 500 (November 26 #38).
+  //
+  // A charset is served as utf-8, whatever the target named. The formats are always UTF-8, whatever a server adds to
+  // the type, as Perl's CGI module adds ISO-8859-1, and Prometheus reads them so, as the body was decoded. But Ktor
+  // encodes the answer in the charset its type names, which changed the labels, or gave bytes Prometheus refuses.
   private fun servedAs(
     exposition: ContentType,
     parsed: ContentType,
@@ -437,6 +441,7 @@ internal object ScrapeDispatch {
         .filter { it.name.lowercase() in EXPOSITION_PARAMETERS && isShortToken(it.value) }
         .distinctBy { it.name.lowercase() }
         .map { HeaderValueParam(it.name.lowercase(), it.value) }
+        .map { if (it.name == "charset") HeaderValueParam(it.name, "utf-8") else it }
     return ContentType(exposition.contentType, exposition.contentSubtype, kept)
   }
 

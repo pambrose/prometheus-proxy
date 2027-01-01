@@ -4,6 +4,7 @@ import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.ContentType.Text
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.content.OutgoingContent
@@ -231,9 +232,10 @@ internal object ProxyHttpConfig {
 
     // The status line as plain text, for a 404 with nothing to say: an unknown route, or a scrape of a path no agent
     // registered, whose results carry no body. A 404 a route gave a body of its own keeps it: the dashboards' Scrape
-    // now says there why it refused, which the status line used to replace, since the handler runs for every 404.
+    // now says there why it refused, which the status line used to replace, since the handler runs for every 404. A
+    // HEAD's 404 gets no text, as HTTP allows its answer no body: a client takes one for the start of the next answer.
     status(NotFound) { code ->
-      if (!content.hasBody)
+      if (!content.hasBody && call.request.httpMethod != HttpMethod.Head)
         call.respond(TextContent("${code.value} ${code.description}", Text.Plain.withCharset(Charsets.UTF_8), code))
     }
   }
