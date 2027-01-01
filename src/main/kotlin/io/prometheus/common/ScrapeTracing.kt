@@ -11,7 +11,6 @@ import brave.rpc.RpcRequest
 import brave.rpc.RpcRequestMatchers.methodEquals
 import brave.rpc.RpcRuleSampler
 import brave.rpc.RpcTracing
-import brave.sampler.CountingSampler
 import brave.sampler.Matchers
 import brave.sampler.Sampler
 import brave.sampler.SamplerFunction
@@ -19,6 +18,7 @@ import com.pambrose.common.service.GenericService
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.grpc.ProxyServiceGrpc
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 /**
  * A proxy's or an agent's tracing: of its gRPC calls, and of each scrape, which rides a long-lived stream that the gRPC
@@ -37,9 +37,13 @@ internal class ScrapeTracing(
   private val tracing: Tracing,
   sampleRate: Double,
 ) : AutoCloseable {
-  // CountingSampler, not Sampler.create: below 0.01 that samples by trace ID, which isn't known yet when a rule or a
-  // scrape's span decides, so every decision would have been the same.
-  private val sampler: Sampler = CountingSampler.create(sampleRate.toFloat())
+  // Each trace is decided at random. Brave's own samplers don't suit: CountingSampler goes through the same hundred
+  // answers again and again, so paths scraped in the same order each time got the same ones, and some were never
+  // traced; and BoundarySampler decides by trace ID, which isn't known yet when a rule or a scrape's span decides.
+  private val sampler: Sampler =
+    object : Sampler() {
+      override fun isSampled(traceId: Long): Boolean = Random.nextDouble() < sampleRate
+    }
 
   // Decides a span that begins a trace, or whose parent hasn't decided; a child of one that has follows it.
   private val scrapeSampler = SamplerFunction<Unit> { sampler.isSampled(0L) }

@@ -6,10 +6,11 @@ import io.grpc.KnownLength
 import io.grpc.MethodDescriptor
 import io.grpc.ServerMethodDefinition
 import io.grpc.ServerServiceDefinition
-import io.grpc.ServiceDescriptor
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ProxyServiceGrpc
+import io.prometheus.proxy.mapMethods
+import io.prometheus.proxy.withRequestMarshaller
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -30,35 +31,14 @@ internal object RelayUpdateLimit {
   /** [definition], the proxy's service, with its dashboard update stream's messages limited. */
   fun limited(definition: ServerServiceDefinition): ServerServiceDefinition {
     val name = ProxyServiceGrpc.getWriteDashboardUpdatesToProxyMethod().fullMethodName
-
-    @Suppress("UNCHECKED_CAST")
-    val updates = definition.getMethod(name) as ServerMethodDefinition<DashboardUpdate, Empty>
-    val limitedUpdates =
-      updates.methodDescriptor.let {
-        ServerMethodDefinition.create(
-          it.toBuilder(LimitedMarshaller(it.requestMarshaller), it.responseMarshaller).build(),
-          updates.serverCallHandler,
-        )
-      }
-
-    // gRPC checks that a service's methods are the very descriptors its service descriptor lists, so the descriptor
-    // is built again from the same methods, in its order, and with its schema, which reflection reads.
-    val original = definition.serviceDescriptor
-    val methods =
-      original.methods.map { method ->
-        if (method.fullMethodName == name) limitedUpdates else definition.getMethod(method.fullMethodName)
-      }
-    val descriptor =
-      ServiceDescriptor
-        .newBuilder(original.name)
-        .setSchemaDescriptor(original.schemaDescriptor)
-        .apply { methods.forEach { addMethod(it.methodDescriptor) } }
-        .build()
-    return ServerServiceDefinition
-      .builder(descriptor)
-      .apply { methods.forEach { addMethod(it) } }
-      .build()
+    return definition.mapMethods { method ->
+      if (method.methodDescriptor.fullMethodName == name) limitedUpdates(method) else method
+    }
   }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun limitedUpdates(method: ServerMethodDefinition<*, *>): ServerMethodDefinition<*, *> =
+    (method as ServerMethodDefinition<DashboardUpdate, Empty>).withRequestMarshaller { LimitedMarshaller(it) }
 
   // Parses a message within the limit with [inner], and any larger to [OVERSIZED]. gRPC hands over an uncompressed
   // message, as every agent sends, as a stream that knows its length, which goes to [inner] unread, so it keeps its

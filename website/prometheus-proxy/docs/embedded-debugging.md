@@ -21,14 +21,40 @@ nor a configuration, so its loggers go wherever your application's do:
 - **With none,** SLF4J prints a warning that it found no provider, and nothing logs, the agent included. Add one, such
   as `ch.qos.logback:logback-classic`, at runtime.
 
-The standalone agent's configuration sets `io.grpc.internal` to WARN, so that only gRPC's internal warnings and errors
-reach its log; you may want the same:
+You may want to quiet two of gRPC's loggers, as the standalone agent's configuration does. With `io.grpc.internal` at
+WARN, only its internal warnings and errors are logged. With `io.grpc.internal.ManagedChannelImpl` at ERROR, gRPC
+doesn't log a warning with a stack trace every few seconds while the proxy's name doesn't resolve. The agent's own
+`Cannot connect to proxy` line says so, once and then every 10 minutes:
 
 ```xml
-<logger name="io.grpc.internal" level="WARN"/>
+<configuration>
+  <!-- Gives java.util.logging, which most of gRPC logs through, the levels this file sets -->
+  <contextListener class="ch.qos.logback.classic.jul.LevelChangePropagator"/>
+
+  <logger name="io.grpc.internal" level="WARN"/>
+  <logger name="io.grpc.internal.ManagedChannelImpl" level="ERROR"/>
+
+  <!-- Your appenders, root level, and other loggers -->
+</configuration>
 ```
 
-In Spring Boot, set `logging.level.io.grpc.internal=WARN` instead.
+Keep the `contextListener`. These two log through `java.util.logging`, not SLF4J, so without it, Logback's levels don't
+reach them unless your application sends `java.util.logging` to SLF4J itself. With another provider, set the two levels
+in `java.util.logging`.
+
+Spring Boot, with its default Logback, needs only the levels:
+
+```properties
+logging.level.io.grpc.internal=WARN
+logging.level.io.grpc.internal.ManagedChannelImpl=ERROR
+```
+
+**With the root level at DEBUG, as Logback has it without a configuration, keep two more loggers at INFO.** What they
+log below that holds secrets:
+
+- `io.grpc.netty` logs each call's headers, the agent's token among them, in any application.
+- `sun.net.www.protocol.http.HttpURLConnection`, the JDK's HTTP client, logs each request's headers, with any login in
+  them, in an application that sends `java.util.logging` to SLF4J, as Spring Boot does.
 
 ## Admin and Debug Endpoints
 

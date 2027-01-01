@@ -347,6 +347,21 @@ class AgentOptionsTest : StringSpec() {
       }
     }
 
+    // Brave refuses an empty name, but only as tracing is built, on the first call, so the agent started and then never
+    // connected, at a sample rate of 0 too. With tracing off the name isn't used, and Brave takes a blank one.
+    "an empty Zipkin service name should be rejected while tracing is on, and taken while it's off" {
+      val tracing = ["--name", "test", "--proxy", "host", "-Dagent.internal.zipkin.enabled=true"]
+      val unnamed = "-Dagent.internal.zipkin.serviceName="
+      [tracing + unnamed, tracing + unnamed + "-Dagent.internal.zipkin.sampleRate=0"].forEach { args ->
+        shouldBeRejected { agentOptions(args, false) }.message shouldContain
+          "agent.internal.zipkin.serviceName must not be empty while tracing is on"
+      }
+      val accepted = [tracing.dropLast(1) + unnamed to "", tracing + "$unnamed " to " ", tracing to "prometheus-agent"]
+      accepted.forEach { (args, name) ->
+        agentOptions(args, false).configVals.agent.internal.zipkin.serviceName shouldBe name
+      }
+    }
+
     "heartbeatCheckPauseMillis of -1 should be rejected" {
       shouldBeRejected {
         agentOptions(["--name", "test", "--proxy", "host", "-Dagent.internal.heartbeatCheckPauseMillis=-1"], false)

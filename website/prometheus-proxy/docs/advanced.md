@@ -350,8 +350,8 @@ agent.internal.zipkin {
 ```
 
 Tracing covers each scrape and the gRPC calls between agent and proxy, each side reporting its spans under its
-`serviceName`. Spans are sent in the background, so a Zipkin server that can't be reached costs the spans, not the
-agent or the proxy.
+`serviceName`, which can't be empty while tracing is on. Spans are sent in the background, so a Zipkin server that can't
+be reached costs the spans, not the agent or the proxy.
 
 **A scrape's trace.** Each scrape Prometheus makes is a separate trace:
 
@@ -383,12 +383,12 @@ agent only when another agent takes one of its paths. Scrapes travel over long-l
 `writeChunkedResponsesToProxy`), and a stream's span completes only when the stream ends, so it appears when its
 connection closes, lasting as long as it did; each scrape's trace shows the scrape.
 
-**Sampling.** `sampleRate` is the share of traces each side keeps: 1.0, the default, keeps every one, 0.1 one in ten,
-and 0 none. It takes 0, or from 0.01 to 1, and anything else fails startup. The proxy decides for each scrape, and the
-agent follows the decision the proxy sends, so a scrape's trace is kept whole or not at all. Each side's rate applies
-to its gRPC calls too: the agent's to the calls it makes, and the proxy's to the calls it serves, whatever trace
-headers a call carries, so no caller can have the proxy keep more of them than its rate, or trace a heartbeat. With
-different rates, Zipkin can show a call with one side's half only.
+**Sampling.** `sampleRate` is the share of traces each side keeps, chosen at random: 1.0, the default, keeps every one,
+0.1 about one in ten, and 0 none. It takes 0, or from 0.01 to 1, and anything else fails startup. The proxy decides for
+each scrape, and the agent follows the decision the proxy sends, so a scrape's trace is kept whole or not at all. Each
+side's rate applies to its gRPC calls too: the agent's to the calls it makes, and the proxy's to the calls it serves,
+whatever trace headers a call carries, so no caller can have the proxy keep more of them than its rate, or trace a
+heartbeat. With different rates, Zipkin can show a call with one side's half only.
 
 Start Zipkin before the proxy and agents. Spans sent while it can't be reached are dropped: the reporter warns once,
 then logs further failures only at the `FINE` level, so after that first warning, lost spans leave nothing in the

@@ -451,8 +451,9 @@ class ProxyHttpConfigTest : StringSpec() {
     // client has read it and made its next request, so the two lines come in either order. HttpRequestLifecycle cancels
     // a call whose client has closed the connection by then, so the line is never written. Ktor's client closes each
     // connection as it reads the response, which lost a line now and then in CI, so the requests send Connection: close
-    // (rawStatusLine), after which CIO stops watching for one.
-    "the call log should log a scrape and another request at DEBUG, as getFormattedLog formats them" {
+    // (rawStatusLine), after which CIO stops watching for one. The spec sets the level as --log_level does, on the
+    // io.prometheus loggers: the lines went to Ktor's own logger, which it doesn't set, so it never showed them.
+    "the call log should log a scrape and another request at DEBUG, under the proxy's log level" {
       val proxy = createTestProxy(["-Dproxy.http.requestLoggingEnabled=true"])
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
         configureKtorServer(proxy, isTestMode = false)
@@ -467,13 +468,14 @@ class ProxyHttpConfigTest : StringSpec() {
 
         fun isRequestLine(event: ILoggingEvent) = requested.any { it in event.formattedMessage }
         val logged =
-          watchLogs(CALL_LOGGER, LogbackLevel.DEBUG) { events ->
+          watchLogs(PROJECT_LOGGER, LogbackLevel.DEBUG) { events ->
             rawStatusLine(port, "/metrics") shouldBe "HTTP/1.1 200 OK"
             rawStatusLine(port, "/unknown") shouldBe "HTTP/1.1 404 Not Found"
             eventually(5.seconds) { events().count(::isRequestLine) shouldBe 2 }
           }.filter(::isRequestLine)
 
         logged.map { it.level } shouldBe [LogbackLevel.DEBUG, LogbackLevel.DEBUG]
+        logged.map { it.loggerName }.toSet() shouldBe setOf("io.prometheus.proxy.RequestLog")
         logged.map { it.formattedMessage } shouldContainExactlyInAnyOrder
           ["200 OK: GET - /metrics - $LOOPBACK_HOST", "404 Not Found: GET - /unknown - $LOOPBACK_HOST"]
       } finally {
@@ -656,7 +658,7 @@ class ProxyHttpConfigTest : StringSpec() {
     )
 
   // Serves [route] at /gone with the scrape port's plugins, hangs up on it as it runs, and returns what the call left
-  // in Ktor's log and ProxyHttpConfig's, DEBUG and up, once it has ended.
+  // in Ktor's log, the call log, and ProxyHttpConfig's, DEBUG and up, once it has ended.
   private suspend fun logsOfHangUp(
     isLoggingEnabled: Boolean = true,
     route: suspend RoutingContext.() -> Unit,
@@ -683,21 +685,25 @@ class ProxyHttpConfigTest : StringSpec() {
     return try {
       val port = server.startAndAwaitReady()
       var events: List<ILoggingEvent> = []
+      var requestLines: List<ILoggingEvent> = []
       val byKtor =
-        captureLogs(CALL_LOGGER, LogbackLevel.DEBUG) {
-          events =
-            captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) {
-              withContext(Dispatchers.IO) {
-                Socket(LOOPBACK_HOST, port).use { socket ->
-                  socket.sendGet("/gone")
-                  running.await()
+        captureLogs(KTOR_LOGGER, LogbackLevel.DEBUG) {
+          requestLines =
+            captureLogs(ProxyHttpConfig.REQUEST_LOGGER, LogbackLevel.DEBUG) {
+              events =
+                captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) {
+                  withContext(Dispatchers.IO) {
+                    Socket(LOOPBACK_HOST, port).use { socket ->
+                      socket.sendGet("/gone")
+                      running.await()
+                    }
+                  }
+                  called.await().join()
                 }
-              }
-              called.await().join()
             }
         }
       // Less the readiness probe's, whose line can be written late
-      (events + byKtor).filter { "/__readiness__" !in it.formattedMessage }
+      (events + requestLines + byKtor).filter { "/__readiness__" !in it.formattedMessage }
     } finally {
       server.stop(0, 0)
     }
@@ -745,7 +751,10 @@ class ProxyHttpConfigTest : StringSpec() {
     }
 
   private companion object {
-    // The logger Ktor's CallLogging logs to by default, the application's
-    const val CALL_LOGGER = "io.ktor.server.Application"
+    // Ktor's own, the application's, to which it logs a failure that nothing handles
+    const val KTOR_LOGGER = "io.ktor.server.Application"
+
+    // The logger --log_level sets, which those of the proxy's classes follow
+    const val PROJECT_LOGGER = "io.prometheus"
   }
 }

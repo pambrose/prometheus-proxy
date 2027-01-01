@@ -341,7 +341,7 @@ class ProxyOptionsTest : StringSpec() {
       exception.message shouldContain "staleAgentCheckPauseSecs"
     }
 
-    // Brave's counting sampler takes 0, or 0.01 to 1; checked at startup, since the sampler is built on the first call.
+    // Checked at startup, since tracing is built on the first call.
     "a Zipkin sample rate it can't keep should be rejected, and 0 and 0.01 to 1 taken" {
       ["-0.5", "0.005", "1.5"].forEach { rate ->
         val exception =
@@ -352,6 +352,21 @@ class ProxyOptionsTest : StringSpec() {
         proxyOptions(["-Dproxy.internal.zipkin.sampleRate=$rate"]).configVals.proxy.internal.zipkin.sampleRate shouldBe
           rate.toDouble()
       }
+    }
+
+    // Brave refuses an empty name, but only as tracing is built, on the first call, so the proxy started and then no
+    // agent could connect, at a sample rate of 0 too. With tracing off the name isn't used, and Brave takes a blank
+    // one.
+    "an empty Zipkin service name should be rejected while tracing is on, and taken while it's off" {
+      val tracing = "-Dproxy.internal.zipkin.enabled=true"
+      val unnamed = "-Dproxy.internal.zipkin.serviceName="
+      [[tracing, unnamed], [tracing, unnamed, "-Dproxy.internal.zipkin.sampleRate=0"]].forEach { args ->
+        shouldThrow<IllegalArgumentException> { proxyOptions(args) }.message shouldBe
+          "proxy.internal.zipkin.serviceName must not be empty while tracing is on"
+      }
+      proxyOptions([unnamed]).configVals.proxy.internal.zipkin.serviceName shouldBe ""
+      proxyOptions([tracing, "$unnamed "]).configVals.proxy.internal.zipkin.serviceName shouldBe " "
+      proxyOptions([tracing]).configVals.proxy.internal.zipkin.serviceName shouldBe "prometheus-proxy"
     }
 
     "a non-positive maxAgentInactivitySecs should be rejected" {

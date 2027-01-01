@@ -21,8 +21,9 @@ management:
 
 logging:
   level:
-    # gRPC's internal logging, as the standalone agent sets it (see the docs site's Embedded Agent page)
+    # gRPC's internal logging, as the standalone agent sets it (see the docs site's Debugging an Embedded Agent page)
     io.grpc.internal: WARN
+    io.grpc.internal.ManagedChannelImpl: ERROR
 
 # The website's Spring Boot Demo page shows the agent's settings from here to the end marker.
 # --8<-- [start:agent-settings]

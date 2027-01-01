@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.joran.JoranConfigurator
 import ch.qos.logback.core.status.Status
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -14,6 +15,8 @@ import java.net.URI
 import java.net.URL
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import java.util.logging.Level as JulLevel
+import java.util.logging.Logger as JulLogger
 
 class LogbackConfigTest : StringSpec() {
   // Configures a LoggerContext of its own from [configUrl], hands it to [check], and stops it
@@ -52,6 +55,10 @@ class LogbackConfigTest : StringSpec() {
 
   private val dockerConfig: URL = File("logback/docker-logback.xml").toURI().toURL()
 
+  // The Ktor and plain Kotlin demos' configs, which set the logging of the agents their apps embed
+  private val demoConfigs: List<URL> =
+    ["ktor", "plain-kotlin"].map { File("demos/$it/app/src/main/resources/logback.xml").toURI().toURL() }
+
   init {
     // The fat JARs load src/shadow/resources/logback.xml as a jar: URL, which logback can't watch, so a
     // scan="true" there records two WARNs and every start of the proxy or agent printed the status list.
@@ -71,6 +78,33 @@ class LogbackConfigTest : StringSpec() {
     "both logback configs should give the JDK's HTTP client logger a level of its own, INFO" {
       listOf(bundledConfig(), dockerConfig).forEach { config ->
         configured(config) { it.getLogger(JDK_HTTP_LOGGER).level } shouldBe Level.INFO
+      }
+    }
+
+    // While the proxy's name doesn't resolve, gRPC logs a WARN with a stack trace at each try, which the agent's own
+    // line, throttled, says. It logs that through java.util.logging, which Logback's levels don't reach by themselves,
+    // and the demos' apps have no bridge to it, so a config has to set java.util.logging's level too.
+    "both logback configs, and the demos', should keep gRPC's warning at each failed lookup out of the log" {
+      val grpcLogger = JulLogger.getLogger("io.grpc.internal.ManagedChannelImpl")
+      val levelBefore = grpcLogger.level
+      try {
+        ([bundledConfig(), dockerConfig] + demoConfigs).forEach { config ->
+          grpcLogger.level = null
+          withClue(config) {
+            configured(config) { context -> context.getLogger(grpcLogger.name).level to grpcLogger.level } shouldBe
+              (Level.ERROR to JulLevel.SEVERE)
+          }
+        }
+      } finally {
+        grpcLogger.level = levelBefore
+      }
+    }
+
+    // gRPC refuses a message larger than the agent port takes before the proxy sees it, with a WARN and a stack trace
+    // for each, its logger's only line.
+    "both logback configs should keep gRPC's warning for each message too large out of the log" {
+      listOf(bundledConfig(), dockerConfig).forEach { config ->
+        configured(config) { it.getLogger("io.grpc.netty.NettyServerStream").level } shouldBe Level.ERROR
       }
     }
 

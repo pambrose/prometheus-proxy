@@ -103,6 +103,14 @@
   that embeds the agent isn't changed.
 - **The proxy refuses to start with a private key that isn't its certificate's.** Such a proxy started before, but no
   agent could connect to it. The log names both settings.
+- **The proxy and the agent refuse to start with tracing on and an empty `internal.zipkin.serviceName`.** They started
+  before, but no agent could connect to such a proxy, and such an agent never connected. Give the setting a name, or
+  leave it out for the default.
+- **An agent whose JVM has an HTTP proxy may scrape a target through it that it scraped directly.** With
+  `-Dhttp.proxyHost` or `-Dhttps.proxyHost`, or an app's default `ProxySelector`, a target went past that HTTP proxy if
+  the login in its URL had a space, a tab or another control character, a backtick, or one of `"<>[]^{|}` that wasn't
+  percent-encoded. To keep such a target direct, add its host to `-Dhttp.nonProxyHosts`, or have the app's selector
+  leave it direct.
 - **Check your agent tokens for characters a gRPC header can't carry.** The proxy and the agent now refuse to start with
   a token that has one, such as a tab, an accented letter, or a line break in the middle, and the log names the setting.
   Printable ASCII, spaces included, is fine. A line break at the end is dropped, so a token read from a file works, but
@@ -156,6 +164,13 @@
   `ConnectException: Connection refused`, in place of gRPC's status, most often
   `StatusException: UNAVAILABLE: io exception`. Change a log alert that matches `UNAVAILABLE` there to match the start
   of the line.
+- **With `--log_level debug`, the proxy logs a line for each request to its scrape port.** The docs said so, but since
+  4.10.0 it hadn't. To go without the lines, set `proxy.http.requestLoggingEnabled = false`. Their logger is now
+  `io.prometheus.proxy.RequestLog`. If your Logback config shows them by setting `io.ktor.server.Application` to DEBUG,
+  name the new logger there instead.
+- **Add two loggers to your copy of `logback/docker-logback.xml`, if you have one.** Set
+  `io.grpc.internal.ManagedChannelImpl` and `io.grpc.netty.NettyServerStream` to ERROR, as the file now does, to leave
+  out two of gRPC's warnings that repeat. See [Logging](https://prometheus-proxy.com/production/#logging).
 - **A consolidated path's targets get up to half a second less than Prometheus's `scrape_timeout`.** The proxy uses it
   to answer with the other agents' metrics when one target hangs. If a target on such a path takes almost the whole
   timeout, its series now go missing from the path's scrapes, which still succeed with the other agents': raise the
@@ -332,10 +347,11 @@
 - **Logins and tokens are masked in more places.** A login in a target's URL is masked with a `/`, `?`, `#`, or `\` in
   it, and in a URL without a scheme, in what an older agent sends the proxy too. Percent-encode those characters all the
   same: the scrape fails until you do, and a login that begins as a host does, as in `http://ops:80/…@host`, can't be
-  told from one and is shown. Once you've percent-encoded a password, change it too. The Spring Boot starter and the
-  Ktor plugin mask a secret under a `settings` key written with hyphens, such as `agent-token`, and a login in a URL
-  under any key. The error for an option given as `--option=value`, which the proxy and the agent don't take, names the
-  option alone.
+  told from one and is shown. Once you've percent-encoded a password, change it too. The agent's HTTP client no longer
+  gets the login in the URL, only as Basic Auth, so its log lines don't have a percent-encoded login at any level. The
+  Spring Boot starter and the Ktor plugin show a secret under a `settings` key written with hyphens, such as
+  `agent-token`, and the value of any key the agent doesn't know, such as a misspelled one, only as set or not. The
+  error for an option given as `--option=value`, which the proxy and the agent don't take, names the option alone.
 - **A target that always gzips its answer can be scraped.** nginx with `gzip_static always`, or an exporter that gzips
   without being asked, was up when Prometheus scraped it directly and always down through the agent, which didn't say
   why. The agent now unzips the answer, and a body up to `agent.http.maxContentLengthMBytes` (10 MiB) unzipped is
@@ -371,6 +387,11 @@
   [Embedded Agent](https://prometheus-proxy.com/embedded-agent/#an-app-with-the-same-libraries) page says what an app
   on Micrometer 1.16 or older, with gRPC of its own, with a library on an older Netty, such as Lettuce 6, or on Jetty 11
   or older still adds to its build.
+- **An empty list works in the Spring Boot starter's `settings`.** With `metricNameAllow: []`, which a metric filter
+  that only denies has to have, the agent stayed off.
+- **Zipkin sampling reaches every path.** With a `sampleRate` below 1, some paths could go untraced for good, and others
+  were traced more than their share, since paths scraped in the same order each time got the same answers. Each trace is
+  now decided at random. A rate that isn't a whole percent, such as 0.015, is kept as it's set, where it was cut to 1%.
 - **An app no longer exits when a library is too old for its optional agent.** `startIfConfigured()`, the Ktor plugin,
   and the Spring Boot starter now log which library is too old, and run the app with the agent off. Spring Boot 4.1.0
   and 4.1.1, on which the app exited, now work with the two properties the docs give.
@@ -498,6 +519,11 @@
   reconnect or a restart of the proxy left it showing no agent, or another one.
 - **An agent with thousands of paths no longer slows the Agents view.** The view draws the first 500, and the Paths
   view's search finds the rest. On a slow link, the page kept losing its connection.
+- **An agent that can't find its proxy's name keeps a short log.** gRPC logged a warning with a stack trace at each try,
+  about 1,600 an hour. The agent's own line says why it can't connect, once and then every 10 minutes. An app that
+  embeds the agent sets this in its own logging, as [Debugging an Embedded
+  Agent](https://prometheus-proxy.com/embedded-debugging/#logging) shows.
+- **The proxy logs a message it can't read once a minute for each host.** No agent of this project sends one.
 - **The log is clearer about the dashboards.** A viewer whose laptop sleeps no longer leaves an ERROR with a stack
   trace, and the proxy logs each Scrape now from its dashboard, with the browser's address and the result.
 - **Check your Prometheus config against the docs.** These corrections are to configs the docs gave, whatever release

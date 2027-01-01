@@ -31,6 +31,7 @@ import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.requireDefaultOrPositive
 import io.prometheus.common.requirePositive
 import io.prometheus.common.requireSampleRate
+import io.prometheus.common.requireServiceName
 import io.prometheus.proxy.dashboard.PathLink
 import io.prometheus.proxy.dashboard.ProxyDashboardService.Companion.SCREENS_PATH
 import io.prometheus.proxy.dashboard.Screen
@@ -459,6 +460,7 @@ class ProxyOptions internal constructor(
     logger.requirePositive("internal.staleAgentCheckPauseSecs", internal.staleAgentCheckPauseSecs)
     logger.requirePositive("internal.maxAgentInactivitySecs", internal.maxAgentInactivitySecs)
     logger.requireSampleRate("internal.zipkin.sampleRate", internal.zipkin.sampleRate)
+    requireServiceName("proxy.internal.zipkin.serviceName", internal.zipkin.serviceName, internal.zipkin.enabled)
     // Each agent's queue is capped at twice this, so 0 would answer every scrape with 503 agent_backlog_full.
     logger.requirePositive(
       "internal.scrapeRequestBacklogUnhealthySize",

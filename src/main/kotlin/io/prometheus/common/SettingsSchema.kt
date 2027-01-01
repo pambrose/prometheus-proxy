@@ -5,6 +5,7 @@ import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigList
 import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigValue
+import com.typesafe.config.ConfigValueFactory
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 
 // The settings the agent and the proxy read: config/config.conf, the tscfg schema ConfigVals is generated from, which
@@ -75,6 +76,52 @@ internal object SettingsSchema {
 
   // [key] as a list index, a number of 0 or more, as HOCON reads an object's keys where it wants a list, or null.
   private fun index(key: String): Int? = key.toIntOrNull()?.takeIf { it >= 0 }
+
+  // What [schema] declares for the value under [key] of an object given where [schema] is, or null: for a section, its
+  // setting of that name, in any spelling (simplified), and for a list, its entry, when the key is an index.
+  fun declared(
+    schema: ConfigValue?,
+    key: String,
+  ): ConfigValue? =
+    when (schema) {
+      is ConfigObject -> schema[key] ?: schema.entries.find { simplified(it.key) == simplified(key) }?.value
+      is ConfigList -> index(key)?.let { schema.firstOrNull() }
+      else -> null
+    }
+
+  // [key] in lower case, with no hyphen or underscore. A key that differs from a setting's in those alone has no
+  // effect, but still says which setting it's for: Spring Boot lowercases one read from an environment variable, and an
+  // app may write its keys with hyphens.
+  fun simplified(key: String): String = key.lowercase().filterNot { it == '-' || it == '_' }
+
+  // [config] with an empty list for each empty string it gives where the schema declares a list, as Spring Boot gives a
+  // YAML file's []. HOCON takes no string for a list, so only what would have been refused changes.
+  fun withEmptyLists(config: Config): Config {
+    val root = config.root().mapValues { (key, value) -> emptyLists(value, schema[key]) }
+    return ConfigValueFactory.fromMap(root).toConfig()
+  }
+
+  private fun emptyLists(
+    value: ConfigValue,
+    schema: ConfigValue?,
+  ): ConfigValue =
+    when {
+      schema is ConfigList && value.unwrapped() == "" -> {
+        ConfigValueFactory.fromIterable(emptyList<Any>())
+      }
+
+      value is ConfigObject -> {
+        ConfigValueFactory.fromMap(value.mapValues { (key, child) -> emptyLists(child, declared(schema, key)) })
+      }
+
+      value is ConfigList && schema is ConfigList -> {
+        ConfigValueFactory.fromIterable(value.map { emptyLists(it, schema.firstOrNull()) })
+      }
+
+      else -> {
+        value
+      }
+    }
 
   // The keys [config]'s [section], agent or proxy, gives that the schema doesn't declare, by their full paths, a list
   // entry's with its index: agent.pathConfigs[0].urll. Its other roots, and a key the schema declares with another

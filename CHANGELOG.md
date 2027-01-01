@@ -70,6 +70,19 @@ All notable changes to this project are documented in this file.
   start instead. When the cause changes, such as a proxy that comes back with a bad certificate, the agent logs it at
   WARN at once, where the repeat went to DEBUG for up to 10 minutes. Connects that by turns time out and are refused are
   a WARN each every 10 minutes, not at every change
+- An agent whose proxy's name doesn't resolve, or whose HTTP proxy's doesn't, no longer logs gRPC's warning, with a
+  stack trace, at each try, about 1,600 an hour. Its own line says why it can't connect, once and then every 10 minutes.
+  The shipped Logback configs set `io.grpc.internal.ManagedChannelImpl` to ERROR, as do the demos whose apps embed the
+  agent, and the docs have the setting for other apps, where Logback's levels reach gRPC only with its
+  `LevelChangePropagator`
+- `--log_level debug` and `trace` show the proxy's line for each request to its scrape port, as
+  `proxy.http.requestLoggingEnabled` says. Since 4.10.0, only a Logback config that set Ktor's logger to DEBUG did.
+  **The lines' logger is now `io.prometheus.proxy.RequestLog`, so a config that sets `io.ktor.server.Application` for
+  them has to name it instead.** The shipped Logback configs no longer set `ktor.application`, to which nothing logs
+- The proxy refuses a gRPC message it can't read, such as one that isn't valid protobuf, with `INTERNAL`, and logs it at
+  WARN once a minute for each host and identity, and twenty times a minute in all, the rest at DEBUG. No agent of this
+  project sends one. The proxy refuses a message larger than the agent port takes, 4 MiB, with `RESOURCE_EXHAUSTED`,
+  and the shipped Logback configs leave out gRPC's warning for it
 - The proxy and the agent read the files a config includes when it's given by its name alone, as in
   `--config proxy.conf`. They skipped them, as they did those of a file included as `include file("other.conf")`, unless
   the name had a directory. **Settings in such a file start to apply with the upgrade**, tokens and TLS included, and an
@@ -361,11 +374,26 @@ All notable changes to this project are documented in this file.
 - A login in a target's URL is masked whole with a `/`, `?`, `#`, or `\` in it that should have been percent-encoded,
   and in a URL with no scheme, or with more or fewer slashes than two, in the log, on both dashboards, and in what the
   Spring Boot starter shows. The proxy masks it in an older agent's scrape results and relayed dashboard too. Where the
-  HTTP client can't read such a URL, the failure now says to percent-encode the login. One that begins as a host does,
+  HTTP client can't read all of such a login, the failure now says to percent-encode it. One that begins as a host does,
   such as `ops:80/…`, can't be told from one, and is still shown, so percent-encode a login
-- The settings the Spring Boot starter and the Ktor plugin log as they start the agent mask a secret under a `settings`
-  key that isn't quite the agent's, such as `agent-token` or `proxy.http-proxy`, as they do under the agent's keys, and
-  a login in a URL under any key
+- The agent gives its HTTP client a target's URL without the login, which it still sends as Basic Auth, so the client's
+  log lines don't have a percent-encoded login at any level, and an HTTP proxy of the JVM's (`-Dhttp.proxyHost`) gets
+  it only in the request's `Authorization` header, no longer in a plain HTTP target's URL too. **A target whose login
+  has a character Java refuses in a URL, such as a space or a `|`, is now scraped through that HTTP proxy**, as others
+  are, where the agent went past it
+- The settings the Spring Boot starter and the Ktor plugin log as they start the agent, `EmbeddedAgentConfig`'s
+  `toString()`, show the value of a key that isn't one of the agent's, such as a misspelled one, only as set or not.
+  They mask a secret under a key of the agent's in another spelling too, such as `agent-token`, and a login in a URL
+  whatever setting holds it
+- An empty list in the Spring Boot starter's `settings`, such as the `metricNameAllow: []` that a filter which only
+  denies has to have, no longer keeps the agent off. Spring Boot reads it as an empty string, which `setting()` now
+  takes for a list
+- A `zipkin.sampleRate` between 0 and 1 applies to every path alike: each trace is decided at random. The decisions went
+  through the same hundred answers again and again, so of paths scraped in the same order each time, some were never
+  traced, and others were at several times the rate. A rate that isn't a whole percent is no longer cut to one: 0.015
+  kept 1%
+- The proxy and the agent refuse to start with an empty `internal.zipkin.serviceName` while tracing is on. They started,
+  but no agent could connect to such a proxy, and such an agent never connected
 - The error for an option the proxy or the agent doesn't know, such as one with its value after an equals sign, as
   `--port=8080`, names the option without the value or a stack trace, and says that the two are separate arguments. An
   argument that's neither an option nor an option's value isn't shown: the error says where it is. `--usage` leaves out

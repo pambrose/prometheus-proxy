@@ -306,10 +306,12 @@ To keep it to the people who may read every team's agents:
 
 A target URL can carry credentials, such as `http://user:pass@host/metrics?api_key=...`. The agent
 redacts the user info and query values everywhere a target URL is sent, logged, or displayed: in its
-logs, in what it sends the proxy, and so on the dashboard and `/debug` pages. It also redacts them
-inside HTTP client error messages, which embed the request URL. The proxy redacts the target URLs that
-agents send it again, in a path, in a scrape's result, and in a relayed dashboard, since an older agent
-redacts fewer.
+logs, in what it sends the proxy, and so on the dashboard and `/debug` pages. Its HTTP client gets the
+URL without the user info, which the agent sends as Basic Auth, so neither the client's error messages nor
+its log lines have a user name and password that are percent-encoded as they should be. The agent redacts
+the query values in those messages too, but not in the lines the client logs at `TRACE`. The proxy redacts
+the target URLs that agents send it again, in a path, in a scrape's result, and in a relayed dashboard,
+since an older agent redacts fewer.
 
 Percent-encode a user name and password in a target URL: a `/` as `%2F`, a `?` as `%3F`, a `#` as `%23`, a `\` as `%5C`,
 an `@` as `%40`, a `:` in the user name as `%3A`, and a `%` as `%25`. Left as it is, a `/`, `?`, `#`, or `\` ends the

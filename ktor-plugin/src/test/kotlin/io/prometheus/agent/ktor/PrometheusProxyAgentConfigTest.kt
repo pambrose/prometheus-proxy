@@ -143,12 +143,28 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       config.builder().build().toConfig() shouldBe expectedTree(timeout = "5", clientTimeout = "10")
     }
 
+    // As a YAML value from an environment variable that isn't set gives one; in a HOCON or YAML file, [] is a list
+    "an empty settings value should be an empty list where the agent takes a list" {
+      val config =
+        PrometheusProxyAgentConfig(
+          MapApplicationConfig(
+            "settings.dashboard.allowedHosts" to "",
+            "settings.filters.0.metricNameAllow" to "",
+            "settings.filters.0.path" to "",
+          ),
+        )
+
+      config.builder().build().toString() shouldContain
+        "dashboard={allowedHosts=[]}, filters={0={metricNameAllow=[], path=}}"
+    }
+
     // The plugin logs these settings as it starts the agent. Its names have hyphens, where the settings' have none, so
-    // a settings key may have one by mistake
-    "the settings shown should leave out a secret under a settings key with hyphens" {
+    // a settings key may have one by mistake, or be misspelled
+    "the settings shown should leave out a secret under a settings key with hyphens, or one that isn't a setting" {
       val section =
         """
         settings {
+          agentTokn = s3cret
           agent-token = s3cret
           client-key = s3cret
           proxy.http-proxy = "http://user:s3cret@127.0.0.1:9"
@@ -158,6 +174,7 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
 
       val shown = PrometheusProxyAgentConfig(hocon(section)).builder().build().toString()
 
+      shown shouldContain "agentTokn=(set)"
       shown shouldContain "agent-token=(set)"
       shown shouldContain "client-key=(set)"
       shown shouldContain "http-proxy=***@127.0.0.1:9"

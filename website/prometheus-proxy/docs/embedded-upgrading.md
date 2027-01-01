@@ -66,6 +66,10 @@ your app's agent connects to, and the standalone agents beside it, see
   `proxy` property, `PROMETHEUS_PROXY`, or `PROXY_HOSTNAME`, and write the host and that port before you upgrade:
   `proxy.example.com:443`. An `http://` or `https://` in front is still fine. A host the agent could never dial, such as
   `127.1`, fails the start too, where 4.11.0 found out only when it got to it in the list.
+- In an app whose JVM has an HTTP proxy, from `-Dhttp.proxyHost`, `-Dhttps.proxyHost`, or the app's default
+  `ProxySelector`, the agent scrapes through it a target that it scraped directly: a path whose URL has a login with a
+  space, a tab or another control character, a backtick, or one of `"<>[]^{|}` that isn't percent-encoded. To keep such
+  a target direct, add its host to `-Dhttp.nonProxyHosts`, or have the app's selector leave it direct.
 - The certificate of an HTTPS target, a path given by its URL, must name the URL's host in its `subjectAltName`, as
   Prometheus requires of a target it scrapes directly: a host name for a host name, and an IP address for an address.
   One with only a common name, or only names of the other kind, is refused, even at an address whose reverse DNS name it
@@ -93,6 +97,8 @@ your app's agent connects to, and the standalone agents beside it, see
   works, with a proxy from 4.11.0 or earlier too if the proxy's token has no line break. If the agent has run with such
   a token, make a new one when you upgrade
   ([What a Token Can Hold](security/index.md#what-a-token-can-hold)).
+- An empty `agent.internal.zipkin.serviceName` fails the start while [tracing](advanced.md#zipkin-tracing) is on.
+  Through 4.11.0, the agent started and never connected.
 - On Spring Boot 4.0.7 or earlier, set `netty.version` to `4.2.22.Final` before you upgrade, or move to 4.0.8 or later.
   Those releases set a Netty the agent can't run on. Through 4.11.0, the agent started and never connected. It now
   refuses to start, so an app that marks the agent required, or calls `start()`, no longer starts.

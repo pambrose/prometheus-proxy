@@ -62,8 +62,8 @@ internal fun KLogger.requirePositive(
 }
 
 /**
- * Requires [value], a Zipkin sample rate, to be 0 or from 0.01 to 1, the rates Brave's counting sampler takes, then
- * logs it as `name: value`. Checked here, at startup, since the sampler is built only on the first traced call.
+ * Requires [value], a Zipkin sample rate, to be 0 or from 0.01 to 1, then logs it as `name: value`. Checked here, at
+ * startup, since tracing is built only on the first traced call.
  */
 internal fun KLogger.requireSampleRate(
   name: String,
@@ -74,6 +74,17 @@ internal fun KLogger.requireSampleRate(
 }
 
 private const val MIN_SAMPLE_RATE = 0.01
+
+/**
+ * Requires [value], the service name spans are reported under, when [tracing] is on. Brave refuses an empty one, but
+ * only as tracing is built, on the first traced call, which failed every call between the agent and the proxy, whatever
+ * the sample rate. It takes a blank one, so only an empty one is refused here.
+ */
+internal fun requireServiceName(
+  name: String,
+  value: String,
+  tracing: Boolean,
+) = require(!tracing || value.isNotEmpty()) { "$name must not be empty while tracing is on" }
 
 /**
  * Requires [value], a gRPC timeout or keepalive setting or the scrape port's idle timeout, to be -1 or positive, then

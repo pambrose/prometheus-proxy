@@ -408,6 +408,9 @@ object TestPorts {
   // ProxyGrpcServiceTest: a proxy's TLS agent port, to which a client sends bytes that aren't TLS.
   const val PROXY_GRPC_TLS_PORT = 11500
 
+  // UnreadableMessagesTest: the agent port of each case's proxy, over Netty, as its messages' sizes and compression are
+  const val UNREADABLE_MESSAGES_GRPC_PORT = 11501
+
   // ExitOnFailureTest: the scrape and agent ports of the proxy its forked JVMs run; its agents dial the second, where
   // nothing listens
   const val EXIT_ON_FAILURE_HTTP_PORT = 11510

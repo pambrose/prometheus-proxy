@@ -92,6 +92,7 @@ import java.io.File
 import java.nio.charset.Charset
 import java.util.Base64
 import java.net.InetSocketAddress
+import java.net.ProxySelector
 import java.net.Socket
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler
 import org.eclipse.jetty.ee11.servlet.ServletHolder
@@ -1038,7 +1039,7 @@ class AgentHttpServiceTest : StringSpec() {
       results.srFailureReason.isNotEmpty().shouldBeTrue()
     }
 
-    // An HTTP client's exception message embeds the request URL, credentials included, and the failure reason
+    // An HTTP client's exception message embeds the request URL, tokens in its query included, and the failure reason
     // is sent to the proxy -- and written to its activity log -- even with debug off.
     "scrapeFailureReason should redact credentials from the exception message" {
       val e = IllegalStateException("Connect timeout has expired [url=http://admin:hunter2@host:9100/m?token=s3cr3t]")
@@ -1068,6 +1069,7 @@ class AgentHttpServiceTest : StringSpec() {
         "http://Zq$/Zk@$host",
         "http://Zops:Zq Zk@$host",
         "http://Zops:Z/q@$host?token=Zk",
+        "http://Zops:Zp@Zq$/Zk@$host",
       ].forEach { target ->
         withClue(target) {
           mockAgent.pathManager.registerPath("metrics", target)
@@ -2312,7 +2314,8 @@ class AgentHttpServiceTest : StringSpec() {
     }
 
     // A URL's user info is percent-encoded, so a password with an @ in it is written p%40ss. The target expects the
-    // password itself, decoded, in its Basic credentials.
+    // password itself, decoded, in its Basic credentials. A character left unencoded that the client can still read is
+    // sent as it is.
     "a target URL's percent-encoded credentials should be sent decoded as Basic auth" {
       val authorizations = CopyOnWriteArrayList<String>()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
@@ -2328,13 +2331,81 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
         val service = openService(mockAgent)
-        mockAgent.pathManager.registerPath("metrics", "http://scraper:p%40ss@$LOOPBACK_HOST:$port/metrics")
+        mapOf(
+          "scraper:p%40ss" to "scraper:p@ss",
+          "s%2Fcraper:%3A%2f%25" to "s/craper::/%",
+          "scraper:a:b" to "scraper:a:b",
+          "scraper:a+b%2Bc" to "scraper:a+b+c",
+          "scraper:a b|c" to "scraper:a b|c",
+          "scrapér:p%C3%A9" to "scrapér:pé",
+        ).forEach { (login, sent) ->
+          authorizations.clear()
+          mockAgent.pathManager.registerPath("metrics", "http://$login@$LOOPBACK_HOST:$port/metrics")
 
-        service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srStatusCode shouldBe 200
-        authorizations shouldBe ["Basic " + Base64.getEncoder().encodeToString("scraper:p@ss".encodeToByteArray())]
+          service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srStatusCode shouldBe 200
+          withClue(login) {
+            authorizations shouldBe ["Basic " + Base64.getEncoder().encodeToString(sent.encodeToByteArray())]
+          }
+        }
       } finally {
         server.stop(0, 0)
       }
+    }
+
+    // Ktor quotes a request's URL in its exceptions, and in its log lines at TRACE
+    "the HTTP client should be given a target's URL without its login, as it's asked, redirected, and refused" {
+      val target: Routing.() -> Unit = {
+        get("/moved") { call.respondRedirect("http://Zx:Zy@$LOOPBACK_HOST:${call.request.local.localPort}/metrics") }
+        get("/metrics") { call.respondText("up 1\n") }
+      }
+      serving(target) { targetPort ->
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        [targetPort to 200, AGENT_HTTP_REFUSED_PORT to 503].forEach { (port, status) ->
+          mockAgent.pathManager.registerPath("metrics", "http://Zops:Zq%40Zk@$LOOPBACK_HOST:$port/moved")
+          val logged =
+            captureLogs("io.ktor", Level.TRACE) {
+              service.fetchScrapeUrl(redirectScrapeRequest()).srStatusCode shouldBe status
+            }.map { it.formattedMessage }
+
+          logged.filter { "Z" in it }.shouldBeEmpty()
+          logged.count { "http://$LOOPBACK_HOST:$port/moved" in it } shouldBeGreaterThan 0
+        }
+      }
+    }
+
+    // Ktor sends an HTTP proxy the whole URL of a plain HTTP target. Given one with a login java.net.URI doesn't take,
+    // as with a "|" in it, it went past the HTTP proxy, straight to the target.
+    "an HTTP proxy of the JVM's should be asked for a target's URL without its login, sent as a header alone" {
+      val requests = CopyOnWriteArrayList<List<String>>()
+      val answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nup 1\n".encodeToByteArray()
+      rawServer(
+        respond = { socket ->
+          socket.use {
+            requests += it.readHead()
+            it.getOutputStream().write(answer)
+          }
+        },
+      ) { port ->
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        val target = "$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT"
+        val before = ProxySelector.getDefault()
+        ProxySelector.setDefault(ProxySelector.of(InetSocketAddress(LOOPBACK_HOST, port)))
+        try {
+          ["ops:p%40ss", "ops:a|b"].forEach { login ->
+            mockAgent.pathManager.registerPath("metrics", "http://$login@$target/metrics")
+            service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srContentAsText shouldBe "up 1\n"
+          }
+        } finally {
+          ProxySelector.setDefault(before)
+        }
+      }
+      requests.map { it.first() }.toSet() shouldBe
+        setOf("GET http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/metrics HTTP/1.1")
+      requests.map { head -> head.single { it.startsWith(HttpHeaders.Authorization) } } shouldBe
+        ["ops:p@ss", "ops:a|b"]
+          .map { "Authorization: Basic " + Base64.getEncoder().encodeToString(it.encodeToByteArray()) }
     }
 
     // A proxy can ask for a path the agent doesn't serve in a loop, so each such path is warned about once a minute and
