@@ -29,7 +29,7 @@ FROM ${APP_BUILD} AS app
 
 # The JRE the proxy and agent images take theirs from (etc/docker), on Ubuntu, with a shell and cat, which
 # `demo.sh sockets` reads the oven's sockets with, from /proc/net.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 RUN useradd --system --uid 1001 --home-dir /app oven
 COPY --from=app /app /app
 USER oven
