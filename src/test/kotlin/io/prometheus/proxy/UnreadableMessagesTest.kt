@@ -49,6 +49,7 @@ import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.heartBeatRequest
 import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.grpc.registerPathRequest
+import io.prometheus.harness.support.ReverseProxyStandIn.BytesMarshaller
 import io.prometheus.proxy.AgentAuthManager.AuthEntry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -91,11 +92,11 @@ class UnreadableMessagesTest : StringSpec() {
 
           val methods =
             ProxyServiceGrpc.getServiceDescriptor().methods + ServerReflectionGrpc.getServerReflectionInfoMethod()
-          var grpcLines: List<LogRecord> = []
+          var grpcLines: List<String> = []
           val events =
             captureLogs<UnreadableMessages>(Level.DEBUG) {
               grpcLines =
-                watchGrpc(SERIALIZING_EXECUTOR) {
+                watchGrpc {
                   methods.forEach { method ->
                     // With the filter on, that stream refuses an agent granted no relay before it reads a message
                     val expected =
@@ -110,7 +111,7 @@ class UnreadableMessagesTest : StringSpec() {
                 }
             }
 
-          grpcLines.map { it.message }.shouldBeEmpty()
+          grpcLines.shouldBeEmpty()
           events.first().level shouldBe Level.WARN
           events.first().formattedMessage shouldContain "call from 127.0.0.1 (identity 'team_a')"
           // None was a sign of the agent, whose calls go on, over the same connection
@@ -125,7 +126,7 @@ class UnreadableMessagesTest : StringSpec() {
     "a compressed message that can't be decompressed should be refused as one that isn't protobuf is" {
       withProxy(filterDisabled = true) { _, channel ->
         val grpcLines =
-          watchGrpc(SERIALIZING_EXECUTOR) {
+          watchGrpc {
             [ProxyServiceGrpc.getWriteDashboardUpdatesToProxyMethod(), ProxyServiceGrpc.getSendHeartBeatMethod()]
               .forEach { method ->
                 withClue(method.fullMethodName) {
@@ -134,7 +135,7 @@ class UnreadableMessagesTest : StringSpec() {
               }
           }
 
-        grpcLines.map { it.message }.shouldBeEmpty()
+        grpcLines.shouldBeEmpty()
       }
     }
 
@@ -161,9 +162,9 @@ class UnreadableMessagesTest : StringSpec() {
               withClue(method.fullMethodName) {
                 val tooLarge = ByteArray(MAX_INBOUND_MESSAGE_BYTES + 1)
                 channel.endOf(method, tooLarge).code shouldBe Status.Code.RESOURCE_EXHAUSTED
-                withTimeoutOrNull(1.seconds) { requests.await() }.shouldBeNull()
               }
             }
+          withTimeoutOrNull(1.seconds) { requests.await() }.shouldBeNull()
 
           agent.connect() shouldBe agentId
           requests.cancel()
@@ -328,30 +329,27 @@ class UnreadableMessagesTest : StringSpec() {
       return method.parseRequest(ByteArrayInputStream(NOT_PROTOBUF)).shouldNotBeNull()
     }
 
-    // Runs [block], and returns what gRPC logged meanwhile to [loggerName], through java.util.logging.
-    private suspend fun watchGrpc(
-      loggerName: String,
-      block: suspend () -> Unit,
-    ): List<LogRecord> {
-      val records = CopyOnWriteArrayList<LogRecord>()
+    // Runs [block], and returns what gRPC logged meanwhile of a listener's failure, through java.util.logging.
+    private suspend fun watchGrpc(block: suspend () -> Unit): List<String> {
+      val messages = CopyOnWriteArrayList<String>()
       val handler =
         object : Handler() {
           override fun publish(record: LogRecord) {
-            records += record
+            messages += record.message
           }
 
           override fun flush() = Unit
 
           override fun close() = Unit
         }
-      val logger = JulLogger.getLogger(loggerName)
+      val logger = JulLogger.getLogger(SERIALIZING_EXECUTOR)
       logger.addHandler(handler)
       try {
         block()
       } finally {
         logger.removeHandler(handler)
       }
-      return records
+      return messages
     }
 
     // How a call of [method] that sends [message] as it is ends.
@@ -360,7 +358,7 @@ class UnreadableMessagesTest : StringSpec() {
       message: ByteArray,
       compression: String? = null,
     ): Status {
-      val raw = method.toBuilder(Bytes, Bytes).build()
+      val raw = method.toBuilder(BytesMarshaller, BytesMarshaller).build()
       val options = CallOptions.DEFAULT.run { if (compression == null) this else withCompression(compression) }
       val call = newCall(raw, options)
       val ended = CompletableDeferred<Status>()
@@ -416,13 +414,6 @@ class UnreadableMessagesTest : StringSpec() {
         service.stopAsync().awaitTerminated()
       }
     }
-  }
-
-  // Messages sent and read as they are.
-  private object Bytes : MethodDescriptor.Marshaller<ByteArray> {
-    override fun stream(value: ByteArray): InputStream = ByteArrayInputStream(value)
-
-    override fun parse(stream: InputStream): ByteArray = stream.readAllBytes()
   }
 
   // Gzip's header, then the message as it is, which doesn't unzip.

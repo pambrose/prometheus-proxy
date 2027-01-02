@@ -35,15 +35,11 @@ internal class HttpConnectProxy private constructor(
    * Has [builder]'s channel, to [endpoint], go through this HTTP proxy, by each address [lookUp] gives its name, in
    * turn until one gets there.
    */
-  @Suppress("DEPRECATION")
   fun routeTo(
     endpoint: HostPort,
     builder: NettyChannelBuilder,
     lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName,
-  ) {
-    // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
-    builder.nameResolverFactory(ProxyNameResolver.Factory { addressesFor(endpoint, lookUp) })
-  }
+  ) = builder.dialEachOf { addressesFor(endpoint, lookUp) }
 
   /** What to dial for a tunnel to [endpoint]: each address of the HTTP proxy's name, looked up now, with its login. */
   internal fun addressesFor(

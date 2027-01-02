@@ -31,6 +31,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.ReloadedClassPath
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.SERVER_AUTHORITY
 import io.prometheus.common.TestCerts.SERVER_CERT
@@ -41,11 +42,9 @@ import io.prometheus.common.withConnectProxy
 import io.prometheus.grpc.ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase
 import io.prometheus.grpc.ProxyServiceGrpcKt.ProxyServiceCoroutineStub
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import java.net.InetAddress
 import java.net.URI
 import java.net.URL
-import java.net.URLClassLoader
 import java.net.UnknownHostException
 import java.util.Collections
 import java.util.Enumeration
@@ -109,13 +108,9 @@ class ProxyChannelTest : StringSpec() {
   }
 
   // This JVM's class path as an app packed into one JAR can leave it: without gRPC's service files that name its DNS
-  // resolver and its pick_first load balancer, where another library's file of the same name was kept
-  private class PackedClassPath :
-    URLClassLoader(
-      System.getProperty("java.class.path").split(File.pathSeparator).map { File(it).toURI().toURL() }.toTypedArray(),
-      // The platform's loader is the parent, so gRPC is loaded again, with registries of its own
-      ClassLoader.getPlatformClassLoader(),
-    ) {
+  // resolver and its pick_first load balancer, where another library's file of the same name was kept. Its gRPC, loaded
+  // again, has registries of its own.
+  private class PackedClassPath : ReloadedClassPath() {
     override fun findResources(name: String): Enumeration<URL> {
       val found = super.findResources(name).toList()
       val kept =
@@ -134,8 +129,7 @@ class ProxyChannelTest : StringSpec() {
     port: Int,
   ): String {
     @Suppress("UNCHECKED_CAST")
-    val packedApp =
-      PackedClassPath().loadClass(app.java.name).getDeclaredConstructor().newInstance() as Function<Int, String>
+    val packedApp = PackedClassPath().newInstance(app) as Function<Int, String>
     return packedApp.apply(port)
   }
 

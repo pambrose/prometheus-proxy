@@ -3,6 +3,7 @@
 package io.prometheus.agent
 
 import com.pambrose.common.metrics.SystemMetrics
+import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigRenderOptions
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
@@ -602,6 +603,32 @@ class EmbeddedAgentConfigTest : StringSpec() {
         val reason = startFailure(embeddedAgent { setting(key, value) })
         reason shouldContain "${key.substringAfterLast('.')} has type STRING"
       }
+    }
+
+    // The agent resolves a substitution as it loads the config, until when nothing of a value with one can be read: a
+    // build that looked for empty strings there threw
+    "setting leaves a substitution for the agent to resolve" {
+      fun given(hocon: String) = ConfigFactory.parseString(hocon).root().getValue("given")
+
+      fun agentWith(
+        key: String,
+        hocon: String,
+      ) = embeddedAgent {
+        setting(key, given(hocon))
+        setting("dashboard.allowedOrigins", "")
+      }.options().configVals.agent.apply { dashboard.allowedOrigins shouldBe emptyList() }
+
+      val path = System.getenv("PATH")
+      agentWith("name", $$"given = ${PATH}").name shouldBe path
+      agentWith("name", $$"given = x-${PATH}").name shouldBe "x-$path"
+      agentWith("dashboard.allowedHosts", $$"given = [${PATH}]").dashboard.allowedHosts shouldBe [path]
+      agentWith("dashboard.allowedHosts", $$"given = ${?NOT_SET_HERE}").dashboard.allowedHosts shouldBe emptyList()
+      agentWith("http", $$"given { maxContentLengthMBytes = ${?NOT_SET_HERE}, clientTimeoutSecs = 33 }")
+        .http.clientTimeoutSecs shouldBe 33
+      agentWith("http", $$"given = ${?NOT_SET_HERE}, given = { clientTimeoutSecs = 33 }")
+        .http.clientTimeoutSecs shouldBe 33
+      // With no empty string beside it
+      embeddedAgent { setting("name", given($$"given = ${PATH}")) }.options().configVals.agent.name shouldBe path
     }
 
     "fromEnvironment sets the proxy, the token, and the certificate from the PROMETHEUS_ variables" {

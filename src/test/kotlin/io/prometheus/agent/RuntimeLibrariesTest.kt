@@ -20,10 +20,9 @@ import io.mockk.unmockkObject
 import io.prometheus.Agent
 import io.prometheus.agent.RuntimeLibraries.Library
 import io.prometheus.agent.RuntimeLibraries.isAtLeast
+import io.prometheus.common.ReloadedClassPath
 import io.prometheus.common.thrownByStart
-import java.io.File
 import java.io.InputStream
-import java.net.URLClassLoader
 import java.util.function.Supplier
 
 // An embedded agent refuses to start on a library its app holds below the version it runs on, as Spring Boot 4.0 and
@@ -46,15 +45,7 @@ class RuntimeLibrariesTest : StringSpec() {
   private class ClassPathWithout(
     private val missing: String,
     private val netty: Map<String, String>,
-  ) : URLClassLoader(
-      System
-        .getProperty("java.class.path")
-        .split(File.pathSeparator)
-        .map { File(it).toURI().toURL() }
-        .toTypedArray(),
-      // The platform's loader is the parent, so every class but the JDK's is loaded again
-      ClassLoader.getPlatformClassLoader(),
-    ) {
+  ) : ReloadedClassPath() {
     override fun findClass(name: String): Class<*> =
       if (name == missing) throw ClassNotFoundException(name) else super.findClass(name)
 
@@ -70,10 +61,7 @@ class RuntimeLibrariesTest : StringSpec() {
     missing: String,
     netty: Map<String, String> = emptyMap(),
   ): String? =
-    ClassPathWithout(missing, netty).use { classPath ->
-      val problems = classPath.loadClass(LibraryProblems::class.java.name).getDeclaredConstructor().newInstance()
-      (problems as Supplier<*>).get() as String?
-    }
+    ClassPathWithout(missing, netty).use { (it.newInstance(LibraryProblems::class) as Supplier<*>).get() as String? }
 
   init {
     "the versions this JVM has are read, and are ones the agent runs on" {

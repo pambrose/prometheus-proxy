@@ -74,7 +74,10 @@ internal class ProxyServerTransportFilter(
 
     // The host alone, without a reverse DNS lookup (hostString, not hostName), and any other address type (the
     // in-process transport's) as it prints itself.
-    internal fun displayHost(address: SocketAddress): String =
+    private fun displayHost(address: SocketAddress): String =
       if (address is InetSocketAddress) address.hostString else address.toString()
+
+    // The host a log line names for [address], a connection's.
+    internal fun hostOrUnknown(address: SocketAddress?): String = address?.let(::displayHost) ?: UNKNOWN_ADDRESS
   }
 }

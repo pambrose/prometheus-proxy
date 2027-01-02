@@ -1162,9 +1162,9 @@ internal class AgentPathManager(
           registeredOnceRejected(context)
   }
 
-  // What marks a path as asked for only as a reclaim, so never taken from another agent: one the proxy gave to another
-  // agent, or refused this one and then said was free. It has the path's [holder], when this agent next asks for the
-  // path, and the cause of the proxy's last refusal of a try, if any.
+  // A path this agent waits to take back: its [holder], when the agent next asks for it, and the cause of the proxy's
+  // last refusal of a try, if any. The proxy gave it to another agent, or refused it to this one and then said it was
+  // free. That it's asked for only as a reclaim is LostPaths' to say.
   private class TakenOver(
     val holder: Holder,
     val backoff: RetryBackoff,

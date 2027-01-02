@@ -6,6 +6,7 @@ import io.ktor.http.isSecure
 import io.ktor.http.toURI
 import io.prometheus.agent.CertificateName.Kind
 import io.prometheus.common.ipAddressOf
+import io.prometheus.common.ipAddressWithoutZone
 import java.net.Proxy
 import java.net.ProxySelector
 import java.security.KeyStore
@@ -138,7 +139,7 @@ internal class TargetTrustManager(
     fun isSameAddress(
       address: String,
       other: String,
-    ): Boolean = ipAddressOf(address).let { it != null && it == ipAddressOf(other.substringBefore('%')) }
+    ): Boolean = ipAddressOf(address).let { it != null && it == ipAddressWithoutZone(other) }
 
     fun jvmTrustManager(): X509TrustManager =
       TrustManagerFactory

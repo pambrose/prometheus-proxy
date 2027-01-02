@@ -2113,7 +2113,11 @@ These support helpers also live here (not test classes themselves):
   read
 - **ConnectProxy** — `withConnectProxy(login) { httpProxy, address -> … }`, an HTTP proxy that only tunnels, on a
   loopback port for the length of a block, to anyone or to whoever sends its login, and lists the tunnels it opened and
-  refused, shared by `HttpConnectProxyTest`, `TargetCertificatesTest`, and `AgentHttpProxyTest`
+  refused, shared by `HttpConnectProxyTest`, `TargetCertificatesTest`, and `AgentHttpProxyTest`; and
+  `withProxySelector(selector) { … }`, which runs a block with another `ProxySelector` as the JVM's
+- **ReloadedClassPath** — this JVM's class path, or a part of it, loaded again in a loader of its own, for the specs of
+  an agent in an app whose class path differs: `RuntimeLibrariesTest`, `ProxyChannelTest`, and
+  `RegistryMetricsSourceTest`
 - **SilentPort** — `withSilentPort { port -> … }`, a loopback port that never answers a connect, as a gone host's
   doesn't, by a listening socket whose backlog is full, for `AgentGrpcServiceTest` and `EachAddressEngineTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
@@ -2566,7 +2570,7 @@ mechanism that the standard suite cannot reach:
   before, also when a second proxy gives the path back meanwhile, or refuses it for good, a path the proxy refused an
   agent served as soon as the proxy says it's free, sooner than a timed retry would, and one it refused two agents going
   to one of them, which keeps it, both with the proxy's `freedPathNoticeDelaySecs` at 0, the takeovers counted from the
-  proxy's log; a slow path timing out alone at its scrape's deadline, 300 scrapes of one, all sent at once, holding no
+  proxy's log; a slow path timing out alone at its scrape's deadline, 300 scrapes of one, sent within a second, holding no
   other path's scrape up once they've run out of time, a failing one and one too large, with the agent still connected;
   a proxy that restarts, evicts the agent, or fails over and back; heartbeats alone keeping an idle agent from eviction;
   the token, refused and then taken; TLS, a certificate for another host refused, and mutual TLS; a held path retried on

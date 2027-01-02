@@ -35,6 +35,7 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.rootCause
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.withConnectProxy
+import io.prometheus.common.withProxySelector
 import io.prometheus.grpc.ProxyServiceGrpcKt.ProxyServiceCoroutineStub
 import java.net.Authenticator
 import java.net.InetAddress
@@ -59,19 +60,6 @@ class HttpConnectProxyTest : StringSpec() {
     env: Map<String, String> = emptyMap(),
     jvmRoutes: (HostPort) -> Boolean = { false },
   ) = HttpConnectProxy.byEndpoint(endpoints, setting, env::get, jvmRoutes)
-
-  private fun withProxySelector(
-    selector: ProxySelector?,
-    block: () -> Unit,
-  ) {
-    val before = ProxySelector.getDefault()
-    ProxySelector.setDefault(selector)
-    try {
-      block()
-    } finally {
-      ProxySelector.setDefault(before)
-    }
-  }
 
   private fun dialed(proxy: HttpConnectProxy?) = proxy.shouldNotBeNull().addressesFor(REMOTE).single()
 

@@ -773,10 +773,7 @@ internal class AgentHttpService(
         // there, and no certificate would name it.
         if (name.kind != CertificateName.Kind.IPV6) {
           https.serverName = name.host
-          dnsResolver =
-            EachAddressEngine.resolver { host ->
-              withContext(threads) { runInterruptible { targetAddresses.of(host) } }
-            }
+          dnsResolver = EachAddressEngine.resolver { host -> runInterruptible(threads) { targetAddresses.of(host) } }
         }
       }
 

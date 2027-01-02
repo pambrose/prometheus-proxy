@@ -3,7 +3,7 @@ package io.prometheus.agent
 import com.google.common.net.InetAddresses.toBigInteger
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseHostPort
-import io.prometheus.common.ipAddressOf
+import io.prometheus.common.ipAddressWithoutZone
 import java.net.InetAddress
 
 /**
@@ -27,7 +27,7 @@ internal class NoProxy(
   /** Whether [endpoint] is dialed directly. */
   fun covers(endpoint: HostPort): Boolean {
     val host = endpoint.host.lowercase().removeSuffix(".")
-    val address = addressOf(host)
+    val address = ipAddressWithoutZone(host)
     return host == LOCALHOST ||
       address?.isLoopbackAddress == true ||
       entries.any { (it.port == ANY_PORT || it.port == endpoint.port) && covers(it.host, host, address) }
@@ -43,7 +43,7 @@ internal class NoProxy(
     return when {
       entry == "*" -> true
       '/' in entry -> address != null && inRange(address, entry)
-      address != null -> address == addressOf(entry)
+      address != null -> address == ipAddressWithoutZone(entry)
       suffix.startsWith('.') -> host.endsWith(suffix)
       else -> host == suffix || host.endsWith(".$suffix")
     }
@@ -54,7 +54,7 @@ internal class NoProxy(
     address: InetAddress,
     range: String,
   ): Boolean {
-    val network = addressOf(range.substringBefore('/'))
+    val network = ipAddressWithoutZone(range.substringBefore('/'))
     val prefix = range.substringAfter('/').toIntOrNull()
     val bits = address.address.size * Byte.SIZE_BITS
     return network != null &&
@@ -64,10 +64,6 @@ internal class NoProxy(
       // Any bit the two differ in is past the prefix
       (toBigInteger(address) xor toBigInteger(network)).bitLength() <= bits - prefix
   }
-
-  // [text] as an IP address, or null when it isn't one, without an IPv6 one's zone (fe80::1%eth0), which only this
-  // machine knows.
-  private fun addressOf(text: String): InetAddress? = ipAddressOf(text.substringBefore('%'))
 
   private companion object {
     private const val LOCALHOST = "localhost"

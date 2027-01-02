@@ -4,9 +4,17 @@ import io.grpc.EquivalentAddressGroup
 import io.grpc.NameResolver
 import io.grpc.Status
 import io.grpc.StatusOr
+import io.grpc.netty.NettyChannelBuilder
 import io.prometheus.common.runCatchingNonFatal
 import java.net.SocketAddress
 import java.net.URI
+
+/** Has the channel dial each address [lookUp] gives, in turn until one gets there ([ProxyNameResolver]). */
+internal fun NettyChannelBuilder.dialEachOf(lookUp: () -> List<SocketAddress>) {
+  // Deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
+  @Suppress("DEPRECATION")
+  nameResolverFactory(ProxyNameResolver.Factory(lookUp))
+}
 
 /**
  * Has a gRPC channel dial every address [lookUp] gives, in turn until one gets there, in place of its target's own,
