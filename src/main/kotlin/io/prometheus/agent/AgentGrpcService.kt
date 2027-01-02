@@ -867,8 +867,6 @@ internal class AgentGrpcService(
     }
   }
 
-  // Its one catch undoes the backlog's count of a request it couldn't queue, and rethrows.
-  @Suppress("TooGenericExceptionCaught")
   suspend fun readRequestsFromProxy(
     agentHttpService: AgentHttpService,
     connectionContext: AgentConnectionContext,
@@ -884,21 +882,15 @@ internal class AgentGrpcService(
         logger.debug {
           "readRequestsFromProxy(): scrapeId=${grpcRequest.scrapeId} path=${shownValue(grpcRequest.path)}"
         }
-        agent.scrapeRequestBacklogSize += 1
         val received = TimeSource.Monotonic.markNow()
-        try {
-          connectionContext.sendScrapeRequestAction {
-            // How long it waited for one of maxConcurrentHttpClients; a dashboard's scrape is left out of the metric,
-            // as from the agent's other scrape metrics.
-            val waited = received.elapsedNow()
-            val waitedSecs = waited.toDouble(DurationUnit.SECONDS)
-            if (!grpcRequest.dashboardScrape)
-              agent.metrics { scrapeQueueWait.labelValues(agent.launchId).observe(waitedSecs) }
-            agentHttpService.fetchScrapeUrl(grpcRequest, waited)
-          }
-        } catch (e: Exception) {
-          agent.decrementBacklog(1)
-          throw e
+        connectionContext.sendScrapeRequestAction {
+          // How long it waited for one of maxConcurrentHttpClients; a dashboard's scrape is left out of the metric,
+          // as from the agent's other scrape metrics.
+          val waited = received.elapsedNow()
+          val waitedSecs = waited.toDouble(DurationUnit.SECONDS)
+          if (!grpcRequest.dashboardScrape)
+            agent.metrics { scrapeQueueWait.labelValues(agent.launchId).observe(waitedSecs) }
+          agentHttpService.fetchScrapeUrl(grpcRequest, waited)
         }
       }
   }
@@ -1032,11 +1024,7 @@ internal class AgentGrpcService(
       // producer forwarded between the two was still sent, by a writer whose stream hadn't failed.
       nonChunkedChannel.close()
       chunkedChannel.close()
-      // close() drains N buffered scrape actions; decrement the backlog by that count here too (mirroring
-      // Agent.launchConnectionTask's invokeOnCompletion) so the gauge isn't left inflated by N until the
-      // connection's end resets it (finding 18).
-      val drained = connectionContext.close()
-      if (drained > 0) agent.decrementBacklog(drained)
+      connectionContext.close()
     }
 
     // The producer is the results' one reader, so once it stops, however it stops, none can be sent: end the

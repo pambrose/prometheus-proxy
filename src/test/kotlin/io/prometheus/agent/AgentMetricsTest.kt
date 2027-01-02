@@ -38,7 +38,6 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.HistogramSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.io.path.createTempFile
 import kotlin.time.Clock
 
@@ -623,7 +622,7 @@ class AgentMetricsTest : StringSpec() {
         clients: Int,
       ) = mockAgentForMetrics().also { agent ->
         every { agent.launchId } returns launchId
-        every { agent.scrapeRequestBacklogSize } returns AtomicInt(backlog)
+        every { agent.scrapeRequestBacklogSize } returns backlog
         every { agent.agentHttpService.httpClientCache.currentCacheSize() } returns clients
       }
       val (busy, quiet) = "busy-launch-id" to "quiet-launch-id"

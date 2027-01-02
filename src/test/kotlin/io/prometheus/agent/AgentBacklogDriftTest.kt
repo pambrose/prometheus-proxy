@@ -16,11 +16,10 @@ import io.prometheus.grpc.scrapeRequest
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.flow.flowOf
 
-// AgentGrpcService.readRequestsFromProxy counts each scrape request it forwards in the agent's backlog, but no
-// keepalive, and must give the slot back when forwarding fails -- otherwise every request that arrives as the
-// connection closes leaves the backlog permanently higher, and the agent eventually reports itself unhealthy. These
-// drive the real method on a real Agent, so they count with the real scrapeRequestBacklogSize and decrementBacklog;
-// only the gRPC stub is replaced.
+// AgentGrpcService.readRequestsFromProxy has each scrape request it forwards counted in the connection's backlog, but
+// no keepalive, and one that arrives as the connection closes must leave none waiting. A count that drifted upward had
+// the agent report itself unhealthy in the end. These drive the real method on a real Agent; only the gRPC stub is
+// replaced.
 class AgentBacklogDriftTest : StringSpec() {
   private val agents = mutableListOf<Agent>()
 
@@ -54,25 +53,27 @@ class AgentBacklogDriftTest : StringSpec() {
 
     "readRequestsFromProxy should count each forwarded request in the backlog" {
       val agent = agentStreaming(request(1), request(2))
+      val context = AgentConnectionContext(2)
 
-      agent.grpcService.readRequestsFromProxy(mockk(relaxed = true), AgentConnectionContext(2))
+      agent.grpcService.readRequestsFromProxy(mockk(relaxed = true), context)
 
-      agent.scrapeRequestBacklogSize.load() shouldBe 2
+      context.backlog shouldBe 2
     }
 
     // The proxy's keepalive on a quiet stream is no scrape, so it takes no slot: one counted and then skipped would
     // never give its slot back, as no scrape runs to finish it, and the backlog would climb with every keepalive.
     "readRequestsFromProxy should count no keepalive in the backlog" {
       val agent = agentStreaming(scrapeRequest { keepalive = true }, request(1))
+      val context = AgentConnectionContext(2)
 
-      agent.grpcService.readRequestsFromProxy(mockk(relaxed = true), AgentConnectionContext(2))
+      agent.grpcService.readRequestsFromProxy(mockk(relaxed = true), context)
 
-      agent.scrapeRequestBacklogSize.load() shouldBe 1
+      context.backlog shouldBe 1
     }
 
     // The connection is closing, so the request can't be handed on: the failure propagates, ending the stream, and
-    // the backlog returns to where it was.
-    "readRequestsFromProxy should give back the backlog slot of a request it can't forward" {
+    // the request waits for nothing.
+    "readRequestsFromProxy should end, and leave no request waiting, when the connection has closed" {
       val agent = agentStreaming(request(1))
       val closed = AgentConnectionContext(1).also { it.close() }
 
@@ -80,7 +81,7 @@ class AgentBacklogDriftTest : StringSpec() {
         agent.grpcService.readRequestsFromProxy(mockk(relaxed = true), closed)
       }
 
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
+      closed.backlog shouldBe 0
     }
   }
 }

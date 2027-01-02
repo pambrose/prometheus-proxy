@@ -219,7 +219,7 @@ internal data class AgentSnapshot(
         agentId = agent.agentId,
         launchId = agent.launchId,
         uptime = agent.upTime,
-        backlog = agent.scrapeRequestBacklogSize.load(),
+        backlog = agent.scrapeRequestBacklogSize,
         connection = connection(agent),
         paths = paths(agent),
         discovery = discovery(agent),
