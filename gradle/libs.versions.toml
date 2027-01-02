@@ -12,7 +12,7 @@ kotlin = "2.5.0"
 # lists first, such as OkHttp 5's 2.1.21, with which every class literal in the app's Kotlin code then failed, and so did
 # the agent's builder. An older kotlin-reflect runs on a newer kotlin-stdlib. Gradle takes the 2.5.0 common-utils brings,
 # so this build, the fat JARs, and Gradle apps run with that one. Dependabot and `make versions` don't raise it.
-kotlinReflect = "2.2.21"
+kotlinReflect = "2.5.0"
 serialization = "1.13.0"
 
 # Build plugins
