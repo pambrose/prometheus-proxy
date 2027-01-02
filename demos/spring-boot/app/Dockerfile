@@ -5,7 +5,7 @@
 #   prebuilt (make up-local)  copies target/roastery.jar, which demo.sh built on the host against this checkout
 ARG APP_BUILD=compiled
 
-FROM maven:3.10-eclipse-temurin-25-noble@sha256:81191d66cd7d23bc18c6b7b56d80f59ae9966edfdd8ee52a9b2cdb880a0aa901 AS compiled
+FROM maven:3.10-eclipse-temurin-25-noble@sha256:368e0d0a7af93e9e47ee63b22111597e2c884523b01984005ff02af95c0bd015 AS compiled
 ARG PROXY_VERSION
 WORKDIR /src
 COPY pom.xml ./
@@ -23,12 +23,12 @@ FROM ${APP_BUILD} AS jar
 # Spring Boot's own layout for an image, the app's jar beside lib/, its dependencies' jars, which `demo.sh versions`
 # lists, in layers, so a rebuild rewrites only those that changed: the app, and a snapshot of the library. A release
 # build has no snapshot, so its layer is made empty.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd AS extracted
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb AS extracted
 COPY --from=jar /jar/roastery.jar /tmp/
 RUN java -Djarmode=tools -jar /tmp/roastery.jar extract --layers --destination /layers \
     && mkdir -p /layers/snapshot-dependencies
 
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 RUN useradd --system --uid 1001 --home-dir /app roastery
 COPY --from=extracted /layers/dependencies/ /app/
 COPY --from=extracted /layers/snapshot-dependencies/ /app/
