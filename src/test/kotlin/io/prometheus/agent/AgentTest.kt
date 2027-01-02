@@ -890,63 +890,6 @@ class AgentTest : StringSpec() {
       str shouldContain "proxyHost"
     }
 
-    // ==================== Bug #5: scrapeRequestBacklogSize should not go negative ====================
-
-    // readRequestsFromProxy counts a request into the backlog as it queues it, and processScrapeRequests counts it out
-    // once it waits no more, its scrape starting or the connection ending. registerAndServe sets the counter to 0 as a
-    // connection ends, once its scope has ended its tasks. A task's completion handler may still count some out after
-    // that, which the clamp at zero makes harmless. The processScrapeRequests cases below and AgentBacklogDriftTest
-    // check that accounting on the agent itself.
-    "scrapeRequestBacklogSize should start at zero" {
-      val agent = createTestAgent()
-
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    // Bug #20: decrementBacklog should clamp at zero to prevent negative values
-    "Bug #20: decrementBacklog should not go below zero" {
-      val agent = createTestAgent()
-      agent.scrapeRequestBacklogSize.store(2)
-
-      // Decrementing by more than current value should clamp at 0
-      agent.decrementBacklog(5)
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    "Bug #20: decrementBacklog should decrement normally when value is sufficient" {
-      val agent = createTestAgent()
-      agent.scrapeRequestBacklogSize.store(10)
-
-      agent.decrementBacklog(3)
-      agent.scrapeRequestBacklogSize.load() shouldBe 7
-
-      agent.decrementBacklog(7)
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    "Bug #20: decrementBacklog from zero should stay at zero" {
-      val agent = createTestAgent()
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-
-      agent.decrementBacklog(1)
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    "Bug #20: concurrent decrementBacklog should never go negative" {
-      val agent = createTestAgent()
-      agent.scrapeRequestBacklogSize.store(50)
-
-      coroutineScope {
-        repeat(100) {
-          launch(Dispatchers.IO) {
-            agent.decrementBacklog(1)
-          }
-        }
-      }
-
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
     // ==================== Bug #8: handleConnectionFailure should rethrow JVM Errors ====================
 
     // Bug #8: Before the fix, the reconnect loop's onFailure handler caught all Throwable
@@ -1047,8 +990,6 @@ class AgentTest : StringSpec() {
       val floodSize = 20
       // Room for every result, which nothing reads until the end
       val context = AgentConnectionContext(backlogCapacity = capacity, resultCapacity = floodSize)
-      // As readRequestsFromProxy counts each request it queues
-      agent.scrapeRequestBacklogSize.store(floodSize)
       // Each scrape waits on the gate, so how many run is fixed until it opens
       val gate = CompletableDeferred<Unit>()
       val running = AtomicInt(0)
@@ -1096,7 +1037,6 @@ class AgentTest : StringSpec() {
 
       mostRunning.load() shouldBe maxConcurrency
       generateSequence { context.scrapeResults().tryReceive().getOrNull() }.count() shouldBe floodSize
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
 
     // A result that waits for room holds its scrape's permit, so a proxy that doesn't read the results stops the
@@ -1104,7 +1044,6 @@ class AgentTest : StringSpec() {
     "processScrapeRequests should run no scrape while one's result waits for room" {
       val agent = createTestAgent("--max_concurrent_clients", "1")
       val context = AgentConnectionContext(backlogCapacity = 4, resultCapacity = 1)
-      agent.scrapeRequestBacklogSize.store(3)
       val scraped = AtomicInt(0)
       repeat(3) { i ->
         context.sendScrapeRequestAction {
@@ -1128,7 +1067,6 @@ class AgentTest : StringSpec() {
       }
 
       scraped.load() shouldBe 3
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
 
     // The backlog counted a request until its scrape ended, so an agent allowed 25 scrapes at once or more turned
@@ -1137,8 +1075,6 @@ class AgentTest : StringSpec() {
     "processScrapeRequests should keep in the backlog only the requests that wait, not the scrapes that run" {
       val agent = createTestAgent("--max_concurrent_clients", "3")
       val context = AgentConnectionContext(backlogCapacity = 8, resultCapacity = 8)
-      // As readRequestsFromProxy counts each request it queues
-      agent.scrapeRequestBacklogSize.store(5)
       // Lets one scrape end for each permit it's given
       val ends = Channel<Unit>(Channel.UNLIMITED)
       val started = AtomicInt(0)
@@ -1158,7 +1094,7 @@ class AgentTest : StringSpec() {
           for ((running, waiting) in [3 to 2, 4 to 1, 5 to 0]) {
             eventually(5.seconds) {
               started.load() shouldBe running
-              agent.scrapeRequestBacklogSize.load() shouldBe waiting
+              context.backlog shouldBe waiting
             }
             ends.send(Unit)
           }
@@ -1166,30 +1102,6 @@ class AgentTest : StringSpec() {
           scrapes.join()
         }
       }
-
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    // The loop holds a request it took from the channel while it waits for a permit, where the connection's close,
-    // which counts out what's still in the channel, doesn't see it. Cut short there, as the agent stops or its
-    // connection drops, the request no longer waits.
-    "processScrapeRequests should count out the request it holds when the connection ends" {
-      val agent = createTestAgent("--max_concurrent_clients", "1")
-      val context = AgentConnectionContext(backlogCapacity = 3)
-      agent.scrapeRequestBacklogSize.store(5)
-      repeat(3) { context.sendScrapeRequestAction { awaitCancellation() } }
-
-      withTimeout(10.seconds) {
-        coroutineScope {
-          val scrapes = with(agent) { launchConnectionTask(context, "test") { processScrapeRequests(context) } }
-          // Each finds room once the loop has taken one: the first taken runs, and the loop waits with the second
-          repeat(2) { context.sendScrapeRequestAction { awaitCancellation() } }
-          scrapes.cancel()
-        }
-      }
-
-      // The task's completion handler, which counts out those left in the channel, can outlast the task and its scope
-      eventually(5.seconds) { agent.scrapeRequestBacklogSize.load() shouldBe 0 }
     }
 
     // A scrape that throws ends the scrapes, and is thrown from processScrapeRequests, so launchConnectionTask logs it
@@ -1199,7 +1111,6 @@ class AgentTest : StringSpec() {
     "processScrapeRequests should throw a failed scrape's failure once each scrape has given back its permit" {
       val agent = createTestAgent("--max_concurrent_clients", "2")
       val context = AgentConnectionContext(backlogCapacity = 4)
-      agent.scrapeRequestBacklogSize.store(2)
       val otherStarted = CompletableDeferred<Unit>()
       val otherCancelled = CompletableDeferred<Unit>()
       context.sendScrapeRequestAction {
@@ -1221,7 +1132,6 @@ class AgentTest : StringSpec() {
       failure.shouldNotBeNull().exceptionOrNull()?.message shouldBe "scrape failed"
       otherCancelled.isCompleted.shouldBeTrue()
       context.scrapeResults().tryReceive().getOrNull().shouldBeNull()
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
   }
 }

@@ -12,15 +12,19 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.minusAssign
+import kotlin.concurrent.atomics.plusAssign
 
 /**
  * Bidirectional channel pair for a single agent-to-proxy connection.
  *
  * Holds two coroutine channels: one for inbound scrape request actions (bounded by
- * [backlogCapacity]) and one for outbound scrape results (unbounded). Manages the
- * connection's disconnected state and provides a [close] method that drains pending
- * requests and closes both channels so waiting coroutines are notified.
+ * [backlogCapacity]) and one for outbound scrape results (bounded too). Manages the
+ * connection's disconnected state, counts the scrape requests that wait ([backlog]), and
+ * provides a [close] method that drains pending requests and closes both channels so waiting
+ * coroutines are notified.
  *
  * @param backlogCapacity maximum number of buffered scrape request actions
  * @param onUndeliveredResult what becomes of a result the connection can't send; see [dropUnsentResults]
@@ -71,12 +75,28 @@ internal class AgentConnectionContext(
   private val scrapeResultsChannel = Channel<ScrapeResults>(resultCapacity, onUndeliveredElement = onUndeliveredResult)
   private val closeLock = Any()
 
+  // The requests sendScrapeRequestAction was given, less those whose scrape has started. One it couldn't queue, or
+  // whose scrape never ran, stays counted, as either comes only as the connection ends, after which backlog is 0.
+  private val waitingRequests = AtomicInt(0)
+
+  /**
+   * The scrape requests that wait for their scrape to start, for one of maxConcurrentHttpClients: those in the channel,
+   * the one waiting for room in it, and the one the agent's scrape loop holds. A scrape that runs isn't one of them,
+   * and a connection that has closed has none, since it takes no more and can send none a result.
+   */
+  val backlog: Int get() = if (connected) waitingRequests.load() else 0
+
   fun scrapeRequestActions() = scrapeRequestActionsChannel
 
   fun scrapeResults() = scrapeResultsChannel
 
   suspend fun sendScrapeRequestAction(scrapeRequestAction: ScrapeRequestAction) {
-    scrapeRequestActionsChannel.send(scrapeRequestAction)
+    // Counted in before it's sent, or its scrape, which counts it out as it starts, could come first
+    waitingRequests += 1
+    scrapeRequestActionsChannel.send {
+      waitingRequests -= 1
+      scrapeRequestAction()
+    }
   }
 
   /**
@@ -100,12 +120,12 @@ internal class AgentConnectionContext(
       false
     }
 
-  fun close(): Int {
+  fun close() {
     synchronized(closeLock) {
-      return if (!disconnected) {
+      if (!disconnected) {
         disconnected = true
-        // Close (not cancel) and drain the scrape request actions channel so that
-        // callers can adjust scrapeRequestBacklogSize by the drained count.
+        // Close (not cancel) and drain the scrape request actions channel, so that the agent's
+        // scrape loop ends there, rather than fail, and takes none of the requests still queued.
         scrapeRequestActionsChannel.close()
         val drained = generateSequence { scrapeRequestActionsChannel.tryReceive().getOrNull() }.count()
         // Use close() instead of cancel() so buffered results can still be drained
@@ -113,9 +133,6 @@ internal class AgentConnectionContext(
         // to time out waiting for results that were already computed.
         scrapeResultsChannel.close()
         logger.info { "AgentConnectionContext closed (drained $drained pending scrape requests)" }
-        drained
-      } else {
-        0
       }
     }
   }

@@ -76,9 +76,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.update
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -207,23 +205,6 @@ class Agent(
 
   internal val agentName = options.agentName.ifBlank { "Unnamed-${hostInfo.hostName}" }
 
-  /**
-   * The scrape requests that wait for their scrape to start, for one of maxConcurrentHttpClients: those in the
-   * connection's channel and the one [processScrapeRequests] holds. A scrape that runs isn't one of them.
-   */
-  internal val scrapeRequestBacklogSize = AtomicInt(0)
-
-  /**
-   * Atomically decrements scrapeRequestBacklogSize by [delta], clamping at zero.
-   *
-   * As a connection ends, a request can be counted out twice: readRequestsFromProxy, cancelled as the channel took its
-   * request, counts it out, and so does the connection's close, which finds it in the channel. This CAS loop keeps the
-   * count from going negative.
-   */
-  internal fun decrementBacklog(delta: Int) {
-    scrapeRequestBacklogSize.update { maxOf(it - delta, 0) }
-  }
-
   // Whether a proxy with agent screens on may show this agent's dashboard through its connection
   // (agent.dashboard.showOnProxy, on by default), which needs the feed and the history below even with the agent's own
   // dashboard off.
@@ -310,6 +291,9 @@ class Agent(
 
   // The agent's current connection to a proxy, whose start its dashboard reads; null while it has none.
   internal val currentConnection: AgentConnectionContext? get() = liveConnection.load()
+
+  /** The scrape requests that wait for their scrape to start, none with no connection to the proxy. */
+  internal val scrapeRequestBacklogSize: Int get() = currentConnection?.backlog ?: 0
 
   // The endpoint of that connection, as host:port, or null without one (EmbeddedAgentInfo.proxyEndpoint).
   internal val connectedProxyEndpoint: String? get() = if (isConnectedToProxy) proxyHost else null
@@ -510,10 +494,6 @@ class Agent(
       throw e
     } finally {
       liveConnection.store(null)
-      // Each task has ended, so no request waits. A request the channel was handing over as its tasks were cancelled is
-      // lost with its count, which would show until the next connection ended. A task's completion handler may still
-      // count out those it drains after this, which decrementBacklog, clamping at zero, makes harmless.
-      scrapeRequestBacklogSize.store(0)
       // Only a connection that registered the agent ends as a disconnect, as only one that did counted as a connect.
       if (!isStopping)
         metrics { disconnectCount.labelValues(launchId).inc() }
@@ -528,7 +508,7 @@ class Agent(
   }
 
   // Each task runs for the connection's lifetime; on completion launchConnectionTask closes the shared
-  // connectionContext and adjusts the backlog. Ends on disconnect/shutdown.
+  // connectionContext. Ends on disconnect/shutdown.
   private fun CoroutineScope.launchConnectionTasks(connectionContext: AgentConnectionContext) {
     launchConnectionTask(connectionContext, "readRequestsFromProxy") {
       grpcService.readRequestsFromProxy(agentHttpService, connectionContext)
@@ -615,12 +595,7 @@ class Agent(
       for (scrapeRequestAction in connectionContext.scrapeRequestActions()) {
         // Acquisition must happen before launch to provide backpressure to the channel
         // and avoid creating unbounded waiting coroutines (Bug #1).
-        try {
-          semaphore.acquire()
-        } finally {
-          // It waits no more: its scrape starts, or the connection ended first
-          decrementBacklog(1)
-        }
+        semaphore.acquire()
         launch {
           try {
             scrape(scrapeRequestAction, connectionContext)
@@ -655,9 +630,9 @@ class Agent(
   /**
    * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], hands any
    * non-cancellation failure to [streamFailed], tagged with [name], and on
-   * completion closes the shared [connectionContext], decrementing the backlog by whatever it
-   * drained. A task that launches coroutines gives them a scope of its own, as processScrapeRequests
-   * does its scrapes, so a failure of one is thrown from [block] and handled here.
+   * completion closes the shared [connectionContext]. A task that launches coroutines gives them a
+   * scope of its own, as processScrapeRequests does its scrapes, so a failure of one is thrown from
+   * [block] and handled here.
    *
    * A JVM [Error] isn't logged here but rethrown, so it fails the connection's scope and reaches
    * handleConnectionFailure, which stops the agent, as a scrape's does. Caught here, it ended only the connection, and
@@ -680,8 +655,7 @@ class Agent(
       runCatchingNonFatal { block() }.onFailure { e -> streamFailed(logger, name, e, connectionContext) }
     }.apply {
       invokeOnCompletion {
-        val drained = connectionContext.close()
-        if (drained > 0) decrementBacklog(drained)
+        connectionContext.close()
         connectionJob.cancelChildren()
       }
       // Checked once the task can be reached, as the context is closed before the tasks are cancelled: whichever comes
@@ -718,7 +692,7 @@ class Agent(
     healthCheckRegistry.register(
       "scrape_request_backlog_check",
       healthCheck {
-        val currentBacklog = scrapeRequestBacklogSize.load()
+        val currentBacklog = scrapeRequestBacklogSize
         val threshold = agentConfigVals.internal.scrapeRequestBacklogUnhealthySize
         if (currentBacklog >= threshold)
           HealthCheck.Result.unhealthy("Scrape request backlog size $currentBacklog >= threshold $threshold")

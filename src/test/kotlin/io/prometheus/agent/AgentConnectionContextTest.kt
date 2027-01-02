@@ -8,16 +8,19 @@
 package io.prometheus.agent
 
 import com.pambrose.common.concurrent.await
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.ScrapeResults
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,27 +41,13 @@ class AgentConnectionContextTest : StringSpec() {
       context.endedBy shouldBe first
     }
 
-    "close should disconnect context and return 0 when empty" {
+    "close should disconnect the context" {
       val context = AgentConnectionContext(128)
       context.connected.shouldBeTrue()
 
-      val drained = context.close()
+      context.close()
 
       context.connected.shouldBeFalse()
-      drained shouldBe 0
-    }
-
-    "close should be idempotent and return 0 on second call" {
-      val context = AgentConnectionContext(128)
-
-      val drained1 = context.close()
-      context.connected.shouldBeFalse()
-      drained1 shouldBe 0
-
-      // Second close should not throw and return 0
-      val drained2 = context.close()
-      context.connected.shouldBeFalse()
-      drained2 shouldBe 0
     }
 
     // Bug #7: The old code used runBlocking { accessMutex.withLock { ... } } in close().
@@ -279,38 +268,76 @@ class AgentConnectionContextTest : StringSpec() {
 
     // ==================== Bug #5: close() drains scrapeRequestActionsChannel ====================
 
-    "Bug #5: close should drain buffered scrape request actions and return count" {
+    "Bug #5: close should drop the scrape requests still queued, so the scrape loop takes none of them" {
       val context = AgentConnectionContext(128)
+      repeat(3) { context.sendScrapeRequestAction { error("never run") } }
 
-      // Buffer some scrape request actions
-      context.sendScrapeRequestAction {
-        ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L, srValidResponse = true)
-      }
-      context.sendScrapeRequestAction {
-        ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L, srValidResponse = true)
-      }
-      context.sendScrapeRequestAction {
-        ScrapeResults(srAgentId = "agent-1", srScrapeId = 3L, srValidResponse = true)
-      }
+      context.close()
 
-      val drained = context.close()
-
-      drained shouldBe 3
-      context.connected.shouldBeFalse()
+      context.scrapeRequestActions().tryReceive().isClosed.shouldBeTrue()
     }
 
-    "Bug #5: second close should return 0 after items already drained" {
-      val context = AgentConnectionContext(128)
-
+    // As the agent's scrape loop takes the requests: one waits until its scrape starts, not until it's taken, and one
+    // the reader of the proxy's stream holds while the channel is full waits too.
+    "backlog should count each scrape request until its scrape starts" {
+      val context = AgentConnectionContext(backlogCapacity = 2)
+      val running = CompletableDeferred<Int>()
+      context.backlog shouldBe 0
       context.sendScrapeRequestAction {
-        ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L, srValidResponse = true)
+        running.complete(context.backlog)
+        ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)
       }
+      context.sendScrapeRequestAction { error("never run") }
+      context.backlog shouldBe 2
 
-      val drained1 = context.close()
-      drained1 shouldBe 1
+      coroutineScope {
+        val third =
+          launch(start = CoroutineStart.UNDISPATCHED) {
+            context.sendScrapeRequestAction { error("never run") }
+          }
+        third.isCompleted.shouldBeFalse()
+        context.backlog shouldBe 3
 
-      val drained2 = context.close()
-      drained2 shouldBe 0
+        val scrape = context.scrapeRequestActions().receive()
+        third.join()
+        context.backlog shouldBe 3
+        scrape().srScrapeId shouldBe 1L
+      }
+      // As its scrape ran, and since
+      running.await() shouldBe 2
+      context.backlog shouldBe 2
+    }
+
+    // The scrape loop can take a request, and start its scrape, before the send that gave it the request returns.
+    "backlog should count a request in before its scrape can count it out" {
+      val context = AgentConnectionContext(backlogCapacity = 2)
+
+      coroutineScope {
+        // Unconfined, so it goes on within that send
+        val onceStarted =
+          async(Dispatchers.Unconfined) {
+            val _ = context.scrapeRequestActions().receive()()
+            context.backlog
+          }
+        context.sendScrapeRequestAction { ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L) }
+
+        onceStarted.await() shouldBe 0
+      }
+    }
+
+    // Its scrapes can take a while to end, and the agent reads the connection's backlog until they have.
+    "backlog should be zero once the connection has closed, whatever it held" {
+      val context = AgentConnectionContext(backlogCapacity = 2)
+      repeat(2) { context.sendScrapeRequestAction { ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L) } }
+      val held = context.scrapeRequestActions().receive()
+
+      context.close()
+      context.backlog shouldBe 0
+
+      // The scrape loop gets a permit for the one it held, and the stream's reader offers one more
+      val _ = held()
+      shouldThrow<ClosedSendChannelException> { context.sendScrapeRequestAction { error("never run") } }
+      context.backlog shouldBe 0
     }
 
     // ==================== Bug #7: In-flight scrape results silently lost on disconnect ====================

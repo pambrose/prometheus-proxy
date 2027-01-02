@@ -338,8 +338,8 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
   through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
-  meanwhile, keeping in the backlog only the requests that wait, neither a scrape that runs nor the request it held as
-  the connection ended, and throwing a failed scrape's failure once each scrape has given back its permit; and the
+  meanwhile, keeping in the backlog only the requests that wait, the one it holds among them, and throwing a failed
+  scrape's failure once each scrape has given back its permit; and the
   client cache's size, which `agent_client_cache_size` reads, read without waiting for the cache's mutex
 - **AgentStartupTest** — a start that fails or takes too long releases what the agent opened: a dashboard that fails
   to start, on a port the spec holds, stops the admin, metrics, and Zipkin services and removes the JVM shutdown hook,
@@ -367,6 +367,7 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   every address down, whether or not another address keeps refusing, with one WARN and one line in the feed for an
   outage of several minutes, and an attempt going on from the address the last one got to; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; each
+  scrape request the proxy sends counted in the connection's backlog, but no keepalive; each
   message of a result noted as sent as gRPC takes it, but no keepalive; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when the
@@ -492,13 +493,14 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
 - **AgentHttpServiceThreadsTest** — a scrape doesn't wait for the threads that 128 idle HTTP clients of other agents
   hold, with only four of `Dispatchers.IO`'s left free, since each client waits on threads of its own
 - **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling, scrapes
-  that finish after the close each finishing with its result dropped; the first of its tasks' failures kept as what
+  that finish after the close each finishing with its result dropped; its backlog, each scrape request until its scrape
+  starts, counted in before it can be counted out, and zero once it has closed; the first of its tasks' failures kept as what
   ended it; and what it can't send handed to `onUndeliveredResult`, which the agent counts as dropped, once: each result
   still queued when the producer drops them after a close, one offered after the close, one waiting for room as the
   results are dropped or as its scrape is cancelled, and one the producer takes just as it's cancelled
-- **AgentConnectionContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the agent's
-  scrape-request backlog count, kept as `AgentGrpcService` and the scrape loop keep it, never goes negative and returns
-  to zero once the connection closes -- including a queued request `close()` drains and a sender blocked on a full
+- **AgentConnectionContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the
+  connection's scrape-request backlog never goes negative, is the requests queued less those whose scrape started, and
+  is zero once the connection closes -- including a queued request `close()` drains and a sender blocked on a full
   channel as it closes -- and no accepted scrape result is lost by the close; and with the unsent results dropped as
   the producer stops, raced against scrapes offering theirs and the producer reading one, every result offered is read
   or handed to `onUndeliveredResult`, once
@@ -632,8 +634,6 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   connected to a proxy that granted the relay, and absent otherwise; `agent_stuck_sources` for an agent with an
   in-process source, and none without one; `agent_scrape_backlog_size` and `agent_client_cache_size` each agent's own;
   and `agent_scrape_request_latency_seconds`'s count and sum for its launch
-- **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails, and no slot taken by
-  the proxy's keepalive on the request stream
 - **EachAddressEngineTest** — a target's name with several addresses, which the spec gives it, scraped through the HTTP
   service: the next address dialed once one takes no connection, refused or never answering; each scrape starting with
   the first address, and so back there once it takes connections again, but after one that never answered, with the

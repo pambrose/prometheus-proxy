@@ -25,7 +25,6 @@ import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.relayLimits
 import java.io.ByteArrayOutputStream
-import kotlin.concurrent.atomics.AtomicInt
 
 // The Accept header Prometheus 3 sends with scrape_native_histograms on
 internal const val NATIVE_HISTOGRAMS_ACCEPT =
@@ -59,7 +58,7 @@ internal fun mockAgentForMetrics(metricsSources: List<AgentPathManager.PathConfi
   val mockAgent = mockk<Agent>(relaxed = true)
   every { mockAgent.launchId } returns "test-launch-id"
   every { mockAgent.agentName } returns "test-agent"
-  every { mockAgent.scrapeRequestBacklogSize } returns AtomicInt(0)
+  every { mockAgent.scrapeRequestBacklogSize } returns 0
   every { mockAgent.agentHttpService.httpClientCache.currentCacheSize() } returns 0
   every { mockAgent.pathManager.registeredPaths } returns []
   every { mockAgent.pathManager.takenOverContexts } returns []

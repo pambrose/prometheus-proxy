@@ -105,7 +105,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
-import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -1260,7 +1259,8 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // The proxy keeping the stream open: nothing to scrape.
+    // The proxy keeping the stream open: nothing to scrape. One counted as waiting would never stop waiting, as no
+    // scrape runs for it, so the backlog would climb with each.
     "readRequestsFromProxy should ignore a keepalive" {
       withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
         val request = scrapeRequest {
@@ -1273,6 +1273,7 @@ class AgentGrpcServiceTest : StringSpec() {
 
         service.readRequestsFromProxy(mockk<AgentHttpService>(relaxed = true), connectionContext)
 
+        connectionContext.backlog shouldBe 1
         val channel = connectionContext.scrapeRequestActions()
         channel.tryReceive().isSuccess.shouldBeTrue()
         channel.tryReceive().isSuccess.shouldBeFalse()
@@ -1796,6 +1797,7 @@ class AgentGrpcServiceTest : StringSpec() {
 
         service.readRequestsFromProxy(mockHttpService, connectionContext)
 
+        connectionContext.backlog shouldBe 2
         // After readRequestsFromProxy completes, items are buffered in the request channel, which holds
         // backlogCapacity (128) of them. Use tryReceive to read them without cancelling the channel.
         val channel = connectionContext.scrapeRequestActions()
@@ -2435,30 +2437,7 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // ==================== Backlog and drop accounting ====================
-
-    "readRequestsFromProxy should roll back the backlog increment when the connection context is closed" {
-      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
-        every { mockStub.readRequestsFromProxy(any(), any()) } returns
-          flowOf(
-            scrapeRequest {
-              agentId = "test-agent-123"
-              scrapeId = 1L
-              path = "/metrics"
-            },
-          )
-
-        // Closed before the request arrives, as when the connection drops between the proxy sending a
-        // request and the agent queueing it.
-        val connectionContext = AgentConnectionContext(128).apply { close() }
-
-        shouldThrow<ClosedSendChannelException> {
-          service.readRequestsFromProxy(mockk(relaxed = true), connectionContext)
-        }
-        // The increment for the undeliverable request is reversed, so the gauge does not drift upward.
-        verify(exactly = 1) { service.agent.decrementBacklog(1) }
-      }
-    }
+    // ==================== Drop accounting ====================
 
     // The connection is over, which isn't the producer's own failure: it returns, where the exception it threw logged
     // an ERROR with a stack trace (November #6).
@@ -3170,16 +3149,23 @@ class AgentGrpcServiceTest : StringSpec() {
           forwarded.await()
           throw StatusException(Status.UNAVAILABLE)
         }
-        val connectionContext = countingConnectionContext(agent)
+        // The failed writer's closeAll() closes the connection, and is held there until the producer, which goes on
+        // once the connection reads as closed, has stopped and closes it too. With the response channels closed after
+        // the connection, the producer forwarded the other two results while they were still open, and the other writer
+        // sent all three.
+        val closedAgain = CountDownLatch(1)
+        val connectionContext = spyk(countingConnectionContext(agent))
+        every { connectionContext.close() } answers {
+          callOriginal()
+          closedAgain.await(5, SECONDS).shouldBeTrue()
+        } andThenAnswer {
+          callOriginal()
+          closedAgain.countDown()
+        }
         connectionContext.withResults(3) {
           forwarded.complete(Unit)
           awaitDisconnect(connectionContext)
         }
-        // A scrape request still queued has the failed writer's closeAll() decrement the backlog, slowly here. With the
-        // response channels closed after the connection, the producer, going on once the connection read as closed,
-        // forwarded the other two results while they were still open, and the other writer sent all three.
-        connectionContext.sendScrapeRequestAction { error("never run") }
-        every { agent.decrementBacklog(1) } answers { Thread.sleep(500) }
 
         val errors =
           captureLogs<AgentGrpcService> {

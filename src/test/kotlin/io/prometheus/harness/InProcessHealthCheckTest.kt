@@ -4,11 +4,14 @@ package io.prometheus.harness
 
 import com.pambrose.common.dsl.KtorDsl.get
 import com.pambrose.common.dsl.KtorDsl.withHttpClient
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TestPorts
 import io.prometheus.harness.support.HarnessSetup
 import io.prometheus.harness.support.TestUtils.startAgent
@@ -17,6 +20,8 @@ import io.prometheus.harness.support.withPrefix
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.RemovalReason
 import io.prometheus.proxy.ScrapeRequestWrapper
+import kotlinx.coroutines.CompletableDeferred
+import kotlin.time.Duration.Companion.seconds
 
 // The backlog health checks on both sides exist so Kubernetes can take an overloaded agent or proxy out
 // of rotation, and neither unhealthy branch had ever been evaluated: the registries are protected, so the
@@ -92,17 +97,27 @@ class InProcessHealthCheckTest : StringSpec() {
 
     "the agent backlog check should turn unhealthy at the threshold and recover below it" {
       val threshold = agent.agentConfigVals.internal.scrapeRequestBacklogUnhealthySize
+      val connection = eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
+      val gate = CompletableDeferred<Unit>()
       try {
-        agent.scrapeRequestBacklogSize.store(threshold)
+        // As many scrapes as the agent runs at once, each waiting at the gate, and the threshold's worth behind them
+        repeat(agent.options.maxConcurrentHttpClients + threshold) {
+          connection.sendScrapeRequestAction {
+            gate.await()
+            ScrapeResults(srAgentId = agent.agentId, srScrapeId = -1)
+          }
+        }
+        eventually(5.seconds) { agent.scrapeRequestBacklogSize shouldBe threshold }
         healthCheck(
           AGENT_ADMIN_PORT,
           HttpStatusCode.InternalServerError,
           "Scrape request backlog size $threshold >= threshold $threshold",
         )
       } finally {
-        agent.scrapeRequestBacklogSize.store(0)
+        gate.complete(Unit)
       }
 
+      eventually(5.seconds) { agent.scrapeRequestBacklogSize shouldBe 0 }
       healthCheck(AGENT_ADMIN_PORT, HttpStatusCode.OK, "\"scrape_request_backlog_check\"")
     }
 
