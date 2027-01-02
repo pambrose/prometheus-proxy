@@ -169,10 +169,10 @@ Since 4.3.0, three more groups are available, also off by default:
 | `success`                        | Scrape completed successfully                                                         |
 | `timed_out`                      | Agent did not answer, and the proxy stopped waiting for it (503)                      |
 | `upstream_timed_out`             | The agent's fetch timed out, or the target answered 408 or 504                        |
-| `invalid_path`                   | No agent has registered the requested path                                            |
-| `missing_path`                   | The request had no path (a scrape of `/`)                                             |
+| `invalid_path`                   | No agent has registered the requested path, or none can: one with a `/` in it or at its end |
+| `missing_path`                   | A request for `/`, as a load balancer or an uptime monitor makes. It isn't a scrape, so leave it out of a success rate |
 | `agent_disconnected`             | Agent disconnected, evicted, or displaced before answering (503)                      |
-| `agent_backlog_full`             | Agent's queue was full (2 × `scrapeRequestBacklogUnhealthySize`)                      |
+| `agent_backlog_full`             | The proxy's queue for the agent was full (2 × `scrapeRequestBacklogUnhealthySize`), as the agent isn't taking requests |
 | `proxy_in_flight_limit`          | In-flight scrapes across agents hit `maxInFlightScrapeRequests`                       |
 | `proxy_identity_in_flight_limit` | In-flight scrapes for one identity's paths hit `maxInFlightScrapeRequestsPerIdentity` |
 | `proxy_result_bytes_limit`       | The result or unzipped body didn't fit `maxInFlightResultMBytes` or its share (503)   |
@@ -195,7 +195,9 @@ Since 4.3.0, three more groups are available, also off by default:
   proxy that disagree on `transportFilterDisabled`; or `shared_connection`, an agent on a connection another agent has,
   as behind a reverse proxy or service mesh that shares its connections, for which the
   [transport filter](configuration/proxy.md#transport-filter) has to be off. The first two aren't in
-  `proxy_connect_count_total`. The last is, since the agent is refused only as it registers.
+  `proxy_connect_count_total`. The last is, since the agent is refused only as it registers. A proxy with its transport
+  filter off refuses a Go or Rust agent's first connect once, as a `transport_filter_mismatch`, and accepts its next.
+  That's how the agent finds out, and nothing is wrong.
 - `proxy_path_rejections_total`'s `cause` is the reason the agent is told, lowercased: `held_by_another_identity`,
   `consolidation_mismatch`, `not_authorized`, `invalid_path`, `invalid_agent`, `binding_mismatch`,
   `path_limit_reached`, `path_full`, a consolidated path `proxy.internal.maxAgentsPerPath` agents serve,
@@ -221,7 +223,8 @@ Since 4.3.0, three more groups are available, also off by default:
 
 `proxy_scrape_requests_total` exposes each of its types at zero from the start, and each of these counters every value
 of its label, so `increase()` and `rate()`, and an alert built on them, see the first event, such as a single
-`timed_out` scrape, rather than only a second one.
+`timed_out` scrape, rather than only a second one. So does `proxy_agent_connection_duration_seconds`, below, each bucket
+of it.
 
 **Agents that leave:** `proxy_agent_disconnects_total` counts each agent the proxy removes, by why:
 `eviction` (no contact within [`maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), also in
@@ -261,7 +264,7 @@ transfer under way when its scrape ends counts once in `proxy_chunked_transfers_
 | Metric                                 | Labels             | Description                                                   |
 |:---------------------------------------|:-------------------|:--------------------------------------------------------------|
 | `proxy_scrape_request_latency_seconds` | `path`, `outcome`  | End-to-end scrape latency                                     |
-| `proxy_scrape_queue_wait_seconds`      | —                  | Time a scrape waited before the agent's stream took it        |
+| `proxy_scrape_queue_wait_seconds`      | —                  | Time a scrape waited in the proxy for the agent's stream to take it |
 | `proxy_scrape_response_bytes`          | `path`, `encoding` | Response payload size after decompression                     |
 | `proxy_agent_connection_duration_seconds` | `reason`        | How long each agent the proxy removed was connected           |
 
@@ -270,9 +273,10 @@ A path's series are removed when its last registration goes away, whether it is 
 The latency histogram's `outcome` label takes the `proxy_scrape_requests_total` `type` values above, so latency can be split
 by result.
 
-`proxy_scrape_queue_wait_seconds` is the part of the end-to-end latency spent waiting behind the agent's other scrapes.
-When the latency climbs and the queue wait climbs with it, the agent is busy; when the queue wait stays low, the time
-is in the network or the target. Like the latency histogram, it leaves out the dashboard's Scrape now.
+`proxy_scrape_queue_wait_seconds` is next to nothing however busy an agent is. The agent takes each request as it comes,
+and the request then waits for its turn in the agent, where the proxy doesn't see it. The proxy's queue wait climbs only
+while an agent isn't taking requests, as while it registers the paths in its `pathConfigs`. To find a busy agent, see
+[A Busy Agent](#a-busy-agent). Like the latency histogram, the queue wait leaves out the dashboard's Scrape now.
 
 Latency buckets: 5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s, 15s, 30s, 60s, 90s
 
@@ -283,7 +287,8 @@ Response size buckets: 1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB
 `proxy_agent_connection_duration_seconds` is observed as `proxy_agent_disconnects_total` counts, with the same
 `reason`, from the agent's connect to its removal, so connections that end young, closing within seconds or minutes of
 connecting, point at a flaky link or an agent that keeps restarting. Its buckets are 5s, 15s, 30s, 1m, 90s, 2m, 5m,
-10m, 30m, 1h, 4h, 1d, and 1w.
+10m, 30m, 1h, 4h, 1d, and 1w. Each `reason` has its series from the start, so a `histogram_quantile()` of them is `NaN`
+for one no agent has left for: add `>= 0` after it, as the dashboards do, to leave those out.
 
 ### Gauges
 
@@ -295,7 +300,7 @@ connecting, point at a flaky link or an agent that keeps restarting. Its buckets
 | `proxy_path_map_size`                 | Number of registered scrape paths                                    |
 | `proxy_scrape_map_size`               | Number of in-flight scrape requests                                  |
 | `proxy_chunk_context_map_size`        | Number of in-flight chunked transfers                                |
-| `proxy_cumulative_agent_backlog_size` | Total queued scrape requests across all agents                       |
+| `proxy_cumulative_agent_backlog_size` | Scrape requests the agents haven't taken from the proxy yet, which stays at 0 for [a busy agent](#a-busy-agent) |
 | `proxy_dashboard_sessions`            | Dashboard pages open                                                 |
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
@@ -363,6 +368,21 @@ script's right Basic Auth logs in on every request, so it isn't counted.
 page's action or a login from an Origin it doesn't allow (`allowedOrigins`), and `host`, a request for a Host it doesn't
 (`allowedHosts`). A reverse proxy the settings don't name climbs it as surely as another site's page does; each
 refusal's INFO line names the client's address and the header.
+
+### A Busy Agent
+
+An agent runs only so many scrapes at once, one by default for a JVM agent, and the others wait for their turn in the
+agent. The proxy's metrics don't show that wait, except as a part of each scrape's latency. To find an agent that has
+too much to do, look at:
+
+- **Its metrics, for a JVM agent.** `agent_scrape_queue_wait_seconds` is how long its scrapes waited for their turn, and
+  `agent_scrape_backlog_size` is how many wait.
+- **The latency of its paths, for any agent,** since a Go or Rust agent has no metrics. When all of an agent's paths
+  slow down together, the agent is busy, or its link to the proxy is slow. When one path does, look at its target.
+
+To help a busy agent, have it run more scrapes at once: raise `agent.http.maxConcurrentClients`, a Go agent's
+`MaxConcurrentScrapes`, or a Rust agent's `max_concurrent_scrapes`. [Scaling & Sizing](scaling.md#agents) has how many
+scrapes a second an agent can then serve.
 
 ## Agent Metrics
 
@@ -449,7 +469,7 @@ histogram does.
 | `agent_paths`                                    | `launch_id`, `source`              | Paths registered with the proxy (`static`, `discovered`)   |
 | `agent_discovery_last_success_timestamp_seconds` | `launch_id`                        | Path discovery's last successful reconcile (Unix epoch)    |
 | `agent_dashboard_sessions`                       | `launch_id`                        | The direct agent dashboard's open pages, with it on        |
-| `agent_scrape_backlog_size`                      | `launch_id`                        | Pending scrape requests queued                             |
+| `agent_scrape_backlog_size`                      | `launch_id`                        | Scrape requests that wait for one of `agent.http.maxConcurrentClients`; a scrape that runs isn't counted |
 | `agent_client_cache_size`                        | `launch_id`                        | Number of cached HTTP clients                              |
 | `agent_tls_cert_expiry_timestamp_seconds`        | `launch_id`, `material`            | When the first certificate in each TLS collection expires (Unix epoch): `trust`, `cert` |
 | `agent_paths_waiting`                            | `launch_id`, `reason`              | Paths not registered with the proxy, by why: `taken_over`, `retrying` |
@@ -513,6 +533,9 @@ Prometheus --- HTTP GET ---> Proxy                        Agent
 
 ### Scrape Success Rate
 
+A request for `/`, which a load balancer or an uptime monitor may make every few seconds, is no scrape, so it's left
+out:
+
 ```promql
 --8<-- "MonitoringExamples.txt:promql-success-rate"
 ```
@@ -568,9 +591,9 @@ Key panels to monitor:
 |:--------------------------|:---------------------------------------------------------------------------------------------------------------------|
 | **Overview**              | Success rate dropping below 99%, error count spikes, each proxy's version, a TLS certificate near its expiry        |
 | **Throughput**            | Sudden changes in request volume or error ratio                                                                      |
-| **Latency**               | P99 creeping up indicates slow targets or network issues; queue wait climbing with it means a busy agent            |
+| **Latency**               | P99 creeping up indicates slow targets, network issues, or [a busy agent](#a-busy-agent), whose queue wait is on the agents dashboard |
 | **Payload**               | Unexpectedly large responses, gzip vs plain distribution                                                             |
-| **Internal State**        | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero heartbeats is normal under load |
+| **Internal State**        | A backlog that lasts means an agent isn't taking requests, not that it's busy; agents heartbeat only when idle, so zero heartbeats is normal under load |
 | **Paths & Limits**        | An identity's paths or agents, or the busiest agent's paths, nearing its limit; a consolidated path down to one agent |
 | **Errors & Events**       | Which error types dominate; agents disconnecting, and why, and connections that end young; refused connects; results arriving after a timeout |
 | **Security & Rejections** | Agents refused for their token, paths refused and why, any binding mismatch; failed TLS handshakes, dashboard requests refused for their Origin or Host, and relayed dashboards refused |

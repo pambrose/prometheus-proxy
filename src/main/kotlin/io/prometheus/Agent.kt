@@ -206,14 +206,19 @@ class Agent(
   private var lastMsgSentMark: TimeMark by nonNullableReference(clock.markNow())
 
   internal val agentName = options.agentName.ifBlank { "Unnamed-${hostInfo.hostName}" }
+
+  /**
+   * The scrape requests that wait for their scrape to start, for one of maxConcurrentHttpClients: those in the
+   * connection's channel and the one [processScrapeRequests] holds. A scrape that runs isn't one of them.
+   */
   internal val scrapeRequestBacklogSize = AtomicInt(0)
 
   /**
    * Atomically decrements scrapeRequestBacklogSize by [delta], clamping at zero.
    *
-   * During disconnect, both connectionContext.close() (which drains buffered channel items)
-   * and individual scrape coroutine finally blocks can race to decrement the counter for
-   * overlapping items. This CAS loop prevents the counter from going negative.
+   * As a connection ends, a request can be counted out twice: readRequestsFromProxy, cancelled as the channel took its
+   * request, counts it out, and so does the connection's close, which finds it in the channel. This CAS loop keeps the
+   * count from going negative.
    */
   internal fun decrementBacklog(delta: Int) {
     scrapeRequestBacklogSize.update { maxOf(it - delta, 0) }
@@ -439,10 +444,6 @@ class Agent(
 
     // Reset values for each connection attempt
     pathManager.clear()
-    // Note: scrapeRequestBacklogSize is reset here to ensure a clean state for the new connection.
-    // It is safe because the coroutineScope below (and in previous calls) guarantees that all
-    // child scrape coroutines from any previous connection have completed before we reach this point.
-    scrapeRequestBacklogSize.store(0)
     lastMsgSentMark = clock.markNow()
 
     // The attempt's own lines in the activity feed, its connect and its static paths', wait for how it ends: they're
@@ -509,6 +510,10 @@ class Agent(
       throw e
     } finally {
       liveConnection.store(null)
+      // Each task has ended, so no request waits. A request the channel was handing over as its tasks were cancelled is
+      // lost with its count, which would show until the next connection ended. A task's completion handler may still
+      // count out those it drains after this, which decrementBacklog, clamping at zero, makes harmless.
+      scrapeRequestBacklogSize.store(0)
       // Only a connection that registered the agent ends as a disconnect, as only one that did counted as a connect.
       if (!isStopping)
         metrics { disconnectCount.labelValues(launchId).inc() }
@@ -610,13 +615,17 @@ class Agent(
       for (scrapeRequestAction in connectionContext.scrapeRequestActions()) {
         // Acquisition must happen before launch to provide backpressure to the channel
         // and avoid creating unbounded waiting coroutines (Bug #1).
-        semaphore.acquire()
+        try {
+          semaphore.acquire()
+        } finally {
+          // It waits no more: its scrape starts, or the connection ended first
+          decrementBacklog(1)
+        }
         launch {
           try {
             scrape(scrapeRequestAction, connectionContext)
           } finally {
             semaphore.release()
-            decrementBacklog(1)
           }
         }
       }

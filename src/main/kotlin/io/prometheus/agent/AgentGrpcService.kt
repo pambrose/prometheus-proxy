@@ -1034,7 +1034,7 @@ internal class AgentGrpcService(
       chunkedChannel.close()
       // close() drains N buffered scrape actions; decrement the backlog by that count here too (mirroring
       // Agent.launchConnectionTask's invokeOnCompletion) so the gauge isn't left inflated by N until the
-      // next connect resets it (finding 18).
+      // connection's end resets it (finding 18).
       val drained = connectionContext.close()
       if (drained > 0) agent.decrementBacklog(drained)
     }

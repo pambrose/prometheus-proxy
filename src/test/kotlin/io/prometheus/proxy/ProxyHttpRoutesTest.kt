@@ -453,6 +453,79 @@ class ProxyHttpRoutesTest : StringSpec() {
         [ProxyUtils.INVALID_PATH_LABEL]
     }
 
+    // No route takes a path of several segments, one with a slash at its end, or /, so Ktor answered each with a 404
+    // that nothing counted or showed: a metrics_path such as /my_app/metrics failed for good with no sign of it at the
+    // proxy. A load balancer's /, which names no path, counts apart from a scrape of a path that isn't there.
+    "a GET of a path no route takes should be counted and shown as one of an unknown path is" {
+      val proxy =
+        createSpyProxyForRoutes(
+          "--sd_enabled",
+          "--sd_path",
+          "discovery",
+          "--sd_target_prefix",
+          "proxy.example.com:$PROXY_HTTP_PORT",
+          "-Dproxy.internal.blitz.enabled=true",
+          "-Dproxy.internal.blitz.path=blitz-test",
+        )
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+      val served = AgentContext("test-remote")
+      proxy.pathManager.addPath("my_app", "", served)
+
+      fun counted(type: String) = counts.scrapeRequests.labelValues(type).get()
+
+      withScrapeRoutes(proxy, configured = true) { port, _ ->
+        for (path in [
+          "/my_app/metrics",
+          "/my_app/",
+          "/my_app//",
+          "/a/b?debug=1",
+          "/nobody/",
+          "/a%2Fb/c",
+          "/discovery/",
+          "/discovery/more",
+          "/blitz-test/",
+          "/favicon.ico/",
+        ]) {
+          withClue(path) {
+            val before = counted(ProxyUtils.INVALID_PATH_LABEL)
+            val answer = rawRequest(port, path)
+            answer shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+            answer shouldEndWith "\r\n\r\n404 Not Found"
+            counted(ProxyUtils.INVALID_PATH_LABEL) shouldBe before + 1.0
+            verify(exactly = 1) { proxy.logActivity("Invalid path request ${path.substringBefore('?')}") }
+          }
+        }
+
+        // What a client that takes the proxy for an HTTP proxy asks for: a whole URL, whose login isn't shown
+        rawRequest(port, "http://user:s3cret@other.example/metrics") shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+        verify(exactly = 1) { proxy.logActivity("Invalid path request /http://***@other.example/metrics") }
+        verify(exactly = 0) { proxy.logActivity(match { "s3cret" in it }) }
+
+        val invalid = counted(ProxyUtils.INVALID_PATH_LABEL)
+        for (path in ["/", "//", "/?debug=1"]) {
+          withClue(path) { rawRequest(port, path) shouldEndWith "\r\n\r\n404 Not Found" }
+        }
+        counted(ProxyUtils.MISSING_PATH_LABEL) shouldBe 3.0
+
+        // Not scrapes, or answered by a route: none counts as a path that isn't there
+        for ((method, path, status) in [
+          Triple("HEAD", "/", "404 Not Found"),
+          Triple("HEAD", "/my_app/metrics", "404 Not Found"),
+          Triple("POST", "/", "404 Not Found"),
+          Triple("POST", "/my_app/metrics", "404 Not Found"),
+          Triple("GET", "/my_app/%zz", "400 Bad Request"),
+          Triple("GET", "/discovery", "200 OK"),
+          Triple("GET", "/blitz-test", "200 OK"),
+        ]) {
+          withClue("$method $path") { rawRequest(port, path, method) shouldStartWith "HTTP/1.1 $status\r\n" }
+        }
+        counted(ProxyUtils.INVALID_PATH_LABEL) shouldBe invalid
+        counted(ProxyUtils.MISSING_PATH_LABEL) shouldBe 3.0
+      }
+
+      served.scrapeRequestBacklogSize shouldBe 0
+    }
+
     "handleClientRequests should return 42 for blitz request" {
       val proxy = createSpyProxyForRoutes(
         "-Dproxy.internal.blitz.enabled=true",

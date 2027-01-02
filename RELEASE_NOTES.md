@@ -171,6 +171,33 @@
 - **Add two loggers to your copy of `logback/docker-logback.xml`, if you have one.** Set
   `io.grpc.internal.ManagedChannelImpl` and `io.grpc.netty.NettyServerStream` to ERROR, as the file now does, to leave
   out two of gRPC's warnings that repeat. See [Logging](https://prometheus-proxy.com/production/#logging).
+- **Load `grafana/alerts.yml` and import the Grafana dashboards again as you upgrade the proxy.** The proxy now counts
+  each request for `/` on its scrape port, as a load balancer or an uptime monitor makes every few seconds, under the
+  `missing_path` type of `proxy_scrape_requests_total`. It isn't a scrape, so the new `ProxyScrapeSuccessRateLow` rule
+  and the dashboards' success and error panels leave it out. The old rule counts it, and can fire on a proxy with
+  nothing wrong. In a success rate of your own, divide by `proxy_scrape_requests_total{type!="missing_path"}`, and in a
+  count of errors, ask for `type!~"success|missing_path"`. Other rules change too:
+  - `ProxyPathRejections` fires once the proxy has refused a path for half an hour that an agent keeps asking for. The
+    old rule fired for one by chance, or never, and could fire for frequent deploys, which the new one leaves out.
+  - `ProxyPathNotRetried`, a new rule, fires as soon as the proxy refuses a path for a cause that can't clear, such as
+    one the agent's token doesn't allow. It can fire as you load it, for a path refused all along.
+  - `ProxyAgentConnectRefusals` leaves out the one connect a Go or Rust agent has refused as it finds out that the
+    proxy's transport filter is off. Its alerts now have the proxy's `job` and `instance` labels.
+  - `ProxyScrapeLatencyHigh` fires above 2.5 seconds, not 2. The old one could fire for scrapes of just over a second.
+  - `ProxyBacklogGrowing` is gone. It never fired for a busy agent, whose scrapes wait in the agent. See
+    [A Busy Agent](https://prometheus-proxy.com/monitoring/#a-busy-agent) for what to look at.
+  - The rules and the panels on the path, agent, and memory limits no longer fail for a moment when another agent takes
+    over the path that serves the proxy's metrics.
+
+  Two of the rules fire all the time for a high-availability pair of proxies, as they always did. The docs now give
+  [forms of the two for a pair](https://prometheus-proxy.com/production/#alerting-on-an-ha-pair).
+- **If a monitor asks the proxy's scrape port for a longer path, such as `/health/live`, have it ask for `/`,** which
+  gives it the same 404, or, if you've turned the admin port on (`ADMIN_ENABLED=true`), for `/ping` there, which gives a
+  200. Each such request now counts as `invalid_path`, as one for `/health` always did, and lowers the success rate.
+- **An agent's backlog no longer includes the scrapes that are running.** `agent_scrape_backlog_size` and the agent's
+  `/healthcheck` counted them, up to `agent.http.maxConcurrentClients`. If you raised
+  `agent.internal.scrapeRequestBacklogUnhealthySize`, or the threshold of an alert, to make room for them, lower it
+  again.
 - **A consolidated path's targets get up to half a second less than Prometheus's `scrape_timeout`.** The proxy uses it
   to answer with the other agents' metrics when one target hangs. If a target on such a path takes almost the whole
   timeout, its series now go missing from the path's scrapes, which still succeed with the other agents': raise the
@@ -360,6 +387,15 @@
 - **Accented letters in labels survive a wrong charset.** When a server added a charset other than UTF-8 to its metrics'
   content type, as Perl's CGI module does, a label such as `Zürich` was stored as `Z?rich`, or Prometheus refused the
   whole answer. The proxy now serves the metrics as UTF-8, as Prometheus reads them. Only the proxy needs the upgrade.
+- **A wrong `metrics_path` shows at the proxy.** One with two parts, such as `/app/metrics`, or a slash at its end can't
+  match an agent's path. Its scrapes got a 404 that the proxy never logged or counted. They now count as `invalid_path`,
+  with a warning in the proxy's log that gives the path.
+- **Slow targets alone no longer make an agent unhealthy.** With `agent.http.maxConcurrentClients` at 25 or more, its
+  `/healthcheck` could fail with no scrape waiting, and Kubernetes then took the pod out of readiness.
+- **The Connection Age panel shows the first agent to leave.** It missed the first one that left for each reason after
+  the proxy started.
+- **An identity named `none` no longer breaks the proxy's metrics.** With an agent auth identity of that name, the whole
+  metrics page could fail while another agent was connecting.
 - **`curl -I` of a path that works no longer says 404.** The proxy answers a `HEAD` of it with a 405 and `Allow: GET`,
   and doesn't scrape the target. An uptime monitor that sends a `HEAD` now gets that 405: have it send a `GET` to see
   the target's status. A path with no agent is still a 404. Only the proxy needs the upgrade.

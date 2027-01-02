@@ -58,6 +58,10 @@ tune them to your environment. Each rule is grounded in a metric documented in
 [Monitoring](monitoring.md), except `ProxyDown`, which uses Prometheus' `up` series and expects
 the proxy's scrape job to be named `prometheus-proxy`.
 
+The rules are for proxies that each have agents. For a high-availability pair, whose standby has none, load
+[the pair's forms](production.md#alerting-on-an-ha-pair) of `ProxyNoAgentsConnected` and `ProxyScrapeSuccessRateLow` in
+their place.
+
 `AgentConnectFailures` and `AgentDisconnected` are for an agent Prometheus scrapes directly. An agent scraped
 through the proxy can't be scraped while it isn't connected, so neither rule sees it then: alert on its job's
 `up{job="agent-cluster-a"} == 0` instead. That takes a job with `static_configs`: a path found through service
@@ -69,6 +73,13 @@ paths, the busiest agent's paths, or an identity's agents pass 80% of their
 [limit](configuration/proxy.md#internal-settings), before the proxy refuses any; a limit of 0, none, never warns.
 `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` warn once an identity's paths, or every path, hold 80% of
 their [budget](configuration/proxy.md#internal-settings) of memory.
+`ProxyPathRejections` warns once the proxy has refused a path for half an hour that an agent keeps asking for, such as
+one another agent holds. A deploy whose two versions run together for up to 2.5 minutes doesn't set it off, however
+often you deploy. But deploys every 10 minutes or less can keep it from seeing another path, one an agent has lost for
+good. `AgentPathsWaiting` still warns of that one, for a JVM agent Prometheus scrapes.
+`ProxyPathNotRetried` warns as soon as the proxy refuses a path that its agent won't ask for again until it reconnects,
+such as one the agent's token doesn't allow. It stays on for an hour after the last refusal, whether or not the path has
+been fixed: the agent's [dashboard](agent-dashboard.md#the-paths-view) shows one it still isn't serving as `refused`.
 `AgentPathsWaiting` warns once an agent's path has waited 10 minutes to register, taken over by another agent or
 retrying, naming the reason, and `AgentDiscoverySkippedEntries` once an agent's discovery file has kept an entry it
 skips for 5.
@@ -84,7 +95,12 @@ launch counted once as `connected` while it waits for the old connection to go.
 `ProxyTlsHandshakeFailures` warns on a client that spoke plaintext to a TLS agent
 port or a certificate one side refused, leaving out the closed and timed-out handshakes that TCP health checks and port
 scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit, a
-`transportFilterDisabled` that differs from the proxy's, or a connection another agent has.
+`transportFilterDisabled` that differs from the proxy's, or a connection another agent has. A proxy with its transport
+filter off, as behind nginx, also refuses a Go or Rust agent's first connect, once, which is how the agent finds out. So
+for that reason the rule warns only while a proxy refuses more connects than it accepts. Many agents that connect at the
+same time can hold it back for 5 minutes, and a proxy that accepts connects all the time, as one with many agents and a
+short `proxy.grpc.maxConnectionAgeSecs` does, can hide one agent it refuses, which tries about 20 times a minute. That
+agent's log and `AgentConnectFailures` still show it.
 `ProxyDashboardLoginFailures` and `AgentDashboardLoginFailures` warn past 10 wrong logins in 15 minutes,
 `ProxyDashboardLoginsBlocked` and `AgentDashboardLoginsBlocked` on any login refused for too many wrong ones, and
 `ProxyDashboardRefusals` and `AgentDashboardRefusals` on requests refused for their Origin or Host for 15 minutes.

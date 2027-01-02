@@ -93,6 +93,28 @@ the fourth, from 4.7.0, the fifth, and from 4.6.x, the sixth as well.
     path with only a `metricNameAllow` list then gives only what the list names, so check that it names what you read.
     `agent_filter_fail_open_total` no longer counts such a body: look for `is not valid UTF-8` in the agent's log.
 
+    The proxy now counts each request for `/` on its scrape port, as a load balancer or an uptime monitor makes every
+    few seconds, under the `missing_path` type of [`proxy_scrape_requests_total`](monitoring.md#counters). It isn't a
+    scrape, so the new `ProxyScrapeSuccessRateLow` rule and the dashboards' success and error panels leave it out. The
+    old rule counts it, and can fire on a proxy with nothing wrong, so load `grafana/alerts.yml` and import the
+    [dashboards](grafana.md) again as you upgrade the proxy. In a success rate of your own, divide by
+    `proxy_scrape_requests_total{type!="missing_path"}`, and in a count of errors, ask for
+    `type!~"success|missing_path"`. A request for a longer path, such as a monitor's `/health/live`, now counts as
+    `invalid_path`, as one for `/health` always did, and lowers the rate: have the monitor ask for `/`, which gives it
+    the same 404, or, if you've turned the admin port on (`ADMIN_ENABLED=true`), for `/ping` there, which gives a 200.
+
+    Other rules in that file change too. `ProxyPathRejections` now fires for a path the proxy keeps refusing, which it
+    did by chance or never, and no longer for frequent deploys, and the new `ProxyPathNotRetried` fires as soon as the
+    proxy refuses a path that its agent won't ask for again until it reconnects, which can be as you load it.
+    `ProxyAgentConnectRefusals` gives its alerts the proxy's `job` and `instance` labels, `ProxyScrapeLatencyHigh` fires
+    above 2.5 seconds, not 2, and `ProxyBacklogGrowing` is gone, as it never fired for
+    [a busy agent](monitoring.md#a-busy-agent). For a high-availability pair of proxies, two of the rules need
+    [another form](production.md#alerting-on-an-ha-pair).
+
+    An agent's backlog, in `agent_scrape_backlog_size` and its `/healthcheck`, no longer includes the scrapes that are
+    running, up to `agent.http.maxConcurrentClients`. If you raised `agent.internal.scrapeRequestBacklogUnhealthySize`,
+    or the threshold of an alert, to make room for them, lower it again.
+
     A [consolidated](advanced.md#consolidated-mode) path's targets get up to half a second less than Prometheus's
     `scrape_timeout`, which leaves the proxy time to answer with the other agents' metrics when one hangs. If such a
     target takes almost the whole timeout, its series now go missing from the path's scrapes, which still succeed with

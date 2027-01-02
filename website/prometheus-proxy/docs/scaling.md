@@ -157,7 +157,7 @@ scrape_configs:
         - proxy_agent_map_size
         - proxy_path_map_size
         - proxy_scrape_requests_total
-        - proxy_cumulative_agent_backlog_size
+        - proxy_scrape_map_size
         - jvm_memory_used_bytes
         - process_cpu_seconds_total
     static_configs:

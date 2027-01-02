@@ -130,9 +130,15 @@ internal object ProxyUtils {
     )
   }
 
+  // A load balancer or an uptime monitor asks for / every few seconds, which would leave nothing else in /debug's list
+  // of recent requests, or in the log, so each has it once a minute. The metric counts every one.
   fun emptyPathResponse(proxy: Proxy): ResponseResults {
-    proxy.logActivity(MISSING_PATH_MSG)
-    logger.info { MISSING_PATH_MSG }
+    if (proxy.scrapeWarnings[ScrapeWarning.NO_PATH].tryAcquire(MISSING_PATH_MSG)) {
+      proxy.logActivity(MISSING_PATH_MSG)
+      logger.info { MISSING_PATH_MSG }
+    } else {
+      logger.debug { MISSING_PATH_MSG }
+    }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
       updateMsgs = [MISSING_PATH_LABEL],

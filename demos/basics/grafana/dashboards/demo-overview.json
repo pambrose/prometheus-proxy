@@ -821,7 +821,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Alerts firing now. The demo rules (demos/basics/prometheus/demo-alerts.yml) fire within seconds; the project's own rules (grafana/alerts.yml) wait minutes.",
+      "description": "Alerts firing now. The demo rules (demos/basics/prometheus/demo-alerts.yml) fire within seconds; most of the project's own rules (grafana/alerts.yml) wait minutes.",
       "fieldConfig": {
         "defaults": {
           "custom": {

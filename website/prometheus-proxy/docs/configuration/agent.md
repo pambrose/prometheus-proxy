@@ -839,10 +839,11 @@ When enabled, the following endpoints are available:
 | `GET /debug`       | Agent debug info (requires `debugEnabled = true`) |
 
 `/healthcheck` reports the agent's state, not its connection: it stays healthy while the agent can't reach a proxy,
-and turns unhealthy once `agent.internal.scrapeRequestBacklogUnhealthySize` scrape requests wait for the agent
-([Internal Settings](#internal-settings)). The admin port answers on every interface without authentication, so keep it
-on an internal network. [Admin and Debug Endpoints](../embedded-debugging.md#admin-and-debug-endpoints) says what each
-endpoint shows, and the [Ktor Demo](../ktor-demo.md#debugging-the-agent) calls each one.
+and turns unhealthy once `agent.internal.scrapeRequestBacklogUnhealthySize` scrape requests wait for one of
+`agent.http.maxConcurrentClients`, not counting the scrapes that run ([Internal Settings](#internal-settings)). The
+admin port answers on every interface without authentication, so keep it on an internal network.
+[Admin and Debug Endpoints](../embedded-debugging.md#admin-and-debug-endpoints) says what each endpoint shows, and the
+[Ktor Demo](../ktor-demo.md#debugging-the-agent) calls each one.
 
 ## Dashboard
 
@@ -940,7 +941,7 @@ agent {
 | `agent.internal.heartbeatEnabled`                  | true    | Send a heartbeat when the connection goes quiet                                                                                                                 |
 | `agent.internal.heartbeatMaxInactivitySecs`        | 5       | Seconds the connection goes quiet before a heartbeat                                                                                                            |
 | `agent.internal.heartbeatCheckPauseMillis`         | 500     | Milliseconds between checks for a quiet connection                                                                                                              |
-| `agent.internal.scrapeRequestBacklogUnhealthySize` | 25      | Scrape requests waiting for the agent that mark it unhealthy; its queue holds 1,000, or twice this if that's more                                               |
+| `agent.internal.scrapeRequestBacklogUnhealthySize` | 25      | Scrape requests waiting for one of `agent.http.maxConcurrentClients` that mark the agent unhealthy; its queue holds 1,000, or twice this if that's more          |
 | `agent.internal.cioTimeoutSecs`                    | 90      | Deprecated, has no effect: a scrape's timeout is `agent.scrapeTimeoutSecs`                                                                                      |
 
 A heartbeat keeps the proxy from evicting a quiet agent as inactive (`proxy.internal.maxAgentInactivitySecs`, 60 seconds

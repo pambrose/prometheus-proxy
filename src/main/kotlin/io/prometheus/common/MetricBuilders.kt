@@ -11,6 +11,7 @@ import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.core.metrics.GaugeWithCallback
 import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.core.metrics.StatefulMetric
 import io.prometheus.metrics.model.registry.Collector
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
@@ -36,7 +37,8 @@ internal object MetricBuilders {
   val SCRAPE_LATENCY_BUCKETS =
     doubleArrayOf(.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0)
 
-  // Each counter built with startingAtZero, with those values. The counters are built once per JVM and never let go.
+  // Each counter and histogram built with startingAtZero, with those values. They're built once per JVM and never let
+  // go.
   private val zeroStarted = ConcurrentHashMap<Collector, List<String>>()
 
   /**
@@ -49,15 +51,18 @@ internal object MetricBuilders {
   fun counter(
     startingAtZero: Iterable<String> = [],
     block: Counter.Builder.() -> Unit,
-  ): Counter =
-    Counter.builder().withoutExemplars().apply(block).build().also { counter ->
-      startingAtZero.toList().takeIf { it.isNotEmpty() }?.also { zeroStarted[counter] = it }
-    }
+  ): Counter = Counter.builder().withoutExemplars().apply(block).build().startingAtZero(startingAtZero)
 
-  /** Creates [collector]'s series at zero, if it's a counter built with values starting at zero. */
+  /** Creates [collector]'s series at zero, if it's a counter or a histogram built with values starting at zero. */
   fun startKnownSeriesAtZero(collector: Collector) {
-    zeroStarted[collector]?.forEach { (collector as Counter).labelValues(it) }
+    zeroStarted[collector]?.forEach { (collector as StatefulMetric<*, *>).initLabelValues(it) }
   }
+
+  // Notes the label [values] this metric's series start at zero for, if any; returns it.
+  private fun <T : StatefulMetric<*, *>> T.startingAtZero(values: Iterable<String>): T =
+    also { metric ->
+      values.toList().takeIf { it.isNotEmpty() }?.also { zeroStarted[metric] = it }
+    }
 
   /** The enum entry as a metric's label gives it: its name, lowercased, such as `not_authorized`. */
   val Enum<*>.metricLabel: String get() = name.lowercase()
@@ -83,8 +88,12 @@ internal object MetricBuilders {
 
   fun gauge(block: Gauge.Builder.() -> Unit): Gauge = Gauge.builder().withoutExemplars().apply(block).build()
 
-  fun histogram(block: Histogram.Builder.() -> Unit): Histogram =
-    Histogram.builder().classicOnly().withoutExemplars().apply(block).build()
+  /** A histogram, with its series, each bucket of it, at zero for each of [startingAtZero], as [counter]'s are. */
+  fun histogram(
+    startingAtZero: Iterable<String> = [],
+    block: Histogram.Builder.() -> Unit,
+  ): Histogram =
+    Histogram.builder().classicOnly().withoutExemplars().apply(block).build().startingAtZero(startingAtZero)
 
   /**
    * A gauge whose values [sample] reports on each scrape. The callback runs inside the scrape, which for an embedded

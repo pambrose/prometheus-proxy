@@ -9,6 +9,7 @@ import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.longs.shouldBeGreaterThan
@@ -30,6 +31,7 @@ import io.prometheus.common.registeredMetricNames
 import io.prometheus.common.registeredSnapshot
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
+import io.prometheus.metrics.model.snapshots.HistogramSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.registerAgentRequest
@@ -531,6 +533,23 @@ class ProxyMetricsTest : StringSpec() {
       gaugeBy(IDENTITY_AGENTS, "identity") shouldBe mapOf("team-a" to 2.0, "team-b" to 1.0)
     }
 
+    // With the transport filter on, an agent that has connected and not yet registered has no identity, so it counts
+    // under none. Beside an agent of an identity an operator named none, that gave the gauge two samples of one label,
+    // which the Prometheus client refuses, and the whole metrics page with them, until the agent registered or left.
+    "an agent with no identity should count with those of an identity named none, as one series" {
+      val proxy = realProxy()
+      opened(ProxyMetrics(proxy))
+      connectAgent(proxy, ProxyMetrics.NO_IDENTITY, "a1", "a2")
+      connectAgent(proxy, "", "n1")
+      proxy.agentContextManager.addAgentContext(AgentContext("remote-connecting"))
+
+      val bytes = proxy.pathManager.pathBytes
+      gaugeBy(IDENTITY_AGENTS, "identity") shouldBe mapOf("none" to 3.0)
+      gaugeBy(IDENTITY_PATHS, "identity") shouldBe mapOf("none" to 3.0)
+      gaugeBy(IDENTITY_PATH_BYTES, "identity") shouldBe
+        mapOf("none" to (bytes.heldBy("none") + bytes.heldBy("")).toDouble())
+    }
+
     "the identity gauges should have no series, and the busiest agent's paths be 0, with no agents" {
       opened(ProxyMetrics(realProxy()))
 
@@ -644,12 +663,28 @@ class ProxyMetricsTest : StringSpec() {
       gaugeBy(CONSOLIDATED, "path") shouldBe emptyMap()
     }
 
+    // A series created by the first agent to leave for its reason starts at 1, and rate() sees nothing of it, so the
+    // Connection Age panel left out an agent the disconnects showed. They start again once the last proxy has closed.
+    "the connection duration histogram should have a series at zero for each reason before any agent leaves" {
+      repeat(2) {
+        ProxyMetrics(mockProxyForMetrics()).use {
+          val points = registeredSnapshot<HistogramSnapshot>(CONNECTION_DURATION).dataPoints
+          points.map { it.labels.get("reason") } shouldContainExactlyInAnyOrder
+            ["eviction", "termination", "stream_terminated", "replaced"]
+          points.forAll { it.count shouldBe 0L }
+        }
+      }
+    }
+
     "the connection duration histogram should keep its buckets, from 5 seconds to a week" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
       metrics.agentConnectionDuration.labelValues("termination").observe(42.0)
 
-      val buckets = metrics.agentConnectionDuration.collect().dataPoints.single().classicBuckets
+      val series = metrics.agentConnectionDuration.collect().dataPoints
+      val left = series.single { it.labels.get("reason") == "termination" }
       metrics.agentConnectionDuration.clear()
+      left.count shouldBe 1L
+      val buckets = left.classicBuckets
       buckets.map { it.upperBound } shouldBe
         [
           5.0,

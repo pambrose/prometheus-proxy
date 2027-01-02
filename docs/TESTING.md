@@ -338,9 +338,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
   through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
-  meanwhile, and throwing a failed scrape's failure once each scrape has given back its permit and its place in the
-  backlog; and the client cache's size, which `agent_client_cache_size` reads, read without waiting for the cache's
-  mutex
+  meanwhile, keeping in the backlog only the requests that wait, neither a scrape that runs nor the request it held as
+  the connection ended, and throwing a failed scrape's failure once each scrape has given back its permit; and the
+  client cache's size, which `agent_client_cache_size` reads, read without waiting for the cache's mutex
 - **AgentStartupTest** — a start that fails or takes too long releases what the agent opened: a dashboard that fails
   to start, on a port the spec holds, stops the admin, metrics, and Zipkin services and removes the JVM shutdown hook,
   through `startSync()` and through `startAsyncAgent(Config)`, and a release step that throws (a MockK constructor
@@ -479,8 +479,9 @@ Ktor plugin, each of which has to raise every Ktor module to the agent's version
   reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
   with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
   ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
-  names after the proxy; a static path's retry that finds its refusal can't clear, with no discovery, ending a
-  connection that serves nothing; and a connection the agent has given up live no more before anything closes it
+  names after the proxy; no scrape request left counted as waiting once a connection has ended; a static path's retry
+  that finds its refusal can't clear, with no discovery, ending a connection that serves nothing; and a connection the
+  agent has given up live no more before anything closes it
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -1016,7 +1017,10 @@ Five support helpers also live here (not test classes themselves):
   again, reaches the registered key, under which it's sent, recorded, and labeled, while one that decodes to a `/`
   (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; a `HEAD`, read from a raw socket, answered 405 with
   `Allow: GET` for a path an agent serves and for the service discovery path, and 404 for any other, with no body, no
-  scrape, and nothing counted
+  scrape, and nothing counted; a `GET` no route takes, read from a raw socket, answered Ktor's 404 and counted, as
+  `invalid_path`, and shown on `/debug`, for a path with a slash in it or at its end, or a whole URL, shown without its
+  login, and as `missing_path` for `/`, with no agent asked, and another method, a malformed escape, and the service
+  discovery and blitz paths not counted
 - **RegisteredPathTest** — the one resolver of a scrape's path to its registered key (`RegisteredPath`, through
   `ProxyPathManager.registeredPath`), which the scrape route calls: a path found as
   given, with what the path map holds for it; one Prometheus percent-encodes found decoded once, under the key it
@@ -1238,7 +1242,8 @@ Five support helpers also live here (not test classes themselves):
   once a minute for each address and reason, each reason with a cap of its own, so a flood of plaintext clients past
   twenty a minute leaves a refused agent's WARN
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith, a protobuf body's bytes included; the
-  unknown-path WARNs throttled by their line and in all, the repeats at DEBUG, and every one in the activity feed; unzip
+  unknown-path WARNs throttled by their line and in all, the repeats at DEBUG, and every one in the activity feed; a
+  request for `/` counted each time, and logged and shown in that feed once a minute; unzip
   reading every gzip member of a body, keeping a body of exactly its limit, refusing one a byte longer or damaged past
   its start, and giving its caller each part of a body, in steps, before keeping it, and stopping when the caller
   throws; `incrementScrapeRequestCount` counting under the type's label
@@ -1259,7 +1264,9 @@ Five support helpers also live here (not test classes themselves):
   as set, or half the heap at 0; a path's metric series counted against its identity's budget once each and given back
   with the path, a series past the budget not recorded, and a path registered again as another identity moving its
   series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave,
-  with no exclusive path; the connection duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from
+  with no exclusive path; an agent with no identity added to those of one named `none`; the connection duration
+  histogram's buckets, and its series at zero for each reason before any agent leaves, and again once every proxy has
+  closed; `proxy_agent_screens_partial` by `reason` from
   registries holding a copy in part for each, and 0 for each with agent screens off; and the labeled counters' known
   labels exposed at zero before anything is counted, those of the dashboard's refusals, the TLS handshake failures, and
   the relay's refusals included, and every type a scrape can end as in `proxy_scrape_requests_total`
@@ -2226,9 +2233,12 @@ These support helpers also live here (not test classes themselves):
   `demos` (not a chart's templates) and in the YAML blocks of those docs and the charts' READMEs
 - **ConfigValsTest** — ConfigVals auto-generated from HOCON schema (validates default values, including the empty
   `proxy.dashboard.links`); a config that still sets the retired `proxy.dashboard.recentScrapesQueueSize` loads
-- **DashboardMetricNamesTest** — the Grafana dashboards, the alert rules, every demo's dashboards and rule files
+- **DashboardMetricNamesTest** — the Grafana dashboards, the alert rules, those the website gives for a pair of
+  proxies, every demo's dashboards and rule files
   (found under `demos/*/grafana/dashboards` and `demos/*/prometheus`), the docs' PromQL, and the metric names on the
-  website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); proxy panels
+  website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); no dashboard
+  gives a key twice in one object, of which Grafana takes the last; a query that matches two series takes its one side
+  once for each set of labels it matches on, so two targets for one proxy can't fail it; proxy panels
   filter by the job and instance pickers and agent panels by the agent picker, each dashboard having some; every counter is declared
   with the `_total` name it is exposed as; and the latency bucket ranges in `metrics-and-grafana.md`'s tables, and
   the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The changelog names every series,

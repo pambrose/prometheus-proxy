@@ -13,13 +13,20 @@ import io.ktor.http.RequestConnectionPoint
 import io.ktor.http.formUrlEncode
 import io.ktor.http.isSuccess
 import io.ktor.http.withCharset
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
+import io.ktor.server.application.isHandled
 import io.ktor.server.plugins.origin
+import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.routing.Routing
 import io.ktor.server.routing.RoutingContext
+import io.ktor.server.routing.application
 import io.ktor.server.routing.get
 import io.ktor.server.routing.head
+import io.ktor.util.pipeline.PipelinePhase
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ScrapeTracing.Companion.SCRAPE_SPAN
@@ -27,6 +34,7 @@ import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
 import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
 import io.prometheus.common.Utils.sanitizeQueryParams
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.proxy.ProxyConstants.FAVICON_FILENAME
 import io.prometheus.proxy.ProxyUtils.incrementScrapeRequestCount
 import io.prometheus.proxy.ProxyUtils.respondWith
@@ -68,6 +76,7 @@ internal object ProxyHttpRoutes {
   fun Routing.handleRequests(proxy: Proxy) {
     handleServiceDiscoveryEndpoint(proxy)
     handleClientRequests(proxy)
+    handleUnroutedGets(proxy)
   }
 
   private fun Routing.handleServiceDiscoveryEndpoint(proxy: Proxy) {
@@ -122,6 +131,28 @@ internal object ProxyHttpRoutes {
     }
   }
 
+  // A GET no route takes: of /, or of a path no agent can register, with a slash in it or at its end, as a metrics_path
+  // of /my_app/metrics or /my_app/ is. Ktor answered each with a bare 404, which nothing counted or showed. Here,
+  // between the routes and Ktor's 404, rather than in a route for any path, which would rank against service
+  // discovery's, and answer a POST of these paths with a 405. Any other method is left to Ktor: none is a scrape.
+  // The path can be a whole URL, which a client sends to what it takes for an HTTP proxy, with a login in it, so it's
+  // shown without one.
+  private fun Routing.handleUnroutedGets(proxy: Proxy) {
+    val unrouted = PipelinePhase("UnroutedGets")
+    application.insertPhaseAfter(ApplicationCallPipeline.Call, unrouted)
+    application.intercept(unrouted) {
+      if (call.isHandled || call.request.httpMethod != HttpMethod.Get)
+        return@intercept
+      val path = call.request.path().trimStart('/')
+      val results =
+        if (path.isBlank())
+          ProxyUtils.emptyPathResponse(proxy)
+        else
+          ProxyUtils.invalidPathResponse(sanitizeUrlsInText(path), proxy)
+      call.respondCounted(proxy, results)
+    }
+  }
+
   // Answers a HEAD of a path that only a GET gets, as Prometheus answers one of its own /metrics
   private suspend fun RoutingContext.respondGetOnly() {
     call.response.header(HttpHeaders.Allow, HttpMethod.Get.value)
@@ -148,8 +179,16 @@ internal object ProxyHttpRoutes {
         }
       }.onFailure { incrementScrapeRequestCount(proxy, INTERNAL_ERROR_LABEL) }.getOrThrow()
 
-    responseResults.updateMsgs.forEach { incrementScrapeRequestCount(proxy, it) }
-    responseResults.apply { call.respondWith(contentText, contentType, statusCode, binary) }
+    call.respondCounted(proxy, responseResults)
+  }
+
+  // Counts each of the outcomes [results] holds, then answers with them
+  private suspend fun ApplicationCall.respondCounted(
+    proxy: Proxy,
+    results: ResponseResults,
+  ) {
+    results.updateMsgs.forEach { incrementScrapeRequestCount(proxy, it) }
+    results.apply { respondWith(contentText, contentType, statusCode, binary) }
   }
 
   private suspend fun RoutingContext.processRequestsBasedOnPath(

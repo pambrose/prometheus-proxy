@@ -7,6 +7,7 @@ import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
+import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -142,6 +143,10 @@ class DashboardMetricNamesTest : StringSpec() {
       }
     }
 
+  // The labels a PromQL clause lists, such as `job, instance`.
+  private fun labelNames(clause: String): Set<String> =
+    clause.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
   // Every selector (a metric name and its label matchers) in a dashboard's queries, for metrics named with prefix.
   private fun selectors(
     dashboard: String,
@@ -239,6 +244,7 @@ class DashboardMetricNamesTest : StringSpec() {
       MONITORING_SNIPPETS to SNIPPET::captures,
       METRICS_DOC to PROMQL_BLOCK::captures,
       ALERT_RULES to ::ruleExprs,
+      HA_PAIR_RULES to ::ruleExprs,
     )
 
   private val demos = File(DEMOS_DIR).listFiles { file -> file.isDirectory }.orEmpty().sorted()
@@ -254,6 +260,8 @@ class DashboardMetricNamesTest : StringSpec() {
         dashboards.map { it to ::dashboardExprs } + rules.orEmpty().map { it to ::ruleExprs }
       }.associate { (file, extract) -> file.invariantSeparatorsPath to extract }
       .toSortedMap()
+
+  private val dashboards = [PROXY_DASHBOARD, AGENTS_DASHBOARD] + demoSources.keys.filter { it.endsWith(".json") }
 
   init {
     beforeSpec {
@@ -354,7 +362,13 @@ class DashboardMetricNamesTest : StringSpec() {
     // that shows one value per series shows each launch that ran during the dashboard's range when it asks for that
     // range: the proxy dashboard's Uptime and Version stats showed three proxies after two restarts in the hour. Asked
     // for an instant, or for the launches added up, it shows only what runs now.
-    ([PROXY_DASHBOARD, AGENTS_DASHBOARD] + demoSources.keys.filter { it.endsWith(".json") }).forEach { file ->
+    dashboards.forEach { file ->
+      // Grafana takes the last of two, so an edit to the first changes nothing. YAML has all of JSON, and its parser,
+      // unlike the JSON one, refuses an object that gives a key twice.
+      "no object in $file should give a key twice" {
+        shouldNotThrowAny { Yaml.default.parseToYamlNode(File(file).readText()) }
+      }
+
       "every panel in $file that shows one value per series should query per-launch series for an instant" {
         perLaunch shouldContainAll
           ["proxy_start_time_seconds", "proxy_build_info", "agent_start_time_seconds", "agent_build_info"]
@@ -364,6 +378,23 @@ class DashboardMetricNamesTest : StringSpec() {
           .map { (title, target) -> "$title: ${target.expr}" }
           .shouldBeEmpty()
       }
+    }
+
+    // Prometheus refuses a query that finds two series on the one side of a match, as it does for a moment when another
+    // agent takes over the path that serves a proxy's metrics: both targets have the proxy's job and instance. So the
+    // one side is aggregated by the labels it's matched on, and those group_left takes from it.
+    "every query that matches two series should take its one side once for each set of the labels it matches on" {
+      val matches =
+        (sources + demoSources).flatMap { (file, extract) ->
+          extract(File(file).readText()).flatMap { expr -> VECTOR_MATCH.findAll(expr).map { "$file: $expr" to it } }
+        }
+      matches.shouldNotBeEmpty()
+      matches
+        .filterNot { (_, match) ->
+          val (on, groupLeft, by) = match.destructured.toList().map(::labelNames)
+          by == on + groupLeft
+        }.map { (query, _) -> query }
+        .shouldBeEmpty()
     }
 
     // The exposed name is what dashboards and docs copy, so the source declares it too.
@@ -402,6 +433,7 @@ class DashboardMetricNamesTest : StringSpec() {
     private const val MONITORING_SNIPPETS = "src/test/kotlin/website/MonitoringExamples.txt"
     private const val METRICS_DOC = "docs/metrics-and-grafana.md"
     private const val ALERT_RULES = "grafana/alerts.yml"
+    private const val HA_PAIR_RULES = "src/test/kotlin/website/HaPairAlerts.yml"
     private const val MONITORING_PAGE = "monitoring.md"
     private const val DEMOS_DIR = "demos"
     private const val DEMO_DASHBOARDS = "grafana/dashboards"
@@ -452,6 +484,15 @@ class DashboardMetricNamesTest : StringSpec() {
       Regex(
         """\b(?:sum|count|min|max|avg|group|stddev|stdvar|topk|bottomk|quantile)""" +
           """\s*(?:(by|without)\s*\(([^)]*)\)\s*)?\(""",
+      )
+
+    // An operator's on clause, the labels of its group_left, if it has one, and those its right side is aggregated by,
+    // if it is, past any parenthesis and factor before it. Not that of and, or, or unless, which may match several
+    // series.
+    private val VECTOR_MATCH =
+      Regex(
+        """(?<!\b(?:and|or|unless) )\bon\s*\(([^)]*)\)\s*(?:group_left\s*\(([^)]*)\)\s*)?""" +
+          """[(\s\d.*]*(?:[a-z]+\s+by\s*\(([^)]*)\))?""",
       )
 
     // A proxy or agent series name in prose, or a prefix of names ending in *. A word that only contains one, such as

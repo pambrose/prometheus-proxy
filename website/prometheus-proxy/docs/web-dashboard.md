@@ -278,7 +278,7 @@ Agents are listed on the left. Selecting one shows, on the right:
 | Panel | What it shows |
 |---|---|
 | **Identity** | agent name, remote address, host name, the [auth identity](security/index.md) it connected as, launch ID, consolidated flag |
-| **Liveness** | uptime, idle time, scrape backlog depth, and, while the [stale-agent check](configuration/proxy.md#internal-settings) runs, seconds until it evicts the agent |
+| **Liveness** | uptime, idle time, the backlog (scrape requests the agent hasn't taken from the proxy yet, 0 even for [a busy agent](monitoring.md#a-busy-agent)), and, while the [stale-agent check](configuration/proxy.md#internal-settings) runs, seconds until it evicts the agent |
 | **Paths** | how many paths this agent has registered, the first 500 of them, and whether a path is shared with other agents; for an agent with more, the [Paths view's search](#searching-and-filtering) finds the rest |
 | **Recent scrapes** | this agent's latest 25 scrapes across its paths, newest first, with status, duration and payload size |
 

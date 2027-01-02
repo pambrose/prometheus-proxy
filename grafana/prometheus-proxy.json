@@ -208,7 +208,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "(sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type=\"success\"}[$__rate_interval])) or vector(0)) / sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])) * 100",
+          "expr": "(sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type=\"success\"}[$__rate_interval])) or vector(0)) / sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!=\"missing_path\"}[$__rate_interval])) * 100",
           "legendFormat": "",
           "refId": "A"
         }
@@ -250,7 +250,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "sum(increase(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!=\"success\"}[1h]))",
+          "expr": "sum(increase(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!~\"success|missing_path\"}[1h]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -459,7 +459,7 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!=\"success\"}[$__rate_interval]))",
+          "expr": "sum(rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!~\"success|missing_path\"}[$__rate_interval]))",
           "legendFormat": "Errors",
           "refId": "B"
         }
@@ -599,7 +599,7 @@
           "refId": "C"
         }
       ],
-      "description": "How long scrapes waited behind an agent's other scrapes before its stream took them (proxy_scrape_queue_wait_seconds). When latency climbs and this climbs with it, the agent is busy."
+      "description": "How long scrapes waited in the proxy before their agent's stream took them (proxy_scrape_queue_wait_seconds): next to nothing, but while an agent registers its paths as it connects. A scrape that waits for a busy agent's others waits in the agent, which Queue Wait on the agents dashboard shows, and this doesn't."
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
@@ -832,7 +832,8 @@
           "legendFormat": "{{instance}}",
           "refId": "A"
         }
-      ]
+      ],
+      "description": "Scrape requests the agents haven't taken from the proxy yet (proxy_cumulative_agent_backlog_size). It stays at 0 however busy the agents are, since a request waits for its turn in the agent. It rises while an agent registers its paths as it connects, or once one that has stopped answering is asked for many scrapes a second."
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
@@ -1033,7 +1034,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "proxy_identity_paths{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxPathsPerIdentity\"} > 0)",
+          "expr": "proxy_identity_paths{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () max by (job, instance) (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxPathsPerIdentity\"} > 0)",
           "legendFormat": "{{identity}} ({{instance}})",
           "refId": "A"
         }
@@ -1089,7 +1090,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "proxy_identity_agents{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxAgentsPerIdentity\"} > 0)",
+          "expr": "proxy_identity_agents{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () max by (job, instance) (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxAgentsPerIdentity\"} > 0)",
           "legendFormat": "{{identity}} ({{instance}})",
           "refId": "A"
         }
@@ -1145,7 +1146,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "proxy_agent_paths_max{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxPathsPerAgent\"} > 0)",
+          "expr": "proxy_agent_paths_max{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () max by (job, instance) (proxy_limit{job=~\"$job\", instance=~\"$instance\", setting=\"maxPathsPerAgent\"} > 0)",
           "legendFormat": "{{instance}}",
           "refId": "A"
         }
@@ -1254,7 +1255,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "proxy_identity_path_bytes{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () (proxy_identity_path_max_bytes{job=~\"$job\", instance=~\"$instance\"} > 0)",
+          "expr": "proxy_identity_path_bytes{job=~\"$job\", instance=~\"$instance\"} / on (job, instance) group_left () max by (job, instance) (proxy_identity_path_max_bytes{job=~\"$job\", instance=~\"$instance\"} > 0)",
           "legendFormat": "{{identity}} ({{instance}})",
           "refId": "A"
         }
@@ -1383,7 +1384,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "sum by (type) (rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!=\"success\"}[$__rate_interval]))",
+          "expr": "sum by (type) (rate(proxy_scrape_requests_total{job=~\"$job\", instance=~\"$instance\", type!~\"success|missing_path\"}[$__rate_interval]))",
           "legendFormat": "{{type}}",
           "refId": "A"
         }
@@ -1489,13 +1490,13 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "histogram_quantile(0.5, sum by (le, reason) (rate(proxy_agent_connection_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[15m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, reason) (rate(proxy_agent_connection_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[15m]))) >= 0",
           "legendFormat": "P50 {{reason}}",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "expr": "histogram_quantile(0.9, sum by (le, reason) (rate(proxy_agent_connection_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[15m])))",
+          "expr": "histogram_quantile(0.9, sum by (le, reason) (rate(proxy_agent_connection_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[15m]))) >= 0",
           "legendFormat": "P90 {{reason}}",
           "refId": "B"
         }

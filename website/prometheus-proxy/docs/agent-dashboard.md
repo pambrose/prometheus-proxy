@@ -321,7 +321,7 @@ The bar along the top shows, on every view:
 - whether the page is live, as on the proxy's dashboard;
 - the agent's connection state and endpoint;
 - how many paths it has, and how many aren't registered;
-- its backlog of scrapes waiting to run.
+- its backlog: the scrape requests that wait to run, not the scrapes that are running.
 
 The tab's title names the agent the same way and counts the problems, each path refused or retrying and a failing
 connection, as `(2 problems) Agent: agent-east`. A tab in the background gets no updates, so its count is as of when

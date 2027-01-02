@@ -61,6 +61,7 @@ import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.metrics.core.metrics.Counter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -892,9 +893,10 @@ class AgentTest : StringSpec() {
     // ==================== Bug #5: scrapeRequestBacklogSize should not go negative ====================
 
     // readRequestsFromProxy counts a request into the backlog as it queues it, and processScrapeRequests counts it out
-    // in a finally. connectToProxy sets the counter to 0 for each connection, which is safe: the previous connection's
-    // scope has ended every scrape it started by then, so no finally is left to count one out. The
-    // processScrapeRequests cases below and AgentBacklogDriftTest check that accounting on the agent itself.
+    // once it waits no more, its scrape starting or the connection ending. registerAndServe sets the counter to 0 as a
+    // connection ends, once its scope has ended its tasks. A task's completion handler may still count some out after
+    // that, which the clamp at zero makes harmless. The processScrapeRequests cases below and AgentBacklogDriftTest
+    // check that accounting on the agent itself.
     "scrapeRequestBacklogSize should start at zero" {
       val agent = createTestAgent()
 
@@ -1129,11 +1131,72 @@ class AgentTest : StringSpec() {
       agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
 
+    // The backlog counted a request until its scrape ended, so an agent allowed 25 scrapes at once or more turned
+    // unhealthy, and then raised an alert, for slow targets alone, with no request waiting. It counts only those that
+    // wait for a permit: the one the loop took, and those still in the channel.
+    "processScrapeRequests should keep in the backlog only the requests that wait, not the scrapes that run" {
+      val agent = createTestAgent("--max_concurrent_clients", "3")
+      val context = AgentConnectionContext(backlogCapacity = 8, resultCapacity = 8)
+      // As readRequestsFromProxy counts each request it queues
+      agent.scrapeRequestBacklogSize.store(5)
+      // Lets one scrape end for each permit it's given
+      val ends = Channel<Unit>(Channel.UNLIMITED)
+      val started = AtomicInt(0)
+      repeat(5) { i ->
+        context.sendScrapeRequestAction {
+          started.incrementAndFetch()
+          ends.receive()
+          ScrapeResults(srAgentId = "agent", srScrapeId = i.toLong())
+        }
+      }
+      context.scrapeRequestActions().close()
+
+      withTimeout(10.seconds) {
+        coroutineScope {
+          val scrapes = launch(Dispatchers.Default) { agent.processScrapeRequests(context) }
+          // How many have started, and how many still wait, as scrapes end one at a time
+          for ((running, waiting) in [3 to 2, 4 to 1, 5 to 0]) {
+            eventually(5.seconds) {
+              started.load() shouldBe running
+              agent.scrapeRequestBacklogSize.load() shouldBe waiting
+            }
+            ends.send(Unit)
+          }
+          repeat(2) { ends.send(Unit) }
+          scrapes.join()
+        }
+      }
+
+      agent.scrapeRequestBacklogSize.load() shouldBe 0
+    }
+
+    // The loop holds a request it took from the channel while it waits for a permit, where the connection's close,
+    // which counts out what's still in the channel, doesn't see it. Cut short there, as the agent stops or its
+    // connection drops, the request no longer waits.
+    "processScrapeRequests should count out the request it holds when the connection ends" {
+      val agent = createTestAgent("--max_concurrent_clients", "1")
+      val context = AgentConnectionContext(backlogCapacity = 3)
+      agent.scrapeRequestBacklogSize.store(5)
+      repeat(3) { context.sendScrapeRequestAction { awaitCancellation() } }
+
+      withTimeout(10.seconds) {
+        coroutineScope {
+          val scrapes = with(agent) { launchConnectionTask(context, "test") { processScrapeRequests(context) } }
+          // Each finds room once the loop has taken one: the first taken runs, and the loop waits with the second
+          repeat(2) { context.sendScrapeRequestAction { awaitCancellation() } }
+          scrapes.cancel()
+        }
+      }
+
+      // The task's completion handler, which counts out those left in the channel, can outlast the task and its scope
+      eventually(5.seconds) { agent.scrapeRequestBacklogSize.load() shouldBe 0 }
+    }
+
     // A scrape that throws ends the scrapes, and is thrown from processScrapeRequests, so launchConnectionTask logs it
     // under the task's name and ends the connection; launched into its caller's scope, it cancelled the task instead,
-    // and went past the task's handling (December 16 #33). Each scrape still gives back its permit and its place in
-    // the backlog first: the failed one, and the one it cancels, which has started, so its finally runs.
-    "processScrapeRequests should throw a failed scrape's failure once each scrape has given back its place" {
+    // and went past the task's handling (December 16 #33). Each scrape still gives back its permit first: the failed
+    // one, and the one it cancels, which has started, so its finally runs.
+    "processScrapeRequests should throw a failed scrape's failure once each scrape has given back its permit" {
       val agent = createTestAgent("--max_concurrent_clients", "2")
       val context = AgentConnectionContext(backlogCapacity = 4)
       agent.scrapeRequestBacklogSize.store(2)

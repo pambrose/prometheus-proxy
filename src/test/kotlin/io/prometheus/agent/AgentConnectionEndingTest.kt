@@ -179,6 +179,27 @@ class AgentConnectionEndingTest : StringSpec() {
       agent.disconnects() shouldBe ["localhost:$PROXY_AGENT_PORT: IOException: stream reset by proxy"]
     }
 
+    // A request the channel was handing to the scrape loop as the connection ended is lost with its count, which no
+    // task is left to give back: the agent read as having a backlog until its next connect, through an outage.
+    "a connection's end should leave no scrape request counted as waiting, before the agent connects again" {
+      val agent = agentOf()
+      val stub = stubFor(agent)
+      val fail = CompletableDeferred<Unit>()
+      every { stub.readRequestsFromProxy(any(), any()) } returns
+        flow {
+          fail.await()
+          throw IOException("stream reset by proxy")
+        }
+      val pause = start(agent, stub)
+      eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
+
+      agent.scrapeRequestBacklogSize.store(2)
+      fail.complete(Unit)
+
+      eventually(5.seconds) { pause.paused.load() shouldBe 1 }
+      agent.scrapeRequestBacklogSize.load() shouldBe 0
+    }
+
     // ConnectionBinding shuts the channel down, which fails every stream at once, before any task's end closes the
     // connection. The dashboard relay, which asks this of each failure, logged and counted that one as its own.
     "a connection the agent has given up should be live no more, though nothing has closed it yet" {

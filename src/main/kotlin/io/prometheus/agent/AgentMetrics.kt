@@ -298,7 +298,7 @@ internal class AgentMetrics(
       }
 
     private val SCRAPE_BACKLOG_SIZE: GaugeWithCallback =
-      sampledGauge("agent_scrape_backlog_size", "Agent scrape backlog size", LAUNCH_ID) {
+      sampledGauge("agent_scrape_backlog_size", "Scrape requests that wait for their scrape to start", LAUNCH_ID) {
         SHARED.instances().forEach { agent ->
           report(agent.launchId) { agent.scrapeRequestBacklogSize.load().toDouble() }
         }

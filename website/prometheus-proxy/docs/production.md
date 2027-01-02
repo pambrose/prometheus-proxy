@@ -312,6 +312,25 @@ two releases of the proxy chart, `proxy-a` and `proxy-b`:
   `serviceMonitorSelector`.
 - The chart's `ServiceMonitor` still suits the proxies' own metrics (`serviceMonitor.enabled`, with no `paths`).
 
+#### Alerting on an HA Pair
+
+Two of the project's [alerting rules](grafana.md#alerting-rules) fire for a pair all the time. The standby has no
+agents, which sets off `ProxyNoAgentsConnected`, and it answers every scrape with a `404`, which halves the rate
+`ProxyScrapeSuccessRateLow` looks at. Delete the two from your copy of `grafana/alerts.yml`, and load these instead:
+
+```yaml
+--8<-- "HaPairAlerts.yml"
+```
+
+- **`ProxyNoAgentsConnected` needs the two proxies' metrics in one job.** Under the Prometheus Operator, each release's
+  `ServiceMonitor` makes a separate job, so name the pair's there, as
+  `sum(proxy_agent_map_size{job=~"proxy-[ab]-prometheus-proxy"}) == 0` does for the two releases above. Without the
+  names, the agents of any other proxy this Prometheus scrapes would keep the alert from firing.
+- **`ProxyScrapeSuccessRateLow` doesn't see a path neither proxy has.** The alert on a job's `up`
+  [above](#scraping-an-ha-pair) does.
+- **On the [proxy dashboard](monitoring.md#proxy-dashboard), pick the proxy that has the agents** in the **Instance**
+  picker. With both, Scrape Success Rate and Total Errors count the standby's `404`s.
+
 ## Sizing & Tuning
 
 [Scaling & Sizing](scaling.md) has what one proxy was measured carrying, and the heap and CPU to give yours. Start from
@@ -332,9 +351,11 @@ the defaults and adjust against the backlog and latency metrics:
 Size the JVM heap for the largest **decompressed** payload times the scrape concurrency. The
 unzipped bodies in flight count against `proxy.internal.maxInFlightResultMBytes`, a quarter of the
 heap by default, until each scrape is answered, and a scrape past it fails with a 503
-`proxy_result_bytes_limit`, so raise the budget with the heap where it's set. Watch
-`agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`: a steadily growing
-backlog means agents can't keep up. See [Performance Tuning](advanced.md#performance-tuning).
+`proxy_result_bytes_limit`, so raise the budget with the heap where it's set.
+
+Watch a JVM agent's `agent_scrape_queue_wait_seconds` and `agent_scrape_backlog_size`: scrapes that wait for their turn
+mean the agent can't keep up, so raise its `agent.http.maxConcurrentClients`. The proxy's queue wait and backlog don't
+show it, and a Go or Rust agent has no metrics: see [A Busy Agent](monitoring.md#a-busy-agent) for what to look at.
 
 ### How Long an Address Is Kept { #address-cache }
 
@@ -383,8 +404,9 @@ Docker network, what you don't set goes back to 30 seconds.
 - **Enable metrics** on proxy and agent and scrape their internal `/metrics`. See
   [Monitoring](monitoring.md#scraping-internal-metrics).
 - **Import the dashboards and alert rules** from [Grafana & Alerting](grafana.md).
-- Alert on success rate, P99 latency, agent count, and backlog growth. `grafana/alerts.yml`, shown on
-  that page, covers each.
+- Alert on success rate, P99 latency, agent count, and the agents' backlogs. `grafana/alerts.yml`, shown on
+  that page, covers each. For a high-availability pair, two of its rules need
+  [another form](#alerting-on-an-ha-pair).
 - **Enable the [operational dashboard](web-dashboard.md)** (`--dashboard`) on an internal
   network, behind a [login](web-dashboard.md#login). Grafana tells you *that* a target is failing; the dashboard shows
   *why*: which agent backs the path, whether that agent is still connected, and how its recent scrapes

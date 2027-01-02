@@ -611,7 +611,8 @@ main() {
       "agent would have taken the path over."
     point "agent-rogue's relayed dashboard shows the refusal from its side: /payments_metrics tagged refused, and the" \
       "proxy's reason once you select it, at ${SCREENS_URL}#agent-rogue"
-    point "Grafana's 'Path rejections at the proxy, by cause' counts the refusal as not_authorized."
+    point "Grafana's 'Path rejections at the proxy, by cause' counts the refusal as not_authorized, and the" \
+      "project's ProxyPathNotRetried alert fires on it, for an hour."
     point "Grafana's 'Paths at the proxy, by identity' gains a contractor line at 1, beside east's and west's: the" \
       "proxy counts the paths each identity's agents serve together, which proxy.internal.maxPathsPerIdentity" \
       "limits, so one team can't fill the proxy with paths."
