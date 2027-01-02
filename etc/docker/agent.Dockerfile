@@ -11,7 +11,7 @@ FROM gcr.io/distroless/base-nossl-debian13:latest@sha256:aab9cf53da97798026be648
 # bytecode, which runs unchanged on the newer JRE. The image takes only /opt/java/openjdk and the C.UTF-8 locale from
 # this stage, which also does the steps that need a shell. Keep the -noble (Ubuntu 24.04) variant: its locale files
 # load under Debian 13's glibc, which ContainersPackagingTest checks.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd AS jre
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb AS jre
 
 # Add the user the image runs as, rather than running as root, to the base's passwd and group files, and make it an
 # /app it owns. The UID and GID are fixed: the charts run the pods as 1001 (podSecurityContext in
