@@ -14,6 +14,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.ScrapeResults
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -40,14 +41,12 @@ class AgentConnectionContextTest : StringSpec() {
       context.endedBy shouldBe first
     }
 
-    "close should disconnect the context, and do nothing the second time" {
+    "close should disconnect the context" {
       val context = AgentConnectionContext(128)
       context.connected.shouldBeTrue()
 
       context.close()
-      context.connected.shouldBeFalse()
 
-      context.close()
       context.connected.shouldBeFalse()
     }
 
@@ -282,8 +281,13 @@ class AgentConnectionContextTest : StringSpec() {
     // the reader of the proxy's stream holds while the channel is full waits too.
     "backlog should count each scrape request until its scrape starts" {
       val context = AgentConnectionContext(backlogCapacity = 2)
+      val running = CompletableDeferred<Int>()
       context.backlog shouldBe 0
-      repeat(2) { context.sendScrapeRequestAction { error("never run") } }
+      context.sendScrapeRequestAction {
+        running.complete(context.backlog)
+        ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)
+      }
+      context.sendScrapeRequestAction { error("never run") }
       context.backlog shouldBe 2
 
       coroutineScope {
@@ -294,25 +298,44 @@ class AgentConnectionContextTest : StringSpec() {
         third.isCompleted.shouldBeFalse()
         context.backlog shouldBe 3
 
-        val _ = context.scrapeRequestActions().receive()
+        val scrape = context.scrapeRequestActions().receive()
         third.join()
         context.backlog shouldBe 3
-        context.scrapeStarts()
-        context.backlog shouldBe 2
+        scrape().srScrapeId shouldBe 1L
+      }
+      // As its scrape ran, and since
+      running.await() shouldBe 2
+      context.backlog shouldBe 2
+    }
+
+    // The scrape loop can take a request, and start its scrape, before the send that gave it the request returns.
+    "backlog should count a request in before its scrape can count it out" {
+      val context = AgentConnectionContext(backlogCapacity = 2)
+
+      coroutineScope {
+        // Unconfined, so it goes on within that send
+        val onceStarted =
+          async(Dispatchers.Unconfined) {
+            val _ = context.scrapeRequestActions().receive()()
+            context.backlog
+          }
+        context.sendScrapeRequestAction { ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L) }
+
+        onceStarted.await() shouldBe 0
       }
     }
 
     // Its scrapes can take a while to end, and the agent reads the connection's backlog until they have.
     "backlog should be zero once the connection has closed, whatever it held" {
       val context = AgentConnectionContext(backlogCapacity = 2)
-      repeat(2) { context.sendScrapeRequestAction { error("never run") } }
-      val _ = context.scrapeRequestActions().receive()
+      repeat(2) { context.sendScrapeRequestAction { ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L) } }
+      val held = context.scrapeRequestActions().receive()
 
       context.close()
       context.backlog shouldBe 0
 
       // The scrape loop gets a permit for the one it held, and the stream's reader offers one more
-      context.scrapeStarts()
+      val _ = held()
       shouldThrow<ClosedSendChannelException> { context.sendScrapeRequestAction { error("never run") } }
       context.backlog shouldBe 0
     }

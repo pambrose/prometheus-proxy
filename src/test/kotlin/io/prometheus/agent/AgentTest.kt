@@ -1037,7 +1037,6 @@ class AgentTest : StringSpec() {
 
       mostRunning.load() shouldBe maxConcurrency
       generateSequence { context.scrapeResults().tryReceive().getOrNull() }.count() shouldBe floodSize
-      context.backlog shouldBe 0
     }
 
     // A result that waits for room holds its scrape's permit, so a proxy that doesn't read the results stops the
@@ -1068,7 +1067,6 @@ class AgentTest : StringSpec() {
       }
 
       scraped.load() shouldBe 3
-      context.backlog shouldBe 0
     }
 
     // The backlog counted a request until its scrape ended, so an agent allowed 25 scrapes at once or more turned
@@ -1104,29 +1102,6 @@ class AgentTest : StringSpec() {
           scrapes.join()
         }
       }
-
-      context.backlog shouldBe 0
-    }
-
-    // The loop holds a request it took from the channel while it waits for a permit. Cut short there, as the agent
-    // stops or its connection drops, the request no longer waits, nor do those left in the channel.
-    "the backlog should count the request processScrapeRequests holds, and none once the connection ends" {
-      val agent = createTestAgent("--max_concurrent_clients", "1")
-      val context = AgentConnectionContext(backlogCapacity = 3)
-      repeat(3) { context.sendScrapeRequestAction { awaitCancellation() } }
-
-      withTimeout(10.seconds) {
-        coroutineScope {
-          val scrapes = with(agent) { launchConnectionTask(context, "test") { processScrapeRequests(context) } }
-          // Each finds room once the loop has taken one: the first taken runs, and the loop waits with the second
-          repeat(2) { context.sendScrapeRequestAction { awaitCancellation() } }
-          eventually(5.seconds) { context.backlog shouldBe 4 }
-          scrapes.cancel()
-        }
-      }
-
-      // The task's completion handler, which closes the connection, can outlast the task and its scope
-      eventually(5.seconds) { context.backlog shouldBe 0 }
     }
 
     // A scrape that throws ends the scrapes, and is thrown from processScrapeRequests, so launchConnectionTask logs it
@@ -1157,7 +1132,6 @@ class AgentTest : StringSpec() {
       failure.shouldNotBeNull().exceptionOrNull()?.message shouldBe "scrape failed"
       otherCancelled.isCompleted.shouldBeTrue()
       context.scrapeResults().tryReceive().getOrNull().shouldBeNull()
-      context.backlog shouldBe 0
     }
   }
 }

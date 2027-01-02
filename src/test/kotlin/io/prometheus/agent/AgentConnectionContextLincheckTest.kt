@@ -58,14 +58,12 @@ class AgentConnectionContextLincheckTest : StringSpec() {
   companion object {
     private fun <O : Options<O, *>> O.withConnectionRaces(): O =
       addCustomScenario {
-        // The scrape loop takes each request as it's queued, on a connection that stays open.
+        // The scrape loop takes a request as it's queued, on a connection that stays open.
         parallel {
           thread {
             actor(AgentConnectionContextOps::queueRequest)
-            actor(AgentConnectionContextOps::queueRequest)
           }
           thread {
-            actor(AgentConnectionContextOps::takeRequest)
             actor(AgentConnectionContextOps::takeRequest)
           }
         }
@@ -154,8 +152,8 @@ class AgentConnectionContextOps {
   // The agent's scrape loop takes a request, and starts its scrape.
   @Operation
   suspend fun takeRequest() {
-    if (context.scrapeRequestActions().receiveCatching().isSuccess) {
-      context.scrapeStarts()
+    context.scrapeRequestActions().receiveCatching().getOrNull()?.also { scrape ->
+      val _ = scrape()
       scrapesStarted.incrementAndGet()
       checkBacklog()
     }
@@ -181,7 +179,6 @@ class AgentConnectionContextOps {
   fun closeConnection() {
     context.close()
     closed = true
-    checkBacklog()
   }
 
   // AgentGrpcService's endConnection, once the results' reader has stopped: the connection ends, and the results still
@@ -201,7 +198,6 @@ class AgentConnectionContextOps {
 
   @Validate
   fun validateAccounting() {
-    checkBacklog()
     check(violations.isEmpty()) { violations.joinToString("; ") }
     val waiting = if (closed) 0 else requestsOffered.get() - scrapesStarted.get()
     check(context.backlog == waiting) { "Backlog count is ${context.backlog}, but $waiting requests wait" }

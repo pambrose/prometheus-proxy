@@ -596,7 +596,6 @@ class Agent(
         // Acquisition must happen before launch to provide backpressure to the channel
         // and avoid creating unbounded waiting coroutines (Bug #1).
         semaphore.acquire()
-        connectionContext.scrapeStarts()
         launch {
           try {
             scrape(scrapeRequestAction, connectionContext)

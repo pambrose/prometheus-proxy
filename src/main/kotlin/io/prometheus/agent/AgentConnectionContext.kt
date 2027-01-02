@@ -75,14 +75,14 @@ internal class AgentConnectionContext(
   private val scrapeResultsChannel = Channel<ScrapeResults>(resultCapacity, onUndeliveredElement = onUndeliveredResult)
   private val closeLock = Any()
 
-  // The requests sendScrapeRequestAction was given, less those whose scrape has started. One it couldn't queue stays
-  // counted, and so do those close() drains, as both come only as the connection ends, after which backlog is 0.
+  // The requests sendScrapeRequestAction was given, less those whose scrape has started. One it couldn't queue, or
+  // whose scrape never ran, stays counted, as either comes only as the connection ends, after which backlog is 0.
   private val waitingRequests = AtomicInt(0)
 
   /**
-   * The scrape requests that wait for their scrape to start, for one of maxConcurrentHttpClients: those in the channel
-   * and the one the agent's scrape loop holds. A scrape that runs isn't one of them, and a connection that has closed
-   * has none, since it takes no more and can send none a result.
+   * The scrape requests that wait for their scrape to start, for one of maxConcurrentHttpClients: those in the channel,
+   * the one waiting for room in it, and the one the agent's scrape loop holds. A scrape that runs isn't one of them,
+   * and a connection that has closed has none, since it takes no more and can send none a result.
    */
   val backlog: Int get() = if (connected) waitingRequests.load() else 0
 
@@ -91,14 +91,12 @@ internal class AgentConnectionContext(
   fun scrapeResults() = scrapeResultsChannel
 
   suspend fun sendScrapeRequestAction(scrapeRequestAction: ScrapeRequestAction) {
-    // Before it's sent, or the scrape loop could count it out first
+    // Counted in before it's sent, or its scrape, which counts it out as it starts, could come first
     waitingRequests += 1
-    scrapeRequestActionsChannel.send(scrapeRequestAction)
-  }
-
-  /** Counts a request taken from [scrapeRequestActions] out of the [backlog], as its scrape starts. */
-  fun scrapeStarts() {
-    waitingRequests -= 1
+    scrapeRequestActionsChannel.send {
+      waitingRequests -= 1
+      scrapeRequestAction()
+    }
   }
 
   /**

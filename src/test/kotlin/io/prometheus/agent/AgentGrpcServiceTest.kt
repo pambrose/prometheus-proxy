@@ -1259,7 +1259,8 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // The proxy keeping the stream open: nothing to scrape.
+    // The proxy keeping the stream open: nothing to scrape. One counted as waiting would never stop waiting, as no
+    // scrape runs for it, so the backlog would climb with each.
     "readRequestsFromProxy should ignore a keepalive" {
       withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
         val request = scrapeRequest {
@@ -1272,6 +1273,7 @@ class AgentGrpcServiceTest : StringSpec() {
 
         service.readRequestsFromProxy(mockk<AgentHttpService>(relaxed = true), connectionContext)
 
+        connectionContext.backlog shouldBe 1
         val channel = connectionContext.scrapeRequestActions()
         channel.tryReceive().isSuccess.shouldBeTrue()
         channel.tryReceive().isSuccess.shouldBeFalse()
@@ -1795,6 +1797,7 @@ class AgentGrpcServiceTest : StringSpec() {
 
         service.readRequestsFromProxy(mockHttpService, connectionContext)
 
+        connectionContext.backlog shouldBe 2
         // After readRequestsFromProxy completes, items are buffered in the request channel, which holds
         // backlogCapacity (128) of them. Use tryReceive to read them without cancelling the channel.
         val channel = connectionContext.scrapeRequestActions()
@@ -2434,7 +2437,7 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
-    // ==================== Backlog and drop accounting ====================
+    // ==================== Drop accounting ====================
 
     // The connection is over, which isn't the producer's own failure: it returns, where the exception it threw logged
     // an ERROR with a stack trace (November #6).
@@ -3146,13 +3149,18 @@ class AgentGrpcServiceTest : StringSpec() {
           forwarded.await()
           throw StatusException(Status.UNAVAILABLE)
         }
-        // The failed writer's closeAll() closes the connection, slowly here. With the response channels closed after
-        // it, the producer, going on once the connection read as closed, forwarded the other two results while they
-        // were still open, and the other writer sent all three.
+        // The failed writer's closeAll() closes the connection, and is held there until the producer, which goes on
+        // once the connection reads as closed, has stopped and closes it too. With the response channels closed after
+        // the connection, the producer forwarded the other two results while they were still open, and the other writer
+        // sent all three.
+        val closedAgain = CountDownLatch(1)
         val connectionContext = spyk(countingConnectionContext(agent))
         every { connectionContext.close() } answers {
           callOriginal()
-          Thread.sleep(500)
+          closedAgain.await(5, SECONDS).shouldBeTrue()
+        } andThenAnswer {
+          callOriginal()
+          closedAgain.countDown()
         }
         connectionContext.withResults(3) {
           forwarded.complete(Unit)
