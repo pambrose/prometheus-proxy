@@ -21,7 +21,7 @@ import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.shownSummary
 import io.prometheus.common.warnThrottled
-import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.hostOrUnknown
 import java.net.SocketAddress
 import java.nio.channels.ClosedChannelException
 import java.util.concurrent.Executor
@@ -108,7 +108,7 @@ internal class TlsHandshakes(
   ) {
     val failure = HandshakeFailure.of(cause)
     onFailure(failure)
-    val host = remote?.let(ProxyServerTransportFilter::displayHost) ?: UNKNOWN_ADDRESS
+    val host = hostOrUnknown(remote)
     // Built only once the line is logged, as most handshakes that fail, a scanner's, aren't.
     val message = { "A TLS handshake on the agent port from $host failed: ${failure.detail ?: cause.shownSummary}" }
     if (failure.warns)

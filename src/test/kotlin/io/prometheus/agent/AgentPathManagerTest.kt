@@ -3517,20 +3517,15 @@ class AgentPathManagerTest : StringSpec() {
     "a path lost at one proxy should be asked for only as a reclaim there, though another has given it back" {
       val (agent, grpc) = agentWithStaticPaths("metrics")
       val manager = AgentPathManager(agent)
-      every { agent.proxyHost } returns "first:50051"
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
       manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
 
-      every { agent.proxyHost } returns "second:50051"
-      manager.clear()
-      manager.registerPaths()
+      manager.connectTo(SECOND, agent)
       manager.reclaimTakenOverPaths()
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
 
-      every { agent.proxyHost } returns "first:50051"
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
-      manager.clear()
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
 
       coVerify(exactly = 1) { grpc.registerPathOnProxy(any(), any(), any(), any()) }
       coVerify(exactly = 2) { grpc.reclaimPathOnProxy("metrics", any(), any(), any()) }
@@ -3543,26 +3538,19 @@ class AgentPathManagerTest : StringSpec() {
     "a path refused as another agent's should be asked for only as a reclaim at that proxy, with no notice of it" {
       val (agent, grpc) = agentWithStaticPaths("metrics")
       val manager = AgentPathManager(agent)
-      every { agent.proxyHost } returns "first:50051"
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
       manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
 
-      every { agent.proxyHost } returns "second:50051"
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
-      manager.clear()
-      manager.registerPaths()
+      manager.connectTo(SECOND, agent)
       manager.reclaimTakenOverPaths()
 
-      every { agent.proxyHost } returns "first:50051"
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse { valid = true }
-      manager.clear()
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
       manager.reclaimTakenOverPaths()
       manager.registeredPaths.map { it.path } shouldBe ["metrics"]
 
-      every { agent.proxyHost } returns "second:50051"
-      manager.clear()
-      manager.registerPaths()
+      manager.connectTo(SECOND, agent)
 
       coVerify(exactly = 1) { grpc.registerPathOnProxy(any(), any(), any(), any()) }
       coVerify(exactly = 3) { grpc.reclaimPathOnProxy("metrics", any(), any(), any()) }
@@ -3576,25 +3564,20 @@ class AgentPathManagerTest : StringSpec() {
       every { agent.activityLog } returns log
       val counts = CountingAgentMetrics().also { it.installOn(agent) }
       val manager = AgentPathManager(agent)
-      every { agent.proxyHost } returns "first:50051"
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
       manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
 
       val warnings =
         captureLogs<AgentPathManager>(Level.WARN) {
           repeat(2) {
-            every { agent.proxyHost } returns "second:50051"
             coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns
               registerPathResponse { valid = true }
-            manager.clear()
-            manager.registerPaths()
+            manager.connectTo(SECOND, agent)
             manager.reclaimTakenOverPaths()
             manager.registeredPaths.map { it.path } shouldBe ["metrics"]
 
-            every { agent.proxyHost } returns "first:50051"
             coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal("held by another")
-            manager.clear()
-            manager.registerPaths()
+            manager.connectTo(FIRST, agent)
             manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
           }
         }
@@ -3616,14 +3599,11 @@ class AgentPathManagerTest : StringSpec() {
       val counts = CountingAgentMetrics().also { it.installOn(agent) }
       val manager = AgentPathManager(agent)
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws heldRefusal()
-      every { agent.proxyHost } returns "first:50051"
-      manager.registerPaths()
+      manager.connectTo(FIRST, agent)
       manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
 
-      ["second:50051", "first:50051"].forEach { proxy ->
-        every { agent.proxyHost } returns proxy
-        manager.clear()
-        manager.registerPaths()
+      [SECOND, FIRST].forEach { proxy ->
+        manager.connectTo(proxy, agent)
         manager.reclaimTakenOverPaths()
         manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
       }
@@ -3877,6 +3857,20 @@ private fun takenNotice(
   }
 
 private fun freeNotice(path: String): PathNotice = pathNotice { this.path = path }
+
+// The two proxies an agent fails over between
+private const val FIRST = "first:50051"
+private const val SECOND = "second:50051"
+
+// Registers the paths as [agent], whose manager this is, connects to [proxy], after its last connection, if any, ended
+private suspend fun AgentPathManager.connectTo(
+  proxy: String,
+  agent: Agent,
+) {
+  every { agent.proxyHost } returns proxy
+  clear()
+  registerPaths()
+}
 
 // The proxy's refusal of a path another agent holds, for [reason]; a reclaim's, unless [cause] is another.
 private fun heldRefusal(

@@ -68,6 +68,7 @@ import io.prometheus.proxy.ScrapeHeaders.Companion.SCRAPE_TIMEOUT_HEADER
 import java.io.File
 import kotlin.io.encoding.Base64
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import kotlin.time.measureTimedValue
@@ -220,7 +221,13 @@ class AgentConformanceTest : StringSpec() {
         scrapeEventually(SMALL)
 
         coroutineScope {
-          val slow = List(MANY_SCRAPES) { async { scrape("slow", timeoutSecs = 1) } }
+          // A hundred at a time, since macOS resets some of 300 connections made before the proxy accepts them
+          val slow =
+            List(MANY_SCRAPES) { i ->
+              if (i > 0 && i % 100 == 0)
+                delay(100.milliseconds)
+              async { scrape("slow", timeoutSecs = 1) }
+            }
           delay(1.3.seconds)
           val (answer, took) = measureTimedValue { scrape(SMALL) }
           answer.bodyAsText() shouldBe SMALL_BODY
@@ -411,17 +418,44 @@ class AgentConformanceTest : StringSpec() {
         }
       }
 
-    // What one proxy says of a path says nothing of another, where the agent that took it may still serve it
-    "a path another agent took should be left to that agent, though a second proxy gives it back meanwhile"
+    // What one proxy says of a path says nothing of another, where the agent that took it may still serve it. While the
+    // first proxy is down, the older agent goes to a second, which the newer doesn't have.
+    "a path another agent took should be left to it, though a second proxy gives it back, or refuses it, meanwhile"
       .config(enabled = !leavesOutNotices) {
-        takenAtTheFirstProxy { second -> awaiting { second.ownerOf(SHARED).shouldNotBeNull() } }
-      }
+        conformance {
+          val first = proxy()
+          val second =
+            proxy(
+              "-Dproxy.internal.maxPathLength=${SHARED.length}",
+              httpPort = BACKUP_HTTP_PORT,
+              grpcPort = BACKUP_GRPC_PORT,
+            )
+          val taken = [SHARED, TOO_LONG]
+          val bodies = SMALL_METRICS + taken.associateWith { "from_older 1\n" }
+          agent(AgentSettings("$PROXY,$BACKUP_PROXY", name = "older", bodies = bodies))
+          taken.forEach { scrapeEventually(it) shouldBe "from_older 1\n" }
+          val newer = agent(AgentSettings(PROXY, name = "newer", bodies = taken.associateWith { "from_newer 1\n" }))
+          awaiting { taken.forEach { scrape(it).bodyAsText() shouldBe "from_newer 1\n" } }
+          // Long enough for the older agent to read that it lost the paths
+          continually(1.seconds) { taken.forEach { scrape(it).bodyAsText() shouldBe "from_newer 1\n" } }
 
-    "a path another agent took should be left to that agent, though a second proxy refuses it for good meanwhile"
-      .config(enabled = !leavesOutNotices) {
-        // Too long for the second proxy, which takes the agent's other path
-        takenAtTheFirstProxy("-Dproxy.internal.maxPathLength=${SMALL.length}") { second ->
-          continually(1.seconds) { second.ownerOf(SHARED).shouldBeNull() }
+          stopAll(first)
+          awaiting { second.ownerOf(SHARED).shouldNotBeNull() }
+          continually(1.seconds) { second.ownerOf(TOO_LONG).shouldBeNull() }
+          val firstAgain = proxy()
+          taken.forEach { scrapeEventually(it) shouldBe "from_newer 1\n" }
+
+          second.removeAgentContext(second.ownerOf(SMALL).shouldNotBeNull(), RemovalReason.EVICTION)
+          taken.forEach { path ->
+            withClue(path) {
+              // One of the two has the path now, and the other waits for it
+              awaiting { firstAgain.waitersOf(path).single() } shouldBe "older"
+              scrape(path).bodyAsText() shouldBe "from_newer 1\n"
+            }
+          }
+
+          newer.stop()
+          eventually(PROMPTLY) { taken.forEach { scrape(it).bodyAsText() shouldBe "from_older 1\n" } }
         }
       }
 
@@ -624,38 +658,6 @@ class AgentConformanceTest : StringSpec() {
     }
   }
 
-  // Has a newer agent take a path from an older one at the first proxy. While that proxy is down, the older goes to a
-  // second, started with [secondArgs], which the newer doesn't have, and [atSecond] waits for what the second makes of
-  // the path. The first comes back, with the newer agent, and the older returns last.
-  private suspend fun takenAtTheFirstProxy(
-    vararg secondArgs: String,
-    atSecond: suspend Case.(second: Proxy) -> Unit,
-  ) = conformance {
-    val first = proxy()
-    val second = proxy(*secondArgs, httpPort = BACKUP_HTTP_PORT, grpcPort = BACKUP_GRPC_PORT)
-    val bodies = SMALL_METRICS + (SHARED to "from_older 1\n")
-    agent(AgentSettings("$PROXY,$BACKUP_PROXY", name = "older", bodies = bodies))
-    scrapeEventually(SHARED) shouldBe "from_older 1\n"
-    val newer = agent(AgentSettings(PROXY, name = "newer", bodies = mapOf(SHARED to "from_newer 1\n")))
-    awaiting { scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n" }
-    // Long enough for the older agent to read that it lost the path
-    continually(1.seconds) { scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n" }
-
-    stopAll(first)
-    scrapeEventually(SMALL, httpPort = BACKUP_HTTP_PORT)
-    atSecond(second)
-    val firstAgain = proxy()
-    scrapeEventually(SHARED) shouldBe "from_newer 1\n"
-
-    second.removeAgentContext(second.ownerOf(SMALL).shouldNotBeNull(), RemovalReason.EVICTION)
-    // One of the two has the path now, and the other waits for it
-    awaiting { firstAgain.waitersOf(SHARED).single() } shouldBe "older"
-    scrape(SHARED).bodyAsText() shouldBe "from_newer 1\n"
-
-    newer.stop()
-    eventually(PROMPTLY) { scrape(SHARED).bodyAsText() shouldBe "from_older 1\n" }
-  }
-
   // How many times an agent took [path] from another while [block] ran, by the proxy's log: one can be over within
   // milliseconds, too soon to see in which agent has the path
   private suspend fun takeoversOf(
@@ -756,6 +758,9 @@ class AgentConformanceTest : StringSpec() {
     private const val MANY_SCRAPES = 300
 
     private const val SHARED = "shared_metrics"
+
+    // A path longer than SHARED, for a proxy whose limit that is
+    private const val TOO_LONG = "shared_metrics_too_long"
     private const val DENIED = "a_metrics"
     private const val TEXT_ACCEPT = "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.3"
 

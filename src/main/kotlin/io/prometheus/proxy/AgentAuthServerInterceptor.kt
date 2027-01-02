@@ -13,8 +13,7 @@ import io.prometheus.common.GrpcConstants.META_AGENT_TOKEN_KEY
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.AgentAuthManager.Companion.AGENT_IDENTITY_KEY
-import io.prometheus.proxy.ProxyServerTransportFilter.Companion.displayHost
-import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.hostOrUnknown
 
 /**
  * Authenticates agent RPCs against the configured identities and attaches the resolved identity.
@@ -67,7 +66,7 @@ internal class AgentAuthServerInterceptor(
     call: ServerCall<*, *>,
     missing: Boolean,
   ) {
-    val host = call.attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR)?.let(::displayHost) ?: UNKNOWN_ADDRESS
+    val host = hostOrUnknown(call.attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR))
     logger.warnThrottled(badTokenWarnings, host) {
       "Refused an agent from $host (UNAUTHENTICATED): it sent ${if (missing) "no" else "an unknown"} agent token"
     }

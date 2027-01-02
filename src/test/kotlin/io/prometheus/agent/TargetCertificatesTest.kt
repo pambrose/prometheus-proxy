@@ -24,6 +24,7 @@ import io.prometheus.common.ScrapeResults
 import io.prometheus.common.agentOptions
 import io.prometheus.common.captureLogs
 import io.prometheus.common.withConnectProxy
+import io.prometheus.common.withProxySelector
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -309,20 +310,6 @@ class TargetCertificatesTest : StringSpec() {
           }
         }
       }
-    }
-  }
-
-  // The JVM's ProxySelector is the HTTP client's too, and the specs run one at a time
-  private inline fun withProxySelector(
-    selector: ProxySelector,
-    block: () -> Unit,
-  ) {
-    val before = ProxySelector.getDefault()
-    ProxySelector.setDefault(selector)
-    try {
-      block()
-    } finally {
-      ProxySelector.setDefault(before)
     }
   }
 

@@ -77,7 +77,6 @@ private fun registerPickFirst() {
  *
  * Neither gRPC nor Java can check a certificate for such a name, so TLS needs an [overrideAuthority].
  */
-@Suppress("DEPRECATION")
 internal fun lookedUpChannel(
   endpoint: HostPort,
   tlsContext: TlsContext,
@@ -98,12 +97,9 @@ internal fun lookedUpChannel(
   if (overrideAuthority.isNotBlank())
     builder.overrideAuthority(overrideAuthority.trim())
 
-  // nameResolverFactory is deprecated in favor of a registry for the whole JVM, which an embedded agent's host shares
-  builder.nameResolverFactory(
-    ProxyNameResolver.Factory {
-      HttpConnectProxy.ofJvm(endpoint)?.addressesFor(endpoint, lookUp)
-        ?: lookUp(endpoint.host).map { InetSocketAddress(it, endpoint.port) }
-    },
-  )
+  builder.dialEachOf {
+    HttpConnectProxy.ofJvm(endpoint)?.addressesFor(endpoint, lookUp)
+      ?: lookUp(endpoint.host).map { InetSocketAddress(it, endpoint.port) }
+  }
   return builder.apply(configure).build()
 }

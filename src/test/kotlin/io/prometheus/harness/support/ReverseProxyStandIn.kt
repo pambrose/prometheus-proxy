@@ -147,7 +147,8 @@ internal class ReverseProxyStandIn(
       synchronized(this) { if (!ended) toProxy.send() }
   }
 
-  private object BytesMarshaller : MethodDescriptor.Marshaller<ByteArray> {
+  // Messages sent and read as they are.
+  object BytesMarshaller : MethodDescriptor.Marshaller<ByteArray> {
     override fun stream(value: ByteArray): InputStream = value.inputStream()
 
     override fun parse(stream: InputStream): ByteArray = stream.readBytes()

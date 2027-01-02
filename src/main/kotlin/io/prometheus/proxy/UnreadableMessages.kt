@@ -16,8 +16,7 @@ import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.warnThrottled
-import io.prometheus.proxy.ProxyServerTransportFilter.Companion.displayHost
-import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
+import io.prometheus.proxy.ProxyServerTransportFilter.Companion.hostOrUnknown
 import java.io.IOException
 import java.io.InputStream
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -71,7 +70,7 @@ internal class UnreadableMessages(
     call: ServerCall<*, *>,
     status: Status,
   ) {
-    val host = call.attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR)?.let(::displayHost) ?: UNKNOWN_ADDRESS
+    val host = hostOrUnknown(call.attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR))
     val identity = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.let { " (identity '${it.name}')" }.orEmpty()
     logger.warnThrottled(warnings, "$host$identity") {
       "Refused a ${call.methodDescriptor.bareMethodName}() call from $host$identity, whose message gRPC can't read: " +

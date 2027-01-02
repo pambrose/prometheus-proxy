@@ -1,6 +1,7 @@
 package io.prometheus.common
 
 import com.typesafe.config.Config
+import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigList
 import com.typesafe.config.ConfigObject
@@ -95,23 +96,43 @@ internal object SettingsSchema {
   fun simplified(key: String): String = key.lowercase().filterNot { it == '-' || it == '_' }
 
   // [config] with an empty list for each empty string it gives where the schema declares a list, as Spring Boot gives a
-  // YAML file's []. HOCON takes no string for a list, so only what would have been refused changes.
-  fun withEmptyLists(config: Config): Config {
-    val root = config.root().mapValues { (key, value) -> emptyLists(value, schema[key]) }
-    return ConfigValueFactory.fromMap(root).toConfig()
-  }
+  // YAML file's []. HOCON takes no string for a list, so only what would have been refused changes. The schema, which
+  // takes 20 ms to read, is read only for a config with such a string, since an app with no proxy set gets here too. A
+  // value with a substitution stays as it is: nothing can read it until the agent resolves it, as it loads the config.
+  fun withEmptyLists(config: Config): Config =
+    if (hasEmptyString(config.root())) (emptyLists(config.root(), schema) as ConfigObject).toConfig() else config
+
+  private fun hasEmptyString(value: ConfigValue): Boolean =
+    when (value) {
+      is ConfigObject -> ifResolved { value.values.any(::hasEmptyString) } ?: false
+      is ConfigList -> value.any(::hasEmptyString)
+      else -> isEmptyString(value)
+    }
+
+  private fun isEmptyString(value: ConfigValue): Boolean = ifResolved { value.unwrapped() } == ""
+
+  // What [read] reads of a value, or null when a substitution has to be resolved first. An object merged from several,
+  // one of them a substitution, has no keys until then, and only reading it tells.
+  private fun <T> ifResolved(read: () -> T): T? =
+    try {
+      read()
+    } catch (_: ConfigException.NotResolved) {
+      null
+    }
 
   private fun emptyLists(
     value: ConfigValue,
     schema: ConfigValue?,
   ): ConfigValue =
     when {
-      schema is ConfigList && value.unwrapped() == "" -> {
+      schema is ConfigList && isEmptyString(value) -> {
         ConfigValueFactory.fromIterable(emptyList<Any>())
       }
 
       value is ConfigObject -> {
-        ConfigValueFactory.fromMap(value.mapValues { (key, child) -> emptyLists(child, declared(schema, key)) })
+        ifResolved {
+          ConfigValueFactory.fromMap(value.mapValues { (key, child) -> emptyLists(child, declared(schema, key)) })
+        } ?: value
       }
 
       value is ConfigList && schema is ConfigList -> {

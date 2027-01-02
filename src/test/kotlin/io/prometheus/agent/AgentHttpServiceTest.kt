@@ -73,6 +73,7 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.common.serving
 import io.prometheus.common.startAndAwaitReady
+import io.prometheus.common.withProxySelector
 import io.prometheus.common.written
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
@@ -2390,15 +2391,11 @@ class AgentHttpServiceTest : StringSpec() {
         val mockAgent = createMockAgentWithPaths()
         val service = openService(mockAgent)
         val target = "$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT"
-        val before = ProxySelector.getDefault()
-        ProxySelector.setDefault(ProxySelector.of(InetSocketAddress(LOOPBACK_HOST, port)))
-        try {
+        withProxySelector(ProxySelector.of(InetSocketAddress(LOOPBACK_HOST, port))) {
           ["ops:p%40ss", "ops:a|b"].forEach { login ->
             mockAgent.pathManager.registerPath("metrics", "http://$login@$target/metrics")
             service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srContentAsText shouldBe "up 1\n"
           }
-        } finally {
-          ProxySelector.setDefault(before)
         }
       }
       requests.map { it.first() }.toSet() shouldBe

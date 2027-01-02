@@ -43,7 +43,7 @@ internal fun parseEndpoint(
   val hasMore = given.any { it.isWhitespace() || it in "/?#\\" } || AgentValues.escaped(address) != address
   val endpoint = if (hasMore) null else parseHostPort(address, defaultPort)
   // A colon left in the host is an IPv6 address's, or else there's one too many
-  require(endpoint != null && (':' !in endpoint.host || ipAddressOf(endpoint.host.substringBefore('%')) != null)) {
+  require(endpoint != null && (':' !in endpoint.host || ipAddressWithoutZone(endpoint.host) != null)) {
     "Proxy endpoint '$shown' $NOT_AN_ENDPOINT"
   }
   require(canBeDialed(endpoint.host)) { "Proxy endpoint '$shown' $NOT_A_HOST" }

@@ -13,6 +13,7 @@ import io.kotest.matchers.string.shouldStartWith
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.common.NATIVE_HISTOGRAMS_ACCEPT
+import io.prometheus.common.ReloadedClassPath
 import io.prometheus.common.mockAgentForMetrics
 import io.prometheus.metrics.config.ExporterFilterProperties
 import io.prometheus.metrics.config.PrometheusProperties
@@ -27,7 +28,6 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.URLClassLoader
 import java.util.Collections
 import java.util.function.Function
 
@@ -140,7 +140,7 @@ class RegistryMetricsSourceTest : StringSpec() {
       val excluded = "io.prometheus.exporter.filter.metric_name_must_not_start_with"
       System.setProperty(excluded, "my_,app_")
       try {
-        val written = writtenBySources(classpath, TEXT)
+        val written = writtenBySources(ReloadedClassPath.ofThisJvm(), TEXT)
 
         written[1] shouldBe ""
         written[3] shouldContain "app_jobs_total 1.0"
@@ -187,6 +187,7 @@ class RegistryMetricsSourceTest : StringSpec() {
     // leave out. The client picks that writer by the header alone, and it then throws, so every scrape of a job with
     // scrape_native_histograms failed with a 503.
     "writes the text format, names as the scrape asks, when the client's protobuf writer isn't on the classpath" {
+      val classpath = ReloadedClassPath.ofThisJvm()
       val without = classpath.filterNot { File(it).name.startsWith("prometheus-metrics-exposition-formats-") }
       without.size shouldBe classpath.size - 1
 
@@ -323,23 +324,15 @@ class RegistryMetricsSourceTest : StringSpec() {
     }
   }
 
-  private val classpath: List<String> get() = System.getProperty("java.class.path").split(File.pathSeparator)
-
-  // What WrittenBySources gives for [accept], loaded again from [classpath] with every class but the JDK's, whose
-  // loader, the platform's, is the parent: each source's content type, then its body
+  // What WrittenBySources gives for [accept], loaded again from [classpath]: each source's content type, then its body
   private fun writtenBySources(
     classpath: List<String>,
     accept: String,
-  ): List<String> {
-    val urls = classpath.map { File(it).toURI().toURL() }.toTypedArray()
-    return URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use {
+  ): List<String> =
+    ReloadedClassPath(classpath).use {
       @Suppress("UNCHECKED_CAST")
-      val written =
-        it.loadClass(WrittenBySources::class.java.name).getDeclaredConstructor().newInstance()
-          as Function<String, List<String>>
-      written.apply(accept)
+      (it.newInstance(WrittenBySources::class) as Function<String, List<String>>).apply(accept)
     }
-  }
 
   private companion object {
     const val OPEN_METRICS = "application/openmetrics-text;version=1.0.0;q=0.9,$TEXT"

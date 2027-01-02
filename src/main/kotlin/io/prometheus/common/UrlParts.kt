@@ -20,6 +20,9 @@ private fun decoded(part: String): String = URLDecoder.decode(part.replace("+", 
 /** [text] as an IP address, or null when it isn't one. Never a name lookup. */
 internal fun ipAddressOf(text: String): InetAddress? = runCatching { InetAddresses.forString(text) }.getOrNull()
 
+/** [text] as an IP address, as [ipAddressOf] has it, without an IPv6 one's zone (`fe80::1%eth0`), its machine's own. */
+internal fun ipAddressWithoutZone(text: String): InetAddress? = ipAddressOf(text.substringBefore('%'))
+
 /**
  * Whether [host], a name, or an IP address, an IPv6 one without its brackets, can be a URL's, as [URI] has it. It takes
  * no name with an underscore, nor one whose last part starts with a digit but for an IPv4 address, and gRPC takes only

@@ -3444,12 +3444,11 @@ class AgentGrpcServiceTest : StringSpec() {
   }
 
   // Has the channel of [this] service, which must have one endpoint, dial [ports] here, as the addresses of its name.
-  @Suppress("DEPRECATION")
   private fun AgentGrpcService.dialsEachOf(vararg ports: Int) {
     val addresses = ports.map { InetSocketAddress(LOOPBACK_HOST, it) }
     val route = mockk<HttpConnectProxy>()
     every { route.routeTo(any(), any(), any()) } answers {
-      secondArg<NettyChannelBuilder>().nameResolverFactory(ProxyNameResolver.Factory { addresses })
+      secondArg<NettyChannelBuilder>().dialEachOf { addresses }
     }
     // The mock the service holds: stubbed through agent.options, agent would get another
     val options = agent.options

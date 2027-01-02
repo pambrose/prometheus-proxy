@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import java.net.ProxySelector
 import java.net.Socket
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
@@ -14,6 +15,21 @@ suspend fun withConnectProxy(
 ) {
   val httpProxy = ConnectProxy(login)
   rawServer(httpProxy::serve) { port -> block(httpProxy, "$LOOPBACK_HOST:$port") }
+}
+
+// Runs [block] with [selector] as the JVM's, whose HTTP proxies gRPC and the agent's HTTP client both take. It's the
+// whole JVM's, so this needs the specs to run one at a time, as they do.
+inline fun withProxySelector(
+  selector: ProxySelector?,
+  block: () -> Unit,
+) {
+  val before = ProxySelector.getDefault()
+  ProxySelector.setDefault(selector)
+  try {
+    block()
+  } finally {
+    ProxySelector.setDefault(before)
+  }
 }
 
 /**

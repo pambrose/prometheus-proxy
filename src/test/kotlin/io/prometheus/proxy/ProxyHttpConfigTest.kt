@@ -55,6 +55,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.Utils.PROJECT_LOGGER_NAME
 import io.prometheus.common.rawRequest
 import io.prometheus.common.startAndAwaitReady
 import io.ktor.util.cio.ChannelWriteException
@@ -468,7 +469,7 @@ class ProxyHttpConfigTest : StringSpec() {
 
         fun isRequestLine(event: ILoggingEvent) = requested.any { it in event.formattedMessage }
         val logged =
-          watchLogs(PROJECT_LOGGER, LogbackLevel.DEBUG) { events ->
+          watchLogs(PROJECT_LOGGER_NAME, LogbackLevel.DEBUG) { events ->
             rawStatusLine(port, "/metrics") shouldBe "HTTP/1.1 200 OK"
             rawStatusLine(port, "/unknown") shouldBe "HTTP/1.1 404 Not Found"
             eventually(5.seconds) { events().count(::isRequestLine) shouldBe 2 }
@@ -753,8 +754,5 @@ class ProxyHttpConfigTest : StringSpec() {
   private companion object {
     // Ktor's own, the application's, to which it logs a failure that nothing handles
     const val KTOR_LOGGER = "io.ktor.server.Application"
-
-    // The logger --log_level sets, which those of the proxy's classes follow
-    const val PROJECT_LOGGER = "io.prometheus"
   }
 }
