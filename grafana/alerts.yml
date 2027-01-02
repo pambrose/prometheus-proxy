@@ -2,6 +2,10 @@
 # thresholds to your environment. Each rule is built on a metric documented on the website's Monitoring page, except
 # ProxyDown, which uses Prometheus' own up series;
 # `promtool check rules grafana/alerts.yml` validates it, and CI runs that check.
+#
+# The rules are for proxies that each have agents. The standby of a high-availability pair has none, and answers every
+# scrape with a 404, so ProxyNoAgentsConnected and ProxyScrapeSuccessRateLow fire for it all the time. For a pair, load
+# the forms of the two that https://prometheus-proxy.com/production/#alerting-on-an-ha-pair gives, in their place.
 groups:
   - name: prometheus-proxy
     rules:
@@ -16,23 +20,26 @@ groups:
 
       # A proxy has no success series until a scrape succeeds, so vector(0) stands in for it, and one whose every scrape
       # since it started has failed is at 0%. With no scrapes in the window, there's nothing to divide by, and no alert.
+      # A request for / (missing_path) isn't a scrape: a load balancer asks for it to see whether the proxy is up.
       - alert: ProxyScrapeSuccessRateLow
         expr: |
           (sum(rate(proxy_scrape_requests_total{type="success"}[5m])) or vector(0))
-            / sum(rate(proxy_scrape_requests_total[5m])) < 0.99
+            / sum(rate(proxy_scrape_requests_total{type!="missing_path"}[5m])) < 0.99
         for: 10m
         labels: { severity: warning }
         annotations:
           summary: "Proxy scrape success rate below 99%"
 
+      # One of the histogram's buckets ends at 2.5 seconds. Between the ends of a bucket, the P99 is an estimate, which
+      # can be twice the real one, so set the threshold to an end of one: 1, 2.5, 5, 10, or 15.
       - alert: ProxyScrapeLatencyHigh
         expr: |
           histogram_quantile(0.99,
-            sum by (le) (rate(proxy_scrape_request_latency_seconds_bucket[5m]))) > 2
+            sum by (le) (rate(proxy_scrape_request_latency_seconds_bucket[5m]))) > 2.5
         for: 10m
         labels: { severity: warning }
         annotations:
-          summary: "Proxy P99 scrape latency above 2s"
+          summary: "Proxy P99 scrape latency above 2.5s"
 
       - alert: ProxyNoAgentsConnected
         expr: proxy_agent_map_size == 0
@@ -40,13 +47,6 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "No agents connected to the proxy"
-
-      - alert: ProxyBacklogGrowing
-        expr: proxy_cumulative_agent_backlog_size > 100
-        for: 10m
-        labels: { severity: warning }
-        annotations:
-          summary: "Proxy agent scrape backlog is large ({{ $value }} queued)"
 
       # Covers both size limits: content_too_large is the agent's maxContentLengthMBytes rejecting
       # the target response, or the target's own 413; payload_too_large is the proxy's unzipped-size guard.
@@ -73,19 +73,54 @@ groups:
         annotations:
           summary: "Proxy is refusing agent calls for their token ({{ $labels.reason }})"
 
-      # A path an agent keeps asking for and the proxy keeps refusing is a target Prometheus never scrapes.
+      # A path an agent keeps asking for and the proxy keeps refusing, such as one another agent holds. The agent waits
+      # longer after each refusal, up to 5 minutes (agent.internal.rejectedPathRetryMaxSecs), so the window is twice
+      # that. In a deploy, the old version asks for each path the new one took until it stops, three times within 2.5
+      # minutes, so held_by_another_agent counts only past that many refusals for each path taken over in the last hour
+      # (3.1, as rounding can make 3 a little more).
       - alert: ProxyPathRejections
-        expr: sum by (cause) (rate(proxy_path_rejections_total[5m])) > 0
-        for: 15m
+        expr: |
+          sum by (cause) (
+            sum by (job, instance, cause) (rate(proxy_path_rejections_total[10m])) > 0
+              unless
+                sum by (job, instance, cause) (rate(proxy_path_rejections_total{cause="held_by_another_agent"}[1h]))
+                  <= on (job, instance) group_left ()
+                    3.1 * sum by (job, instance) (rate(proxy_agent_displacement_total[1h]))
+          )
+        for: 30m
         labels: { severity: warning }
         annotations:
           summary: "Proxy keeps refusing path registrations ({{ $labels.cause }})"
 
+      # A path refused for a cause that can't clear, such as one the agent's token doesn't allow. The agent asks for it
+      # once a connection, so one refusal warns, and for an hour only, though the path stays refused. When a proxy
+      # starts, its agents are often refused before Prometheus first scrapes it. The count then never rises, so for a
+      # proxy's first hour this takes the count itself.
+      - alert: ProxyPathNotRetried
+        expr: |
+          sum by (cause) (
+            increase(proxy_path_rejections_total{cause=~"not_authorized|invalid_path|path_limit_reached"}[1h]) > 0
+              or proxy_path_rejections_total{cause=~"not_authorized|invalid_path|path_limit_reached"}
+                and on (job, instance) (time() - proxy_start_time_seconds < 3600)
+          ) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy refused a path its agent won't ask for again until it reconnects ({{ $labels.cause }})"
+
       # A connect past an identity's maxAgentsPerIdentity, from an agent that disagrees with the proxy on
       # transportFilterDisabled, or on a connection another agent has, as behind a service mesh with the transport
-      # filter on. A refused agent reconnects every few seconds.
+      # filter on. A refused agent reconnects every few seconds. A Go or Rust agent, though, finds out that the proxy's
+      # transport filter is off by having its first connect refused, for a transport_filter_mismatch, and its next one
+      # is accepted. So that reason warns only while a proxy refuses more connects for it than it accepts.
       - alert: ProxyAgentConnectRefusals
-        expr: sum by (reason) (rate(proxy_agent_connect_refusals_total[5m])) > 0
+        expr: |
+          sum by (job, instance, reason) (
+            rate(proxy_agent_connect_refusals_total{reason!="transport_filter_mismatch"}[5m])) > 0
+          or
+          sum by (job, instance, reason) (
+            rate(proxy_agent_connect_refusals_total{reason="transport_filter_mismatch"}[5m]))
+            > on (job, instance) group_left ()
+              sum by (job, instance) (rate(proxy_connect_count_total[5m]))
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -148,12 +183,14 @@ groups:
 
       # Past each limit on what agents hold, the proxy refuses registrations, so these warn while there's room left. A
       # limit of 0 is none, so it never warns. maxAgentsPerIdentity applies only with transportFilterDisabled, so its
-      # proxy_limit series is 0 unless the transport filter is disabled.
+      # proxy_limit series is 0 unless the transport filter is disabled. Each takes the limit once for each proxy (max
+      # by). When another agent takes over the path that serves the proxy's metrics, Prometheus can have both targets'
+      # series for a moment, and it refuses a query that finds two limits for one proxy.
       - alert: ProxyIdentityNearPathLimit
         expr: |
           proxy_identity_paths
             > on (job, instance) group_left ()
-              (0.8 * proxy_limit{setting="maxPathsPerIdentity"} > 0)
+              (0.8 * max by (job, instance) (proxy_limit{setting="maxPathsPerIdentity"}) > 0)
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -161,9 +198,9 @@ groups:
 
       - alert: ProxyAgentNearPathLimit
         expr: |
-          proxy_agent_paths_max
+          max by (job, instance) (proxy_agent_paths_max)
             > on (job, instance)
-              (0.8 * proxy_limit{setting="maxPathsPerAgent"} > 0)
+              (0.8 * max by (job, instance) (proxy_limit{setting="maxPathsPerAgent"}) > 0)
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -173,7 +210,7 @@ groups:
         expr: |
           proxy_identity_agents
             > on (job, instance) group_left ()
-              (0.8 * proxy_limit{setting="maxAgentsPerIdentity"} > 0)
+              (0.8 * max by (job, instance) (proxy_limit{setting="maxAgentsPerIdentity"}) > 0)
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -186,7 +223,7 @@ groups:
         expr: |
           proxy_identity_path_bytes
             > on (job, instance) group_left ()
-              (0.8 * proxy_identity_path_max_bytes)
+              (0.8 * max by (job, instance) (proxy_identity_path_max_bytes))
         for: 10m
         labels: { severity: warning }
         annotations:
@@ -196,7 +233,7 @@ groups:
         expr: |
           sum by (job, instance) (proxy_identity_path_bytes)
             > on (job, instance)
-              (0.8 * proxy_path_max_bytes)
+              (0.8 * max by (job, instance) (proxy_path_max_bytes))
         for: 10m
         labels: { severity: warning }
         annotations:

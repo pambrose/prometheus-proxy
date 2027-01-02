@@ -15,9 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 // Lincheck races AgentConnectionContext's two channels against close(), keeping the agent's scrape-request backlog
 // count the way the agent does: readRequestsFromProxy counts a request before queueing it and gives the count back if
-// the send throws, the scrape loop gives it back once it has taken the request, and whoever closes the connection
-// gives back what close() drained. The count here, unlike Agent.decrementBacklog, is not clamped at zero, so drift
-// shows: it must never go negative, and must be zero once the connection is closed. Every scrape result accepted
+// the send throws, the scrape loop gives it back once the request it took waits no more, and whoever closes the
+// connection gives back what close() drained. The count here, unlike Agent.decrementBacklog, is not clamped at zero, so
+// drift shows: it must never go negative, and must be zero once the connection is closed. Every scrape result accepted
 // before the close must still be readable after it, unless the results were dropped as the producer stopped
 // (dropUnsentResults), and every result offered must be read or counted as dropped, once.
 //
@@ -144,7 +144,7 @@ class AgentConnectionContextOps {
     checkBacklog()
   }
 
-  // The agent's scrape loop takes a request, runs it, and gives back its count.
+  // The agent's scrape loop takes a request, and gives back its count as its scrape starts.
   @Operation
   suspend fun takeRequest() {
     if (context.scrapeRequestActions().receiveCatching().isSuccess) {

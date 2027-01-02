@@ -188,6 +188,15 @@ PROTOC = $(PROTOC_DIR)/bin/protoc
 # ContainerTestSupport.PROMETHEUS_IMAGE, the Prometheus the container suite scrapes through (CiHygieneTest checks).
 PROMETHEUS_IMAGE := prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
 
+# The alerting rules the website's Running in Production page gives for a high-availability pair of proxies
+HA_PAIR_RULES := src/test/kotlin/website/HaPairAlerts.yml
+
+# promtool with grafana/alerts.yml, the pair's rules, and etc/promtool's unit tests of both, each mounted where the
+# checkout has it, since the tests name the rules by their path from them
+PROMTOOL_RULES = docker run --rm -w /repo -v "$(CURDIR)/grafana:/repo/grafana:ro" \
+	-v "$(CURDIR)/etc/promtool:/repo/etc/promtool:ro" -v "$(CURDIR)/$(HA_PAIR_RULES):/repo/$(HA_PAIR_RULES):ro" \
+	--entrypoint promtool $(PROMETHEUS_IMAGE)
+
 # The Docker CLI image, with its compose plugin, in which `make llm-evals-check` runs `docker compose config` on a
 # compose file a coding agent wrote, with no network and only the run's files mounted.
 COMPOSE_IMAGE := docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
@@ -545,13 +554,10 @@ lean-checks:  ## Check the Lean proofs in specs/lean (needs elan; see specs/lean
 
 # Each demo's Prometheus config is checked as the demo's Prometheus sees it, with the rule files the demo mounts where
 # its rule_files glob looks, so promtool also checks the demo's alerting rules and that the config loads them. The
-# nginx, Kubernetes, Spring Boot, plain Kotlin, Go, and Rust demos' have no rules. etc/promtool/alerts-test.yml
-# unit-tests grafana/alerts.yml's rules, which it names by their path from it, so both are mounted where the checkout
-# has them.
-check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml, and validate each demo's Prometheus config and rules, with promtool (needs Docker)
-	docker run --rm -v "$(CURDIR)/grafana:/rules:ro" --entrypoint promtool $(PROMETHEUS_IMAGE) check rules /rules/alerts.yml
-	docker run --rm -v "$(CURDIR)/grafana:/repo/grafana:ro" -v "$(CURDIR)/etc/promtool:/repo/etc/promtool:ro" \
-		--entrypoint promtool $(PROMETHEUS_IMAGE) test rules /repo/etc/promtool/alerts-test.yml
+# nginx, Kubernetes, Spring Boot, plain Kotlin, Go, and Rust demos' have no rules.
+check-rules:  ## Validate and unit-test the alerting rules in grafana/alerts.yml and the website's for a pair of proxies, and validate each demo's Prometheus config and rules, with promtool (needs Docker)
+	$(PROMTOOL_RULES) check rules grafana/alerts.yml $(HA_PAIR_RULES)
+	$(PROMTOOL_RULES) test rules etc/promtool/alerts-test.yml etc/promtool/ha-pair-alerts-test.yml
 	docker run --rm -v "$(CURDIR)/$(BASICS_DEMO_DIR)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
 		-v "$(CURDIR)/$(BASICS_DEMO_DIR)/prometheus/demo-alerts.yml:/etc/prometheus/rules/demo-alerts.yml:ro" \
 		-v "$(CURDIR)/grafana/alerts.yml:/etc/prometheus/rules/alerts.yml:ro" \

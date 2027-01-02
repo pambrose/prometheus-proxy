@@ -13,6 +13,7 @@ import io.ktor.server.response.respondText
 import io.prometheus.Proxy
 import io.prometheus.Proxy.ScrapeWarning
 import io.prometheus.common.GzipMembers
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.ProxyConstants.CACHE_CONTROL_VALUE
 import io.prometheus.proxy.ProxyConstants.MISSING_PATH_MSG
@@ -120,8 +121,9 @@ internal object ProxyUtils {
     path: String,
     proxy: Proxy,
   ): ResponseResults {
-    // Any client of the scrape port names the path, so it's shown cut and escaped, as an agent's is (November #40).
-    val message = "Invalid path request /${ProxyPathManager.shownPath(path)}"
+    // Any client of the scrape port names the path, so it's shown cut and escaped, as an agent's is (November #40), and
+    // without the login of a whole URL, which a client sends to what it takes for an HTTP proxy.
+    val message = "Invalid path request /${ProxyPathManager.shownPath(sanitizeUrlsInText(path))}"
     proxy.logActivity(message)
     logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.PATH], message) { message }
     return ResponseResults(
@@ -130,9 +132,15 @@ internal object ProxyUtils {
     )
   }
 
+  // A load balancer or an uptime monitor asks for / every few seconds, which would leave nothing else in /debug's list
+  // of recent requests, or in the log, so each has it once a minute. The metric counts every one.
   fun emptyPathResponse(proxy: Proxy): ResponseResults {
-    proxy.logActivity(MISSING_PATH_MSG)
-    logger.info { MISSING_PATH_MSG }
+    if (proxy.scrapeWarnings[ScrapeWarning.NO_PATH].tryAcquire(MISSING_PATH_MSG)) {
+      proxy.logActivity(MISSING_PATH_MSG)
+      logger.info { MISSING_PATH_MSG }
+    } else {
+      logger.debug { MISSING_PATH_MSG }
+    }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
       updateMsgs = [MISSING_PATH_LABEL],

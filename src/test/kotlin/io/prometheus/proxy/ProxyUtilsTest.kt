@@ -39,6 +39,7 @@ import io.prometheus.common.captureLogs
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
 import java.io.IOException
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import io.ktor.server.cio.CIO as ServerCIO
 
@@ -103,14 +104,28 @@ class ProxyUtilsTest : StringSpec() {
       verify(exactly = 34) { mockProxy.logActivity(any()) }
     }
 
-    "emptyPathResponse should return correct status and message" {
+    // A load balancer or an uptime monitor asks for / every few seconds, which would leave nothing else in /debug's
+    // list of recent requests, or in the log.
+    "emptyPathResponse should answer and count each request, and log and show it once a minute" {
       val mockProxy = mockk<Proxy>(relaxed = true)
+      val time = TestTimeSource()
+      every { mockProxy.scrapeWarnings } returns KeyedThrottles(Proxy.ScrapeWarning::class, time)
 
-      val result = ProxyUtils.emptyPathResponse(mockProxy)
+      val events =
+        captureLogs<ProxyUtils>(Level.DEBUG) {
+          repeat(5) {
+            val result = ProxyUtils.emptyPathResponse(mockProxy)
+            result.statusCode shouldBe HttpStatusCode.NotFound
+            result.updateMsgs shouldBe ["missing_path"]
+          }
+          verify(exactly = 1) { mockProxy.logActivity("Request missing path") }
+          time += 1.minutes
+          ProxyUtils.emptyPathResponse(mockProxy)
+        }
 
-      result.statusCode shouldBe HttpStatusCode.NotFound
-      result.updateMsgs shouldBe ["missing_path"]
-      verify { mockProxy.logActivity(any()) }
+      verify(exactly = 2) { mockProxy.logActivity("Request missing path") }
+      events.count { it.level == Level.INFO } shouldBe 2
+      events.count { it.level == Level.DEBUG } shouldBe 4
     }
 
     "proxyNotRunningResponse should return ServiceUnavailable status" {

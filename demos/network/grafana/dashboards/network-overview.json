@@ -1129,7 +1129,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le, job, reason) (rate(proxy_agent_connection_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le, job, reason) (rate(proxy_agent_connection_duration_seconds_bucket[5m]))) >= 0",
           "legendFormat": "{{job}}: {{reason}}",
           "refId": "A"
         }
@@ -1215,7 +1215,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "How long scrapes waited at each proxy before the agent's stream took them. It climbs when an agent can't keep up, and stays low when the time goes to the WAN or the target.",
+      "description": "How long scrapes waited in each proxy before their agent's stream took them. A scrape that waits for a busy agent's others waits in the agent, which this doesn't show.",
       "fieldConfig": {
         "defaults": {
           "color": {

@@ -471,6 +471,37 @@ All notable changes to this project are documented in this file.
   `latency_seconds_count` for a histogram. The agent took only the name as declared, and answered with nothing for the
   others. **As on that server, a name now also brings each metric whose name it starts with**, so a job that asks only
   for `http_server_requests_seconds_max`, which Micrometer keeps beside a timer, gets the timer's histogram too
+- The proxy counts a `GET` of a path no agent can have, with a `/` in it or at its end, such as `/app/metrics`, as
+  `invalid_path` in `proxy_scrape_requests_total`, logs it, and shows it on `/debug`, as it does an unknown path of one
+  segment. It answered a 404 that nothing showed, so a wrong `metrics_path` left no sign at the proxy. A `GET` of `/`,
+  as a load balancer makes, counts as `missing_path`, which the `ProxyScrapeSuccessRateLow` alert and the proxy
+  dashboard's Scrape Success Rate, Total Errors, Scrape Success vs Error Rate, and Error Breakdown by Type panels now
+  leave out. **Load `grafana/alerts.yml` again with the upgrade, or a load balancer's requests can set the old alert
+  off**
+- `agent_scrape_backlog_size`, the agent's dashboard, and its `/healthcheck` count only the scrape requests that wait,
+  not the scrapes that run. With `agent.http.maxConcurrentClients` at 25 or more, slow targets alone could make an agent
+  unhealthy, and so take its pod out of readiness, with no scrape waiting. A connection that ends leaves none counted
+- `proxy_agent_connection_duration_seconds` has its series for every `reason` at zero from the start, so the first agent
+  to leave shows in the Connection Age P50/P90 by Reason panel, which missed it. The panel's queries now end in `>= 0`,
+  which leaves out a reason no agent left for
+- The `ProxyPathRejections` alert fires for a path the proxy keeps refusing an agent. It needed a refusal in every 5
+  minutes, and an agent soon asks only every 5 minutes, so it fired by chance or never. It now takes half an hour, not
+  15 minutes, and leaves out the few refusals of a deploy, whose old version asks for its paths until it stops. A new
+  rule, `ProxyPathNotRetried`, warns at once of a path refused for a cause that can't clear, such as one the agent's
+  token doesn't allow, which the agent asks for once a connection. `ProxyAgentConnectRefusals` looks at each proxy by
+  itself, so its alerts have `job` and `instance` labels, and leaves out the one connect a Go or Rust agent has refused
+  as it finds out that the proxy's transport filter is off
+- The `ProxyScrapeLatencyHigh` alert fires above 2.5 seconds, where one of the histogram's buckets ends, not 2. Between
+  the ends of a bucket the P99 is an estimate, so scrapes of just over a second could set it off
+- The alerts and the proxy dashboard's panels on the path, agent, and memory limits no longer fail while another agent
+  takes over the path that serves the proxy's metrics, when Prometheus found two limits for one proxy
+- The `ProxyBacklogGrowing` alert is gone. The proxy's backlog and queue wait stay near zero however busy an agent is,
+  since a request waits for its turn in the agent, so nothing in ordinary use could fire it. The docs and the proxy
+  dashboard read a busy agent off them, and now say where to look:
+  [A Busy Agent](https://prometheus-proxy.com/monitoring/#a-busy-agent)
+- An agent auth identity named `none` no longer fails the proxy's whole metrics page while an agent connects.
+  `proxy_identity_agents` had two samples labeled `none`, its and that of the agents with no identity yet, which are now
+  added up
 
 ### Documentation
 
@@ -528,6 +559,9 @@ All notable changes to this project are documented in this file.
   the deploy is stalled, and how to scrape both
 - The Running in Production page has the Prometheus Operator's form of a pair of proxies, a `ScrapeConfig` for each
   path. Through the chart's ServiceMonitors, an app's series changed at each failover, and the page's alert never fired
+- The Running in Production page gives the `ProxyNoAgentsConnected` and `ProxyScrapeSuccessRateLow` alerts in a form for
+  a high-availability pair. The rules in `grafana/alerts.yml` fire for its standby all the time, as they now say.
+  `make check-rules` tests both
 - The Troubleshooting page has the refusals agents log behind nginx or an nginx ingress with the transport filter on,
   and the Monitoring and Grafana pages say that they raise `proxy_binding_mismatches_total` with no attack behind them
 - The dashboards' pages say that the count of problems in a background tab's title is as of when the tab was last in

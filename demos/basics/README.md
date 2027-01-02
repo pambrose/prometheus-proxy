@@ -282,8 +282,8 @@ register only the paths its patterns allow.
   `rejected`, with the proxy's reason, searched here for the contractor's agent:
   <http://localhost:8094/screens#proxy/activity?q=agent-rogue>
 - Grafana's **Path rejections at the proxy, by cause** counts it as `not_authorized`, the cause the proxy gave the
-  agent. The proxy counts every refusal in `proxy_path_rejections_total`, so an alert can catch a path that keeps
-  being refused.
+  agent, from `proxy_path_rejections_total`. The project's `ProxyPathNotRetried` alert fires on it within seconds, and
+  for an hour, since the agent doesn't ask for the path again until it reconnects.
 - Grafana's **Paths at the proxy, by identity** gains a `contractor` line at 1, beside `east`'s and `west`'s, from
   `proxy_identity_paths`: the paths each identity's agents serve together, which `proxy.internal.maxPathsPerIdentity`
   limits, so one team can't fill the proxy with paths.

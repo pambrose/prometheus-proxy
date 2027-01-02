@@ -418,7 +418,9 @@ The proxy's readiness probe is `/ping` because its `/healthcheck` measures load.
 one proxy pod, so taking a busy pod out of the Service doesn't move its load elsewhere: the scrapes for its
 agents' targets fail until it's ready again. Alert on the proxy's `/healthcheck` instead. It turns unhealthy
 when the scrapes or chunked transfers in flight reach 80% of `maxInFlightScrapeRequests`, or one agent's
-queue reaches `scrapeRequestBacklogUnhealthySize`.
+queue reaches `scrapeRequestBacklogUnhealthySize`. That queue holds the requests an agent hasn't taken yet, so it
+fills when an agent that gets many scrapes stops answering, or is still registering its paths, never because it's busy.
+A busy JVM agent's requests wait in the agent, whose own `/healthcheck` turns unhealthy.
 
 Both endpoints are served on the **admin** port (`8092` for the proxy, `8093` for the agent),
 which requires `ADMIN_ENABLED=true`. The manifests also set conservative CPU/memory

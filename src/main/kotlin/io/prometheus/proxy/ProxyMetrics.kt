@@ -337,8 +337,10 @@ internal class ProxyMetrics(
         help("Proxy scrape results that arrived after their scrape had ended")
       }
 
-    // From the scrape's submission to the proxy handing it to the agent's stream: the part of the end-to-end latency
-    // spent waiting behind the agent's other scrapes. Prometheus's scrapes only, as in the latency histogram.
+    // From the scrape's submission to the proxy handing it to the agent's stream, which takes requests as fast as they
+    // come, however busy the agent is: a request waits for its turn in the agent, whose agent_scrape_queue_wait_seconds
+    // has that wait. So this is next to nothing, but while an agent registers its paths before it opens the stream, or
+    // once gRPC's flow control holds one that stopped reading. Prometheus's scrapes only, as in the latency histogram.
     private val SCRAPE_QUEUE_WAIT: Histogram =
       histogram {
         name("proxy_scrape_queue_wait_seconds")
@@ -349,7 +351,7 @@ internal class ProxyMetrics(
     // How long each agent the proxy removed was connected, by the same reason as proxy_agent_disconnects_total, so a
     // panel tells connections that end young, as through a flaky link, from those that last. Up to a week.
     private val AGENT_CONNECTION_DURATION: Histogram =
-      histogram {
+      histogram(startingAtZero = RemovalReason.entries.map { it.metricLabel }) {
         name("proxy_agent_connection_duration_seconds")
         help("Proxy agent connection lifetime, by why the proxy removed the agent, in seconds")
         labelNames("reason")
@@ -434,7 +436,7 @@ internal class ProxyMetrics(
       summedGauge("proxy_scrape_map_size", "Proxy scrape map size") { it.scrapeRequestManager.scrapeMapSize }
 
     private val CUMULATIVE_AGENT_BACKLOG_SIZE =
-      summedGauge("proxy_cumulative_agent_backlog_size", "Proxy cumulative agent backlog size") {
+      summedGauge("proxy_cumulative_agent_backlog_size", "Proxy scrape requests not yet taken by their agents") {
         it.agentContextManager.totalAgentScrapeRequestBacklogSize
       }
 
@@ -539,14 +541,15 @@ internal class ProxyMetrics(
     // [identity] as the identity label gives it.
     private fun identityLabel(identity: String) = identity.ifEmpty { NO_IDENTITY }
 
-    // Reports each key of [counts], one map from each proxy, under its [label], with its counts added up.
+    // Reports [counts], one map from each proxy, with the counts that share a [label] added up: an identity an operator
+    // named none shares one with no identity, and a gauge with two samples of one label fails the whole scrape.
     private fun SampledGauge.reportSummed(
       counts: List<Map<String, Number>>,
       label: (String) -> String,
     ) = counts
       .flatMap { it.entries }
-      .groupBy({ it.key }, { it.value })
-      .forEach { (key, values) -> report(label(key)) { values.sumOf { it.toDouble() } } }
+      .groupBy({ label(it.key) }, { it.value })
+      .forEach { (shown, values) -> report(shown) { values.sumOf { it.toDouble() } } }
 
     // A size every proxy keeps, added up across the proxies in the JVM.
     private fun summedGauge(

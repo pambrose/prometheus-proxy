@@ -652,9 +652,9 @@ internal class ProxyServiceImpl(
     // A dashboard's scrape-now is left out, as it is from the latency histogram.
     if (!wrapper.scrapeRequest.dashboardScrape)
       proxy.metrics { scrapeQueueWait.observe(queueWait.toDouble(DurationUnit.SECONDS)) }
-    // On the forward span, so the time the request waited in the agent's queue shows, and reads as a number. Before the
-    // send: it suspends while gRPC's flow control holds an agent that stopped reading, and a scrape that times out
-    // meanwhile finishes the span, which drops what is written to it afterwards.
+    // On the forward span, so the time the request waited in the proxy's queue for the agent shows, and reads as a
+    // number. Before the send: it suspends while gRPC's flow control holds an agent that stopped reading, and a scrape
+    // that times out meanwhile finishes the span, which drops what is written to it afterwards.
     wrapper.traceSpan?.tag(TAG_QUEUE_WAIT, queueWait.inWholeMilliseconds.toString())
     try {
       send(wrapper.scrapeRequest)

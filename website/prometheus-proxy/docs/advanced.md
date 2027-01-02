@@ -363,10 +363,12 @@ be reached costs the spans, not the agent or the proxy.
 
 A `scrape` span's remote endpoint is the address the request came from, which Zipkin shows as the span's client, so a
 trace says which Prometheus scraped. A path several agents serve has a `forward` span for each. A `forward` span's
-`queue.wait_ms` is how long, in milliseconds, the request waited in the agent's queue before the proxy sent it, and the
-span is annotated `sent to agent` once the agent's stream takes it. A scrape that ends first, as one that times out on
-an agent that has stopped reading can, has the wait but not the annotation. `outcome` is the scrape counters' label (see
-[Monitoring](monitoring.md)), and a span whose scrape failed is tagged as an error, which Zipkin shows in red.
+`queue.wait_ms` is how long, in milliseconds, the request waited in the proxy before it was sent to the agent, and the
+span is annotated `sent to agent` once the agent's stream takes it. From there to the start of the `fetch` span, the
+request waits for its turn in the agent, which is where the time goes when the agent is busy. A scrape that ends first,
+as one that times out on an agent that has stopped reading can, has the wait but not the annotation. `outcome` is the
+scrape counters' label (see [Monitoring](monitoring.md)), and a span whose scrape failed is tagged as an error, which
+Zipkin shows in red.
 `bytes.raw` and `bytes.filtered` are the payload's size before and after the path's
 [metric filter](configuration/agent.md#metric-filtering), and `filter.lines_dropped`, on a path with a filter whose
 target answered in text, the lines it dropped. `retries`, on a fetch the agent retried (`agent.scrapeMaxRetries`), is

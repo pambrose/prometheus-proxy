@@ -1,0 +1,75 @@
+# promtool unit tests of the rules the website's Running in Production page gives for a high-availability pair of proxies
+# (src/test/kotlin/website/HaPairAlerts.yml), which make check-rules runs.
+rule_files:
+  - ../../src/test/kotlin/website/HaPairAlerts.yml
+evaluation_interval: 1m
+tests:
+  # Prometheus scrapes every path at both proxies. The agents are at proxy-a, so proxy-b has none, and answers each
+  # scrape with a 404. At 20 minutes the agents fail over, and for a minute neither proxy has them. A load balancer asks
+  # both for / every 3 seconds.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_agent_map_size{job="prometheus-proxy", instance="proxy-a:8082"}'
+        values: '3x19 0x40'
+      - series: 'proxy_agent_map_size{job="prometheus-proxy", instance="proxy-b:8082"}'
+        values: '0x20 3x39'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-a:8082", type="success"}'
+        values: '0+40x19 760x40'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-a:8082", type="invalid_path"}'
+        values: '0x19 0+40x40'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-b:8082", type="success"}'
+        values: '0x20 0+40x39'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-b:8082", type="invalid_path"}'
+        values: '0+40x20 800x39'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-a:8082", type="missing_path"}'
+        values: '0+20x59'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-b:8082", type="missing_path"}'
+        values: '0+20x59'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: ProxyNoAgentsConnected
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ProxyScrapeSuccessRateLow
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ProxyNoAgentsConnected
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ProxyScrapeSuccessRateLow
+        exp_alerts: []
+  # Both proxies lose their agents at 10 minutes. Another pair, of another job, keeps its agents.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_agent_map_size{job="prometheus-proxy", instance="proxy-a:8082"}'
+        values: '3x9 0x20'
+      - series: 'proxy_agent_map_size{job="prometheus-proxy", instance="proxy-b:8082"}'
+        values: '0x30'
+      - series: 'proxy_agent_map_size{job="other-pair", instance="proxy-c:8082"}'
+        values: '3x30'
+      - series: 'proxy_agent_map_size{job="other-pair", instance="proxy-d:8082"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ProxyNoAgentsConnected
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ProxyNoAgentsConnected
+        exp_alerts:
+          - exp_labels: { severity: critical, job: prometheus-proxy }
+            exp_annotations: { summary: "No agents connected to either proxy" }
+  # proxy-a fails one scrape in 20, and the standby's 404s don't hide it.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-a:8082", type="success"}'
+        values: '0+38x40'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-a:8082", type="timed_out"}'
+        values: '0+2x40'
+      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy-b:8082", type="invalid_path"}'
+        values: '0+40x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ProxyScrapeSuccessRateLow
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Proxy scrape success rate below 99%" }

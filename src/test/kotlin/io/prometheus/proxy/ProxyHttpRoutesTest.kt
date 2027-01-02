@@ -124,6 +124,10 @@ class ProxyHttpRoutesTest : StringSpec() {
     return proxy
   }
 
+  // The options that serve service discovery at [path].
+  private fun serviceDiscoveryAt(path: String): Array<String> =
+    ["--sd_enabled", "--sd_path", path, "--sd_target_prefix", "proxy.example.com:$PROXY_HTTP_PORT"]
+
   // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client. [onRespond]
   // is called with each call as a route responds to it, inside the route, before the response is sent. [configured]
   // installs the scrape server's plugins too, as ProxyHttpService does, but for its call log.
@@ -403,14 +407,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     // A HEAD, as curl -I and some uptime monitors send, of a path that Prometheus scrapes well was a 404, as though no
     // agent had it. It asks no agent for the metrics, and no scrape is counted, recorded, or told to /debug.
     "a HEAD should tell a path an agent serves from one none does, without a scrape or a body" {
-      val proxy =
-        createSpyProxyForRoutes(
-          "--sd_enabled",
-          "--sd_path",
-          "discovery",
-          "--sd_target_prefix",
-          "proxy.example.com:$PROXY_HTTP_PORT",
-        )
+      val proxy = createSpyProxyForRoutes(*serviceDiscoveryAt("discovery"))
       val counts = CountingProxyMetrics().also { it.installOn(proxy) }
       val served = AgentContext("test-remote")
       val gone = AgentContext("test-remote")
@@ -451,6 +448,73 @@ class ProxyHttpRoutesTest : StringSpec() {
       verify(exactly = 0) { proxy.logActivity(match { "/__readiness__" !in it }) }
       counts.scrapeRequests.collect().dataPoints.map { it.labels.get("type") }.distinct() shouldBe
         [ProxyUtils.INVALID_PATH_LABEL]
+    }
+
+    // No route takes a path of several segments, one with a slash at its end, or /, so Ktor answered each with a 404
+    // that nothing counted or showed: a metrics_path such as /my_app/metrics failed for good with no sign of it at the
+    // proxy. A load balancer's /, which names no path, counts apart from a scrape of a path that isn't there.
+    "a GET of a path no route takes should be counted and shown as one of an unknown path is" {
+      val proxy =
+        createSpyProxyForRoutes(
+          *serviceDiscoveryAt("discovery"),
+          "-Dproxy.internal.blitz.enabled=true",
+          "-Dproxy.internal.blitz.path=blitz-test",
+        )
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+      val served = AgentContext("test-remote")
+      proxy.pathManager.addPath("my_app", "", served)
+
+      fun counted(type: String) = counts.scrapeRequests.labelValues(type).get()
+
+      withScrapeRoutes(proxy, configured = true) { port, _ ->
+        for (path in [
+          "/my_app/metrics",
+          "/my_app/",
+          "/my_app//",
+          "/a/b?debug=1",
+          "/nobody/",
+          "/a%2Fb/c",
+          "/discovery/",
+          "/discovery/more",
+          "/blitz-test/",
+          "/favicon.ico/",
+        ]) {
+          withClue(path) {
+            val before = counted(ProxyUtils.INVALID_PATH_LABEL)
+            val answer = rawRequest(port, path)
+            answer shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+            answer shouldEndWith "\r\n\r\n404 Not Found"
+            counted(ProxyUtils.INVALID_PATH_LABEL) shouldBe before + 1.0
+            verify(exactly = 1) { proxy.logActivity("Invalid path request ${path.substringBefore('?')}") }
+          }
+        }
+
+        // What a client that takes the proxy for an HTTP proxy asks for: a whole URL, whose login isn't shown
+        rawRequest(port, "http://user:s3cret@other.example/metrics") shouldStartWith "HTTP/1.1 404 Not Found\r\n"
+        verify(exactly = 1) { proxy.logActivity("Invalid path request /http://***@other.example/metrics") }
+        verify(exactly = 0) { proxy.logActivity(match { "s3cret" in it }) }
+
+        val invalid = counted(ProxyUtils.INVALID_PATH_LABEL)
+        for (path in ["/", "//", "/?debug=1"]) {
+          withClue(path) { rawRequest(port, path) shouldEndWith "\r\n\r\n404 Not Found" }
+        }
+        counted(ProxyUtils.MISSING_PATH_LABEL) shouldBe 3.0
+
+        // Not scrapes, or answered by a route: none counts as a path that isn't there
+        for ((method, path, status) in [
+          Triple("POST", "/", "404 Not Found"),
+          Triple("POST", "/my_app/metrics", "404 Not Found"),
+          Triple("GET", "/my_app/%zz", "400 Bad Request"),
+          Triple("GET", "/discovery", "200 OK"),
+          Triple("GET", "/blitz-test", "200 OK"),
+        ]) {
+          withClue("$method $path") { rawRequest(port, path, method) shouldStartWith "HTTP/1.1 $status\r\n" }
+        }
+        counted(ProxyUtils.INVALID_PATH_LABEL) shouldBe invalid
+        counted(ProxyUtils.MISSING_PATH_LABEL) shouldBe 3.0
+      }
+
+      served.scrapeRequestBacklogSize shouldBe 0
     }
 
     "handleClientRequests should return 42 for blitz request" {
@@ -833,14 +897,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     // labels. The route is served at sdPath given as its default is, with no leading slash, and given with one.
     "the service discovery route should serve each path's target and labels as JSON at sdPath" {
       ["test-sd", "/test-sd"].forEach { sdPath ->
-        val proxy =
-          createSpyProxyForRoutes(
-            "--sd_enabled",
-            "--sd_path",
-            sdPath,
-            "--sd_target_prefix",
-            "proxy.example.com:$PROXY_HTTP_PORT",
-          )
+        val proxy = createSpyProxyForRoutes(*serviceDiscoveryAt(sdPath))
         proxy.pathManager.addPath("app_metrics", """{"env":"prod"}""", AgentContext("test-remote"))
 
         withScrapeRoutes(proxy) { port, client ->

@@ -830,6 +830,9 @@ class Proxy(
     /** A path the port can't serve, which the activity feed records every time, by the line, whose path is cut. */
     PATH,
 
+    /** A request for /, which names no path, in the activity feed as in the log: its key is always the one line. */
+    NO_PATH,
+
     /**
      * An answer left out of a consolidated path's merge: a page, or an OpenMetrics body without its last line, by path
      * and agent, or those in another format than the one served, by the line, whose path is cut.

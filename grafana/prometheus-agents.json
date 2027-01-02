@@ -603,7 +603,8 @@
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
         "tooltip": { "mode": "single", "sort": "none" }
-      }
+      },
+      "description": "Scrape requests that wait for one of agent.http.maxConcurrentClients. The scrapes that run aren't counted, so a backlog that stays above 0 means the agent can't keep up."
     },
     {
       "id": 11,

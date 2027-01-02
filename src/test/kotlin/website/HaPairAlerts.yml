@@ -1,0 +1,22 @@
+# For a high-availability pair of proxies, in place of the two rules of these names in grafana/alerts.yml
+groups:
+  - name: prometheus-proxy-ha-pair
+    rules:
+      # Neither proxy has an agent
+      - alert: ProxyNoAgentsConnected
+        expr: sum by (job) (proxy_agent_map_size) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "No agents connected to either proxy"
+
+      # The standby answers every scrape with a 404 (invalid_path), so those are left out, as are requests for /
+      # (missing_path), such as a load balancer's
+      - alert: ProxyScrapeSuccessRateLow
+        expr: |
+          (sum(rate(proxy_scrape_requests_total{type="success"}[5m])) or vector(0))
+            / sum(rate(proxy_scrape_requests_total{type!~"missing_path|invalid_path"}[5m])) < 0.99
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy scrape success rate below 99%"

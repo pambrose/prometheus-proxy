@@ -306,11 +306,12 @@ for any other; the agent's own 404, timeout, and size limit count the same way.
 The proxy has no usable mapping for that path, or the target answered 404.
 
 - **`metrics_path` mismatch** (`invalid_path`, no agent has the path): Prometheus's `metrics_path` must equal the
-  agent's `path` exactly, with a single leading slash: a `path` of `app1_metrics` in the agent is
-  `metrics_path: '/app1_metrics'` in Prometheus.
+  agent's `path` exactly, with a single leading slash and none at its end: a `path` of `app1_metrics` in the agent is
+  `metrics_path: '/app1_metrics'` in Prometheus. The proxy logs `Invalid path request` with the path it was asked for.
+  A `metrics_path` of `/` names no path, and counts as `missing_path`.
 - **Multi-segment path**: a registered `path` containing an embedded `/` is rejected at
   registration with `Invalid path: /app/metrics (a path is one segment, …)`, and
-  scrapes 404. Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
+  scrapes 404 (`invalid_path`). Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
   such a path itself, as it does one with a second leading slash (`//app_metrics`): a
   `pathConfigs` entry at startup, and a discovery entry when it reads the file.
 - **Agent not registered** (`invalid_path`): confirm the agent started cleanly and registered the path, with
@@ -335,11 +336,14 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   of the service; see [Consolidated Mode](advanced.md#consolidated-mode).
 - **Agent didn't answer in time** (`timed_out`): the proxy stopped waiting for the agent; see
   [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
-- **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`, `proxy_identity_in_flight_limit`,
-  `proxy_result_bytes_limit`): the agent's queue already holds twice `proxy.internal.scrapeRequestBacklogUnhealthySize`
-  scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the scrapes counted
-  against the path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results and
-  unzipped bodies in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
+- **Agent not taking requests** (`agent_backlog_full`): the proxy's queue for the agent already holds twice
+  `proxy.internal.scrapeRequestBacklogUnhealthySize` scrapes. Either the agent is still registering its `pathConfigs`,
+  as one with many paths far from its proxy can be ([two ways around it](production.md#high-availability)), or it has
+  stopped answering. A busy agent still takes requests: [A Busy Agent](monitoring.md#a-busy-agent) says how to find one.
+- **Proxy busy** (`proxy_in_flight_limit`, `proxy_identity_in_flight_limit`, `proxy_result_bytes_limit`):
+  `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the scrapes counted against the
+  path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results and unzipped bodies
+  in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
   [Performance Tuning](advanced.md#performance-tuning) and [Internal Settings](configuration/proxy.md#internal-settings).
 - **Target unreachable** (`upstream_error`): the agent couldn't connect to the target, as when it is down or its name
   doesn't resolve, or refused its certificate, and answered 503 itself. The agent's log says why, and
@@ -422,7 +426,8 @@ a target that never answers ends at Prometheus's, as a `client_cancelled`. To se
   `upstream_timed_out`, and an agent that never does as `timed_out`. The path answers with an error only when none of
   its agents has metrics to give.
 - Any of them can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
-  parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
+  parallel, and watch `agent_scrape_queue_wait_seconds`, how long they wait for their turn. The proxy's queue wait and
+  backlog [don't show a busy agent](monitoring.md#a-busy-agent). See
   [Performance Tuning](advanced.md#performance-tuning). A scrape's wait for its turn counts toward Prometheus's
   timeout, so the agent answers one that ran out of time as it waited with a 408, without asking the target, and logs
   that it `waited … for its turn`.

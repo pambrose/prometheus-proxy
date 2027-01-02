@@ -108,10 +108,10 @@ Three more groups are off by default:
 | `success`               | Scrape completed successfully                                                |
 | `timed_out`             | Agent did not answer, and the proxy stopped waiting for it (503)             |
 | `upstream_timed_out`    | Agent answered, but its fetch exceeded `agent.scrapeTimeoutSecs`, or Prometheus's shorter scrape timeout, or the target answered 408 or 504 |
-| `invalid_path`          | No agent has registered the requested path                                   |
-| `missing_path`          | The request had no path (a scrape of `/`)                                    |
+| `invalid_path`          | No agent has registered the requested path, or none can: one with a `/` in it or at its end |
+| `missing_path`          | A request for `/`, as a load balancer makes: no scrape, so success rates leave it out |
 | `agent_disconnected`    | Agent disconnected, was evicted, or was displaced before it answered (503)   |
-| `agent_backlog_full`    | Agent's queue was full (2 × `scrapeRequestBacklogUnhealthySize`)             |
+| `agent_backlog_full`    | The proxy's queue for the agent was full (2 × `scrapeRequestBacklogUnhealthySize`), as the agent isn't taking requests |
 | `proxy_in_flight_limit` | In-flight scrapes across agents hit `maxInFlightScrapeRequests`              |
 | `proxy_identity_in_flight_limit` | In-flight scrapes for one identity's paths hit `maxInFlightScrapeRequestsPerIdentity` |
 | `proxy_result_bytes_limit` | The result or its unzipped body didn't fit `maxInFlightResultMBytes` or its share (503) |
@@ -150,7 +150,7 @@ Several values come in proxy-side / agent-side pairs, and the distinction determ
 | Metric                                 | Labels             | Buckets  | Description                                                 |
 |----------------------------------------|--------------------|----------|-------------------------------------------------------------|
 | `proxy_scrape_request_latency_seconds` | `path`, `outcome`  | 5ms–90s  | End-to-end scrape latency from request creation to response |
-| `proxy_scrape_queue_wait_seconds`      | —                  | 5ms–90s  | Time from request creation until the agent's stream took it |
+| `proxy_scrape_queue_wait_seconds`      | —                  | 5ms–90s  | Time from request creation until the agent's stream took it, next to nothing for a busy agent |
 | `proxy_scrape_response_bytes`          | `path`, `encoding` | 1KB–10MB | Response payload size after decompression                   |
 | `proxy_agent_connection_duration_seconds` | `reason`        | 5s–1w    | How long each agent the proxy removed was connected         |
 
@@ -167,7 +167,9 @@ Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
 `proxy_agent_connection_duration_seconds` is observed in `Proxy.releaseRemovedAgent`, where
 `proxy_agent_disconnects_total` is counted, with the same `reason`, from the agent's connect to its removal, by the
 monotonic clock (`AgentContext.connectedFor`), so a wall clock set back or forward doesn't change it. Its
-buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800` seconds, up to a week.
+buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800` seconds, up to a week. Each `reason`'s
+series starts at zero (`startingAtZero`), so `rate()` sees the first agent to leave, and a quantile of them needs
+`>= 0`, which drops the `NaN` of a reason no agent left for.
 
 ### Gauges
 
@@ -179,7 +181,7 @@ buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800`
 | `proxy_path_map_size`                 | Number of registered scrape paths                                    |
 | `proxy_scrape_map_size`               | Number of in-flight scrape requests                                  |
 | `proxy_chunk_context_map_size`        | Number of in-flight chunked transfers                                |
-| `proxy_cumulative_agent_backlog_size` | Total queued scrape requests across all agents                       |
+| `proxy_cumulative_agent_backlog_size` | Scrape requests the agents' streams haven't taken yet, 0 for a busy agent |
 | `proxy_dashboard_sessions`            | Dashboard pages open                                                 |
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
@@ -288,7 +290,7 @@ Same bucket boundaries as the proxy latency histogram.
 | `agent_paths`               | `launch_id`, `source` | Paths registered with the proxy: `static`, `discovered` |
 | `agent_discovery_last_success_timestamp_seconds` | `launch_id` | Discovery's last successful reconcile (Unix epoch) |
 | `agent_dashboard_sessions`  | `launch_id` | The agent dashboard's open pages             |
-| `agent_scrape_backlog_size` | `launch_id` | Pending scrape requests queued at this agent |
+| `agent_scrape_backlog_size` | `launch_id` | Scrape requests waiting for one of `maxConcurrentClients`; a running scrape isn't counted |
 | `agent_client_cache_size`   | `launch_id` | Number of cached HTTP clients                |
 | `agent_tls_cert_expiry_timestamp_seconds` | `launch_id`, `material` | The earliest NotAfter in each TLS collection the agent was given (Unix epoch): `trust`, `cert` |
 | `agent_paths_waiting`       | `launch_id`, `reason` | Paths not registered with the proxy: `taken_over`, `retrying` |
@@ -390,12 +392,14 @@ Two dashboards are included in `grafana/`:
 | `prometheus-agents.json` | Prometheus Agents | Agent health, scrape activity, per-agent latency |
 
 `grafana/alerts.yml` holds Prometheus alerting rules for the same metrics: success rate, P99 latency, connected
-agents, backlogs, oversized payloads, evictions, refused agent tokens and paths, an identity's paths or agents or the
-busiest agent's paths past 80% of their limit, agent connect failures and disconnects, failing discovery, an agent off
-its primary proxy, a proxy's or an agent's TLS certificate within 14 days of expiring, an agent's path waiting to
-register for 10 minutes, a discovery file with entries the agent skips, and the proxy itself being down.
+agents, agents' backlogs, oversized payloads, evictions, refused agent tokens and paths, an identity's paths or agents
+or the busiest agent's paths past 80% of their limit, agent connect failures and disconnects, failing discovery, an
+agent off its primary proxy, a proxy's or an agent's TLS certificate within 14 days of expiring, an agent's path waiting
+to register for 10 minutes, a discovery file with entries the agent skips, and the proxy itself being down.
 Add it to Prometheus' `rule_files` and tune the thresholds; `make check-rules` validates it with `promtool` and runs its
-unit tests, `etc/promtool/alerts-test.yml`.
+unit tests, `etc/promtool/alerts-test.yml`. Its rules are for proxies that each have agents: two of them fire all the
+time for a high-availability pair, whose forms of the two, in `src/test/kotlin/website/HaPairAlerts.yml`, the website's
+Running in Production page shows, and `make check-rules` tests with `etc/promtool/ha-pair-alerts-test.yml`.
 
 ### Requirements
 
@@ -428,9 +432,9 @@ Both dashboards use template variables:
 |---------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
 | **Overview**        | Uptime, Connected Agents, Registered Paths, Success Rate, Error Count, Version, TLS certificate expires in | Success rate dropping below 99% or error count spiking; a TLS certificate under 30 days from expiring |
 | **Throughput**      | Requests/sec by outcome (stacked), Success vs Error rate              | Sudden changes in request volume or error ratio                                                           |
-| **Latency**         | P50/P90/P99 percentiles, Queue wait P50/P90/P99, Per-path P99         | P99 creeping up indicates a slow target or network issue; queue wait climbing with it, a busy agent       |
+| **Latency**         | P50/P90/P99 percentiles, Queue wait P50/P90/P99, Per-path P99         | P99 creeping up indicates a slow target, a network issue, or a busy agent, whose queue wait is on the agents dashboard |
 | **Payload**         | Response size percentiles, Encoding distribution                      | Unexpectedly large responses; shift between gzip and plain                                                |
-| **Internal State**  | Backlog, Scrape map, Chunk context map, Heartbeat rate                | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero is normal under load |
+| **Internal State**  | Backlog, Scrape map, Chunk context map, Heartbeat rate                | A backlog that lasts means an agent isn't taking requests, not that it's busy; agents heartbeat only when idle, so zero is normal under load |
 | **Paths & Limits**  | Identity paths, identity agents, and the busiest agent's paths as a share of their limits, Consolidated paths below two agents | A share nearing 80%, where the alerts warn; a consolidated path down to one agent |
 | **Errors & Events** | Error breakdown by type, Agent disconnects by reason, Connection age P50/P90 by reason, Connects/refusals/displacements, Late results | Which error types dominate; frequent evictions indicate connectivity problems; connections that end young |
 | **Security & Rejections** | Auth failures by reason, Path rejections by cause, Binding mismatches by RPC, TLS handshake failures by reason, Dashboard refusals by header, Relayed dashboard refusals by reason | An agent with a bad token, or a path that keeps being refused; a plaintext or untrusted client on a TLS agent port; a reverse proxy or page the dashboard's settings don't name |
@@ -495,11 +499,11 @@ expects the proxy's job to be named `prometheus-proxy`. Adjust hostnames and por
 
 ## Useful PromQL Queries
 
-**Scrape success rate (last 5 minutes):**
+**Scrape success rate (last 5 minutes), without requests for `/`, which aren't scrapes:**
 
 ```promql
 (sum(rate(proxy_scrape_requests_total{type="success"}[5m])) or vector(0))
-  / sum(rate(proxy_scrape_requests_total[5m])) * 100
+  / sum(rate(proxy_scrape_requests_total{type!="missing_path"}[5m])) * 100
 ```
 
 **P99 scrape latency:**
@@ -529,7 +533,7 @@ histogram_quantile(0.5,
 **Error rate by type:**
 
 ```promql
-sum by (type) (rate(proxy_scrape_requests_total{type!="success"}[5m]))
+sum by (type) (rate(proxy_scrape_requests_total{type!~"success|missing_path"}[5m]))
 ```
 
 **Agent scrape latency by agent name:**
