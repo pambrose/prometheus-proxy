@@ -96,6 +96,16 @@ class AgentConnectionEndingTest : StringSpec() {
       coEvery { stub.writeChunkedResponsesToProxy(any(), any()) } coAnswers { awaitCancellation() }
     }
 
+  // Has [stub]'s stream of scrape requests fail, as one the proxy resets does, once what this returns is completed.
+  private fun failingRequests(stub: ProxyServiceCoroutineStub): CompletableDeferred<Unit> =
+    CompletableDeferred<Unit>().also { fail ->
+      every { stub.readRequestsFromProxy(any(), any()) } returns
+        flow {
+          fail.await()
+          throw IOException("stream reset by proxy")
+        }
+    }
+
   // Starts [agent] through [stub], with its reconnect pause held, and returns the pause.
   private fun start(
     agent: Agent,
@@ -155,12 +165,7 @@ class AgentConnectionEndingTest : StringSpec() {
     "a connection task's failure while the agent runs should end the connection, naming it in the disconnect" {
       val agent = agentOf()
       val stub = stubFor(agent)
-      val fail = CompletableDeferred<Unit>()
-      every { stub.readRequestsFromProxy(any(), any()) } returns
-        flow {
-          fail.await()
-          throw IOException("stream reset by proxy")
-        }
+      val fail = failingRequests(stub)
 
       val errors =
         captureLogs<Agent>(Level.WARN) {
@@ -184,12 +189,7 @@ class AgentConnectionEndingTest : StringSpec() {
     "a connection's end should leave no scrape request counted as waiting, before the agent connects again" {
       val agent = agentOf()
       val stub = stubFor(agent)
-      val fail = CompletableDeferred<Unit>()
-      every { stub.readRequestsFromProxy(any(), any()) } returns
-        flow {
-          fail.await()
-          throw IOException("stream reset by proxy")
-        }
+      val fail = failingRequests(stub)
       val pause = start(agent, stub)
       eventually(5.seconds) { agent.currentConnection.shouldNotBeNull() }
 

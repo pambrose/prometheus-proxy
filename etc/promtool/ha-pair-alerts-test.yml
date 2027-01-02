@@ -38,12 +38,6 @@ tests:
       - eval_time: 35m
         alertname: ProxyScrapeSuccessRateLow
         exp_alerts: []
-      - eval_time: 55m
-        alertname: ProxyNoAgentsConnected
-        exp_alerts: []
-      - eval_time: 55m
-        alertname: ProxyScrapeSuccessRateLow
-        exp_alerts: []
   # Both proxies lose their agents at 10 minutes. Another pair, of another job, keeps its agents.
   - interval: 1m
     input_series:

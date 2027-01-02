@@ -16,7 +16,10 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentMetrics
+import io.prometheus.agent.AgentPathManager.Companion.RETRYABLE_CAUSES
+import io.prometheus.common.MetricBuilders.REJECTION_CAUSES
 import io.prometheus.common.MetricBuilders.SCRAPE_LATENCY_BUCKETS
+import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.Utils.toJsonElement
 import io.prometheus.common.mockAgentForMetrics
 import io.prometheus.common.mockProxyForMetrics
@@ -173,13 +176,31 @@ class DashboardMetricNamesTest : StringSpec() {
       }
     }
 
-  // The "expr" of every rule in a Prometheus rule file.
-  private fun ruleExprs(yaml: String): List<String> =
+  // Every rule in a Prometheus rule file.
+  private fun rules(yaml: String): List<YamlNode> =
     Yaml.default.parseToYamlNode(yaml)
       .field<YamlList>("groups")
       .items
       .flatMap { group -> group.field<YamlList>("rules").items }
-      .map { rule -> rule.field<YamlScalar>("expr").content }
+
+  // The "expr" of every rule in a Prometheus rule file.
+  private fun ruleExprs(yaml: String): List<String> = rules(yaml).map { rule -> rule.field<YamlScalar>("expr").content }
+
+  // Each alert a Prometheus rule file has, by its name, with how long it waits and its severity.
+  private fun alerts(file: String): List<Triple<String, String?, String>> =
+    rules(File(file).readText()).map { rule ->
+      Triple(
+        rule.field<YamlScalar>("alert").content,
+        (rule as YamlMap).getScalar("for")?.content,
+        rule.field<YamlMap>("labels").field<YamlScalar>("severity").content,
+      )
+    }
+
+  // Each match of [regex] in a query of the dashboards, the docs, the rules, and the demos, with its file and query.
+  private fun inEveryQuery(regex: Regex): List<Triple<String, String, MatchResult>> =
+    (sources + demoSources).flatMap { (file, extract) ->
+      extract(File(file).readText()).flatMap { expr -> regex.findAll(expr).map { Triple(file, expr, it) } }
+    }
 
   private inline fun <reified T : YamlNode> YamlNode.field(key: String): T =
     requireNotNull((this as YamlMap).get<T>(key)) { "missing $key in $this" }
@@ -260,8 +281,6 @@ class DashboardMetricNamesTest : StringSpec() {
         dashboards.map { it to ::dashboardExprs } + rules.orEmpty().map { it to ::ruleExprs }
       }.associate { (file, extract) -> file.invariantSeparatorsPath to extract }
       .toSortedMap()
-
-  private val dashboards = [PROXY_DASHBOARD, AGENTS_DASHBOARD] + demoSources.keys.filter { it.endsWith(".json") }
 
   init {
     beforeSpec {
@@ -358,17 +377,17 @@ class DashboardMetricNamesTest : StringSpec() {
         .shouldBeEmpty()
     }
 
-    // A restart gives a proxy or an agent a new launch_id, so its per-launch series end and new ones begin. A panel
-    // that shows one value per series shows each launch that ran during the dashboard's range when it asks for that
-    // range: the proxy dashboard's Uptime and Version stats showed three proxies after two restarts in the hour. Asked
-    // for an instant, or for the launches added up, it shows only what runs now.
-    dashboards.forEach { file ->
+    ([PROXY_DASHBOARD, AGENTS_DASHBOARD] + demoSources.keys.filter { it.endsWith(".json") }).forEach { file ->
       // Grafana takes the last of two, so an edit to the first changes nothing. YAML has all of JSON, and its parser,
       // unlike the JSON one, refuses an object that gives a key twice.
       "no object in $file should give a key twice" {
         shouldNotThrowAny { Yaml.default.parseToYamlNode(File(file).readText()) }
       }
 
+      // A restart gives a proxy or an agent a new launch_id, so its per-launch series end and new ones begin. A panel
+      // that shows one value per series shows each launch that ran during the dashboard's range when it asks for that
+      // range: the proxy dashboard's Uptime and Version stats showed three proxies after two restarts in the hour.
+      // Asked for an instant, or for the launches added up, it shows only what runs now.
       "every panel in $file that shows one value per series should query per-launch series for an instant" {
         perLaunch shouldContainAll
           ["proxy_start_time_seconds", "proxy_build_info", "agent_start_time_seconds", "agent_build_info"]
@@ -382,19 +401,45 @@ class DashboardMetricNamesTest : StringSpec() {
 
     // Prometheus refuses a query that finds two series on the one side of a match, as it does for a moment when another
     // agent takes over the path that serves a proxy's metrics: both targets have the proxy's job and instance. So the
-    // one side is aggregated by the labels it's matched on, and those group_left takes from it.
+    // one side, which each is without a group_left, is aggregated by the labels it's matched on, and those group_left
+    // takes from it.
     "every query that matches two series should take its one side once for each set of the labels it matches on" {
-      val matches =
-        (sources + demoSources).flatMap { (file, extract) ->
-          extract(File(file).readText()).flatMap { expr -> VECTOR_MATCH.findAll(expr).map { "$file: $expr" to it } }
-        }
+      val matches = inEveryQuery(VECTOR_MATCH)
       matches.shouldNotBeEmpty()
       matches
-        .filterNot { (_, match) ->
+        .filterNot { (_, expr, match) ->
           val (on, groupLeft, by) = match.destructured.toList().map(::labelNames)
-          by == on + groupLeft
-        }.map { (query, _) -> query }
+          val left = LEFT_AGGREGATION.find(expr.substring(0, match.range.first))?.groupValues?.get(1).orEmpty()
+          by == on + groupLeft && ("group_left" in match.value || labelNames(left) == on)
+        }.map { (file, expr, _) -> "$file: $expr" }
         .shouldBeEmpty()
+    }
+
+    // A load balancer asks the scrape port for / every few seconds, which is no scrape: in a success rate or an error
+    // count, each of its requests reads as a scrape that failed. A query for every type by name, or for how many
+    // requests there were, may have them.
+    "every success rate and error count should leave out the requests for /" {
+      val counts = inEveryQuery(SCRAPES_LESS_SOME)
+      counts.shouldNotBeEmpty()
+      counts
+        .filterNot { (_, _, match) -> "missing_path" in match.value }
+        .map { (file, expr, _) -> "$file: $expr" }
+        .shouldBeEmpty()
+    }
+
+    // ProxyPathRejections warns of a path an agent keeps asking for, which it does only for a cause it retries, so one
+    // it doesn't has to be in ProxyPathNotRetried to raise an alert. Two are left out there: invalid_agent, which a
+    // connection on its way out gets, and binding_mismatch, which ProxyBindingMismatches warns of.
+    "the alert on paths an agent doesn't ask for again should name each cause it doesn't retry" {
+      val leftOut = RETRYABLE_CAUSES.map { it.metricLabel } + "invalid_agent" + "binding_mismatch"
+      val named = PATH_CAUSES.captures(File(ALERT_RULES).readText())
+      named.shouldNotBeEmpty()
+      named.forEach { it.split("|").toSet() shouldBe REJECTION_CAUSES.toSet() - leftOut.toSet() }
+    }
+
+    // The page has its reader delete the rules of these names from grafana/alerts.yml, and load these in their place.
+    "each alert for a high-availability pair should be one of $ALERT_RULES, with its wait and severity" {
+      alerts(ALERT_RULES) shouldContainAll alerts(HA_PAIR_RULES)
     }
 
     // The exposed name is what dashboards and docs copy, so the source declares it too.
@@ -494,6 +539,20 @@ class DashboardMetricNamesTest : StringSpec() {
         """(?<!\b(?:and|or|unless) )\bon\s*\(([^)]*)\)\s*(?:group_left\s*\(([^)]*)\)\s*)?""" +
           """[(\s\d.*]*(?:[a-z]+\s+by\s*\(([^)]*)\))?""",
       )
+
+    // The labels the left side of an operator is aggregated by, when it's one aggregation, which may hold a call.
+    private val LEFT_AGGREGATION =
+      Regex("""\bby\s*\(([^)]*)\)\s*\((?:[^()]|\([^()]*\))*\)\s*(?:[-+*/%^]|[=!<>]=?)\s*$""")
+
+    // The proxy's scrape requests as what a rate divides by, or less those of some types.
+    private val SCRAPES_LESS_SOME =
+      Regex(
+        """/\s*sum\s*\(rate\(proxy_scrape_requests_total(?:\{[^}]*})?""" +
+          """|proxy_scrape_requests_total\{[^}]*type!=?~?[^}]*}""",
+      )
+
+    // The causes a rule names of the paths the proxy refused.
+    private val PATH_CAUSES = Regex("""proxy_path_rejections_total\{cause=~"([^"]+)"""")
 
     // A proxy or agent series name in prose, or a prefix of names ending in *. A word that only contains one, such as
     // the --agent_port flag, the proxy_service.proto file, or nginx's $proxy_add_x_forwarded_for variable, is not a

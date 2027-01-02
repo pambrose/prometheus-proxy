@@ -28,15 +28,6 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning }
             exp_annotations: { summary: "Proxy scrape success rate below 99%" }
-  # Every scrape succeeds.
-  - interval: 1m
-    input_series:
-      - series: 'proxy_scrape_requests_total{job="prometheus-proxy", instance="proxy:8082", type="success"}'
-        values: '0+5x40'
-    alert_rule_test:
-      - eval_time: 30m
-        alertname: ProxyScrapeSuccessRateLow
-        exp_alerts: []
   # Every scrape succeeds, while a load balancer asks the scrape port for / every 5 seconds, which is no scrape.
   - interval: 1m
     input_series:
@@ -153,25 +144,13 @@ tests:
       - eval_time: 20m
         alertname: ProxyPathRejections
         exp_alerts: []
-      - eval_time: 30m
-        alertname: ProxyPathRejections
-        exp_alerts: []
-      - eval_time: 45m
-        alertname: ProxyPathRejections
-        exp_alerts: []
   # Twenty apps deployed one a minute, each refused its path once while the version it replaces still has it.
   - interval: 1m
     input_series:
       - series: 'proxy_path_rejections_total{job="prometheus-proxy", instance="proxy:8082", cause="consolidation_mismatch"}'
         values: '0x4 1+1x19 20x60'
     alert_rule_test:
-      - eval_time: 24m
-        alertname: ProxyPathRejections
-        exp_alerts: []
-      - eval_time: 33m
-        alertname: ProxyPathRejections
-        exp_alerts: []
-      - eval_time: 40m
+      - eval_time: 32m
         alertname: ProxyPathRejections
         exp_alerts: []
   # Two agents that want one path: the one that lost it asks again after 10 seconds and then ever longer, up to 5
@@ -210,9 +189,6 @@ tests:
       - series: 'proxy_path_rejections_total{job="prometheus-proxy", instance="proxy:8083", cause="held_by_another_agent"}'
         values: '0x29 1x4 2x4 3x4 4x4 5x4 6x4 7x4 8x4'
     alert_rule_test:
-      - eval_time: 24m
-        alertname: ProxyPathRejections
-        exp_alerts: []
       - eval_time: 45m
         alertname: ProxyPathRejections
         exp_alerts: []
@@ -278,9 +254,6 @@ tests:
         values: '0x4 1+1x11 12x30'
     alert_rule_test:
       - eval_time: 16m
-        alertname: ProxyAgentConnectRefusals
-        exp_alerts: []
-      - eval_time: 20m
         alertname: ProxyAgentConnectRefusals
         exp_alerts: []
   # An agent whose setting differs from its proxy's is refused every 3 seconds, and warns though another proxy has

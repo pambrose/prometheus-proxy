@@ -34,7 +34,6 @@ import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
 import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
 import io.prometheus.common.Utils.sanitizeQueryParams
-import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.proxy.ProxyConstants.FAVICON_FILENAME
 import io.prometheus.proxy.ProxyUtils.incrementScrapeRequestCount
 import io.prometheus.proxy.ProxyUtils.respondWith
@@ -135,8 +134,6 @@ internal object ProxyHttpRoutes {
   // of /my_app/metrics or /my_app/ is. Ktor answered each with a bare 404, which nothing counted or showed. Here,
   // between the routes and Ktor's 404, rather than in a route for any path, which would rank against service
   // discovery's, and answer a POST of these paths with a 405. Any other method is left to Ktor: none is a scrape.
-  // The path can be a whole URL, which a client sends to what it takes for an HTTP proxy, with a login in it, so it's
-  // shown without one.
   private fun Routing.handleUnroutedGets(proxy: Proxy) {
     val unrouted = PipelinePhase("UnroutedGets")
     application.insertPhaseAfter(ApplicationCallPipeline.Call, unrouted)
@@ -145,10 +142,7 @@ internal object ProxyHttpRoutes {
         return@intercept
       val path = call.request.path().trimStart('/')
       val results =
-        if (path.isBlank())
-          ProxyUtils.emptyPathResponse(proxy)
-        else
-          ProxyUtils.invalidPathResponse(sanitizeUrlsInText(path), proxy)
+        if (path.isEmpty()) ProxyUtils.emptyPathResponse(proxy) else ProxyUtils.invalidPathResponse(path, proxy)
       call.respondCounted(proxy, results)
     }
   }
@@ -172,7 +166,6 @@ internal object ProxyHttpRoutes {
       runCatchingCancellable {
         when {
           !proxy.isRunning -> ProxyUtils.proxyNotRunningResponse()
-          path.isBlank() -> ProxyUtils.emptyPathResponse(proxy)
           path == FAVICON_FILENAME -> ProxyUtils.invalidPathResponse(path, proxy)
           proxy.isBlitzRequest(path) -> ResponseResults(contentText = "42")
           else -> processRequestsBasedOnPath(proxy, path, queryParams, bodies)

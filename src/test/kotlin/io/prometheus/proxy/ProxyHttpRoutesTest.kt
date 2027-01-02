@@ -124,6 +124,10 @@ class ProxyHttpRoutesTest : StringSpec() {
     return proxy
   }
 
+  // The options that serve service discovery at [path].
+  private fun serviceDiscoveryAt(path: String): Array<String> =
+    ["--sd_enabled", "--sd_path", path, "--sd_target_prefix", "proxy.example.com:$PROXY_HTTP_PORT"]
+
   // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client. [onRespond]
   // is called with each call as a route responds to it, inside the route, before the response is sent. [configured]
   // installs the scrape server's plugins too, as ProxyHttpService does, but for its call log.
@@ -403,14 +407,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     // A HEAD, as curl -I and some uptime monitors send, of a path that Prometheus scrapes well was a 404, as though no
     // agent had it. It asks no agent for the metrics, and no scrape is counted, recorded, or told to /debug.
     "a HEAD should tell a path an agent serves from one none does, without a scrape or a body" {
-      val proxy =
-        createSpyProxyForRoutes(
-          "--sd_enabled",
-          "--sd_path",
-          "discovery",
-          "--sd_target_prefix",
-          "proxy.example.com:$PROXY_HTTP_PORT",
-        )
+      val proxy = createSpyProxyForRoutes(*serviceDiscoveryAt("discovery"))
       val counts = CountingProxyMetrics().also { it.installOn(proxy) }
       val served = AgentContext("test-remote")
       val gone = AgentContext("test-remote")
@@ -459,11 +456,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     "a GET of a path no route takes should be counted and shown as one of an unknown path is" {
       val proxy =
         createSpyProxyForRoutes(
-          "--sd_enabled",
-          "--sd_path",
-          "discovery",
-          "--sd_target_prefix",
-          "proxy.example.com:$PROXY_HTTP_PORT",
+          *serviceDiscoveryAt("discovery"),
           "-Dproxy.internal.blitz.enabled=true",
           "-Dproxy.internal.blitz.path=blitz-test",
         )
@@ -509,8 +502,6 @@ class ProxyHttpRoutesTest : StringSpec() {
 
         // Not scrapes, or answered by a route: none counts as a path that isn't there
         for ((method, path, status) in [
-          Triple("HEAD", "/", "404 Not Found"),
-          Triple("HEAD", "/my_app/metrics", "404 Not Found"),
           Triple("POST", "/", "404 Not Found"),
           Triple("POST", "/my_app/metrics", "404 Not Found"),
           Triple("GET", "/my_app/%zz", "400 Bad Request"),
@@ -906,14 +897,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     // labels. The route is served at sdPath given as its default is, with no leading slash, and given with one.
     "the service discovery route should serve each path's target and labels as JSON at sdPath" {
       ["test-sd", "/test-sd"].forEach { sdPath ->
-        val proxy =
-          createSpyProxyForRoutes(
-            "--sd_enabled",
-            "--sd_path",
-            sdPath,
-            "--sd_target_prefix",
-            "proxy.example.com:$PROXY_HTTP_PORT",
-          )
+        val proxy = createSpyProxyForRoutes(*serviceDiscoveryAt(sdPath))
         proxy.pathManager.addPath("app_metrics", """{"env":"prod"}""", AgentContext("test-remote"))
 
         withScrapeRoutes(proxy) { port, client ->

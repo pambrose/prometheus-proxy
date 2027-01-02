@@ -2238,10 +2238,13 @@ These support helpers also live here (not test classes themselves):
   (found under `demos/*/grafana/dashboards` and `demos/*/prometheus`), the docs' PromQL, and the metric names on the
   website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); no dashboard
   gives a key twice in one object, of which Grafana takes the last; a query that matches two series takes its one side
-  once for each set of labels it matches on, so two targets for one proxy can't fail it; proxy panels
-  filter by the job and instance pickers and agent panels by the agent picker, each dashboard having some; every counter is declared
-  with the `_total` name it is exposed as; and the latency bucket ranges in `metrics-and-grafana.md`'s tables, and
-  the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The changelog names every series,
+  once for each set of labels it matches on, so two targets for one proxy can't fail it; every success rate and error
+  count leaves out the requests for `/`; the alert on paths an agent doesn't ask for again names every cause the agent
+  doesn't retry, but for two it leaves out on purpose; each of the pair's alerts is one of `grafana/alerts.yml`'s, with
+  its wait and severity; proxy panels filter by the job and instance pickers and agent panels by the agent picker, each
+  dashboard having some; every counter is declared with the `_total` name it is exposed as; and the latency bucket
+  ranges in `metrics-and-grafana.md`'s tables, and the bounds it and the website's Monitoring page list, are
+  `SCRAPE_LATENCY_BUCKETS`. The changelog names every series,
   but four older than any it names, and each demo's `NEEDS_RELEASE_AFTER` is no older than the last release without a
   series the demo or its page names, by the oldest section of the changelog that names it. The metrics it builds are
   closed after the spec, which must leave none of their shared collectors registered

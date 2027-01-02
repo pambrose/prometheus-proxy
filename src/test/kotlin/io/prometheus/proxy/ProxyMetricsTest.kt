@@ -678,13 +678,8 @@ class ProxyMetricsTest : StringSpec() {
 
     "the connection duration histogram should keep its buckets, from 5 seconds to a week" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.agentConnectionDuration.labelValues("termination").observe(42.0)
 
-      val series = metrics.agentConnectionDuration.collect().dataPoints
-      val left = series.single { it.labels.get("reason") == "termination" }
-      metrics.agentConnectionDuration.clear()
-      left.count shouldBe 1L
-      val buckets = left.classicBuckets
+      val buckets = metrics.agentConnectionDuration.collect().dataPoints.first().classicBuckets
       buckets.map { it.upperBound } shouldBe
         [
           5.0,

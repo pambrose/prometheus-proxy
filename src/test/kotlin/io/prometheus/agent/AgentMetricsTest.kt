@@ -614,8 +614,8 @@ class AgentMetricsTest : StringSpec() {
       gaugeByLaunch(RELAY_UP) shouldBe mapOf("up-launch-id" to 1.0, "down-launch-id" to 0.0)
     }
 
-    // Sampled from each agent as the registry is scraped: its requests waiting for the proxy's stream, and the HTTP
-    // clients its cache holds.
+    // Sampled from each agent as the registry is scraped: its requests waiting for their scrape to start, and the
+    // HTTP clients its cache holds.
     "agent_scrape_backlog_size and agent_client_cache_size should report each agent's own backlog and cache" {
       fun sizedAgent(
         launchId: String,
